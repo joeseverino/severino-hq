@@ -214,8 +214,8 @@ def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handle
 
 
 # What a press names of one call: its target, else its command's fields as
-# its route's arguments spell them.
-type Named = str | Mapping[str, str]
+# its address spells them, a list as a tuple.
+type Named = str | Mapping[str, str | tuple[str, ...]]
 
 # Where ``refused_when`` puts its declaration on a handler.
 _REFUSED = "refused_when"

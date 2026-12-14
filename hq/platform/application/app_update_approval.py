@@ -53,7 +53,7 @@ lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
     AppUpdate,
-    UpdateAction,
+    UpdateState,
     app_updates,
     managed_by,
     merged_of,
@@ -572,7 +572,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
 
-def _held(capability: str, offered_on: Callable[[Mapping[str, str]], tuple[Container, ...]]) -> Callable[[Named], str]:
+def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]) -> Callable[[Named], str]:
     """Why a press of ``capability`` on what it names is held back now, as the
     update of a container ``offered_on`` gives it stands (``update_state``):
     "" where no update offers that press, which the handler answers."""
@@ -580,16 +580,22 @@ def _held(capability: str, offered_on: Callable[[Mapping[str, str]], tuple[Conta
     def held(named: Named) -> str:
         if not isinstance(named, Mapping):
             return ""
-        press = UpdateAction(capability, dict(named))
+
+        def offers(state: UpdateState | None) -> bool:
+            press = state.action if state is not None else None
+            return (
+                press is not None
+                and press.capability == capability
+                and all(named.get(field) == value for field, value in press.target.items())
+            )
+
         states = (update_state(item) for item in offered_on(named))
-        return next(
-            (state.approval.held for state in states if state and state.action == press and state.approval.held), ""
-        )
+        return next((state.approval.held for state in states if offers(state) and state.approval.held), "")
 
     return held
 
 
-def _approved_on(named: Mapping[str, str]) -> tuple[Container, ...]:
+def _approved_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
     """The containers of every update the pull request ``named`` moves."""
 
     pull = (named.get("repository", ""), named.get("number", ""))
@@ -601,7 +607,7 @@ def _approved_on(named: Mapping[str, str]) -> tuple[Container, ...]:
     )
 
 
-def _applied_on(named: Mapping[str, str]) -> tuple[Container, ...]:
+def _applied_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
     repository = named.get("repository", "")
     return merged_of(repository, named.get("app", "")) if repository in repositories() else ()
 

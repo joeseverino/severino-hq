@@ -6,7 +6,7 @@ the resource list read this instead of testing kinds.
 """
 
 import shlex
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
@@ -18,12 +18,14 @@ from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
     PROVIDERS,
+    controller_action_policy,
     controller_capability_registry,
     resource_home,
 )
 
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
 from .findings.steps import ByHand, Why
+from .integration_specs import Named
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
@@ -43,7 +45,6 @@ UPDATE_CAPABILITY = "infrastructure.resource.update"
 # The update's mode on a domain's mail page: a policy composed from its choices.
 MAIL_POLICY = "mail_policy"
 # Why a record HQ holds no declaration of offers no verb.
-NOT_DECLARED = "HQ holds no declaration of it that takes this."
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -105,8 +106,11 @@ class ResourceCapabilities:
         return capability_words(REMOVAL_CAPABILITY, self.removal_variant)
 
     @property
-    def page_actions(self) -> tuple[tuple[str, Allowed], ...]:
-        return tuple((verb, self.actions[verb]) for verb in PAGE_VERBS if verb in self.actions)
+    def page_verbs(self) -> tuple[str, ...]:
+        """The verbs its page offers, in the order they lead; each press says
+        why where it is held back (``refused_by_verb``)."""
+
+        return tuple(verb for verb in PAGE_VERBS if verb in self.actions)
 
 
 def _offered(resource: ManagedResource, provider, removal: str, *, removal_pending: bool) -> Offered:
@@ -205,18 +209,30 @@ def resource_capabilities(
     )
 
 
-def refused(key: str, verb: str) -> str:
-    """Why the declaration ``key`` cannot be asked for ``verb`` now, as its
-    own page would draw it, or "" where it can: the one test any control that
-    asks a record's verb from elsewhere (a finding's press) passes."""
+def refused_by_verb(verb: str) -> Callable[[Named], str]:
+    """Why the record a press names cannot be asked for ``verb`` now, as its
+    own page draws it, "" where it can: what the command that asks for the
+    verb declares (``refused_when``). A key HQ holds no record by is its
+    handler's to answer."""
 
-    # Read once for every press a page derives: a record switched off offers nothing.
-    resource = next((each for each in enabled_resources() if each.key == key), None)
-    if resource is None:
-        return NOT_DECLARED
-    manages = read_once("resource_capabilities.manages", manages_through)
-    allowed = resource_capabilities(resource, manages=manages).actions.get(verb)
-    return allowed.refused if allowed is not None else NOT_DECLARED
+    def why(named: Named) -> str:
+        if not isinstance(named, str) or not named:
+            return ""
+        # Read once for every press a page derives; a record switched off is read alone.
+        resource = next((each for each in enabled_resources() if each.key == named), None)
+        if resource is None and (resource := ManagedResource.objects.filter(key=named).first()) is None:
+            return ""
+        manages = read_once("resource_capabilities.manages", manages_through)
+        # Whether its state allows a lifecycle verb is the last sweep's guess,
+        # which the controller judges as it runs, so only the record is judged.
+        allowed = resource_capabilities(resource, running=tuple(LIFECYCLE_VERBS), manages=manages).actions.get(verb)
+        if allowed is not None:
+            return allowed.refused
+        # Asked of a kind whose policy does not run it, it is refused as the controller refuses it.
+        runs, said = controller_action_policy(resource.kind, verb)
+        return "" if runs else str(said)
+
+    return why
 
 
 def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, ...]:

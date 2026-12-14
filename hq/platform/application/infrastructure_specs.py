@@ -1,5 +1,6 @@
 """The records HQ manages: their commands and their readable resource."""
 
+from collections.abc import Callable
 from functools import cache, partial
 from typing import Any, override
 
@@ -28,18 +29,25 @@ from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
 from .contracts import Effect
 from .entity_links import kind_label, page_url, record_name
-from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
+from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, refused_when, typed_keys
 from .labels import adding, capfirst, lower_first, one
 from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
 from .records.commands import EDIT
 from .references import Reference
-from .resource_capabilities import MACHINE_DETAILS
+from .resource_capabilities import MACHINE_DETAILS, refused_by_verb
 from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, TAILNET_KIND
 lazy from .topology_estate import machine_nodes, stood_for
+
+
+def _verb[Handler: Callable[..., Any]](action: str, handler: Handler) -> Handler:
+    """``handler``, the command that asks for a record's ``action``, refused
+    where the record's page would draw it held back (``refused_by_verb``)."""
+
+    return refused_when(refused_by_verb(action))(handler)
 
 
 def _acting(action: str) -> tuple[str, ...]:
@@ -145,7 +153,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            operations.request_reconcile,
+            _verb(OperationRequest.Action.RECONCILE, operations.request_reconcile),
             "key",
             "infrastructure",
             target_label="Record",
@@ -178,7 +186,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 effect,
                 Capability.MANAGE_INFRASTRUCTURE,
                 operations.OperationCommand,
-                partial(operations.request_lifecycle, action=action),
+                _verb(action, partial(operations.request_lifecycle, action=action)),
                 "key",
                 "infrastructure",
                 target_label=capfirst(_acted_on(action)),
@@ -234,7 +242,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            operations.request_route_approval,
+            _verb(OperationRequest.Action.APPROVE_ROUTES, operations.request_route_approval),
             "key",
             "infrastructure",
             target_label="Device",
@@ -326,7 +334,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.REQUEST_CERTIFICATE_RENEWAL,
             operations.OperationCommand,
-            operations.request_certificate_renewal,
+            _verb(OperationRequest.Action.RENEW, operations.request_certificate_renewal),
             "key",
             "infrastructure",
             target_label="Certificate",

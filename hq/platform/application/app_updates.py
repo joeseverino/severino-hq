@@ -33,7 +33,6 @@ lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, appr
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
-lazy from .command_routes import command_reach
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
@@ -440,8 +439,7 @@ class UpdateAction:
 
     @property
     def remedy(self) -> Does:
-        url, _ = command_reach(self.capability, self.target)
-        return Does(self.capability, url=url, method="POST")
+        return Does(self.capability, self.target, method="POST")
 
     def control(self, back: str) -> PageAction | None:
         """Its control, drawn unusable with its capability's reason while the press would be refused."""

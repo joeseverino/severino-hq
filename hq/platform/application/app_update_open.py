@@ -57,6 +57,7 @@ Its security properties:
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -71,7 +72,7 @@ lazy from hq.domains.jobs.models import JobState
 from .app_update_approval import App, Holder
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec
+from .integration_specs import CapabilitySpec, Named, refused_when
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
 lazy from .app_update_approval import applies_on, held_back, preview_fix
@@ -98,7 +99,6 @@ lazy from .resource_operations import (
     refusal,
     request_proposal,
 )
-lazy from .routes import reverse
 lazy from .standards import Standing as Met
 lazy from .ui import ended
 
@@ -181,15 +181,22 @@ class ProposeFixCommand:
 def fix_press(item: Any, check_id: str) -> Does | None:
     """The press of Fix for ``item``'s unmet ``check_id``, built only where
     ``proposal_of`` makes its proposal, so no press is offered without the
-    repository it proposes in; drawn unusable, saying why, while what would
-    apply it cannot (``held_back``)."""
+    repository it proposes in."""
 
     try:
         proposal_of(item, check_id)
     except PolicyError, RecordNotFound:
         return None
-    url = reverse("control_plane:container_fix", kwargs={"address": item.address, "check": check_id})
-    return Does(FIX, item.address, url=url, method="POST", refused=held_back((item,)))
+    return Does(FIX, {"address": item.address, "check": check_id}, method="POST")
+
+
+def _fix_refused(named: Named) -> str:
+    """Why a Fix of the container ``named`` is held back now: what would
+    apply it cannot (``held_back``)."""
+
+    address = named.get("address") if isinstance(named, Mapping) else None
+    item = next((each for each in containers() if each.address == address), None)
+    return held_back((item,)) if item is not None else ""
 
 
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
@@ -341,7 +348,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
-            waits_for_a_person(every_call)(propose_fix),
+            refused_when(_fix_refused)(waits_for_a_person(every_call)(propose_fix)),
             execution_notes=(
                 "Refuse a met check, one HQ writes no change for, or a Compose file no repository holds.",
                 (

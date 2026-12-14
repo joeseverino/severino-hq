@@ -262,7 +262,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back. It leads with
         # the run its own way failed at, else the run in its way.
-        fixes = (replace(press.remedy, refused=held),)
+        fixes = (press.remedy,)
         primary = _failed_run(state) or state.approval.run or state.step
         return {"primary": primary, "fixes": fixes, "evidence": evidence}
     if held:

@@ -435,11 +435,13 @@ and read from there, so a page and the button it describes cannot disagree.
   names, so one the command would refuse is drawn unusable with that sentence,
   and the runner asks it again before the handler, so a call made anyway is
   refused in the same words. A page passes no reason of its own.
-- A finding's `FindingRemedy` says its command's words too, or its own
-  `intent` where the command's name would not say what this press does ("Add
-  an access list"), declared once on the remedy. An intent names no value: the
-  row it stands in names the thing, and a name would stretch the button past a
-  phone's width.
+- A finding's press says its command's words too, or the `intent` of the
+  `Does` or `Runs` that names its command where the command's name would not
+  say what this press does ("Add an access list")
+  (`hq/platform/application/findings/steps.py`). Whether it is offered is its
+  command's, as every press's is. An intent names no value: the row it stands
+  in names the thing, and a name would stretch the button past a phone's
+  width.
 - A template names a button with `{% words "name" "variant" %}`, in a control
   and in a sentence that says which one to press.
 

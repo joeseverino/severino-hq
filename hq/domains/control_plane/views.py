@@ -34,7 +34,6 @@ from hq.platform.application.refusal_status import refusal_response, refuse
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
-    Allowed,
     channels_inside,
     resource_capabilities,
 )
@@ -437,13 +436,12 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             verb_action(
                 verb,
                 key,
-                allowed,
                 origin=self.request.get_full_path(),
                 primary=verb == "renew",
                 # Applying a record that only reports on itself reads it again.
                 variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
             )
-            for verb, allowed in capabilities.page_actions
+            for verb in capabilities.page_verbs
         ]
         if drifted:
             # Changed outside HQ. Keeping that loses nothing, so it leads, and
@@ -593,17 +591,13 @@ def is_destructive(verb: str) -> bool:
     return command_spec(ACTION_CAPABILITY[verb]).effect is Effect.DESTRUCTIVE
 
 
-def verb_action(
-    verb: str, key: str, allowed: Allowed, *, origin: str, primary: bool = False, variant: str = ""
-) -> PageAction | None:
-    """One of a resource's verbs as a head control, unusable with the reason
-    it is not ``allowed``. A destructive one opens its confirmation, named,
-    which comes back to ``origin``; the rest post at once."""
+def verb_action(verb: str, key: str, *, origin: str, primary: bool = False, variant: str = "") -> PageAction | None:
+    """One of a resource's verbs as a head control. A destructive one opens
+    its confirmation, named, which comes back to ``origin``; the rest post at
+    once."""
 
     back = {"next": origin} if is_destructive(verb) else None
-    return PageAction.command(
-        ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back, refused=allowed.refused
-    )
+    return PageAction.command(ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back)
 
 
 class OperationView(AskMixin, View):

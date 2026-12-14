@@ -719,9 +719,11 @@ RULES = (
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
 command, in the words its declaration gives. A finding that runs a command on
 its own record carries it in `fixes` as `Does(<capability>, target=<identity>)`,
+or the fields its route takes as a mapping for a command about no one record,
 pressed for a reader who may run it, in the command's words or its `intent`,
-and the rule's remedy for it becomes that command; `Does` refuses a command HQ
-does not have and one that is destructive. A rule emits `serious` or
+and drawn with the command's own refusal while it would refuse
+(`refused_when`); the rule's remedy for it becomes that command. `Does`
+refuses a command HQ does not have and one that is destructive. A rule emits `serious` or
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's

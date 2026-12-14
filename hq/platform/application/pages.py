@@ -151,7 +151,6 @@ class PageAction:
         variant: str = "",
         primary: bool = False,
         query: Query | None = None,
-        refused: str = "",
     ) -> PageAction | None:
         """The control that runs the command ``name`` on ``target``, or None when the page's person may not run it.
 
@@ -161,7 +160,7 @@ class PageAction:
         unusable, saying why, while the command would be refused for ``target``.
         """
 
-        offered = cls._offered(name, target, variant, query, refused, primary=primary)
+        offered = cls._offered(name, target, variant, query, primary=primary)
         return offered and _followed(name, target, offered)
 
     @classmethod
@@ -175,14 +174,13 @@ class PageAction:
         variant: str = "",
         primary: bool = False,
         query: Query | None = None,
-        refused: str = "",
     ) -> PageAction | None:
         """The press that posts ``sends`` to the command ``name`` on
         ``target``, built as ``command`` builds its control; ``confirms`` makes
         it the press on its view's confirmation."""
 
         sent: _Given = {"sends": dict(sends or {}), "confirms": confirms, "primary": primary}
-        offered = cls._offered(name, target, variant, query, refused, posts=True, **sent)
+        offered = cls._offered(name, target, variant, query, posts=True, **sent)
         return offered and _followed(name, target, offered)
 
     @classmethod
@@ -195,14 +193,13 @@ class PageAction:
         variant: str = "",
         primary: bool = False,
         query: Query | None = None,
-        refused: str = "",
     ) -> PageAction | None:
         """The control that opens the command ``name``'s form in ``modal`` on
         the page, built as ``command`` builds its control. Without a script it
         opens the page the command's view draws, or the command's own page
         where its view draws none."""
 
-        return cls._offered(name, target, variant, query, refused, primary=primary, posts=False, modal=modal)
+        return cls._offered(name, target, variant, query, primary=primary, posts=False, modal=modal)
 
     @classmethod
     def _offered(
@@ -211,7 +208,6 @@ class PageAction:
         target: Target,
         variant: str,
         query: Query | None,
-        refused: str,
         *,
         posts: bool | None = None,
         **built: Unpack[_Given],
@@ -234,11 +230,10 @@ class PageAction:
             url, answers_get = command_url(name, subject), True
         if query:
             url = with_query(url, query)
-        reason = refused or capability_refusal(name, target)
         return cls._built(
             label=spec.words(variant),
             url=url,
-            refusal=reason,
+            refusal=capability_refusal(name, target, query),
             method="post" if (not answers_get if posts is None else posts) else "get",
             danger=destroys,
             **built,

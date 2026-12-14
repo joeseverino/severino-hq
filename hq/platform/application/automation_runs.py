@@ -25,6 +25,7 @@ from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
     UNENDED,
     ApprovalRequest,
     ManagedResource,
@@ -40,14 +41,14 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
-from .integration_specs import CapabilitySpec, command_adapter
+from .integration_specs import CapabilitySpec, Named, command_adapter, refused_when
 from .process_caches import kept
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .approval_subjects import ApprovalSubject, InWay, every_call, held_back_by, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, command_spec, consent
@@ -363,7 +364,9 @@ def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = (
 
 
 def _active() -> tuple[OperationRequest, ...]:
-    """Every run waiting or working, oldest first, read once for every press a page weighs."""
+    """Every run waiting or working, oldest first, read once for every press a
+    page weighs; one whose lease ran out holds nothing, since the next ask ends
+    it first (``controller.release_lapsed``)."""
 
     return read_once(
         "automation_runs.active",
@@ -373,6 +376,7 @@ def _active() -> tuple[OperationRequest, ...]:
                 action=OperationRequest.Action.RUN,
                 state__in=UNENDED,
             )
+            .exclude(OPERATION_LAPSE.q(timezone.now()))
             .order_by("created_at", "pk")
         ),
     )
@@ -413,23 +417,40 @@ def _refused_for(holder: OperationRequest, key: str, hosts: list[str]) -> Policy
     )
 
 
-def _waits_for(manifest: OperationManifest, hosts: Iterable[str]) -> InWay | None:
-    """The run in the way of one of ``manifest`` on ``hosts`` asked now, as a
-    held request's card names it and its handler refuses it."""
+def _refuse_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> str:
+    """Raise the refusal of a run of ``manifest`` on ``hosts`` asked now while
+    another run is in its way (``_holding``), as its handler would; "" where none is."""
 
     asked, key = list(hosts), resource_key(manifest.id)
-    holder = _holding(key, asked)
-    if holder is None:
-        return None
-    refusal = _refused_for(holder, key, asked)
-    words = held_words(refusal.details)
-    return InWay(refusal, words.waits, words.href) if words is not None else None
+    if (holder := _holding(key, asked)) is not None:
+        raise _refused_for(holder, key, asked)
+    return ""
 
 
-def run_waits(manifest: OperationManifest, command: RunCommand) -> InWay | None:
-    """What stands in the way of the run ``command`` asks for now (``held_back_by``)."""
+def run_refused(manifest: OperationManifest, named: Named) -> str:
+    """Why a run of ``manifest`` asked now would be refused (``refused_when``):
+    on the machines it names, or those of the run it asks again (``AGAIN``'s
+    press); "" for a press that names none yet, whose form chooses them."""
 
-    return _waits_for(manifest, resolved_hosts(manifest, command.hosts))
+    if not isinstance(named, Mapping):
+        return ""
+    again = named.get(AGAIN)
+    hosts = _hosts_of(str(again)) if again else named.get("hosts") or ()
+    if not hosts:
+        return ""
+    return _refuse_in_way(manifest, resolved_hosts(manifest, tuple(hosts) if isinstance(hosts, tuple) else (hosts,)))
+
+
+def _hosts_of(run: str) -> tuple[str, ...]:
+    """The machines the run ``run`` was asked on, none for a run HQ does not hold."""
+
+    # An id that is no UUID names no run.
+    with suppress(DjangoValidationError):
+        asked = OperationRequest.objects.filter(pk=run, action=OperationRequest.Action.RUN).values_list(
+            "input", flat=True
+        )
+        return tuple(str(host) for host in ((asked.first() or {}).get("hosts") or ()))
+    return ()
 
 
 def run_in_way(
@@ -664,16 +685,17 @@ def _passed_preview(operation_id: str) -> OperationRequest:
     raise RecordNotFound("No preview has that id.")
 
 
-def _apply_waits(command: ApplyPreviewCommand) -> InWay | None:
-    """What stands in the way of applying the preview ``command`` names now;
-    None for one no longer applied, which its own refusal says."""
+def _apply_refused(named: Named) -> str:
+    """Why applying the preview ``named`` names would be refused now for a run
+    in its way; "" for one no longer applied, which its own refusal says."""
 
+    operation = named.get("operation_id") if isinstance(named, Mapping) else None
     with suppress(PolicyError, RecordNotFound):
-        asked = _passed_preview(command.operation_id).input or {}
+        asked = _passed_preview(str(operation)).input or {} if operation else {}
         manifest = operation_registry().get(str(asked.get("operation", "")))
         if manifest is not None:
-            return _waits_for(manifest, asked.get("hosts") or ())
-    return None
+            return _refuse_in_way(manifest, asked.get("hosts") or ())
+    return ""
 
 
 @transaction.atomic
@@ -718,7 +740,7 @@ def _apply_spec() -> CapabilitySpec:
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
-        waits_for_a_person(every_call)(held_back_by(_apply_waits)(apply_preview)),
+        waits_for_a_person(every_call)(refused_when(_apply_refused)(apply_preview)),
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
             "Refuse once the playbook changed after the preview, or you may not run it.",
@@ -873,7 +895,7 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         shown=partial(run_preview, manifest),
         said=partial(run_said, manifest),
         ends=partial(run_ends, manifest),
-    )(held_back_by(partial(run_waits, manifest))(partial(request_run, manifest)))
+    )(refused_when(partial(run_refused, manifest))(partial(request_run, manifest)))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
         "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "

@@ -39,9 +39,9 @@ from .integration_specs import (
 from .integrations import held_graph
 from .labels import human_label
 from .projection import QueryRefusal, read_once, serialized_reads, shared_until_written
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import HostRefusal, PolicyError
 from .refusal_codes import Code
-from .refusal_status import Refusal, next_call, refusal_of, refuse, refused
+from .refusal_status import Refusal, RefusalEnvelope, next_call, refusal_of, refuse, refused
 from .sealing import Sealed, sealer
 from .security import (
     CLI_INTERFACE,
@@ -88,34 +88,54 @@ def command_spec(name: str) -> CapabilitySpec:
     return spec
 
 
-def refusal(name: str, named: str | int | Mapping[str, str] = "") -> str:
-    """Why a call of the command ``name`` on what a press names would be
-    refused now, "" where it would run or the command declares nothing
-    (``refused_when``): what every press asks before it is drawn, once per
-    request however many rows draw it."""
+def refusal(name: str, target: str | int | Mapping[str, str] = "", query: Mapping[str, Any] | None = None) -> str:
+    """Why a press of the command ``name`` on ``target``, its address
+    carrying ``query``, would be refused now, in the words a person reads; ""
+    where it would run or the command declares nothing (``refused_when``).
+    What every press asks before it is drawn, once per request however many
+    rows draw it."""
 
     spec = capability_spec(name)
-    why = refusal_declared(spec) if spec is not None else None
-    if why is None:
+    if spec is None or refusal_declared(spec) is None:
         return ""
-    asked: Named = dict(named) if isinstance(named, Mapping) else str(named)
-    key = sorted(asked.items()) if isinstance(asked, dict) else asked
+    # A command about one record is named by it; any other by the fields its
+    # address carries, as its form reads them.
+    named: Named = (
+        str(target)
+        if spec.target_kind and not isinstance(target, Mapping)
+        else {
+            field: spelled
+            for field, value in {**(target if isinstance(target, Mapping) else {}), **(query or {})}.items()
+            if (spelled := _spelled(value)) is not None
+        }
+    )
+    key = sorted(named.items()) if isinstance(named, Mapping) else named
 
     def answer() -> str:
-        # A refusal may say a record is missing as a capability does, by
-        # raising; the press says the same sentence, and a call is refused
-        # as not found (``_run``).
-        try:
-            return why(asked)
-        except RecordNotFound as exc:
-            return str(exc)
+        refused = declared_refusal(spec, named)
+        return refused.said if refused is not None else ""
 
     return read_once(f"capabilities.refusal:{name}:{key}", answer)
 
 
-def _named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Named:
+def declared_refusal(spec: CapabilitySpec, named: Named) -> Refusal | None:
+    """The refusal ``spec``'s ``refused_when`` gives a call that names
+    ``named`` now: the one its handler would raise, its own sentence as a
+    precondition, or None where it would run."""
+
+    why = refusal_declared(spec)
+    if why is None:
+        return None
+    try:
+        said = why(named)
+    except HostRefusal as exc:
+        return Refusal(exc.code, exc.reason, exc.details)
+    return Refusal(Code.PRECONDITION, said) if said else None
+
+
+def named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Named:
     """What a press of ``spec`` names of this call: its target, else its
-    command's fields, as its route's arguments spell them."""
+    command's fields, each spelled as a press's address spells it."""
 
     if spec.target_kind:
         return "" if target is None else str(target)
@@ -124,7 +144,18 @@ def _named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> N
         if is_dataclass(command)
         else dict(command)
     )
-    return {field: str(value) for field, value in sent.items()}
+    return {field: spelled for field, value in sent.items() if (spelled := _spelled(value)) is not None}
+
+
+def _spelled(value: object) -> str | tuple[str, ...] | None:
+    """``value`` as an address carries it: text, or a list of text; None for a
+    value an address never carries (a nested object)."""
+
+    if isinstance(value, Mapping):
+        return None
+    if isinstance(value, list | tuple | frozenset | set):
+        return tuple(str(each) for each in value)
+    return str(value)
 
 
 def capability_registry() -> tuple[CapabilitySpec, ...]:
@@ -649,8 +680,8 @@ def _consent(
     command: Any,
     target: str | int | None,
     principal: Principal,
-) -> HeldCall | Consented:
-    """A held request's answer, or the consent to run as.
+) -> HeldCall | RefusalEnvelope | Consented:
+    """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
 
     Asked last, after authority and shape, so only a valid request becomes a
     decision a person has to read. Judged on the validated command, never the
@@ -695,8 +726,8 @@ def _run(
 
     # The decision every press of it was drawn by, asked again of the call
     # itself, so access or state that changed since the page drew refuses it.
-    if (why := refusal_declared(spec)) is not None and (reason := why(_named_by(spec, command, target))):
-        return refuse(Code.PRECONDITION, reason)
+    if (refused := declared_refusal(spec, named_by(spec, command, target))) is not None:
+        return refused.answer()
     principal = consent(consented).principal
     given = {
         "principal": principal,

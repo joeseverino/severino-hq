@@ -57,7 +57,7 @@ class LifecycleVerbTests(TestCase):
         response = self.press(OperationRequest.Action.RESTART)
 
         said = [str(message) for message in get_messages(response.wsgi_request)]
-        self.assertEqual(said, ["This record is switched off in HQ."])
+        self.assertEqual(said, ["It is switched off in HQ."])
         self.assertFalse(OperationRequest.objects.exists())
 
 

@@ -459,13 +459,15 @@ def _updates_out(_owner: AbstractBaseUser | None = None) -> None:
 
 def _updates(owner: AbstractBaseUser, on: str = "") -> None:
     """The updates (``_updates_out``) applied by a playbook written for its
-    machine, or, given ``on``, only for that other machine; the agent's
-    approval of the DNS server's update waits for a person."""
+    machine, the agent's approval of the DNS server's update waiting for a
+    person; or, given ``on``, applied only for that other machine, where
+    every approval is refused, so none is held."""
 
     _updates_out()
     example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
-    update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
-    example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
+    if not on:
+        update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
+        example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 
 def _released_elsewhere(owner: AbstractBaseUser) -> None:
