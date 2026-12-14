@@ -48,11 +48,9 @@ The composed suite (`mise run test --composed`) runs the host and its
 extensions together, as the image runs them. CI runs it once per release, in
 a pull request's Composition job, on the composed image its merge then
 promotes ([Deployment](docs/Deployment.md#checked-once)). Run here, it loads
-the set the gitignored `mise.local.toml` names. A worktree Claude Code makes gets a copy of that
-file through `.worktreeinclude`, so it composes the extensions' main
-checkouts, and `mise run setup:worktree` copies it into one made with plain
-`git worktree add`. To compose an extension worktree instead, set
-[one variable on the command line](docs/Development.md#the-extension-set).
+[the extension set](docs/Development.md#the-extension-set): which set a
+worktree composes, how one made by hand gets it, and how to compose an
+extension worktree instead.
 
 A test that reads the repository's files carries `@tag("source")`, since no
 image ships those files. It runs only in `lint:source` (`mise run lint:source

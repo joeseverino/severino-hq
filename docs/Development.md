@@ -69,43 +69,16 @@ build, the kept files hold a fixture nothing names, which proves nothing:
 `--keep` only what holds the fix. A shell suite's support is the fakes it
 reads, so its pass runs once.
 
-A test that drives `at.main` patches its `ROOT`, as `TestAtRefTests` does,
-since `changed_tests` lists files with git.
-
 ### Audits
 
 The `audit:` tasks measure without writing anything tracked, so a read-only
-auditor may run any of them. mise runs each in its OS sandbox (the `audit`
-template), where a write outside the temporary and Go build cache paths
-fails; `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`
-and `audit:css-usage` write as they measure, so they run outside it. A `.venv` out of sync with
-`uv.lock` fails an audit, since uv cannot sync it there: run `uv sync`.
-
-| Task | What it answers | Example |
-| --- | --- | --- |
-| `audit:ruff <rules> [paths]...` | Ruff's findings, counted per rule | `mise run audit:ruff SLF001 '!**/tests/**'` |
-| `audit:ast [globs]...` | per file, the docstrings over 8 lines and the `getattr` calls of a literal name with a default (`tools/audit/ast-grep.yml`) | `mise run audit:ast 'hq/**'` |
-| `audit:dead` | the names `hq/` and `hq_sdk/` define that nothing outside tests reads (a test-support module's, `testing.py` or `*_testing.py`, that nothing reads at all), as vulture finds them, with what it cannot see handed to it as uses (`[tool.vulture]`, `tools/lint/vulture-whitelist.py`) | `mise run audit:dead --fields` |
-| `audit:cycle` | the import cycles among the modules the image runs, each cycle's modules, and the imports grimp's `nominate_cycle_breakers` names to break them all; run before briefing or reviewing cycle work | `mise run audit:cycle` |
-| `audit:layers [importer] [imported]` | the imports between core, application and domains, counted per pair both ways, or one pair's listed by module (grimp) | `mise run audit:layers core domains` |
-| `audit:imports <path>` | the files that import one, string imports included | `mise run audit:imports hq/platform/core/static.py` |
-| `audit:churn <since>` | each tracked source file's commits since a date, most first, generated and vendored files left out (`.gitattributes`); reach for it before a refactor or split | `mise run audit:churn 2026-10-01` |
-| `audit:loc [--base <ref>]` | the working tree's lines per language and per area (host code, Python and Go tests, templates, CSS, scripts, Go controller, tools) as scc counts them, generated and vendored files and what git ignores left out; with `--base`, each row that moved since the ref, read through `git archive`, and the total; reach for it to state a landing's net lines | `mise run audit:loc --base origin/main` |
-| `audit:go [linters]` | golangci-lint's findings, counted per linter | `mise run audit:go nilerr,gocritic` |
-| `audit:go-dead` | the controller's functions no main reaches on Linux, as deadcode finds them (a test-support package's that nothing reaches at all) | `mise run audit:go-dead` |
-| `audit:memory` | each module's own share of Python memory at boot and after a pass over the navigation, extensions composed; `--after` adds the paths boot never takes, each with its import times (`python -X importtime`); it ends by naming the `var/perf` JSON that holds every row its tables leave out | `mise run audit:memory --host-alone --after oidc,mcp-call,outbound` |
-| `audit:advisories` | `lint:audit`'s own report, run as a read: uv audit's advisories and adverse statuses per package, osv-scanner's table of each advisory over every tracked lockfile, and mise audit's of the pinned tools (`tools/pipeline/audit.sh`); needs the network | `mise run audit:advisories` |
-| `audit:dependency-weight` | each locked Python distribution's installed size (its RECORD, through `importlib.metadata`), runtime apart from the dev groups, and each package's and module's bytes in every shipped Go binary (go-size-analyzer) | `mise run audit:dependency-weight` |
-| `audit:image [image]` | a built image's layers (size, instruction, the parts of HQ each holds), what a container sees by part, site-packages' largest, and dive's wasted bytes | `mise run audit:image severino-hq:ci-local` |
-| `audit:ci-timings <run>...` | where CI runs' time went, each job's end lag included, and the machine each test job drew | `mise run audit:ci-timings 41175916328` |
-| `audit:docs-readability` | each doc's Flesch-Kincaid grade, prose words, and longest paragraph and sentence, longest paragraph first (`tools/lint/vale/audit.ini`) | `mise run audit:docs-readability` |
-| `audit:bcd [feature]...` | each browser's first supporting version, from browser-compat-data, Safari first, and whether the browser floor (docs/Design.md, Browsers) has it; with none, every place the stylesheet writes a feature newer than the floor | `mise run audit:bcd css.properties.container-type` |
-| `audit:supports <engine> <condition>...` | what the browser gates' own WebKit and Chromium answer to `CSS.supports`, one line per engine per condition; reach for it over `audit:bcd` to know what the gates draw, since their WebKit is ahead of every Safari release | `mise run audit:supports gates 'selector(:heading)' 'color: alpha(from red / 50%)'` |
-| `audit:css-usage [pages]...` | each app stylesheet's bytes and the bytes of the rules no page `dev:look` draws matches, read in Chromium at every width in both themes with everything opened, then each unused rule as file:line: dead (a class or data attribute nothing writes), unreached (a state no seed raises) and apart (a media query, feature test or selector that never held); takes the heavy turn. Reach for it before and after any CSS cut, and in a UI pass's inventory | `mise run audit:css-usage all` |
-
-A path or glob narrows a count, and `!glob` leaves files out, so
-`mise run audit:ruff SLF001 '!**/tests/**'` and
-`mise run audit:ruff SLF001 '**/tests/**'` count source and tests apart.
+auditor may run any of them; `mise tasks --hidden` lists them, and
+`mise tasks info <task>` says what each takes. mise runs most in its OS
+sandbox (the `audit` template in `mise.toml`), where a write outside the
+temporary and Go build cache paths fails, and `setup:sandbox` syncs the
+`.venv` before it opens, since the sandbox refuses uv's write. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
+`audit:css-usage` and `audit:refusals` write as they measure, so they run
+outside it.
 
 ### Watching a resource
 
@@ -247,10 +220,8 @@ every task's `uv run` refuses a lock that `pyproject.toml` has moved past, and
 no virtualenv is made by hand. `uv lock` and `uv add` honor it too: change the
 lock outside a mise task, or with `UV_LOCKED=0`.
 
-The default groups are `dev` and `tools`; the browser gate adds `browser`, and
-`lint:ansible` adds `ansible-lint` to the runner group's environment, where
-HQ's own Ansible is linted against the ansible-core and collections the image
-ships. The image installs a hashed export with every default group omitted.
+Which dependency groups a sync installs, and which tasks add the others:
+[Dependencies](Dependencies.md#pins).
 
 ## The gates
 
@@ -1021,9 +992,8 @@ wrapper that names it), its workers, and children under them such as a walk
 run apart. A worker's and a child's line also gives the most
 one process of its role held. The sampling's own CPU is stated last and kept
 out of the tree's. The template's `shell`, the line every heavy file task
-sources and a share each run their command under it, and `HeavyTaskTests`
-holds every task that takes the lock to one of the first two. A
-heavy run inside a measured one adds no line of its own, so measuring one
+sources and a share each run their command under it, as
+`tests/shell/test-heavy.sh` holds. A heavy run inside a measured one adds no line of its own, so measuring one
 label is that one command.
 
 The line is a report, never a check: load and the mix of tests move both
