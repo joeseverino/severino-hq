@@ -1931,8 +1931,11 @@ vets that target, and a change of its tags asks the managing repository's run
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the
-reason as its one step: a machine the playbook does not run on is refused by
-Approve and Apply at their own boundary (`applied_on`). The update's way from
+reason as its one step: a machine the playbook does not run on, or whose last
+pull named the apps it releases there and not this one (another playbook
+releases it), is refused by Approve and Apply at their own boundary
+(`applied_on`), which their presses ask before they are drawn
+(`refused_when`). The update's way from
 its pull request to its health check is one declared sequence
 (`app_update_flow.UPDATE`, through `sequences.SequenceSpec`), each step read
 from the one record that holds it; the card's steps, the line it leads with

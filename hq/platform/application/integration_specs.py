@@ -213,6 +213,37 @@ def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handle
     return declare
 
 
+# What a press names of one call: its target, else its command's fields as
+# its route's arguments spell them.
+type Named = str | Mapping[str, str]
+
+# Where ``refused_when`` puts its declaration on a handler.
+_REFUSED = "refused_when"
+
+
+def refused_when[Handler: Callable[..., Any]](why: Callable[[Named], str]) -> Callable[[Handler], Handler]:
+    """Declare why a call of a handler on what a press names would be refused
+    now, from what HQ holds, "" where it would run.
+
+    Asked without effect of every press drawn for it, which is drawn as that
+    sentence, and again by the runner before the handler, so a call made
+    anyway is refused in the same words (``capabilities.refusal``).
+    """
+
+    def declare(handler: Handler) -> Handler:
+        setattr(handler, _REFUSED, why)
+        return handler
+
+    return declare
+
+
+def refusal_declared(spec: CapabilitySpec) -> Callable[[Named], str] | None:
+    """A capability's ``refused_when``, read from its handler's own attributes,
+    so a stand-in that answers every name (a mock) declares none."""
+
+    return vars(spec.handler).get(_REFUSED) if hasattr(spec.handler, "__dict__") else None
+
+
 def kept_by(spec: CapabilitySpec) -> Kept | None:
     """What a capability keeps of its record, or None for one that keeps
     nothing: a create, whose handler is its update's and takes a target the

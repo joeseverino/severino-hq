@@ -468,6 +468,14 @@ def _updates(owner: AbstractBaseUser, on: str = "") -> None:
     example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 
+def _released_elsewhere(owner: AbstractBaseUser) -> None:
+    """The updates (``_updates``), the merged app's released on its machine
+    by another playbook, as the applier's last pull there says."""
+
+    _updates(owner)
+    example_estate.automation.released_elsewhere(web_principal(owner), example_estate.work.MERGED_APP)
+
+
 def _updates_elsewhere(owner: AbstractBaseUser) -> None:
     """The updates (``_updates``) applied only by a playbook written for the edge machine."""
 
@@ -661,6 +669,8 @@ SEEDS: dict[str, Seed] = {
     **{f"fix-{at}": _on_estate(_fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(_updates_elsewhere),
+    # The merged app released on its machine by another playbook than the one that applies updates.
+    "app-update-released-elsewhere": _on_estate(_released_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.

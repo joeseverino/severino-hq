@@ -134,6 +134,7 @@ def update(
     digests=(),
     branches=(),
     queued: bool | None = None,
+    pulled: tuple[str, ...] = (),
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
@@ -141,7 +142,8 @@ def update(
     (None for no playbook); its new pin's packages ``scanned``, what its
     publisher attached to each digest in ``digests``, the ``branches`` its
     last dependency run reported, and a run of that playbook waiting
-    (``waiting_run``) where ``queued`` says whose, None for none."""
+    (``waiting_run``) where ``queued`` says whose, None for none, and the
+    apps its last pull on example-box named, where ``pulled`` names any."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
@@ -155,6 +157,8 @@ def update(
             inventory("registry.digest", list(digests))
         if queued is not None:
             waiting_run(own=queued)
+        if pulled:
+            pulled_on_box(*pulled)
         return applied_on(*on) if on is not None else None
 
     return Example(given=given, raises=(*raises, KUMA))
@@ -169,6 +173,10 @@ def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
 
 # What holds an update back where no adopted playbook applies it, as the approval refuses it.
 NO_PLAYBOOK = "No adopted playbook applies app updates. Adopt one on Playbooks."
+
+
+# What holds it back where the playbook that applies it does not release it on its machine.
+NOT_RELEASED = "The playbook that applies it does not release it on the machine it runs on."
 
 
 def held_by(why: str, press: str = APPROVE) -> Raised:
@@ -199,6 +207,29 @@ def waiting_run(*, own: bool) -> None:
     preview = {"parameters": {"revision": found.head}, "check": True} if own else {}
     asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **preview)
     enqueue("run", lambda: (playbook, asked), flows=(filed,) if own else ())
+
+
+def pulled_on_box(*apps: str) -> None:
+    """The applier's last pull on example-box, which refused its revision for
+    each of ``apps``, the apps it releases there."""
+
+    from hq.domains.control_plane.models import OperationRequest
+    from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+
+    from ....automation_runs import resource_key
+
+    refused = [{"project": app, "result": "refused", "changed": False, "health": "refused"} for app in apps]
+    OperationRequest.objects.create(
+        resource=declare(resource_key(APPLIER), OPERATION_KIND),
+        action=OperationRequest.Action.RUN,
+        state=OperationRequest.State.FAILED,
+        completed_at=timezone.now(),
+        requested_actor=PERSON.actor,
+        requested_interface=PERSON.interface,
+        idempotency_key="example-refused-pull",
+        input={"operation": APPLIER, "hosts": [BOX], "parameters": {"revision": "d" * 40}},
+        result={"stated": {"readings": {BOX: {"apps.pull": refused}}}},
+    )
 
 
 def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
@@ -368,6 +399,14 @@ STATES = (
         pull(moves=[moved()]),
         on=(EDGE,),
         raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
+    ),
+    # Its machine's last pull named the apps the playbook releases there, and not this one,
+    # which another playbook releases: neither its approval nor its apply is offered.
+    update(pull(moves=[moved()]), pulled=("kuma",), raises=(held_by(NOT_RELEASED),)),
+    update(
+        compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
+        pulled=("kuma",),
+        raises=(held_by(NOT_RELEASED, APPLY),),
     ),
     # Its own run under way: the row opens that run, and nothing is asked until it stalls.
     update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),

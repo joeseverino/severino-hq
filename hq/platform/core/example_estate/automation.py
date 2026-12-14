@@ -64,7 +64,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, assistant_claims, ruled, signed_in
-from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
+from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .preview import PREVIEW
 from .sweep import amend
 
@@ -78,6 +78,7 @@ _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 _APPROVED = uuid5(NAMESPACE_URL, "https://example.com/approved")
 _IN_THE_WAY = uuid5(NAMESPACE_URL, "https://example.com/in-the-way")
+_ELSEWHERE = uuid5(NAMESPACE_URL, "https://example.com/released-elsewhere")
 
 CACHE_FLUSH = "homelab.cache_flush"
 DISK_REPORT = "homelab.disk_report"
@@ -437,6 +438,36 @@ def _applying(person: Principal, host: str) -> None:
     )
 
 
+def released_elsewhere(person: Principal, app: str) -> None:
+    """The applier's last pull on the server, asked by ``person`` an hour
+    ago, which refused a commit moving only ``app``: another playbook
+    releases it there, so the pull names every app but it."""
+
+    why = f"compose/{app} changed, which {MACHINE} does not release"
+    refused = Ended(
+        Ending.TASK_FAILED,
+        events=(("Fetch the commit", "ok", ""), ("Stop before anything is released", "failed", why)),
+        readings={
+            "apps.pull": [
+                {**release, "result": "refused", "changed": False, "health": f"refused: {why}"}
+                for release in RELEASES
+                if release["project"] != app
+            ]
+        },
+    )
+    _freed(MACHINE)
+    with numbered(_ELSEWHERE):
+        _asked(
+            operation_registry()[APPS_APPLY],
+            MACHINE,
+            person,
+            timedelta(hours=1),
+            _reported(refused),
+            approver=person,
+            parameters={"revision": hexed("apps", app, length=40)},
+        )
+
+
 def in_the_way(person: Principal) -> None:
     """The cache flush asked on the server by ``person`` a minute ago, once
     the runs there ended, and taken by its worker, so an update applied
@@ -787,6 +818,12 @@ RELEASES = [
             {"health": "healthy", "result": "ok", "changed": False},
         ),
         ("jellyfin", "jellyfin", "jellyfin/jellyfin:10.10.1", {"health": "healthy", "result": "ok", "changed": False}),
+        # A pull names every app its machine releases, so each other app is left as it ran.
+        *(
+            (app, app, image, {"health": "healthy", "result": "ok", "changed": False})
+            for app, _port, image in CONTAINERS
+            if app not in {"forgejo", "immich", "jellyfin", "hq"}
+        ),
     )
 ]
 APPLIED = Ended(

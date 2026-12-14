@@ -32,12 +32,11 @@ from .fragments import FragmentMixin
 from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
 from .url_query import with_query
-lazy from .capabilities import command_spec
+lazy from .capabilities import command_spec, refusal as capability_refusal
 lazy from .command_routes import command_reach, command_url, runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
 lazy from .freshness import never_read
-lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
 lazy from .refusal_status import Refusal, refusal_of
@@ -235,7 +234,7 @@ class PageAction:
             url, answers_get = command_url(name, subject), True
         if query:
             url = with_query(url, query)
-        reason = refused or outbound_refusal(name, subject)
+        reason = refused or capability_refusal(name, target)
         return cls._built(
             label=spec.words(variant),
             url=url,

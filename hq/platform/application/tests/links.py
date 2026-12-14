@@ -31,7 +31,7 @@ def example_command(
     )
     with (
         mock.patch("hq.platform.application.action_links.capabilities.command_spec", return_value=spec),
-        mock.patch("hq.platform.application.action_links.outbound_work.refusal", return_value=refusal),
+        mock.patch("hq.platform.application.action_links.capabilities.refusal", return_value=refusal),
     ):
         return command_action(
             name, capability, url, target=target, method=method, reason=reason, recommended=recommended

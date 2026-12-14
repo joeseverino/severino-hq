@@ -17,7 +17,7 @@ from .security import Principal
 from .ui import ended
 from .url_query import with_query
 from .workflow_contracts import ActionLink
-lazy from . import capabilities, outbound_work
+lazy from . import capabilities
 lazy from .command_routes import command_reach
 lazy from .connections.catalog import permissions_missing
 
@@ -148,7 +148,7 @@ def command_action(
         # Why the command would be refused for ``target`` now, so every
         # renderer draws it unusable with that reason instead of offering a
         # press that fails.
-        refusal=refused or outbound_work.refusal(capability, subject),
+        refusal=refused or capabilities.refusal(capability, target),
     )
 
 

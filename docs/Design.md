@@ -429,6 +429,12 @@ and read from there, so a page and the button it describes cannot disagree.
 
 - A link that runs a command is `action_links.command_action`, which takes a
   `variant` of the declared words and no label.
+- Whether a press would succeed is its command's to say, declared once on its
+  handler (`integration_specs.refused_when`). Every press is drawn through
+  `capabilities.refusal`, which asks it without effect of what the press
+  names, so one the command would refuse is drawn unusable with that sentence,
+  and the runner asks it again before the handler, so a call made anyway is
+  refused in the same words. A page passes no reason of its own.
 - A finding's `FindingRemedy` says its command's words too, or its own
   `intent` where the command's name would not say what this press does ("Add
   an access list"), declared once on the remedy. An intent names no value: the
