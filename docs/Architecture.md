@@ -579,6 +579,22 @@ approval nobody answered in time is marked as its moment comes. It is settled
 when a job or an approval is written and at the earliest of those moments, so
 no timer asks for it.
 
+A new process has remembered nothing. It has loaded none of the modules a page
+needs and compiled none of its templates, and after a release no answer is
+stored for it either, since the cache's key carries the code's identity
+(`code_identity`). So once its first pass ends, the thread visits each listed
+page (`core.first_visits`), wherever templates are cached. It visits as the
+active operator who signed in last, through Django's test client in this
+process. Between two pages it waits for requests that are deriving and
+settles its duties. What the pages ask is stored and remembered like any
+reader's, so the first visit a person makes finds it warm. The walk reads
+through a session of its own because a page reads its session from the store
+by its cookie, and with single sign-on on, `oidc.HQSessionRefresh` sends a
+session without a live ID token to the identity provider. That session is
+written without `login()`, which would record a sign-in in the audit log and
+move the operator's last sign-in on every start. It expires in five minutes
+and is deleted when the walk ends.
+
 | Of the pass | Rule |
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
