@@ -31,6 +31,7 @@ from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
+from hq.platform.application import refused_reports
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
@@ -61,9 +62,10 @@ from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.run_evidence import RunProgress
 from hq.platform.application.sealing import Sealed, sealer
-from hq.platform.application.security import Principal, internal_principal
+from hq.platform.application.security import CONTROLLER_INTERFACE, Principal, internal_principal
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
+from hq.platform.core import bindings
 from hq_bridge.protocol import MAX_BODY_BYTES
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 
@@ -358,7 +360,7 @@ def _job(parameters: Parameters, payload: Any) -> Any:
 
 def _events(parameters: Parameters, payload: Any) -> Any:
     del parameters
-    return apply_events(payload)
+    return apply_events(payload, principal=internal_principal(CONTROLLER))
 
 
 def _schedule(parameters: Parameters, payload: Any) -> Any:
@@ -609,6 +611,10 @@ class Problem(TypedDict):
     detail: str
 
 
+class Unread(ValueError):
+    """A payload that is not its action's body, in words."""
+
+
 @dataclass(frozen=True, slots=True)
 class Action:
     """One thing the controller may ask: its path, what it takes and answers,
@@ -640,7 +646,33 @@ class Action:
         try:
             return _adapter(self.body).validate_json(json.dumps(payload), strict=True)
         except PydanticError as exc:
-            raise ValueError(pydantic_refusal(f"The {self.name} payload", exc.errors()).message) from exc
+            raise Unread(pydantic_refusal(f"The {self.name} payload", exc.errors()).message) from exc
+
+    def serve(self, parameters: Parameters, payload: Any) -> Any:
+        """What the bridge answers the JSON ``payload`` with ``parameters``,
+        read through the door and run under the controller's binding: the one
+        path a call takes, a test's (``report_testing.bridged``) included.
+
+        Raises ``Unread`` for a payload that is not this action's body.
+        """
+
+        body = self.read(payload)
+        # The bridge's door: whatever an action writes is the controller's.
+        with bindings.operation_context(
+            interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=f"bridge.{self.name}"
+        ):
+            answer = self.run(parameters, body)
+            refused_reports.accepted(self.name, controller_of(parameters))
+            return answer
+
+    def refused(self, controller_id: str, status: int, detail: str) -> None:
+        """Keep that the bridge refused this action, which ran nothing of it,
+        so a controller whose reports stop landing is a finding and not a silence."""
+
+        with bindings.operation_context(
+            interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=f"bridge.{self.name}.refused"
+        ):
+            refused_reports.note(self.name, controller_id, status, detail)
 
     def refusal(self, payload: Any) -> str | None:
         """Why ``payload`` is not this action's, in words; None when it is."""
@@ -650,6 +682,13 @@ class Action:
         except ValueError as exc:
             return str(exc)
         return None
+
+
+def controller_of(parameters: Parameters) -> str:
+    """The controller a call's ``parameters`` name, or "" for one that names none."""
+
+    named = parameters.get("controller-id")
+    return named if isinstance(named, str) else ""
 
 
 def _queue(lane: Lane) -> tuple[Action, ...]:

@@ -244,37 +244,33 @@ def connections(*more, token_left=timedelta(days=12)):
     a caller says otherwise."""
 
     answering = _answering
-    # Bound as the bridge binds a controller's report, so its rows name the controller.
-    with doors.controller("connections"):
-        report_connections(
-            [
-                answering(
-                    PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
-                ),
-                {
-                    **answering(
-                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]
-                    ),
-                    "expires_at": (timezone.now() + token_left).isoformat(),
-                },
-                answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
-                answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
-                answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
-                answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
-                # The accounts the app is installed on, as the controller's probe reports them.
-                answering(
-                    GITHUB,
-                    "github_app",
-                    "https://api.github.com",
-                    f"{len(work.REPOSITORIES)} repositories.",
-                    ["example"],
-                ),
-                answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
-                answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
-                *more,
-            ],
-            controller_id=CONTROLLER,
-        )
+    report_connections(
+        [
+            answering(
+                PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
+            ),
+            {
+                **answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
+                "expires_at": (timezone.now() + token_left).isoformat(),
+            },
+            answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
+            answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
+            answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
+            answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
+            # The accounts the app is installed on, as the controller's probe reports them.
+            answering(
+                GITHUB,
+                "github_app",
+                "https://api.github.com",
+                f"{len(work.REPOSITORIES)} repositories.",
+                ["example"],
+            ),
+            answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
+            answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
+            *more,
+        ],
+        controller_id=CONTROLLER,
+    )
 
 
 # A machine HQ knows that the playbook worker has no login to, and a shell

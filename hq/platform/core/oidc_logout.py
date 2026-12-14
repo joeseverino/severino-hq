@@ -15,6 +15,7 @@ from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseServer
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from hq.platform.application.security import internal_principal
 from hq.platform.application.sessions import Ended, end_sessions
 
 from .write_bounds import NOTHING, writes
@@ -27,7 +28,8 @@ from .write_bounds import NOTHING, writes
 @login_not_required
 @require_POST
 def backchannel_logout(request):
-    ended = end_sessions(request.POST.get("logout_token", "")).ended
+    carried = internal_principal("oidc-backchannel-logout")
+    ended = end_sessions(request.POST.get("logout_token", ""), principal=carried).ended
     if ended is Ended.ENDED:
         return HttpResponse(status=200)
     if ended is Ended.REFUSED:

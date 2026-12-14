@@ -297,7 +297,7 @@ protected_modules = ["hq.platform.core.bindings"]
 # adoption and scan, each HQ's own act at the door it serves.
 allowed_importers = [
   "hq.**.tests",
-  "hq.domains.control_plane.bridge_application",
+  "hq.domains.control_plane.bridge_actions",
   "hq.platform.application.agent_registry",
   "hq.platform.application.capabilities",
   "hq.platform.application.outbound_work",

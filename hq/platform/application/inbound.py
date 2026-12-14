@@ -48,6 +48,7 @@ from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel
 from .moments import moment
 lazy from . import outbound_work, sessions
 lazy from .cadence import ask
+lazy from .security import Principal
 
 # A channel reports far more often than an age is worded.
 _NOTED_EVERY = timedelta(minutes=1)
@@ -67,10 +68,11 @@ def _carried(source: InboundSource) -> list[str]:
 
 
 @transaction.atomic
-def apply_events(batch: InboundBatch) -> dict[str, Any]:
+def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]:
     """Store each new event in ``batch``, and ask once
     for every reading they make due, of what each names; how many were
-    applied, repeated and ignored, and the kinds asked.
+    applied, repeated and ignored, and the kinds asked. A logout it carries
+    is acted on as ``principal``'s, the controller's that reported it.
 
     One with no events says its
     source is listening and nothing happened. One that says its source
@@ -102,7 +104,7 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
         if spec.logout_path and arrived["event"] == LOGOUT_ARRIVAL:
             # Its token is its only credential, verified here as HQ's logout
             # view verifies one; who it names is its subject once it is.
-            logout = sessions.end_sessions(arrived.get("token", ""))
+            logout = sessions.end_sessions(arrived.get("token", ""), principal=principal)
             subject, applied = logout.subject, logout.ended is sessions.Ended.ENDED
             kinds: tuple[str, ...] = ()
         else:
