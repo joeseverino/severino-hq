@@ -363,7 +363,7 @@ _CUT_SHORT = threading.Event()
 GIVES_WAY = 2.0
 
 
-def _give_way() -> bool:
+def give_way() -> bool:
     """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
     until the keeper is asked meanwhile; whether none is deriving now."""
 
@@ -688,7 +688,7 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
 
     asked: list[str] = []
     for name, variant, ask in _remembered():
-        _give_way()
+        give_way()
         between()
         derived, _key = _ask_once(name, variant, ask)
         if derived:

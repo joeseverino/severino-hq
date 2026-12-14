@@ -414,6 +414,26 @@ class KeeperThreadTests(TransactionTestCase):
                 self.assertEqual(read(), 1)
             self.assertEqual(dict(ran), {})
 
+    def test_the_first_visits_never_hold_the_start_and_end_with_the_thread(self):
+        started, steps = threading.Event(), []
+
+        def walk(between):
+            # The start has returned while this runs.
+            steps.append(started.wait(10))
+            while between():
+                steps.append(True)
+
+        with (
+            mock.patch.object(ahead, "STOPS_WITHIN", 60.0),
+            mock.patch.object(ahead.first_visits, "walk", walk),
+            ahead.keeping(visits=True),
+        ):
+            started.set()
+            thread = ahead.KEEPER._thread
+
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(steps and all(steps))
+
     def test_a_duty_never_waits_for_the_thread_to_derive(self):
         # What makes the duty due: an ask from inside the pass's first
         # question while a request derives (a press landing mid-pass, its
@@ -712,7 +732,7 @@ class OneThreadDerivesTests(TransactionTestCase):
             self.assertTrue(derivations._REQUESTS)
 
             waited = []
-            give_way = derivations._give_way
+            give_way = derivations.give_way
 
             def giving_way():
                 waited.append(give_way())
@@ -720,7 +740,7 @@ class OneThreadDerivesTests(TransactionTestCase):
 
             with (
                 mock.patch.object(derivations, "GIVES_WAY", 0.2),
-                mock.patch.object(derivations, "_give_way", giving_way),
+                mock.patch.object(derivations, "give_way", giving_way),
             ):
                 derive_ahead()
             release.set()

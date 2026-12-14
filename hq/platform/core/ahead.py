@@ -37,7 +37,7 @@ from django.db import connection
 from django.utils import timezone
 
 from hq.platform.application import derivations
-from hq.platform.core import live, revisions
+from hq.platform.core import first_visits, live, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
@@ -88,16 +88,20 @@ class Keeper:
         self._started = threading.Event()
         self._thread: threading.Thread | None = None
         self._writes: Watch | None = None
+        # Whether the thread visits each listed page once its first pass ends.
+        self._visits = False
         # The revisions as the last pass read them; None before the first.
         self._seen: Mapping[str, int] | None = None
         # How long the next pass may wait for writes to settle.
         self.within = SETTLES_WITHIN
 
-    def start(self, duties: tuple[Duty, ...] = ()) -> None:
+    def start(self, duties: tuple[Duty, ...] = (), *, visits: bool = False) -> None:
         """Start the thread, settling ``duties``, once it has read what it
-        measures later writes from."""
+        measures later writes from; with ``visits``, it then visits each
+        listed page (``first_visits``)."""
 
         self.duties = duties
+        self._visits = visits
         self._stopping.clear()
         self._started.clear()
         self._writes = Watch(Path(connection.settings_dict["NAME"]))
@@ -160,6 +164,14 @@ class Keeper:
             live.HUB.told(changed)
         return changed
 
+    def _between(self) -> bool:
+        """Between two first visits: wait for requests, settle what was
+        asked; whether to go on."""
+
+        derivations.give_way()
+        self._settle_duties(set())
+        return not self._stopping.is_set()
+
     def _settle_duties(self, changed: set[str]) -> None:
         for duty in self.duties:
             duty.settle(changed)
@@ -185,6 +197,12 @@ class Keeper:
                     logger.exception("ahead.pass_failed")
                     due = monotonic() + RESTS
                 self._started.set()
+                if self._visits:
+                    self._visits = False
+                    try:
+                        first_visits.walk(self._between)
+                    except Exception:  # what it would have stored, a reader derives
+                        logger.exception("ahead.first_visits_failed")
                 if not self._stopping.is_set():
                     wakes = self._next(due)
                     writes.wait(None if wakes == math.inf else max(0.0, wakes - monotonic()))
@@ -231,11 +249,12 @@ KEEPER = Keeper()
 
 
 @contextmanager
-def keeping(duties: tuple[Duty, ...] = ()) -> Iterator[None]:
+def keeping(duties: tuple[Duty, ...] = (), *, visits: bool = False) -> Iterator[None]:
     """Keep derived answers current, tell the pages open on HQ what changed,
-    and settle ``duties``, until the block ends."""
+    and settle ``duties``, until the block ends; with ``visits``, visit each
+    listed page once the first pass ends."""
 
-    KEEPER.start(duties)
+    KEEPER.start(duties, visits=visits)
     try:
         yield
     finally:
