@@ -83,6 +83,14 @@ def holds_write_lock(using: str = DEFAULT_DB_ALIAS) -> bool:
     return connection.holds_write_lock if isinstance(connection, sqlite.DatabaseWrapper) else connection.in_atomic_block
 
 
+def reads_before_writing(using: str = DEFAULT_DB_ALIAS) -> bool:
+    """Whether this thread's connection is in a transaction ``serialized``
+    began, which has not written yet and so holds no writer back."""
+
+    connection = connections[using]
+    return isinstance(connection, sqlite.DatabaseWrapper) and connection.in_atomic_block and connection.reading
+
+
 @contextmanager
 def without_waiting(using: str = DEFAULT_DB_ALIAS) -> Iterator[None]:
     """Within the block, take the write lock only if it is free.

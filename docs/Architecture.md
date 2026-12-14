@@ -383,7 +383,9 @@ Four rules keep a page from waiting on a writer:
   (`sweep.record_sweep`), so a writer waits for a step, never the report. It reads one snapshot, so what it decides
   without writing is consistent too. Where another writer committed after that
   snapshot, what it decided may be stale: it never commits, and runs again
-  holding the lock from the start (`hq/platform/core/sqlite`). A
+  holding the lock from the start (`hq/platform/core/sqlite`). An answer
+  it derives before its first write is stored once it commits, never in
+  it, where the store would take the lock early. A
   writer that gives up names the work that last took the lock, in the error
   the server error log keeps.
 - A request stores an answer it derived only if the write lock is free

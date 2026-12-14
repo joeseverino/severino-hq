@@ -30,7 +30,7 @@ lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
-lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
 lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
@@ -556,6 +556,13 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
     """Store the value under its key; whether it is there to be served again."""
 
     if key is None:
+        return False
+    if reads_before_writing():
+        # Stored once the transaction commits, never in it: storing would take
+        # the write lock for the rest of it, holding every writer back while it
+        # derives, and fail it as stale where another committed since it
+        # began. Its key is the revisions it read, so it stands after.
+        transaction.on_commit(partial(_keep, key, value, until), robust=True)
         return False
     # Stored until its own moment, or the cache's own timeout, which bounds how
     # long a key no one asks for again is kept. Django serves an entry through

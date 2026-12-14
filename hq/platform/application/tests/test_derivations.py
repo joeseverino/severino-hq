@@ -194,6 +194,27 @@ class AutocommitRevisionTests(TransactionTestCase):
             self.assertEqual(len(calls), 2)
 
 
+class SerializedDerivationTests(TransactionTestCase):
+    def test_a_capability_deriving_before_it_writes_holds_no_writer_back(self):
+        """Work ``serialized`` runs takes the write lock at its own first
+        write, however much it derives before it, and what it derived is
+        stored once it commits."""
+
+        from hq.platform.core.database import holds_write_lock, serialized
+
+        with declared("test.serialized", reads=("core.UpstreamReading",)) as (register, calls):
+            count = register(_readings)
+
+            def work():
+                count()
+                return holds_write_lock()
+
+            self.assertFalse(serialized(work))
+            with projection_scope():
+                count()
+            self.assertEqual(len(calls), 1)
+
+
 class ConcurrentDerivationTests(TransactionTestCase):
     def test_a_thread_waiting_on_another_is_answered_before_that_one_has_stored(self):
         """Storing waits for the write lock, which another writer may hold for
