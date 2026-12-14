@@ -147,7 +147,7 @@ const loadTimeQuery = {
 
 // The primitive's files: the session boundary and the one loop
 // (requests.js), and the reads built on them (fragment.js).
-const PRIMITIVE = ["static/js/requests.js", "static/js/held.js", "static/js/fragment.js"];
+const PRIMITIVE = ["static/js/requests.js", "static/js/fragment.js"];
 
 const scriptSyntax = [...primitiveSyntax, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery];
 
@@ -195,8 +195,7 @@ export default [
   },
   // Each file of the primitive declares its own names.
   { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off" } } },
-  { files: ["static/js/held.js"], languageOptions: { globals: { hqHeld: "off" } } },
-  { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off", hqHeld: "readonly" } } },
+  { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off" } } },
   {
     files: PRIMITIVE,
     rules: {

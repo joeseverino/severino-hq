@@ -36,14 +36,13 @@
 //   data-fragment-target      on a link or a form: the id of the region its
 //                             answer belongs in; empty for the region it is
 //                             inside
-//   data-fragment-auto        on a form: sent by the page itself, once while
-//                             it is showing and the form is in view
-//   data-fragment-entries     a list's parts, answered together by what
-//                             opens their page again from inside them, each
-//                             answer an entry Back and Forward answer too;
-//                             their search asks as the reader types
-//   data-fragment-search      on a search field: asks as the reader types,
-//                             answered in the region of that id
+//   data-fragment-auto        on a form: sent by the page itself while it
+//                             is showing and the form is in view
+//   data-fragment-entries     a list's parts, answered together, each answer
+//                             an entry Back and Forward answer too
+//
+// A search field asks as the reader types, in its list's parts or in the
+// region its form holds.
 //
 // A button that posts a form from outside it (`{% button %}` with `post`) needs none of
 // these: it is answered in the nearest region with an id it sits in, and a
@@ -54,28 +53,17 @@
 // page load.
 
 const hqFragment = (() => {
-  // The one place in HQ where a string becomes markup.
-  //
-  // `DOMParser.parseFromString` is a Trusted Types sink, which is exactly the
-  // point. The content policy names one policy and does not allow duplicates,
-  // so this is the only one that can ever exist on the page. Every other sink
-  // still throws, and script that gets itself onto the page cannot mint the
-  // permission to reach one, because the name is already taken and the
-  // function below is reachable only from inside this closure.
-  //
-  // What it accepts is narrow by construction rather than by inspection: its
-  // one caller passes the body of a same-origin response HQ itself rendered.
+  // The one place in HQ where a string becomes markup, through the one
+  // Trusted Types policy the content policy names and allows once, so script
+  // that gets onto the page cannot mint another; it is reachable only inside
+  // this closure, and its one caller passes a same-origin response HQ rendered.
   const parse = (() => {
     let policy = { createHTML: (html) => html };
     try {
       // eslint-disable-next-line no-restricted-properties -- the one policy the content policy names
-      policy = window.trustedTypes.createPolicy("hq-fragment", {
-        createHTML: (html) => html,
-      });
+      policy = window.trustedTypes.createPolicy("hq-fragment", { createHTML: (html) => html });
     } catch {
-      // A browser without Trusted Types, or a policy already created. Parsing
-      // still has to work either way; where the browser does enforce, the
-      // pass-through is what the sink refuses.
+      // No Trusted Types, or the policy taken: where enforced, the sink refuses the pass-through.
     }
     return (html) =>
       // eslint-disable-next-line no-restricted-properties -- the one sink, fed a same-origin response HQ rendered
@@ -145,13 +133,10 @@ const hqFragment = (() => {
   const statusesOf = (roots) =>
     roots.flatMap((root) => within(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
 
-  // Why a press was refused, said among the messages of the region it was
-  // made in, where the server says how every post went, in place of any
-  // refusal said before it, and scrolled into view when it falls outside it:
-  // a press far down a long page is answered at the region's top, and the
-  // keyboard stays on the button pressed. The region is found by its id,
-  // which every press's region has (`submittedTo`), since its answer may have
-  // replaced it; one an update took off the page meanwhile leaves the content.
+  // Why a press was refused, among the messages of the region it was made in
+  // in place of any said before, scrolled into view while the keyboard stays
+  // on the button. The region is found by its id (`submittedTo`), since its
+  // answer may have replaced it; one taken off the page leaves the content.
   const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
       const list = line.parentElement;
@@ -202,14 +187,8 @@ const hqFragment = (() => {
     const headers = {};
     if (name) headers["X-Fragment"] = name;
     if (validator) headers["If-None-Match"] = validator;
-    const response = await hqFetch(url, {
-      method,
-      body,
-      headers,
-      signal,
-      credentials: "same-origin",
-      renewSession: !background,
-    });
+    const options = { method, body, headers, signal, credentials: "same-origin", renewSession: !background };
+    const response = await hqFetch(url, options);
     if (response.status === 304) return { response, page: null };
     // A session that ended under an open tab answers with the sign-in page.
     if (response.redirected && new URL(response.url).pathname.startsWith(SIGN_IN)) {
@@ -219,7 +198,142 @@ const hqFragment = (() => {
     return { response, page: parse(await response.text()) };
   };
 
-  const { within, carry, scrolled, focusOf, refocus, editsOf, reapply } = hqHeld;
+  // What the reader did to a region outlives its replacement: the disclosures
+  // and popovers they opened, how far they scrolled inside it, and where the
+  // keyboard was.
+  const keyOfDisclosure = (details) => details.id || details.dataset.fragmentPart || "";
+  const within = (root, selector) => [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
+  const carry = (was, next) => {
+    const open = new Map(within(was, "details").filter(keyOfDisclosure).map((d) => [keyOfDisclosure(d), d.open]));
+    within(next, "details").forEach((details) => {
+      const key = keyOfDisclosure(details);
+      if (open.has(key)) details.open = open.get(key);
+    });
+    // A row the reader opened (tables.js) stays as they left it, a fold or a
+    // row shown whole, which tables.js fills again once it is placed.
+    const rows = new Map(within(was, "tr[id]").map((row) => [row.id, row]));
+    within(next, "tr[id]").forEach((row) => {
+      const before = rows.get(row.id);
+      if (!before) return;
+      row.toggleAttribute("data-open", before.hasAttribute("data-open"));
+      row.classList.toggle("is-expanded", before.classList.contains("is-expanded"));
+      const [from, to] = [before, row].map((each) => each.querySelector("[data-row-toggle]"));
+      if (!from || !to) return;
+      to.setAttribute("aria-expanded", from.getAttribute("aria-expanded"));
+      // A row's own toggle says what it does next, in words tables.js set.
+      if (to.matches(".row-expand")) to.setAttribute("aria-label", from.getAttribute("aria-label"));
+    });
+  };
+
+  const scrolled = (was) =>
+    within(was, "[id]")
+      .filter((box) => box.scrollTop || box.scrollLeft)
+      .map((box) => [box.id, box.scrollTop, box.scrollLeft]);
+
+  const focusKey = (element) => {
+    if (element.id) return `#${CSS.escape(element.id)}`;
+    // A button that posts on its own (`{% button %}` with `post`) is told apart by where
+    // it posts and what it says there, which no other button on the page shares.
+    const posts = element.getAttribute("formaction");
+    if (posts) {
+      const value = element.getAttribute("value");
+      return `button[formaction="${CSS.escape(posts)}"]${value ? `[value="${CSS.escape(value)}"]` : ""}`;
+    }
+    if (element.name) return `[name="${CSS.escape(element.name)}"]`;
+    if (element.getAttribute("rel")) return `a[rel="${CSS.escape(element.getAttribute("rel"))}"]`;
+    const href = element.getAttribute("href");
+    if (href) return `a[href="${CSS.escape(href)}"]`;
+    const action = element.closest("form")?.getAttribute("action");
+    return action ? `form[action="${CSS.escape(action)}"] button` : "";
+  };
+
+  // Where the keyboard goes when its control is gone or can no longer be
+  // pressed (a row moved to the top, a row deleted): the rest of its row,
+  // then the row after it, then the one before.
+  const CONTROLS = "a[href], button, input, select, textarea";
+  const neighbors = (element) => {
+    const row = element.closest("tr, li");
+    if (!row) return [];
+    const own = [...row.querySelectorAll(CONTROLS)];
+    const at = own.indexOf(element);
+    const of = (other) => (other ? [...other.querySelectorAll(CONTROLS)] : []);
+    return [
+      ...own.slice(at + 1),
+      ...own.slice(0, Math.max(at, 0)).reverse(),
+      ...of(row.nextElementSibling),
+      ...of(row.previousElementSibling),
+    ];
+  };
+
+  const focusOf = (regions, pressed) => {
+    const active = pressed || document.activeElement;
+    if (!active || !regions.some((region) => region.contains(active))) return null;
+    const text = active.matches("input[type=search], input[type=text], input:not([type]), textarea");
+    return {
+      keys: [active, ...neighbors(active)].map(focusKey).filter(Boolean),
+      // What was typed may be past what this answer's render reflects.
+      text: text ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null,
+    };
+  };
+
+  const refocus = (memo, roots) => {
+    for (const [index, key] of (memo?.keys || []).entries()) {
+      for (const root of roots) {
+        const revived = root.isConnected ? within(root, key).find((found) => !found.matches(":disabled")) : null;
+        if (!revived) continue;
+        const text = index === 0 ? memo.text : null;
+        if (text) revived.value = text.value;
+        revived.focus({ preventScroll: true });
+        if (text && typeof text.start === "number") revived.setSelectionRange(text.start, text.end);
+        return;
+      }
+    }
+  };
+
+  // What the reader has typed or chosen and not sent outlives an answer that
+  // draws its field again: each field they changed takes their value back,
+  // found by its form's address, its name and its place among fields of that
+  // name. The form being sent takes the server's answer.
+  const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file]), textarea, select";
+  const checkable = (field) => field.type === "checkbox" || field.type === "radio";
+  const fieldKey = (field) => {
+    const scope = field.form || field.closest("[id]") || document;
+    const same = within(scope, FIELDS).filter((other) => other.name === field.name);
+    const form = field.form?.id || field.form?.getAttribute("action") || "";
+    return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
+  };
+  const stateOf = (field) =>
+    checkable(field)
+      ? field.checked
+      : field.matches("select")
+        ? [...field.options].map((option) => option.selected).join()
+        : field.value;
+  const drawnState = (field) =>
+    checkable(field)
+      ? field.defaultChecked
+      : field.matches("select")
+        ? [...field.options].map((option) => option.defaultSelected).join()
+        : field.defaultValue;
+  const editsOf = (regions, sent) =>
+    new Map(
+      regions
+        .flatMap((region) => within(region, FIELDS))
+        .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== drawnState(field))
+        .map((field) => [fieldKey(field), stateOf(field)]),
+    );
+  const reapply = (edits, roots) => {
+    if (!edits.size) return;
+    roots.flatMap((root) => within(root, FIELDS)).forEach((field) => {
+      const key = field.name && fieldKey(field);
+      if (!edits.has(key)) return;
+      const value = edits.get(key);
+      if (checkable(field)) field.checked = value;
+      else if (field.matches("select")) {
+        const chosen = value.split(",");
+        [...field.options].forEach((option, at) => { option.selected = chosen[at] === "true"; });
+      } else field.value = value;
+    });
+  };
 
   // What a region draws around its parts, each part reduced to its key.
   const frameOf = (root) => {
@@ -539,12 +653,8 @@ const hqFragment = (() => {
     if (heard) url.searchParams.set("after", heard);
     const source = new EventSource(url);
     stream = source;
-    const note = (event) => {
-      heard = event.lastEventId || heard;
-    };
-    source.addEventListener("open", () => {
-      reopenMs = REOPEN_MS;
-    });
+    const note = (event) => { heard = event.lastEventId || heard; };
+    source.addEventListener("open", () => { reopenMs = REOPEN_MS; });
     source.addEventListener("beat", note);
     source.addEventListener("message", (event) => {
       note(event);
@@ -555,22 +665,15 @@ const hqFragment = (() => {
       if (source.readyState !== EventSource.CLOSED || stream !== source) return;
       stream = null;
       reopening = true;
-      hqEvery(
-        () => {
-          reopening = false;
-          refresh(new Set(lives().map((region) => region.dataset.fragmentLive)));
-          listen();
-          return false;
-        },
-        { ms: reopenMs },
-      );
+      hqEvery(() => {
+        reopening = false;
+        refresh(new Set(lives().map((region) => region.dataset.fragmentLive)));
+        listen();
+        return false;
+      }, { ms: reopenMs });
       reopenMs = Math.min(reopenMs * 2, REOPEN_MS * 12);
     });
   };
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") listen();
-    else quiet();
-  });
 
   // A live region that reads otherwise at a moment of its own, with nothing
   // to hear then, is asked again at that moment, on the one loop.
@@ -579,15 +682,12 @@ const hqFragment = (() => {
     within(root, "[data-fragment-live][data-fragment-until]").forEach((region) => {
       if (timed.has(region)) return;
       timed.add(region);
-      hqEvery(
-        () => {
-          if (region.isConnected && region.matches("[data-fragment-live]")) {
-            swap(region, { background: true, gone: true }).catch(() => {});
-          }
-          return false;
-        },
-        { ms: Number(region.dataset.fragmentUntil) * 1000 },
-      );
+      hqEvery(() => {
+        if (region.isConnected && region.matches("[data-fragment-live]")) {
+          swap(region, { background: true, gone: true }).catch(() => {});
+        }
+        return false;
+      }, { ms: Number(region.dataset.fragmentUntil) * 1000 });
     });
   };
 
@@ -618,13 +718,13 @@ const hqFragment = (() => {
   // does not ask again. A tab brought back, or a disclosure or dialog
   // opened, asks again, which costs nothing if what it asks for is fresh.
   const autoSent = new Set();
-  const autoKey = (form, region) => `${form.action} ${region.id}`;
+  const autoKey = (form) => `${form.action} ${regionFor(form)?.id}`;
   const send = (root) => {
     if (document.visibilityState !== "visible") return;
     within(root, "form[data-fragment-auto]").forEach((form) => {
       const region = regionFor(form);
       if (!region || closed(form) || region.dataset.fragmentLive) return;
-      const key = autoKey(form, region);
+      const key = autoKey(form);
       if (autoSent.has(key)) return;
       autoSent.add(key);
       swap(region, { url: form.action, method: "POST", body: new FormData(form), background: true })
@@ -639,15 +739,15 @@ const hqFragment = (() => {
     (event) => {
       if (!event.target.open) return;
       reveal(event.target);
-      within(event.target, "form[data-fragment-auto]").forEach((form) => {
-        const region = regionFor(form);
-        if (region) autoSent.delete(autoKey(form, region));
-      });
+      within(event.target, "form[data-fragment-auto]").forEach((form) => autoSent.delete(autoKey(form)));
       send(event.target);
     },
     true,
   );
+  // A tab brought back opens its stream again, and its page asks again.
   document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return quiet();
+    listen();
     autoSent.clear();
     send(document.documentElement);
   });
@@ -715,33 +815,25 @@ const hqFragment = (() => {
     }
   });
 
-  // A search asks as the reader types, once they pause: a list's
-  // (`data-fragment-entries`), whose answer replaces the search before it
-  // rather than adding to Back, or one that names the region it is answered
-  // in (`data-fragment-search`). A list's field may have been replaced since
-  // the reader paused, so the one on the page is read.
-  const TYPED_MS = 150;
+  // A search asks as the reader types, once they pause: a list's, whose
+  // answer replaces the search before it rather than adding to Back (the
+  // field on the page then, which an answer may have replaced), or one whose
+  // form holds the region it is answered in (Command Center's).
   let typing = null;
-  const search = (field) => {
-    const named = field.dataset.fragmentSearch;
-    const form = named ? field.form : document.querySelector(`${ENTRIES} input[type=search]`)?.form;
-    if (!form) return;
-    const url = question(form.action, new FormData(form));
-    if (!named) {
-      turn(url, { history: "replace" });
-      return;
-    }
-    const region = document.getElementById(named);
-    if (region) swap(region, { url }).catch((error) => fail(region, error));
+  const search = (typed) => {
+    const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search]`);
+    const url = field?.form && question(field.form.action, new FormData(field.form));
+    const region = field?.form.querySelector("[data-fragment]");
+    if (!url) return;
+    if (field.closest(ENTRIES)) turn(url, { history: "replace" });
+    else if (region) swap(region, { url }).catch((error) => fail(region, error));
   };
   document.addEventListener("input", (event) => {
-    const field = event.target.closest?.(`${ENTRIES} input[type=search], input[data-fragment-search]`);
-    if (!field?.form) return;
+    const field = event.target;
+    if (!field.matches?.("input[type=search]") || !field.form) return;
+    if (!field.closest(ENTRIES) && !field.form.querySelector("[data-fragment]")) return;
     typing?.();
-    typing = hqEvery(() => {
-      search(field);
-      return false;
-    }, { ms: TYPED_MS });
+    typing = hqEvery(() => search(field) ?? false, { ms: 150 });
   });
 
   // Every submit keeps the button's label, size, focus and posted value.

@@ -1,6 +1,5 @@
 {% load static %}{% comment %}
-fragment.js, after the requests it builds on (requests.js) and what the reader
-holds through an answer (held.js), with every frame
+fragment.js, after the requests it builds on (requests.js), with every frame
 it clones: a notice of each tone, the warning that ends in a link, and the
 messages' list; and the page's one announcer, the status through which it
 says what a press is doing, a refusal, and each status an answer changed. A
@@ -18,5 +17,4 @@ leaves out in an info notice, drawn only in the saved copy it runs in.
 {% include "partials/_messages.html#frame" %}
 <p class="visually-hidden" role="status" data-announcer></p>
 <script src="{% static 'js/requests.js' %}" {% csp_nonce_attr %} defer></script>
-<script src="{% static 'js/held.js' %}" {% csp_nonce_attr %} defer></script>
 <script src="{% static 'js/fragment.js' %}" {% csp_nonce_attr %} defer></script>
