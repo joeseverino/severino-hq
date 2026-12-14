@@ -84,8 +84,7 @@ var (
 )
 
 // lineagePath is where this certificate's lineage is kept, for a name that is
-// one: config/live/<name>, where certbot kept it, so a lineage it saved is read
-// unchanged until the next issuance replaces it.
+// one: certificate/<name>, beside the account keys.
 func (r *Registry) lineagePath(spec TLSCertificateSpec) (string, error) {
 	if len([]rune(spec.CertificateName)) > certificateNameLength || !certificateName.MatchString(spec.CertificateName) {
 		return "", &ProviderError{Message: "the certificate name is not a name HQ can keep a certificate under"}
@@ -94,7 +93,7 @@ func (r *Registry) lineagePath(spec TLSCertificateSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(acme, "config", "live", spec.CertificateName), nil
+	return filepath.Join(acme, "certificate", spec.CertificateName), nil
 }
 
 // checkedDomains is the names an order asks for, each a domain name.

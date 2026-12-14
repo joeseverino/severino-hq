@@ -36,7 +36,6 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
-from hq.platform.application.own_devices import SET_OWN_DEVICE, devices_of
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
@@ -182,20 +181,6 @@ class AgentDeviceBlockView(CommandPress):
     success_url_name = "agent_policy"
 
 
-def own_device_form(*args, **kwargs):
-    """The device command's own form: the client is its target, and
-    registering is its switch's on side."""
-
-    return command_form_class(command_spec(SET_OWN_DEVICE))(*args, auto_id="device-%s", **kwargs)
-
-
-class OwnDeviceView(CommandPress):
-    """Register or remove one of the signed-in person's own devices. The form sends a state."""
-
-    submits = SET_OWN_DEVICE
-    success_url_name = "agent_policy"
-
-
 def _set(command: str, state: str, target: dict[str, str], *sets: str, primary: bool = False) -> PageAction | None:
     """A row's control that sets one field of the record ``target`` names to
     ``sets``' value, the record traveling in the body since its identifier
@@ -280,13 +265,6 @@ def device_actions(device: agent_activity.DeviceRow, here: str) -> tuple[PageAct
             actions.append(_set(APPROVE_AGENT_DEVICE, "on", target, "approved", "1", primary=True))
     actions.append(_set(BLOCK_AGENT_DEVICE, "on", target, "blocked", "1"))
     return _offered(*actions)
-
-
-def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
-    """Removing one of the signed-in person's own devices, from its row."""
-
-    target = {"__target": device.client_id, "next": here}
-    return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
 def grant_form(*args, **kwargs):
@@ -402,12 +380,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["client_setup"] = agent_activity.CLIENT_SETUP
         context["mcp_address"] = mcp_address()
         context["placement"] = agent_devices.placement_posture()
-        own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
-        context["devices"] = agent_tables.own_devices(own)
         context["access_action"] = access_action(agent_access.agents_paused())
-        if runs_here(SET_OWN_DEVICE):
-            context["device_form"] = own_device_form(initial={"next": here})
-            context["device_choices"] = (("true", command_spec(SET_OWN_DEVICE).words("on")),)
         context["awaiting_count"] = len(awaiting_ids())
         return context
 

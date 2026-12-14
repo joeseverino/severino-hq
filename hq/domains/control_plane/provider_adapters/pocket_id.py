@@ -79,13 +79,13 @@ SCOPE_TOKEN = r"^[\x21\x23-\x5B\x5D-\x7E]+$"  # noqa: S105 - a pattern of scope 
 # per client. It is a standing, never a capability, so it grants nothing on
 # its own (docs/Security.md#agents).
 DEVICE_SCOPE = "own_device"
-# The claims a person's agent carries its role in (``roles.resolved``,
-# ``linked_accounts.verified_email``), and the standard scopes its sign-in
-# asks for beside HQ's permissions so Pocket ID releases them: it writes a
-# claim into a token only under a mapping naming a scope the sign-in was
-# granted (backend/internal/oidc/claims_service.go, isScopeMatching, at v3.0.0).
-ROLE_CLAIMS = ("groups", "email", "email_verified")
-ROLE_SCOPES = ("groups", "email")
+# The claims a person's agent carries its role in (``roles.resolved``), and
+# the standard scopes its sign-in asks for beside HQ's permissions so Pocket
+# ID releases them: it writes a claim into a token only under a mapping naming
+# a scope the sign-in was granted (backend/internal/oidc/claims_service.go,
+# isScopeMatching, at v3.0.0).
+ROLE_CLAIMS = ("groups",)
+ROLE_SCOPES = ("groups",)
 # The settings of Pocket ID's own that HQ reads and shows, by the name its
 # API gives each: who may make an account, and what signs a person in.
 SETTINGS = (

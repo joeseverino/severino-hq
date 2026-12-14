@@ -22,7 +22,7 @@ lazy from hq.platform.core.models import PersonRole
 
 from .role_choices import Role
 lazy from . import agent_registry
-lazy from .linked_accounts import SIGN_IN, verified_email
+lazy from .linked_accounts import SIGN_IN
 lazy from .plugins import plugin_capabilities
 lazy from .security import Capability, operator_capabilities
 
@@ -61,18 +61,16 @@ def highest(roles: Iterable[str]) -> str:
     return ranked[max(held)] if held else ""
 
 
-def parse(entries: Iterable[str], *, setting: str, default: str = "") -> dict[str, str]:
+def parse(entries: Iterable[str], *, setting: str) -> dict[str, str]:
     """``name=role`` entries as a map, refusing a role HQ does not have.
 
-    An entry without ``=role`` takes ``default``, and is refused when there is
-    none. Read at start, so a misspelled role stops HQ rather than refusing
-    whoever it names at their sign-in.
+    Read at start, so a misspelled role stops HQ rather than refusing whoever
+    it names at their sign-in.
     """
 
     mapped: dict[str, str] = {}
     for entry in entries:
         name, _, role = (part.strip() for part in entry.partition("="))
-        role = role or default
         if not name or role not in Role.values:
             raise RuntimeError(
                 f"{setting} entries are name=role, each role one of {', '.join(Role.values)}: {entry!r}."
@@ -93,7 +91,7 @@ def role_of(user) -> str:
 
 
 def resolved(claims: Mapping[str, Any]) -> str:
-    """The highest role the person's groups and verified address are given, or "" for none.
+    """The highest role the person's groups are given, or "" for none.
 
     The one resolution, for a browser's sign-in and a token alike. A group
     HQ's settings do not name, and a `groups` claim that is missing or not a
@@ -102,15 +100,9 @@ def resolved(claims: Mapping[str, Any]) -> str:
 
     groups = claims.get("groups")
     named = settings.SEVERINO_OIDC_ROLE_GROUPS
-    held = (
-        [named[group] for group in groups if isinstance(group, str) and group in named]
-        if isinstance(groups, list)
-        else []
-    )
-    email = verified_email(claims)
-    if email in settings.SEVERINO_OIDC_ALLOWED_EMAILS:
-        held.append(settings.SEVERINO_OIDC_ALLOWED_EMAILS[email])
-    return highest(held)
+    if not isinstance(groups, list):
+        return ""
+    return highest(named[group] for group in groups if isinstance(group, str) and group in named)
 
 
 @dataclass(frozen=True, slots=True)

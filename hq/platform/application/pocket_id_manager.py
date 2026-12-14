@@ -22,7 +22,6 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
     PocketIDClient,
 )
 from hq.platform.core import sign_in_key
-from hq.platform.core.models import OwnDevice
 
 from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Why
@@ -200,14 +199,6 @@ def settings(status: PocketIDAPIStatus) -> tuple[Setting, ...]:
     return tuple(shown)
 
 
-def unregistered_devices(status: PocketIDAPIStatus) -> frozenset[str]:
-    """The clients holding own_device in Pocket ID that no person registered in HQ."""
-
-    holding = {agent.client for agent in status.agents if agent.own_device}
-    registered = set(OwnDevice.objects.filter(client_id__in=holding).values_list("client_id", flat=True))
-    return frozenset(holding - registered)
-
-
 @dataclass(frozen=True, slots=True)
 class Row:
     """One client as the card lists it: its role, or its id where HQ gives it
@@ -232,7 +223,7 @@ class Card:
     raw: str
 
 
-def _row(client: PocketIDClient, unregistered: frozenset[str], role: str = "") -> Row:
+def _row(client: PocketIDClient, role: str = "") -> Row:
     credential = bool(client.keys or client.addresses)
     return Row(
         role or client.client,
@@ -244,9 +235,7 @@ def _row(client: PocketIDClient, unregistered: frozenset[str], role: str = "") -
             "Device code on" if client.device_code else "Device code off",
             f"Groups {get_text_list(list(client.groups), 'and')}" if client.restricted else "Any user",
             f"Policy {client.policy.name}" if client.policy.name else None,
-            ("Own device, not registered in HQ" if client.client in unregistered else "Own device")
-            if client.own_device
-            else None,
+            "Own device" if client.own_device else None,
         ),
         client.client if role else "",
     )
@@ -261,7 +250,6 @@ def card(reading: PocketIDReading) -> Card | None:
     by_owner: dict[str, list[Do]] = {}
     for item in reading.left:
         by_owner.setdefault(item.owner, []).extend(item.steps)
-    unregistered = unregistered_devices(status)
     return Card(
         left=tuple((owner, tuple(steps)) for owner, steps in by_owner.items() if steps),
         policy=status.policy.name,
@@ -269,8 +257,8 @@ def card(reading: PocketIDReading) -> Card | None:
         if status.policy.missing
         else "In access tokens",
         clients=(
-            *(_row(client, unregistered, role) for role, client in pocket_id_roles(status) if client.found),
-            *(_row(agent, unregistered) for agent in status.agents),
+            *(_row(client, role) for role, client in pocket_id_roles(status) if client.found),
+            *(_row(agent) for agent in status.agents),
         ),
         settings=settings(status),
         raw=json.dumps(

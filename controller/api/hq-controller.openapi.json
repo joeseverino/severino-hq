@@ -7200,13 +7200,10 @@
             "$ref": "#/components/schemas/PocketIDAPISpecPocketIDReads",
             "default": {
               "claims": [
-                "groups",
-                "email",
-                "email_verified"
+                "groups"
               ],
               "scopes": [
-                "groups",
-                "email"
+                "groups"
               ],
               "settings": [
                 "allowUserSignups",
@@ -7329,9 +7326,7 @@
         "properties": {
           "claims": {
             "default": [
-              "groups",
-              "email",
-              "email_verified"
+              "groups"
             ],
             "description": "The claims an agent carries its operator's role in, in its access token.",
             "items": {
@@ -7341,8 +7336,7 @@
           },
           "scopes": {
             "default": [
-              "groups",
-              "email"
+              "groups"
             ],
             "description": "The standard scopes an agent's sign-in asks for so Pocket ID releases them.",
             "items": {

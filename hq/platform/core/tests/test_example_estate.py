@@ -32,7 +32,7 @@ from hq.platform.core.audit import ANONYMOUS, audited_labels
 from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
-from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
+from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.tests.browser.estate_pages import (
     estate_pages,
     fragments_of,
@@ -149,9 +149,6 @@ class ExampleEstateTests(TestCase):
             said[(labels[AgentIdentity], identity.pk, AuditLog.Action.CREATED)] = identity.first_seen
             if identity.blocked_at:
                 said[(labels[AgentIdentity], identity.pk, AuditLog.Action.UPDATED)] = identity.blocked_at
-        for device in OwnDevice.objects.all():
-            said[(labels[OwnDevice], device.pk, AuditLog.Action.CREATED)] = device.registered_at
-        self.assertTrue(any(key[0] == labels[OwnDevice] for key in said), "the estate registers a device")
         for (label, pk, action), moment in said.items():
             with self.subTest(label=label, pk=pk, action=action):
                 events = AuditLog.objects.filter(object_type=label, object_id=str(pk), action=action)

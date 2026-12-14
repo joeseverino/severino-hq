@@ -215,18 +215,15 @@ DEVICE = "own_device"
 PERSON = "example-person"
 
 
-def _own_phone(user=None):
-    """``PERSON``, signed in to HQ, with example-phone registered as their own device."""
+def _own_phone():
+    """``PERSON``, signed in to HQ, whose phone's token names them."""
 
     from django.conf import settings
 
     from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
-    from hq.platform.core.models import OwnDevice
 
-    if user is None:
-        user = operator()
-        bind_sign_in(user, sign_in_subject(settings.OIDC_ISSUER, PERSON))
-    OwnDevice.objects.create(user=user, client_id="example-phone")
+    user = operator()
+    bind_sign_in(user, sign_in_subject(settings.OIDC_ISSUER, PERSON))
     return user
 
 
@@ -308,7 +305,6 @@ class DeviceActsAsItsPersonTests(TestCase):
         declare_policy()
         self.user = operator()
         bind_sign_in(self.user, sign_in_subject(ISSUER, PERSON))
-        _own_phone(self.user)
 
     def _device(self, *capabilities):
         claims = {

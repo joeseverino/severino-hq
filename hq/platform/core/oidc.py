@@ -215,8 +215,8 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             _refuse(self.request, "Pocket ID did not say who this account is, so HQ cannot sign it in.")
             return False
 
-        if not settings.SEVERINO_OIDC_ROLE_GROUPS and not settings.SEVERINO_OIDC_ALLOWED_EMAILS:
-            reason = "Sign-in is closed until HQ's settings name the emails or groups allowed in."
+        if not settings.SEVERINO_OIDC_ROLE_GROUPS:
+            reason = "Sign-in is closed until HQ's settings name the groups allowed in."
             _refuse(self.request, reason)
             raise PermissionDenied(reason)
         self._role = roles.resolved(claims)

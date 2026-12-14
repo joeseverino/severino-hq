@@ -756,7 +756,7 @@ class FormActionTests(SimpleTestCase):
     sign-in at the identity provider, and nowhere else."""
 
     def test_a_form_may_reach_the_configured_provider_and_only_its_origin(self):
-        for policy in form_action("https://sso.example.com/application/o/hq/"):
+        for policy in form_action("https://sso.example.com"):
             self.assertEqual(policy, ["'self'", "https://sso.example.com"])
 
     def test_without_a_provider_a_form_reaches_hq_alone(self):

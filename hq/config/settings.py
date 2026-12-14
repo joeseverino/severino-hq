@@ -636,16 +636,10 @@ if SEVERINO_POSTURE not in {"", "advanced"}:
     raise RuntimeError('SEVERINO_POSTURE must be "advanced" or unset.')
 
 # Who may sign in, and the role each holds (application.roles): a group the
-# identity provider names, written `group=role`, and a verified address, its
-# role `viewer` unless the entry names one. A person several entries name holds
-# the highest role among them.
+# identity provider names, written `group=role`. A person in several holds the
+# highest role among them.
 _roles = import_module("hq.platform.application.roles")
 SEVERINO_OIDC_ROLE_GROUPS = _roles.parse(env_list("SEVERINO_OIDC_ROLE_GROUPS"), setting="SEVERINO_OIDC_ROLE_GROUPS")
-SEVERINO_OIDC_ALLOWED_EMAILS = _roles.parse(
-    (entry.lower() for entry in env_list("SEVERINO_OIDC_ALLOWED_EMAILS")),
-    setting="SEVERINO_OIDC_ALLOWED_EMAILS",
-    default=import_module("hq.platform.application.role_choices").Role.VIEWER,
-)
 
 # Empty rejects every token: no issuer matches it.
 OIDC_ISSUER = env_str("SEVERINO_OIDC_ISSUER").rstrip("/")
@@ -662,8 +656,7 @@ OIDC_RP_CLIENT_KEY_PATH = Path(_DATABASE_PATH).parent / "sign-in-key.pem"
 # from a file instead.
 SEVERINO_CLIENT_KEY = env_str("SEVERINO_CLIENT_KEY", "file" if _SANDBOXED or env_str("HQ_DEV_PROFILE") else "")
 # `email` on every deployment: a verified address is the one claim that
-# introduces a person to an account HQ already holds (core.oidc), and the one
-# an email allowlist matches.
+# introduces a person to an account HQ already holds (core.oidc).
 OIDC_RP_SCOPES = "openid profile email groups"
 OIDC_RP_SIGN_ALGO = "RS256"
 OIDC_OP_AUTHORIZATION_ENDPOINT = f"{OIDC_ISSUER}/authorize"
@@ -682,7 +675,6 @@ _sign_in = urlsplit(OIDC_OP_AUTHORIZATION_ENDPOINT)
 if _sign_in.scheme in {"http", "https"} and _sign_in.netloc:
     SECURE_CSP["form-action"] = [CSP.SELF, f"{_sign_in.scheme}://{_sign_in.netloc}"]
 
-OIDC_CREATE_USER = env_bool("SEVERINO_OIDC_CREATE_USER", default=True)
 # Where a sign-in that did not finish lands: the login page, told to stop and
 # say why rather than going straight back to the provider in a loop.
 LOGIN_REDIRECT_URL_FAILURE = f"{LOGIN_URL}?sso_failed=1"

@@ -12,9 +12,9 @@ Security:
 
 - It signs in as a person's own device: the identity provider client
   ``HQ_WATCH_CLIENT``, which an administrator grants the ``own_device``
-  permission and the person registers on HQ's Agents page. HQ offers no
-  dynamic registration, and a client known only by its metadata document is
-  never a device, so the client is made once, by hand.
+  permission. HQ offers no dynamic registration, and a client known only by
+  its metadata document is never a device, so the client is made once, by
+  hand.
 - It signs in through the MCP SDK's own OAuth client: authorization code with
   PKCE, through a loopback redirect on ``CALLBACK_PORT`` (RFC 8252), with no
   client secret. The refresh token is kept in a file only its owner may read
@@ -22,8 +22,8 @@ Security:
 - HQ reads the resource as the device's person on every change, so it sees
   only what that person's grant reads; a resource it may not read refuses
   the watch before anything is streamed. Every read is HQ's own door's,
-  recorded and attributed to the device, which the Agents page blocks or
-  its registration removes on its own.
+  recorded and attributed to the device, which the Agents page blocks on
+  its own.
 """
 
 import argparse

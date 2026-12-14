@@ -118,8 +118,8 @@ It is an MCP client of HQ's endpoint (`hq/platform/watch.py`), whose
 docstring says how it signs in. It reads `HQ_WATCH_URL` and
 `HQ_WATCH_CLIENT` from `mise.local.toml`: the second is an identity provider
 client with the `own_device` permission and the redirect URI
-`http://localhost:8977/callback`, registered as your own on the Agents page,
-which then lists what each of its streams watches. The first run opens the
+`http://localhost:8977/callback`. The Agents page lists what each of its
+streams watches. The first run opens the
 browser to sign in, and later ones refresh on their own.
 
 ## Development servers

@@ -42,11 +42,10 @@ from . import agent_devices
 from .agent_devices import DeviceStanding
 from .agent_registry import identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
-from .command_fields import Describe
+from .command_fields import REGISTERED, Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
-from .own_devices import REGISTERED, SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
 from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
@@ -708,25 +707,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=agent_devices.device_blocked,
-        ),
-        CapabilitySpec(
-            SET_OWN_DEVICE,
-            "Register a client as one of your own devices, so its token acts as you, or remove it.",
-            Effect.REMOTE_WRITE,
-            Capability.GOVERN_AGENTS,
-            OwnDeviceCommand,
-            set_own_device,
-            "client_id",
-            target_label="Client",
-            target_help="The client id Pocket ID registered for your device.",
-            execution_notes=(
-                "Register the device only as your own, never as another user's.",
-                "Refuse a client id Pocket ID could not have registered.",
-                "Set the state rather than toggle it, so asking twice changes nothing.",
-            ),
-            label="Register or remove your device",
-            variants=(("on", "Register"), ("off", "Remove")),
-            reached_from="agent_policy",
         ),
         CapabilitySpec(
             SET_AGENT_GRANT,

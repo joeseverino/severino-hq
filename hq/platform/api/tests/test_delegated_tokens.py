@@ -68,42 +68,13 @@ class DelegatedTokenTests(TestCase):
 
         self.assertEqual(refusal(self._admitted("read", "mcp")), AGENTS_PAUSED)
 
-    def _registered(self, user):
-        from hq.platform.core.models import OwnDevice
+    def test_a_client_the_provider_gave_the_device_grant_is_its_signers_device(self):
+        """The person is whoever signed the client in, found by the token's subject."""
 
-        OwnDevice.objects.create(user=user, client_id=AGENT_CLIENT)
-
-    def test_the_providers_device_grant_alone_leaves_it_an_agent(self):
-        """A grant given in the provider by mistake promotes no client the person did not register."""
-
-        for interface in ("api", "mcp"):
-            with self.subTest(interface=interface):
-                principal = self._admitted("read own_device", interface)
-
-                self.assertEqual(principal.interface, interface)
-                self.assertFalse(is_interactive(principal))
-                self.assertFalse(principal.permits("own_device"))
-
-    def test_a_client_the_person_registered_is_their_device(self):
-        self._registered(self.person)
+        other = operator(username="someone-else")
+        bind_sign_in(other, sign_in_subject(ISSUER, "7a9e0c1d-2b3f-4c5d-8e6f-1a2b3c4d5e6f"))
 
         principal = self._admitted("read own_device", "mcp")
 
         self.assertEqual(principal.interface, DEVICE_INTERFACE)
         self.assertEqual(person_of(principal), self.person)
-
-    def test_a_registration_made_by_another_person_grants_nothing(self):
-        other = operator(username="someone-else")
-        bind_sign_in(other, sign_in_subject(ISSUER, "7a9e0c1d-2b3f-4c5d-8e6f-1a2b3c4d5e6f"))
-        self._registered(other)
-
-        principal = self._admitted("read own_device", "mcp")
-
-        self.assertEqual(principal.interface, "mcp")
-        # It acts for whoever signed it in, never for whoever registered it.
-        self.assertEqual(person_of(principal), self.person)
-
-    def test_a_registration_grants_nothing_without_the_providers_grant(self):
-        self._registered(self.person)
-
-        self.assertEqual(self._admitted("read", "mcp").interface, "mcp")

@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY, ROLE_CLAIMS
 from hq.platform.core.testing import connection, declare
 
 from ....controller import schedule_automatic_operations
@@ -148,7 +148,6 @@ def emptied(command: str) -> tuple[Raised]:
 
 POCKET_ID_KEY = "k3yHQs1gnsW1thN0wExampleThumbprint0123456789"
 POCKET_ID_OTHER = "0ldK3yLeftRegisteredExampleThumbprint012345"
-ROLE_CLAIMS = ["groups", "email", "email_verified"]
 
 
 def pocket_id_read(

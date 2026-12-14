@@ -25,7 +25,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.application.tests.writers import keyed
-from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
+from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.testing import ROLE_GROUPS, operator, resolving
 
 from ..capabilities import execute_capability
@@ -352,8 +352,6 @@ class ApprovalAtTheDoorsTests(Doors, TestCase):
         self.assertEqual(asked.call_count, 0, "a page load placed a call")
 
     def test_a_persons_own_client_needs_no_device_approval(self):
-        OwnDevice.objects.create(user=self.person, client_id=CLIENT)
-
         with _serving():
             answer = self.api_write(_token_for(f"{SCOPE} own_device"), LAPTOP_AT, "own")
 

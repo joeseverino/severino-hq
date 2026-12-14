@@ -23,7 +23,7 @@ SEVERINO_DATABASE_PATH = "/path/to/state/hq-dev.sqlite3"
 SEVERINO_MEDIA_ROOT = "/path/to/state/hq-dev-media"
 
 # Single sign-on.
-SEVERINO_OIDC_ISSUER = "https://sso.example.com/application/o/hq-dev/"
+SEVERINO_OIDC_ISSUER = "https://sso.example.com"
 SEVERINO_OIDC_CLIENT_ID = "hq-dev"
 SEVERINO_OIDC_ROLE_GROUPS = "admins=operator"
 

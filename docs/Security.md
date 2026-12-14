@@ -51,20 +51,19 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
 
-- A sign-in resolves the role from the identity provider's `groups` claim and
-  the person's verified address. `SEVERINO_OIDC_ROLE_GROUPS` maps each group
-  HQ admits to a role (`admins=operator,family=viewer`), and its keys are the
-  only groups admitted. `SEVERINO_OIDC_ALLOWED_EMAILS` admits an address the
-  provider verified, with the role its `=role` names, `viewer` when it names
-  none. A person several entries name holds the highest. A group HQ's settings
-  do not name, or a missing `groups` claim, is a refused sign-in, and no role is
+- A sign-in resolves the role from the identity provider's `groups` claim.
+  `SEVERINO_OIDC_ROLE_GROUPS` maps each group HQ admits to a role
+  (`admins=operator,family=viewer`), and its keys are the only groups
+  admitted, so a person who should only read is put in a group mapped to
+  `viewer`. A person in several holds the highest. A group HQ's settings do
+  not name, or a missing `groups` claim, is a refused sign-in, and no role is
   written.
 - An entry naming a role HQ does not have stops HQ at start.
 - The sign-in writes the role (`roles.assign`) and audits a change, so a
   person moved to another group holds its role from their next renewal.
 - A token a person signed in resolves their role the same way
-  (`roles.resolved`), from the `groups`, `email` and `email_verified`
-  claims the provider wrote into it when it minted it (`iat`). The newer
+  (`roles.resolved`), from the `groups` claim the provider wrote into
+  it when it minted it (`iat`). The newer
   of that and the role HQ keeps bounds the token, and HQ keeps it as a
   sign-in's (`roles.keep`, audited as the agent's), so a person who
   signs in only through agents has a current role too. A demotion
@@ -84,8 +83,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   demoted person's old one. The 401 makes an MCP client sign in again,
   asking for every scope `scopes_supported` lists.
 - Pocket ID writes the claim into an access token only under a claim
-  mapping policy that marks `groups` (and `email`, `email_verified`)
-  for the access token, and only when the sign-in was granted the
+  mapping policy that marks `groups` for the access token, and only when the sign-in was granted the
   scope the mapping is released with ([Setting up a
   client](API.md#setting-up-a-client)). The claim lists every group
   the person is in, each name up to 255 characters, so it grows the
@@ -327,8 +325,7 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Password validators require min length 12 and reject common/numeric-only
   passwords.
 - Optional Pocket ID / OIDC SSO is supported. HQ admits a person in a group
-  `SEVERINO_OIDC_ROLE_GROUPS` names, or at an address
-  `SEVERINO_OIDC_ALLOWED_EMAILS` names, gives them that role
+  `SEVERINO_OIDC_ROLE_GROUPS` names, gives them that group's role
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
@@ -385,8 +382,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   subject alone decides. HQ asks for the `email` scope on every deployment.
 - So a local admin who should get SSO carries the address Pocket ID verified
   for that person. When a deployment's Pocket ID leaves addresses unverified,
-  that person's first sign-in creates an account of their own
-  (`SEVERINO_OIDC_CREATE_USER`), or is refused when that is off.
+  that person's first sign-in creates an account of their own.
 - An account keeps only a verified address: a new one made at first sign-in
   holds none when the provider has not verified it, and an unverified change
   is not copied onto an existing one.
@@ -684,13 +680,14 @@ is refused the audit log (`read_audit_log`) and the calendar
   a person allowed, they name that person (`sub`; a client-credentials token's
   is `client-<client_id>`). But nothing in them says the client is the person's
   own device rather than an agent the person authorized.
-- So a device's standing takes two halves. One permission on HQ's Pocket ID
-  API resource, `own_device` (`DEVICE_SCOPE`), given by an administrator to
-  each device's client; and the person's own registration of that client in
-  HQ, on the Agents page (`OwnDevice`, `agent.device.set`, held only by a
-  person), matched to the token's subject as bound at their sign-in. A token
-  carrying the permission from a client its person registered is
-  `device_principal`'s, on the `device` interface. Its other permissions are
+- So a device's standing is one permission on HQ's Pocket ID API resource,
+  `own_device` (`DEVICE_SCOPE`), given by an administrator to each device's
+  client, and its person is the token's subject as bound at their sign-in.
+  Pocket ID is the one record of which clients are devices: HQ writes its
+  grants there itself, so a second registry in HQ would guard only against
+  the operator's own misconfiguration, never against a compromised HQ. A
+  token carrying the permission from a registered client a person signed in
+  is `device_principal`'s, on the `device` interface. Its other permissions are
   bounded by its person's role, held only where a person may hold them
   (`HELD_ONLY_AT`), and never stopped by the Agents pause. Its client is the
   actor, so the audit log names the device, and revoking that client in
@@ -716,10 +713,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   - A use case that keeps something of a person's finds them by the token's
     subject, bound at their sign-in.
   - So a device token can approve an agent's request. A stolen one is
-    stopped by blocking its client or removing its registration on the Agents
-    page, or by removing that client's `own_device` grant in Pocket ID, each
-    of which ends it alone, and every act it made names the client in the
-    audit log.
+    stopped at once by blocking its client on the Agents page, read on every
+    call, and for good by removing that client's `own_device` grant, or the
+    client, in Pocket ID. Each ends it alone, and every act it made names the
+    client in the audit log.
   - <a id="pocket-id"></a>HQ writes its API in Pocket ID as its manager
     client, a confidential client the operator registers once by hand, with
     the values the Connections page shows. It proves itself with a federated
@@ -809,13 +806,13 @@ is refused the audit log (`read_audit_log`) and the calendar
     a release adds is admitted with it. It cannot be narrower: Pocket ID
     refuses a whole sign-in that asks for one scope the client may not have
     (`resolveResource`), and a sign-in asks for every permission HQ
-    advertises, beside the standard scopes (`groups`, `email`) Pocket ID
-    gives any client. A narrowed ceiling would also stop each refresh, which
+    advertises, beside the standard `groups` scope Pocket ID gives any
+    client. A narrowed ceiling would also stop each refresh, which
     Pocket ID checks again.
   - Pocket ID gives every such agent its default claim-mapping policy, never
     one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
-    agents work only once the default policy puts `groups`, `email` and
-    `email_verified` in access tokens ([Setting up a
+    agents work only once the default policy puts `groups` in access
+    tokens ([Setting up a
     client](API.md#setting-up-a-client)): HQ refuses a person's token with
     no `groups` claim with a 401. The Connections page reads the policy and
     says which claims it leaves out.
@@ -843,13 +840,11 @@ is refused the audit log (`read_audit_log`) and the calendar
     document it stored, for up to 24 hours past its expiry. Any other refusal,
     such as a 403 challenge, refuses every token request for that client,
     refreshes included, until the document answers again.
-- So the provider administrator's grant alone never makes a device. From its
-  claims, an agent's client given `own_device` in its delegated grant cannot
-  be told from the person's phone. With no registration by that person it is
-  admitted as an agent, and a registration another person made grants it
-  nothing (`test_delegated_tokens.py`). A person registers only for
-  themselves, only a client id a provider could have registered, and only
-  once they have signed in through the provider, so a token can name them.
+- So the administrator's grant is the whole of a device's standing: an
+  agent's client given `own_device` in its delegated grant stands as the
+  person who signed it in, as their phone does. A device acts only for the
+  person its token's subject names, never for anyone else
+  (`test_delegated_tokens.py`).
 - A token's lifetime is the identity provider's to set. HQ requires `exp`,
   `iss` and `aud` and refuses an expired token, with
   `SEVERINO_API_LEEWAY_SECONDS` of clock skew, but sets no maximum lifetime
@@ -977,8 +972,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     host without Tailscale) places nothing, and there the client is the finest
     unit and the client's rules alone apply. The Agents page says which of the
     two the deployment is (`data-placement`), naming the socket path.
-  - A person's own client (`OwnDevice`, the `device` interface) needs no
-    device approval: its registration is already the person's own act.
+  - A person's own client (the `device` interface) needs no device
+    approval: its standing is already the person's, granted in Pocket ID.
   - A device block refuses that client from that device alone, at once, while
     the client's other devices run. Like a client's block it holds what was
     asked from there: each held request and queued operation records the
@@ -1417,7 +1412,7 @@ nothing leaked.
       HQ reads it there at each apply of its API, and at least twice a day:
       HQ's sign-in and manager clients each pin HQ's key alone with replay
       protection on and hold no secret, and the default claim-mapping policy
-      puts `groups`, `email` and `email_verified` in access tokens. One that
+      puts `groups` in access tokens. One that
       read right and stops is a finding. The card also shows each client's
       Allowed User Groups and device code, and the sign-up, login code and
       passkey settings, for the operator to judge.

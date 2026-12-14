@@ -327,10 +327,7 @@ class OIDCBackendTests(TestCase):
     def test_allows_user_in_allowed_group(self):
         backend = HQOIDCAuthenticationBackend()
 
-        with override_settings(
-            SEVERINO_OIDC_ALLOWED_EMAILS={},
-            SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"},
-        ):
+        with override_settings(SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}):
             self.assertTrue(
                 backend.verify_claims(
                     {
@@ -386,35 +383,11 @@ class OIDCBackendTests(TestCase):
         with override_settings(SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}):
             self.assertFalse(backend.verify_claims({"preferred_username": "joe", "groups": ["admins"]}))
 
-    def test_allows_user_by_allowed_email(self):
-        backend = HQOIDCAuthenticationBackend()
-
-        with override_settings(
-            SEVERINO_OIDC_ALLOWED_EMAILS={"joe@example.com": "viewer"},
-            SEVERINO_OIDC_ROLE_GROUPS={},
-        ):
-            self.assertTrue(
-                backend.verify_claims(
-                    {
-                        "sub": "subject-1",
-                        "email": "joe@example.com",
-                        "email_verified": True,
-                        "groups": [],
-                    }
-                )
-            )
-
-    def test_rejects_when_no_allow_rule_is_configured(self):
+    def test_rejects_when_no_group_is_admitted(self):
         backend = HQOIDCAuthenticationBackend()
         backend.request = type("Request", (), {"session": {}})()
 
-        with (
-            override_settings(
-                SEVERINO_OIDC_ALLOWED_EMAILS={},
-                SEVERINO_OIDC_ROLE_GROUPS={},
-            ),
-            self.assertRaises(PermissionDenied),
-        ):
+        with override_settings(SEVERINO_OIDC_ROLE_GROUPS={}), self.assertRaises(PermissionDenied):
             backend.verify_claims(
                 {
                     "sub": "subject-1",
