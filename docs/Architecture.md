@@ -176,11 +176,11 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 
 | Step | Holds | Who acts |
 |---|---|---|
-| `Press` | an `ActionLink` to an HQ capability, resolved once from the finding's remedies for the reader | HQ, on the reader's press |
-| `Run` | a label, a command HQ never runs, notes | the operator, at a shell |
-| `Do` | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
+| `Press` (kind `press`) | an `ActionLink` to an HQ capability, resolved once from the finding's `fixes` and its rule's remedy for the reader | HQ, on the reader's press |
+| `ByHand` (kind `run`) | a label, a command HQ never runs, why HQ does not, the machine it runs on, notes | the operator, at a shell |
+| `Do` (kind `do`) | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
-A `Run` with no command or a `Do` with no words or no short words cannot be
+A `ByHand` with no command or a `Do` with no words or no short words cannot be
 built, so a closed queue row with nothing to press offers its first step.
 How a finding is settled is its rule's `remedy`, one of a closed set
 (`findings.steps.Remedy`): `Runs`, a command HQ runs on the finding's subject;
@@ -269,11 +269,6 @@ capability from its node. Running it rings the credential-free doorbell, and
 the controller still pulls and decides what is due. "Refresh" is that
 capability with a subject: a stored `ReadRequest` that HQ's `sweep-due` answer
 turns into the kinds read next ([API](API.md#refresh)).
-
-The resolution plan is domain-neutral and exported through `hq_sdk.workflows`.
-A domain emits a stable claim, supporting actions, authorized remedies and its
-own verification. HQ derives the ordered understand, act, verify projection and
-the machine-readable `claim_absent` completion condition.
 
 Analytics freshness has the same shape. A read site-day is a fact, HQ derives
 the missing windows, and the controller backfills them without a backfill
@@ -598,16 +593,10 @@ no timer asks for it.
 | A question asked ahead | counts as HQ being in use |
 | A write that changes a whole family (an import) | `derive_after_commit(*namespaces)` derives every one within a namespace asked with no arguments once it commits, in the writer's process, remembered or not |
 
-The declared derivations:
-
-| Group | Derivations |
-|---|---|
-| Estate | `estate.topology`, `estate.relations`, `estate.findings`, `estate.services` |
-| Attention | `attention.queue` (the host's part of the queue), `attention.work` (the composed queue), `attention.count` (how many wait on one person), `attention.by_subject` (the host's open items by the page each is about) |
-| Dashboard | `dashboard.sections`, `dashboard.highlights`, `dashboard.snapshot`, `dashboard.links` |
-| Calendar | one per calendar source the host owns (`calendar.*`) |
-
-A new one is a decorator and a line in `SAMPLES` in `test_derivations`.
+Every declared derivation is in `derivations.DERIVATIONS`, by name. `SAMPLES`
+in `test_derivations` holds one call of each the host declares, and the test
+holds the two to the same names, so a new one is a decorator and a line in
+`SAMPLES`.
 `derivation_testing.uncached()` bypasses the store. It is for budgets on what a
 derivation itself costs, and for tests that replace an input no stored answer
 varies by.
@@ -650,10 +639,8 @@ starts a process or sleeps. While a request is served, that event raises
 `OutboundInRequest`, so the call never leaves.
 
 A place a request must wait is a named entry in `outbound_allowed.ALLOWED`
-with its reason, entered with `outbound_allowed.allowed("name")`. There are
-three: signing in (bounded by `OIDC_TIMEOUT`), a public lookup an operator
-asked for by name, and the question to tailscaled on HQ's own host of which
-tailnet device sent an agent's call ([Security](Security.md), devices). A job's
+with its reason, entered with `outbound_allowed.allowed("name")`. Each entry
+says why a request may wait there and what bounds the wait. A job's
 own thread leaves its request with `outbound_allowed.off_request()`. A
 protected contract (`lint:imports`) lets only those places and the job runner
 import the module.
@@ -908,8 +895,9 @@ CLI all call that save function.
 
 Every save validates through the model contract, runs in one transaction and
 locks the row on update. It takes an optional `expected_updated_at` for
-stale-write protection, and records the interface, actor and operation.
-`AdapterParityTests` holds the adapters to one result shape.
+stale-write protection, and records the interface, actor and operation. Every
+adapter answers with the one result `execute_capability` returns, so none has
+a shape of its own.
 
 | Use case | Owner | Its own rule |
 |---|---|---|
@@ -917,7 +905,7 @@ stale-write protection, and records the interface, actor and operation.
 | Assets | `assets.save_asset` | Project slugs resolve before writing; one missing slug rolls back; deductible values normalize through the model |
 | Content | `content.save_content` | Project, asset, expense and documentation references resolve before writing |
 | Expenses | `expenses.save_expense` | Deductible calculation; money as a string in every result |
-| Documentation | `documentation.save_documentation` | Restricted records stay manageable on the web; MCP and CLI results redact their vault, repository, URL and notes pointers |
+| Documentation | `docs_index.save_documentation` | Restricted records stay manageable on the web; MCP and CLI results redact their vault, repository, URL and notes pointers |
 | Receipts | `receipts.upload_receipt`, `receipt.update` | Files enter only through an authenticated web upload and the shared file policy; JSON and MCP get `receipt.update`, which changes metadata and links but never reads, uploads or returns file bytes or a storage path |
 | Deletes | `deletion.delete_record`, built per domain by `records.deleter` | A `destructive` capability with an exact target confirmation, a row lock and optional `expected_updated_at`; receipt storage is cleaned only after commit; MCP needs both the write and delete switches |
 
@@ -967,9 +955,8 @@ management commands are break-glass recovery, not a second transport.
    or a dependency's text. Any other exception's text stays inside HQ.
 3. Register it. The web form, API, MCP and CLI derive from the registry; add an
    adapter only where one needs translating.
-4. Prove identical result shapes with an adapter-parity test.
-5. Prove rollback and the relevant idempotency, permission and conflict cases.
-6. Regenerate the API document (`manage.py api_openapi`).
+4. Prove rollback and the relevant idempotency, permission and conflict cases.
+5. Regenerate the API document (`manage.py api_openapi`).
 
 Business logic in a view, an MCP registration function or a management command
 is an architecture regression.
@@ -1426,9 +1413,8 @@ pass's own output line splits the container's time (`phases`, in milliseconds).
   nothing weaker is tried.
 - **Scheduled work is one more action.** What the host asks HQ for by name is
   declared once, as outbound work offered to nobody, in
-  `hq/platform/application/host_work.py`. That is pruning routine audit
-  events, deleting expired sessions, pulling the content index, reading the
-  public registries. HQ starts each piece as a job on its own clock, so every
+  `hq/platform/application/host_work.py`, whose `outbound()` lists every
+  piece. HQ starts each piece as a job on its own clock, so every
   run has a row, and sooner when it learns something is due.
 - **The rehearsal runs it by name.** The release rehearsal runs
   `hq-controller job NAME` inside the rehearsed web container, which does the
@@ -1966,7 +1952,7 @@ step those read as its step, and a fault it does not explain is the record's
 own finding. While a step HQ queued works, or once it
 applied and until a reading of the containers since says they still run an
 older pin, the update asks nothing of anyone and raises no finding
-(`UpdateState.at_work`). A step that is a playbook's run is said as the run
+(`Sequence.at_work`, of the update's way). A step that is a playbook's run is said as the run
 says it (`work_runs.standing_of`): while it works, its card follows the run
 through the live stream and links to its page, and once it ends the card keeps how it went, linked to the run. A preview or an
 apply that ended badly names the step it stopped on and what it said, and an
@@ -2162,8 +2148,8 @@ as good as the weakest login HQ needs of it (`connections.lifecycle`).
 A run through the `read` login never escalates. The worker sets
 `ansible_become` to false as an extra var, after the run's parameters, so no
 parameter can turn it back on (`ansible.extravars`). An extra var is the one
-place Ansible ranks above everything a project sets. Against ansible-core
-2.22.0, a play's, block's, task's or role's `become: true`, `become_user` and
+place Ansible ranks above everything a project sets. Against the ansible-core
+`uv.lock` pins, a play's, block's, task's or role's `become: true`, `become_user` and
 `become_method`, and `ansible_become` set in a play's or task's `vars`, by
 `set_fact` or by `include_vars`, each escalate past an inventory
 `ansible_become=false`, and none escalates past the extra var. The smoke holds
@@ -2413,7 +2399,7 @@ under the title. The same line names a newer commit while it waits for
 adoption, and says why the newest scan failed. While a commit waits, the table holds a row
 for every playbook, adopted or brought by the commit, its last column the
 change table's Status, and each changed row its own Adopt and Reject
-(`automation_sources.playbook_rows`); the head carries View diff, Adopt all
+(`automation_sources.playbook_table`); the head carries View diff, Adopt all
 (Adopt all HQ can, while it can't adopt some) and Reject all
 (`automation_sources.decisions`). View diff opens the audit entry that records
 the scan's read (`automation_sources.entry_url`): the
