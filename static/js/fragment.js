@@ -123,6 +123,20 @@ const hqFragment = (() => {
     if (list) list.append(drawn.firstElementChild);
     else region.prepend(drawn);
   };
+  // The page's one announcer (scripts/fragment.html), which says to
+  // assistive technology what a press is doing, why it was refused, and each
+  // status an answer changed. It is emptied first, so a line said again is
+  // heard again.
+  const speak = (text) => {
+    const announcer = document.querySelector("[data-announcer]");
+    if (!announcer || !text) return;
+    announcer.textContent = "";
+    window.requestAnimationFrame(() => { announcer.textContent = text; });
+  };
+  const STATUS = "[role=status]";
+  const statusesOf = (roots) =>
+    roots.flatMap((root) => within(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
+
   // Why a press was refused, said among the messages of the region it was
   // made in, where the server says how every post went, in place of any
   // refusal said before it, and scrolled into view when it falls outside it:
@@ -411,7 +425,7 @@ const hqFragment = (() => {
   };
 
   // A part placed may bring the page its first live region.
-  const announce = (roots) => {
+  const arrived = (roots) => {
     roots.forEach((root) => {
       if (!root.isConnected) return;
       expire(root);
@@ -504,18 +518,21 @@ const hqFragment = (() => {
       controller: new AbortController(),
       settled: new Promise((resolve) => { settle = resolve; }),
     };
-    const { controller } = question;
     out.add(question);
     busy.forEach((element) => element.setAttribute("aria-busy", "true"));
     try {
       const held = single && !options.method ? shown.get(single) : null;
+      // A question a newer one ended is answered by that one: nothing failed.
       const { response, page } = await read(url, {
         name: options.name ?? (names.size === 1 ? [...names][0] : ""),
         method: options.method,
         body: options.body,
         background: options.background,
-        signal: controller.signal,
+        signal: question.controller.signal,
         validator: held && held.url === String(url) ? held.validator : "",
+      }).catch((error) => {
+        if (error.name === "AbortError") return {};
+        throw error;
       });
       if (!page) return false;
       const landed = response.redirected ? response.url : url;
@@ -562,6 +579,7 @@ const hqFragment = (() => {
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
       const edits = editsOf(regions, options.sent);
+      const said = new Set(statusesOf(regions));
       const at = [window.scrollX, window.scrollY];
       let roots = [];
       if (options.inner) {
@@ -586,7 +604,10 @@ const hqFragment = (() => {
       reapply(edits, roots);
       refocus(memo, roots);
       if (window.scrollX !== at[0] || window.scrollY !== at[1]) window.scrollTo(at[0], at[1]);
-      announce(roots);
+      // A status the answer drew anew is a new element, which assistive
+      // technology does not hear: what changed is said for it.
+      speak(statusesOf(roots).filter((line) => !said.has(line)).join(" "));
+      arrived(roots);
       return true;
     } finally {
       out.delete(question);
@@ -764,30 +785,26 @@ const hqFragment = (() => {
     if (!region) return;
     event.preventDefault();
     // Any failure falls through to the navigation the link already is.
-    swap(region, { url: link.href, history: region.dataset.fragmentHistory }).catch((error) => {
-      if (error.name !== "AbortError") window.location.assign(link.href);
+    swap(region, { url: link.href, history: region.dataset.fragmentHistory }).catch(() => {
+      window.location.assign(link.href);
     });
   });
 
   // Every submit keeps the button's label, size, focus and posted value.
-  // The button's own busy band gives visible feedback (page.css). The live
-  // announcement takes no room. Only undo marks this press added.
+  // The button's own busy band gives visible feedback (page.css), and the
+  // page's one announcer says the form's words for it. Only undo marks this
+  // press added.
   const sending = (form, submitter) => {
     const controls = [...form.elements].filter((control) =>
       control.type === "submit" && !control.hasAttribute("aria-disabled"));
-    const status = form.querySelector("[data-submit-status]");
     form.setAttribute("aria-busy", "true");
     controls.forEach((control) => control.setAttribute("aria-disabled", "true"));
     submitter?.setAttribute("aria-busy", "true");
-    if (status) {
-      status.hidden = false;
-      if (form.dataset.submitLabel) status.textContent = form.dataset.submitLabel;
-    }
+    speak(form.dataset.submitLabel);
     return () => {
       form.removeAttribute("aria-busy");
       controls.forEach((control) => control.removeAttribute("aria-disabled"));
       submitter?.removeAttribute("aria-busy");
-      if (status) status.hidden = true;
     };
   };
 
@@ -824,7 +841,7 @@ const hqFragment = (() => {
     const done = box && !box.contains(region) ? box : null;
     let declined = [];
     try {
-      await swap(region, {
+      const placed = await swap(region, {
         url,
         method: posting ? "POST" : undefined,
         body: posting ? body : undefined,
@@ -842,12 +859,13 @@ const hqFragment = (() => {
           declined = pressed ? refusals(page) : [];
         },
       });
+      // One a newer question answered has nothing to say of its own.
+      if (!placed) return;
       if (declined.length) sayOn(region, declined);
       if (status) status.textContent = "";
       // A form that saved from inside a dialog has nothing more to say there.
       done?.close();
     } catch (error) {
-      if (error.name === "AbortError") return;
       const refused = posting && !error.signIn && error.said?.length ? error.said : null;
       if (!refused && (!posting || error.signIn || error.landed)) {
         window.location.assign(posting ? error.signIn || error.landed : url);
@@ -858,12 +876,17 @@ const hqFragment = (() => {
       ];
       // A control that says how its own work went takes it (`hq:refused`).
       if (submitter && !submitter.dispatchEvent(refusal(said))) return;
-      if (status?.isConnected) status.textContent = said.join(" ");
       // A press's region is the page's content, which keeps what it shows:
       // each line is said where the server says how a post went, among the
-      // page's messages.
-      else if (pressed) sayOn(region, said);
+      // page's messages, whose alert is heard. Anywhere else the announcer
+      // says it too.
+      if (pressed && !status?.isConnected) {
+        sayOn(region, said);
+        return;
+      }
+      if (status?.isConnected) status.textContent = said.join(" ");
       else explain(region, said.join(" "));
+      speak(said.join(" "));
     } finally {
       finish();
     }

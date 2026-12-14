@@ -792,7 +792,6 @@ class DemoSiteTests(unittest.TestCase):
                     page.locator("#content > .messages").wait_for()
                     self.assertIn(said, page.locator("#content > .messages").inner_text())
                     self.assertIsNone(form.get_attribute("aria-busy"), "the form is not left sending")
-                    self.assertFalse(form.locator("[data-submit-status]").is_visible())
             browser.close()
 
     def test_an_export_is_saved_as_a_file(self):

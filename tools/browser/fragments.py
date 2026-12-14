@@ -1,6 +1,7 @@
 """Fragments in a real browser: a region fetched, refreshed and drawn again as fragment.js answers it."""
 
 import re
+from functools import partial
 from typing import override
 from urllib.parse import parse_qsl, urlsplit
 
@@ -31,6 +32,8 @@ from tools.browser.fragment_probes import (
     _SEEN,
     _VISIT_DONE,
     _VISIT_LIVE,
+    NOTED,
+    NOTED_REFUSED,
     _asking_dialog_probe,
     _asking_head_probe,
     _dialog_probe,
@@ -41,6 +44,7 @@ from tools.browser.fragment_probes import (
     _stored,
     _turns_page,
     _visit_control,
+    noted_page,
 )
 from tools.browser.gate import BrowserGate, streamed
 from tools.browser.probes.settle import SETTLE
@@ -163,10 +167,17 @@ class FragmentBrowserTests(BrowserGate):
         raise self.failureException(failure)
 
     def slow_answer(self):
-        """Answers the one question held back, with what it read when asked."""
+        """Answers the one question held back, as it was answered when asked."""
 
-        route, board = self.arrived(self.waiting, "No question was held back.").pop()
-        self.fulfill(route, board)
+        self.arrived(self.waiting, "No question was held back.").pop()()
+
+    def answer_or_hold(self, address, answer):
+        """Gives ``answer``, or holds it back while its address is slow."""
+
+        if address not in self.slow:
+            return answer()
+        self.slow.discard(address)
+        return self.waiting.append(answer)
 
     @override
     def respond(self, route):
@@ -183,10 +194,17 @@ class FragmentBrowserTests(BrowserGate):
             return self.answer_keyed(route, parts.path.removeprefix("/probe-keyed/").strip("/"))
         if parts.path == "/probe-turns/":
             board = _turns_page(int(dict(parse_qsl(parts.query)).get("turn", 1)), self.board_read)
-            if address in self.slow:
-                self.slow.discard(address)
-                return self.waiting.append((route, board))
-            return self.fulfill(route, board)
+            return self.answer_or_hold(address, partial(self.fulfill, route, board))
+        if parts.path == "/probe-noted/":
+            return self.fulfill(route, noted_page())
+        if parts.path == "/probe-noted/save/":
+            # Refused with a sentence the first time, saved the next.
+            note = _posted(request)["note"]
+            self.posted.append((parts.path, note))
+            if len(self.posted) > 1:
+                return self.fulfill(route, noted_page(note))
+            refused = {"status": 409, "content_type": "text/plain; charset=utf-8", "body": NOTED_REFUSED}
+            return self.answer_or_hold(address, partial(route.fulfill, **refused))
         if parts.path == "/probe/":
             return self.fulfill(route, _FRAGMENT_PROBE.replace("{_STREAM}", f"/live/?after={self.drawn}"))
         if (fixed := _FIXED.get(parts.path)) is not None:
@@ -623,3 +641,42 @@ class FragmentBrowserTests(BrowserGate):
         self.assertEqual(after["values"], ["typed by hand", "chosen", "read again", "b"])
         self.assertEqual((after["focus"], after["selection"]), ("note", [2, 5]))
         self.assertEqual((after["top"], after["scroll"], after["busy"]), (before["top"], before["scroll"], 0))
+
+    def noted(self):
+        return self.page.evaluate(NOTED)
+
+    def test_a_refused_form_says_its_sentence_keeps_its_edit_and_sends_again(self):
+        """A form answered in place is sent once while it is out, says the
+        server's sentence on its line and to assistive technology, keeps the
+        reader's words and the keyboard on its button, and sends again when
+        pressed again."""
+
+        self.page.goto(f"{ORIGIN}/probe-noted/", wait_until="load")
+        self.page.locator("[name=note]").fill("example")
+        self.slow = {"/probe-noted/save/"}
+        save = self.page.get_by_role("button", name="Save")
+        save.focus()
+        self.page.keyboard.press("Enter")
+        self.arrived(self.waiting, "The form was not sent.")
+        self.page.keyboard.press("Enter")
+        self.page.evaluate(SETTLE)
+        sending = self.noted()
+        self.slow_answer()
+        self.page.wait_for_function(
+            "(said) => document.querySelector('[data-fragment-status]').textContent === said", arg=NOTED_REFUSED
+        )
+        self.page.evaluate(SETTLE)
+        refused = self.noted()
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function(
+            "() => document.querySelector('[data-probe=saved]').textContent === 'Saved example.'"
+        )
+        self.page.evaluate(SETTLE)
+        saved = self.noted()
+
+        self.assertEqual((sending["heard"], sending["busy"] > 0), ("Working…", True))
+        self.assertEqual(
+            refused, {"line": NOTED_REFUSED, "heard": NOTED_REFUSED, "focus": "Save", "note": "example", "busy": 0}
+        )
+        self.assertEqual(self.posted, [("/probe-noted/save/", "example")] * 2)
+        self.assertEqual((saved["heard"], saved["focus"], saved["busy"]), ("Saved example.", "Save", 0))

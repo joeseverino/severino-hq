@@ -69,7 +69,7 @@ drawn from it, and a page of one map takes the topology page's own.
       {% endif %}
     {% endfor %}
   </div>
-  <section class="topology-detail" id="{{ map_parts }}-detail" tabindex="-1" aria-label="Details" aria-live="polite" data-topology-detail="{{ focus_node }}" data-fragment-failure="Details did not load."{% if not topology_detail %} hidden{% endif %}>
+  <section class="topology-detail" id="{{ map_parts }}-detail" tabindex="-1" aria-label="Details" data-topology-detail="{{ focus_node }}" data-fragment-failure="Details did not load."{% if not topology_detail %} hidden{% endif %}>
     {% if topology_detail %}{% include "control_plane/_topology_node_body.html" with item=topology_detail %}{% endif %}
   </section>
   </div>

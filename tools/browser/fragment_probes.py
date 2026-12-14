@@ -6,6 +6,7 @@ import threading
 from datetime import UTC, datetime
 from urllib.parse import parse_qsl
 
+from django import forms
 from django.template import RequestContext, Template
 from django.template.loader import render_to_string
 from django.test import RequestFactory
@@ -400,3 +401,35 @@ def _rows_pages(frame):
     pages["marked"] = draw("ABC", aside="Marked", other="An example part drawn again elsewhere.")
     pages["held"] = draw("ABC", held=_HELD)
     return pages
+
+
+# A form answered in place in the region it stands in, as `_form.html` draws
+# one: refused with a sentence, then saved, its region saying so in a status.
+NOTED_REFUSED = "Example refused: that note is taken."
+
+
+class _NoteForm(forms.Form):
+    note = forms.CharField(label="Note")
+
+
+def noted_page(saved=""):
+    form = Template(
+        '{% include "partials/_form.html" with form=form verb="Save" action="/probe-noted/save/" in_place=True only %}'
+    ).render(RequestContext(RequestFactory().get("/probe-noted/"), {"form": _NoteForm(initial={"note": saved})}))
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>Probe</title>
+{_FRAGMENT_JS}
+</head><body><main>
+<div id="noted" data-fragment="/probe-noted/"><p role="status" data-probe="saved">{f"Saved {saved}." if saved else ""}</p>
+{form}</div>
+</main></body></html>"""
+
+
+# What the reader is told and where: the form's own line, the announcer,
+# the keyboard, the field and whether the form is still sending.
+NOTED = """() => ({
+  line: document.querySelector('[data-fragment-status]')?.textContent.trim() ?? null,
+  heard: document.querySelector('[data-announcer]').textContent,
+  focus: document.activeElement.textContent.trim(),
+  note: document.querySelector('[name=note]').value,
+  busy: document.querySelectorAll('[aria-busy]').length,
+})"""

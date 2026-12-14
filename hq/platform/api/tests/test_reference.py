@@ -52,7 +52,7 @@ class ReferencePageTests(TestCase):
         self.assertContains(response, static("css/api-reference.css"))
         # Something is said while the bundle loads, outside what it mounts on,
         # and if it never does, where the document itself is.
-        (status,) = select(response, "role", "status")
+        (status,) = [line for line in select(response, "role", "status") if "data-announcer" not in line.attrs]
         (mount,) = select(response, "data-url")
         self.assertIn("Loading the reference.", status.text)
         self.assertIn(reverse("hq_api:openapi"), status.text)

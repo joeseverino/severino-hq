@@ -10,8 +10,8 @@ A switch is pressed as the words that set it (`choices`, each a value and its
 words, posted as `choice_field`), and only the one of a single choice is
 primary. A form answered in place (`live`) says how it went in the line its
 fragment fills, and its Cancel closes it there, the region it stands in
-answering it when it is `in_place`. The pressed button shows progress;
-the status announces it without moving the row (fragment.js). `bar` pins the row to
+answering it when it is `in_place`. The pressed button shows progress, and
+the page's announcer says it (fragment.js). `bar` pins the row to
 the bottom of the screen once the form has changed.
 {% endcomment %}
 {% button_row bar=bar|default:False %}
@@ -24,7 +24,6 @@ the bottom of the screen once the form has changed.
   {% if cancel_url %}{% if in_place is True %}{% button "Cancel" cancel_url data_live_cancel=live|default:False data_fragment_target=True %}{% else %}{% button "Cancel" cancel_url data_live_cancel=live|default:False %}{% endif %}{% endif %}
   {% if note %}{% muted css="form-actions-note" %}{{ note }}{% endmuted %}{% endif %}
   {% if live %}
-    {% muted css="form-actions-note" data_fragment_status=True role="status" %}{% endmuted %}
+    {% muted css="form-actions-note" data_fragment_status=True %}{% endmuted %}
   {% endif %}
-  <span class="visually-hidden" data-submit-status hidden role="status"></span>
 {% endbutton_row %}

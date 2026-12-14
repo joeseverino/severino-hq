@@ -73,7 +73,8 @@ class MapBarTests(TestCase):
         options = [option for option in within(response, "name", "lens") if option.tag == "option"]
         chosen = next((option for option in options if "selected" in option.attrs), options[0])
         (shown,) = select(response, "data-filter-bar-shown")
-        (summary,) = select(response, "role", "status")
+        # The page's own status, beside the announcer every page carries.
+        (summary,) = [line for line in select(response, "role", "status") if "data-announcer" not in line.attrs]
         held = [link.attrs["href"] for link in elements(response, "a") if summary in link.ancestors]
         clear = [link.attrs["href"] for link in elements(response, "a") if link.words == "Clear filters"]
         cards = len(select(response, "data-topology-node"))

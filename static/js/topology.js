@@ -65,7 +65,6 @@ hqFragment.each("[data-topology]", (workspace) => {
       // interleave.
       await hqFragment.swap(detail, { url: node.dataset.topologyBody, inner: true });
     } catch (error) {
-      if (error.name === "AbortError") return;
       hqFragment.fail(detail, {
         ...error,
         link: { href: node.querySelector("[data-topology-select]")?.href || "#map", label: "Open details" },

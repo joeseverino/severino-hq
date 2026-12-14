@@ -292,8 +292,7 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
       results = form.querySelector("[data-command-center-results]");
       bindResults();
     } catch (error) {
-      // Typing on makes its own request; the one it replaced is not a failure.
-      if (error.name !== "AbortError") hqFragment.fail(results, error);
+      hqFragment.fail(results, error);
     }
   };
 

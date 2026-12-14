@@ -192,7 +192,6 @@ HOOKS = (
     "data-sort",
     "data-submit-busy",
     "data-submit-label",
-    "data-submit-status",
     "data-tip",
 )
 

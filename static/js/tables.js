@@ -355,8 +355,8 @@
         busy: document.querySelector("main"),
         title: true,
       });
-    } catch (error) {
-      if (error.name !== "AbortError") window.location.assign(url);
+    } catch {
+      window.location.assign(url);
     }
   }
 
