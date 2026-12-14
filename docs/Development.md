@@ -1747,7 +1747,7 @@ hq/
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
 hq_bridge/                what HQ and the worker share of the bridge between them, in both images
-controller/               Go: the controller, hq-host, hq-secrets and hq-edge
+controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
