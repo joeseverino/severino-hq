@@ -243,18 +243,22 @@
   };
 
   // Each control placed: said, and landed once one drawn live is drawn ended.
-  // Copies of one control (a head's and its menu's) land once.
-  const placed = (root) => {
-    const landing = new Map();
-    [...(root.matches?.("[data-ask]") ? [root] : []), ...root.querySelectorAll("[data-ask]")].forEach((control) => {
-      drawn(control);
-      const id = control.id.replace(/-menu$/, "");
-      if (!id) return;
-      if (isLive(control)) live.add(id);
-      else if (live.delete(id)) landing.set(control.dataset.askRefresh || CONTENT, control);
-    });
-    landing.forEach((control) => land(control));
-  };
+  // Copies of one control (a head's and its menu's) land once, and the
+  // controls an answer brings in that show in one part fetch it once.
+  const landing = new Map();
+  hqFragment.each("[data-ask]", (control) => {
+    drawn(control);
+    const id = control.id.replace(/-menu$/, "");
+    if (!id) return;
+    if (isLive(control)) live.add(id);
+    else if (live.delete(id)) {
+      if (!landing.size) queueMicrotask(() => {
+        landing.forEach((ended) => land(ended));
+        landing.clear();
+      });
+      landing.set(control.dataset.askRefresh || CONTENT, control);
+    }
+  });
 
   // A press refused at once (fragment.js) stored nothing to draw, so the
   // control says it as it says a failure the server drew: its sentence, in
@@ -283,8 +287,4 @@
     event.preventDefault();
     land(control);
   });
-
-  placed(document);
-  // A part of the page drawn again may hold work under way or ended.
-  document.addEventListener("hq:fragment", (event) => placed(event.target));
 })();
