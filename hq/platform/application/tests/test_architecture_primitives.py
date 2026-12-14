@@ -21,7 +21,7 @@ class FragmentPrimitiveTests(SimpleTestCase):
     and name its parts.
     """
 
-    PRIMITIVE = ["requests.js", "fragment.js"]
+    PRIMITIVE = ["requests.js", "held.js", "fragment.js"]
 
     def test_the_primitive_loads_before_the_scripts_that_use_it(self):
         base = render_to_string("base.html")

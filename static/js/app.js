@@ -242,18 +242,20 @@ document.addEventListener("click", (event) => {
 // The command center is an operator palette over the same authorization-aware
 // discovery used by the full search page. The normal GET form remains the
 // fallback: without JavaScript, or with no palette choice active, Enter searches
-// every record scope as usual. The results inside it are its own to answer,
-// and it binds them again each time.
+// every record scope as usual. Its results are a region the input names
+// (`data-fragment-search`), which fragment.js answers as the person types;
+// the options in it are read as they stand, so an answer brings in options
+// that work at once.
 // eslint-disable-next-line no-restricted-syntax -- the frame's dialog, which no fragment holds
 document.querySelectorAll("[data-command-center-form]").forEach((form) => {
   const dialog = form.closest("dialog");
   const input = form.querySelector("[data-command-center-input]");
-  let results = form.querySelector("[data-command-center-results]");
-  let options = [];
+  const results = () => form.querySelector("[data-command-center-results]");
+  const optionsOf = () => [...form.querySelectorAll("[data-command-center-option]")];
   let activeIndex = -1;
-  let debounceTimer;
 
   const setActive = (index, { scroll = true } = {}) => {
+    const options = optionsOf();
     if (!options.length) index = -1;
     if (index >= options.length) index = 0;
     if (index < -1) index = options.length - 1;
@@ -271,29 +273,22 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
     }
   };
 
-  const bindResults = () => {
-    options = [...results.querySelectorAll("[data-command-center-option]")];
-    setActive(-1, { scroll: false });
-    options.forEach((option, index) => {
-      // Movement, not merely appearing under a stationary pointer. Results are
-      // replaced while the operator types, so `pointerenter` would promote
-      // whatever new row lands under the cursor and make Enter navigate when
-      // the operator intended the full search fallback.
-      option.addEventListener("pointermove", () => setActive(index, { scroll: false }));
-      option.addEventListener("focus", () => setActive(index, { scroll: false }));
-    });
+  // Movement, not merely appearing under a stationary pointer. Results are
+  // replaced while the operator types, so `pointerenter` would promote
+  // whatever new row lands under the cursor and make Enter navigate when
+  // the operator intended the full search fallback.
+  const choose = (event) => {
+    const option = event.target.closest?.("[data-command-center-option]");
+    if (option) setActive(optionsOf().indexOf(option), { scroll: false });
   };
+  form.addEventListener("pointermove", choose);
+  form.addEventListener("focusin", choose);
+  form.addEventListener("hq:fragment", () => setActive(-1, { scroll: false }));
 
-  const load = async () => {
+  const load = () => {
     const url = new URL(form.action, window.location.href);
     if (input.value.trim()) url.searchParams.set("q", input.value.trim());
-    try {
-      await hqFragment.swap(results, { url });
-      results = form.querySelector("[data-command-center-results]");
-      bindResults();
-    } catch (error) {
-      hqFragment.fail(results, error);
-    }
+    hqFragment.swap(results(), { url }).catch((error) => hqFragment.fail(results(), error));
   };
 
   const open = () => {
@@ -325,14 +320,9 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
   });
   dialog?.addEventListener("close", () => {
     input.setAttribute("aria-expanded", "false");
-    clearTimeout(debounceTimer);
     setActive(-1, { scroll: false });
   });
-  input.addEventListener("input", () => {
-    setActive(-1, { scroll: false });
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(load, 110);
-  });
+  input.addEventListener("input", () => setActive(-1, { scroll: false }));
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -343,7 +333,7 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
     }
   });
   form.addEventListener("submit", (event) => {
-    const active = options[activeIndex];
+    const active = optionsOf()[activeIndex];
     if (!active) return;
     event.preventDefault();
     window.location.assign(active.href);

@@ -187,7 +187,7 @@
 .table-selection { position: sticky; top: 8px; z-index: 15; display: flex; align-items: center; gap: var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-4) var(--space-5); background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .table-selection[hidden] { display: none; }
 .table-selection strong { margin-right: auto; font-size: var(--text-sm); }
-main[aria-busy="true"] :is([data-table-results], [data-search-results]) { opacity: .55; transition: opacity 100ms ease; }
+:is([data-table-results], [data-search-results])[aria-busy="true"] { opacity: .55; transition: opacity 100ms ease; }
 
 .scope-chip { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); text-decoration: none; }
 a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-decoration: none; }

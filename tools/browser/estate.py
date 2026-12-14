@@ -200,9 +200,9 @@ PRESSED_AT = (PHONE_SCREEN[0], WIDE)
 
 # The address shows what was asked for and the answer is in place.
 _ASKED = """([name, value]) => new URLSearchParams(location.search).getAll(name).includes(value)
-  && !document.querySelector('main[aria-busy]')"""
+  && !document.querySelector('[data-fragment-entries][aria-busy]')"""
 _LET_GO = """([name, value]) => !new URLSearchParams(location.search).getAll(name).includes(value)
-  && !document.querySelector('main[aria-busy]')"""
+  && !document.querySelector('[data-fragment-entries][aria-busy]')"""
 # The places of the headings a list's table has dropped, and those places as
 # each frame draws them from now on.
 _DROPPED = """(region) => [...document.querySelector(region + ' > .data-table').tHead.rows[0].cells]

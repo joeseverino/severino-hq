@@ -3,11 +3,11 @@
 {% comment %}The palette's results: the part this page answers to the header's search.{% endcomment %}
 {% partialdef palette %}{% include "partials/_command_center.html#results" %}{% endpartialdef %}
 {% comment %}The count sits in the bar that asked for it.{% endcomment %}
-{% filter_bar search="Find anything" query=q autofocus=True verb="Search" data_table_toolbar=True %}
+{% filter_bar search="Find anything" query=q autofocus=True verb="Search" data_table_toolbar=True data_fragment_entries=True %}
 {% summary %}{% if match_total %}{{ match_total|counted:"match" }} for <strong>{{ q }}</strong>{% endif %}
 {% endfilter_bar %}
 
-<div data-search-results>
+<div data-search-results data-fragment-entries>
   {% if discovery_sections %}
   {% layout %}
     {% for section in discovery_sections %}

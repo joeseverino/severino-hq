@@ -1,6 +1,4 @@
 (() => {
-  let searchTimer = null;
-
   // Selection is keyed by row id, survives table refreshes and pagination,
   // and persists across full reloads of the same list page for the session.
   const selectionKey = `hq-selection:${window.location.pathname}`;
@@ -329,77 +327,6 @@
       });
     });
   }
-
-  function tableUrl(form) {
-    const params = new URLSearchParams(new FormData(form));
-    return `${window.location.pathname}?${params.toString()}`;
-  }
-
-  // The parts of a list page that a search, a sort or a page turn changes,
-  // each one that every answer has: a list emptied by its filters still has
-  // its results, holding the empty state, so clearing them brings the table
-  // back.
-  const TABLE_PARTS = [
-    "[data-table-toolbar]",
-    "[data-table-results]",
-    "[data-search-results]",
-  ];
-
-  // The fetch, the swap and focus are the fragment primitive's; the address
-  // bar is the navigation's, already at `url`.
-  async function refreshTable(url) {
-    try {
-      await hqFragment.swap(TABLE_PARTS, {
-        url,
-        strict: false,
-        busy: document.querySelector("main"),
-        title: true,
-      });
-    } catch {
-      window.location.assign(url);
-    }
-  }
-
-  // Marks the navigation a typed search asks for, which replaces the search
-  // before it rather than adding to Back.
-  const TABLE = Symbol("table");
-  const formOf = (element) => (element instanceof HTMLFormElement ? element : element?.form);
-
-  // A list's links, its toolbar and Back and Forward between its answers are
-  // navigations this page answers in place. The history API's own writes, a
-  // fragment's (`hashChange`) and every other navigation are the browser's.
-  const answersInPlace = (event) => {
-    if (!event.canIntercept || event.hashChange || event.downloadRequest !== null) return false;
-    if (event.info === TABLE) return true;
-    if (event.navigationType === "traverse") return Boolean(document.querySelector("[data-table-results]"));
-    const source = event.sourceElement;
-    return Boolean(
-      source?.matches("a.table-sort-link, .pagination a") || formOf(source)?.matches("[data-table-toolbar]"),
-    );
-  };
-
-  window.navigation.addEventListener("navigate", (event) => {
-    if (!answersInPlace(event)) return;
-    const url = event.destination.url;
-    // Focus stays on what was pressed and the page where it was read; a
-    // traverse is put back where the entry was left once its rows are in.
-    const scroll = event.navigationType === "traverse" ? "after-transition" : "manual";
-    event.intercept({ focusReset: "manual", scroll, handler: () => refreshTable(url) });
-  });
-
-  document.addEventListener("input", (event) => {
-    const input = event.target.closest("[data-table-toolbar] input[type=search]");
-    if (!input) return;
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-      // The toolbar may have been replaced since this timer was scheduled;
-      // read the live form so a stale query is never sent.
-      const form = input.isConnected
-        ? input.form
-        : document.querySelector("[data-table-toolbar]");
-      if (form) window.navigation.navigate(tableUrl(form), { history: "replace", info: TABLE });
-    }, 250);
-  });
 
   // "/" focuses search from anywhere on a list page, GitHub-style.
   document.addEventListener("keydown", (event) => {
