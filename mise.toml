@@ -110,8 +110,10 @@ scorecard = { version = "5.7.0", lazy = true }
 # Seals a failed Compose run's output (tools/pipeline/seal-failure-logs.sh). Lazy:
 # `mise install` leaves it to its first use, held to mise.lock all the same.
 age = { version = "1.4.0", lazy = true }
-# The image scan, here (image:trivy) and in Compose. Lazy, as age is.
-trivy = { version = "0.77.0", lazy = true }
+# The image scan (image:trivy, here and in Compose) and the Dockerfile checks
+# (lint:trivy-config). Installed with the toolchain, never lazily: a fast gate
+# in the lint job runs it, and that job must find it whatever ran before.
+trivy = "0.77.0"
 # The secret scan over a repository's commits (scan:secrets), which CI's scan
 # job and the extensions' plugin checks run from this lock. Lazy, as age is.
 gitleaks = { version = "8.30.1", lazy = true }

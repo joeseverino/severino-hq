@@ -229,6 +229,31 @@ run = [
   "zizmor --offline --strict-collection .github",
 ]
 
+# ansible-lint reads the directory whole, a playbook with what it includes, so
+# it is handed the directory rather than the files a change touched. It runs
+# in the worker's environment (tools/lib/runner-environment.sh) on the
+# ansible.cfg hq-host names, so a module resolves, and its arguments are
+# checked, against the ansible-core and collections the image ships, and
+# never against a collection under the home directory's ~/.ansible.
+["lint:ansible"]
+description = "HQ's own Ansible (deploy/ansible: the host playbooks, their templates and the Molecule scenario) passes ansible-lint's production profile, each task's arguments held to its module's spec"
+hide = true
+tags = ["fast"]
+sources = [
+  "deploy/ansible/**",
+  "tools/lint/ansible-lint.yml",
+  "hq_runner/collections.yml",
+  "tools/lib/runner-environment.sh",
+  "pyproject.toml",
+  "uv.lock",
+  "mise.toml",
+  "mise.lock",
+  "mise-tasks/*.toml",
+  "tools/pipeline/toolchain.env",
+]
+outputs = []
+run = '. ./tools/lib/runner-environment.sh && ANSIBLE_CONFIG=deploy/ansible/ansible.cfg ANSIBLE_HOME="$PWD/var/runner/ansible" ANSIBLE_COLLECTIONS_PATH="$PWD/$runner_collections" UV_PROJECT_ENVIRONMENT="$runner_venv" uv run --no-default-groups --group runner --group ansible-lint ansible-lint --config-file tools/lint/ansible-lint.yml --project-dir deploy/ansible deploy/ansible'
+
 ["lint:deploycheck"]
 description = "Production settings raise no security warning"
 hide = true

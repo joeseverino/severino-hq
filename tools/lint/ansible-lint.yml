@@ -1,0 +1,14 @@
+# What lint:ansible holds HQ's own Ansible (deploy/ansible) to, kept here
+# rather than beside it so the image, which ships that directory, leaves it out.
+profile: production
+# Every collection is already installed, and nothing is fetched.
+offline: true
+# Each task's arguments against its module's own spec, which no profile
+# holds, and every finding fails: no rule only warns.
+enable_list: [args]
+warn_list: []
+# The scenario's shared files beside its playbooks, which ansible-lint would
+# read as playbooks by their place under molecule/.
+kinds:
+  - inventory: "**/molecule/shared/inventory.yml"
+  - tasks: "**/molecule/shared/stage.yml"

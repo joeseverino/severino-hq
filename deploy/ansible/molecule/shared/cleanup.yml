@@ -31,11 +31,15 @@
     # volumes by their compose project, `severino-hq_`. Docker reads a name
     # filter as a pattern found anywhere in the name, so it is anchored: the
     # other drills' containers and volumes run beside this one.
+    # A listing that fails fails the task, so nothing is left behind unseen.
     - name: Remove HQ's containers and volumes
-      ansible.builtin.shell: |
-        docker rm --force severino-hq severino-hq-release >/dev/null
-        docker ps --all --quiet --filter label=severino-hq.run | xargs -r docker rm --force
-        docker volume ls --quiet --filter name=^severino-hq_ | xargs -r docker volume rm --force
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          docker rm --force severino-hq severino-hq-release >/dev/null
+          docker ps --all --quiet --filter label=severino-hq.run | xargs -r docker rm --force
+          docker volume ls --quiet --filter name=^severino-hq_ | xargs -r docker volume rm --force
+        executable: /bin/bash
       changed_when: true
 
     - name: Remove what they wrote
