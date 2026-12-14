@@ -19,7 +19,7 @@ from django.db.models import F
 from django.test import override_settings
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID
+from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID, ROLE_CLAIMS
 from hq.platform.application import (
     agent_access,
     agent_admission,
@@ -576,7 +576,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "held_alone": state != "unset",
         }
 
-    missing = [] if right else ["groups", "email", "email_verified"]
+    missing = [] if right else list(ROLE_CLAIMS)
     return {
         "read": True,
         # Never set up, the sign-in client pins a key HQ no longer signs with.

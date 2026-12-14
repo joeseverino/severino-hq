@@ -51,20 +51,19 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
 
-- A sign-in resolves the role from the identity provider's `groups` claim and
-  the person's verified address. `SEVERINO_OIDC_ROLE_GROUPS` maps each group
-  HQ admits to a role (`admins=operator,family=viewer`), and its keys are the
-  only groups admitted. `SEVERINO_OIDC_ALLOWED_EMAILS` admits an address the
-  provider verified, with the role its `=role` names, `viewer` when it names
-  none. A person several entries name holds the highest. A group HQ's settings
-  do not name, or a missing `groups` claim, is a refused sign-in, and no role is
+- A sign-in resolves the role from the identity provider's `groups` claim.
+  `SEVERINO_OIDC_ROLE_GROUPS` maps each group HQ admits to a role
+  (`admins=operator,family=viewer`), and its keys are the only groups
+  admitted, so a person who should only read is put in a group mapped to
+  `viewer`. A person in several holds the highest. A group HQ's settings do
+  not name, or a missing `groups` claim, is a refused sign-in, and no role is
   written.
 - An entry naming a role HQ does not have stops HQ at start.
 - The sign-in writes the role (`roles.assign`) and audits a change, so a
   person moved to another group holds its role from their next renewal.
 - A token a person signed in resolves their role the same way
-  (`roles.resolved`), from the `groups`, `email` and `email_verified`
-  claims the provider wrote into it when it minted it (`iat`). The newer
+  (`roles.resolved`), from the `groups` claim the provider wrote into
+  it when it minted it (`iat`). The newer
   of that and the role HQ keeps bounds the token, and HQ keeps it as a
   sign-in's (`roles.keep`, audited as the agent's), so a person who
   signs in only through agents has a current role too. A demotion
@@ -84,8 +83,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   demoted person's old one. The 401 makes an MCP client sign in again,
   asking for every scope `scopes_supported` lists.
 - Pocket ID writes the claim into an access token only under a claim
-  mapping policy that marks `groups` (and `email`, `email_verified`)
-  for the access token, and only when the sign-in was granted the
+  mapping policy that marks `groups` for the access token, and only when the sign-in was granted the
   scope the mapping is released with ([Setting up a
   client](API.md#setting-up-a-client)). The claim lists every group
   the person is in, each name up to 255 characters, so it grows the
@@ -327,8 +325,7 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Password validators require min length 12 and reject common/numeric-only
   passwords.
 - Optional Pocket ID / OIDC SSO is supported. HQ admits a person in a group
-  `SEVERINO_OIDC_ROLE_GROUPS` names, or at an address
-  `SEVERINO_OIDC_ALLOWED_EMAILS` names, gives them that role
+  `SEVERINO_OIDC_ROLE_GROUPS` names, gives them that group's role
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
@@ -385,8 +382,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   subject alone decides. HQ asks for the `email` scope on every deployment.
 - So a local admin who should get SSO carries the address Pocket ID verified
   for that person. When a deployment's Pocket ID leaves addresses unverified,
-  that person's first sign-in creates an account of their own
-  (`SEVERINO_OIDC_CREATE_USER`), or is refused when that is off.
+  that person's first sign-in creates an account of their own.
 - An account keeps only a verified address: a new one made at first sign-in
   holds none when the provider has not verified it, and an unverified change
   is not copied onto an existing one.
@@ -809,13 +805,13 @@ is refused the audit log (`read_audit_log`) and the calendar
     a release adds is admitted with it. It cannot be narrower: Pocket ID
     refuses a whole sign-in that asks for one scope the client may not have
     (`resolveResource`), and a sign-in asks for every permission HQ
-    advertises, beside the standard scopes (`groups`, `email`) Pocket ID
-    gives any client. A narrowed ceiling would also stop each refresh, which
+    advertises, beside the standard `groups` scope Pocket ID gives any
+    client. A narrowed ceiling would also stop each refresh, which
     Pocket ID checks again.
   - Pocket ID gives every such agent its default claim-mapping policy, never
     one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
-    agents work only once the default policy puts `groups`, `email` and
-    `email_verified` in access tokens ([Setting up a
+    agents work only once the default policy puts `groups` in access
+    tokens ([Setting up a
     client](API.md#setting-up-a-client)): HQ refuses a person's token with
     no `groups` claim with a 401. The Connections page reads the policy and
     says which claims it leaves out.
@@ -1417,7 +1413,7 @@ nothing leaked.
       HQ reads it there at each apply of its API, and at least twice a day:
       HQ's sign-in and manager clients each pin HQ's key alone with replay
       protection on and hold no secret, and the default claim-mapping policy
-      puts `groups`, `email` and `email_verified` in access tokens. One that
+      puts `groups` in access tokens. One that
       read right and stops is a finding. The card also shows each client's
       Allowed User Groups and device code, and the sign-up, login code and
       passkey settings, for the operator to judge.

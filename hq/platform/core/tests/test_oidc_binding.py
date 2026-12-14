@@ -2,7 +2,6 @@
 
 from unittest.mock import patch
 
-from django.conf import settings
 from django.test import TestCase, override_settings
 
 from hq.platform.application.linked_accounts import SIGN_IN, sign_in_subject
@@ -21,9 +20,7 @@ def _signed_in(claims):
         return backend.get_or_create_user("access-token", "id-token", claims)
 
 
-@override_settings(
-    OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ALLOWED_EMAILS={}, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}
-)
+@override_settings(OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"})
 class FirstBindTests(TestCase):
     def setUp(self):
         self.admin = operator(username="joe", email="joe@example.com")
@@ -54,19 +51,8 @@ class FirstBindTests(TestCase):
         self.assertEqual(user, self.admin)
         self.assertEqual(self.admin.linked_accounts.get(provider=SIGN_IN).login, sign_in_subject(ISSUER, "subject-1"))
 
-    def test_the_address_is_asked_for_whatever_the_allowlist_holds(self):
-        self.assertIn("email", settings.OIDC_RP_SCOPES.split())
 
-    @override_settings(OIDC_CREATE_USER=False)
-    def test_with_no_new_accounts_an_unverified_address_is_refused(self):
-        user = _signed_in({"sub": "subject-1", "email": "joe@example.com", "groups": ["admins"]})
-
-        self.assertIsNone(user)
-
-
-@override_settings(
-    OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ALLOWED_EMAILS={}, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}
-)
+@override_settings(OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"})
 class AddressCopyTests(TestCase):
     def test_a_new_account_keeps_only_a_verified_address(self):
         person = {"preferred_username": "sam", "email": "sam@example.com", "groups": ["admins"]}
@@ -90,9 +76,7 @@ class AddressCopyTests(TestCase):
         self.assertEqual(user.email, "new@example.com")
 
 
-@override_settings(
-    OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ALLOWED_EMAILS={}, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}
-)
+@override_settings(OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"})
 class OneAccountOnePersonTests(TestCase):
     def test_an_account_another_person_claims_is_not_recorded_and_the_sign_in_goes_on(self):
         claims = {"preferred_username": "sam", "groups": ["admins"], "github": "example-user"}

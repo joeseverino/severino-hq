@@ -33,7 +33,6 @@ SIGN_IN = override_settings(
     OIDC_RP_CLIENT_ID=CLIENT,
     OIDC_RP_SIGN_ALGO="RS256",
     SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
-    SEVERINO_OIDC_ALLOWED_EMAILS={"sam@example.com": "viewer", "lee@example.com": "operator"},
 )
 
 
@@ -86,17 +85,6 @@ class ResolvedRoleTests(TestCase):
                     _signed_in({"sub": "subject-1", "preferred_username": "joe", **claims})
         self.assertFalse(User.objects.exists())
 
-    def test_an_allowed_address_without_a_group_holds_its_entrys_role(self):
-        verified = {"email_verified": True, "groups": []}
-        with no_default_role():
-            sam = _signed_in({"sub": "subject-1", "email": "sam@example.com", **verified})
-            lee = _signed_in({"sub": "subject-2", "email": "lee@example.com", **verified})
-
-        self.assertEqual((_role(sam), _role(lee)), ("viewer", "operator"))
-
-    def test_an_unverified_allowed_address_holds_nothing(self):
-        self.assertFalse(_backend().verify_claims({"sub": "subject-1", "email": "lee@example.com", "groups": []}))
-
     def test_a_changed_role_is_audited(self):
         claims = {"sub": "subject-1", "preferred_username": "joe", "groups": ["admins"]}
         with no_default_role():
@@ -116,11 +104,6 @@ class RoleSettingTests(TestCase):
         for entries in (["admins"], ["admins=owner"], ["=operator"], ["admins=operator", "admins=viewer"]):
             with self.subTest(entries=entries), self.assertRaises(RuntimeError):
                 roles.parse(entries, setting="SEVERINO_OIDC_ROLE_GROUPS")
-
-    def test_an_address_takes_viewer_unless_its_entry_names_a_role(self):
-        parsed = roles.parse(["sam@example.com", "lee@example.com=operator"], setting="x", default=Role.VIEWER)
-
-        self.assertEqual(parsed, {"sam@example.com": "viewer", "lee@example.com": "operator"})
 
 
 class WebPrincipalTests(TestCase):
@@ -205,7 +188,7 @@ class RefusalReasonTests(CallbackMixin, TestCase):
         # Which groups exist is the operator's to say.
         self.assertNotIn("strangers", reason)
 
-    @override_settings(SEVERINO_OIDC_ROLE_GROUPS={}, SEVERINO_OIDC_ALLOWED_EMAILS={})
+    @override_settings(SEVERINO_OIDC_ROLE_GROUPS={})
     def test_a_host_that_admits_nobody_says_its_settings_name_nobody(self):
         self._shown_reason({"sub": SUBJECT, "preferred_username": "example-person", "groups": ["admins"]})
 

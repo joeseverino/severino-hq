@@ -630,7 +630,11 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if !read.SignInClient.Replay || !read.ManagerClient.HeldReplay || len(read.SignInClient.Secrets) != 0 || !read.SignInClient.HeldAlone {
 		t.Errorf("HQ's sign-in client read %+v", read.SignInClient)
 	}
-	if read.Policy.Name != "Built-in Policy" || len(read.Policy.Missing) != 3 || read.Policy.Held {
+	var reads runtime.PocketIDAPISpecPocketIDReads
+	if err := json.Unmarshal(spec["reads"].(json.RawMessage), &reads); err != nil {
+		t.Fatal(err)
+	}
+	if read.Policy.Name != "Built-in Policy" || !slices.Equal(read.Policy.Missing, reads.Claims) || read.Policy.Held {
 		t.Errorf("the default policy read %+v", read.Policy)
 	}
 	agents := map[string]pocketIDClient{}
@@ -656,7 +660,7 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	builtIn := admin.do("GET", "/api/admin/claim-mapping-policies/"+builtInAPI, nil, http.StatusOK)
 	for _, each := range builtIn["claimMappings"].([]any) {
 		mapping := each.(map[string]any)
-		if slices.Contains([]string{"groups", "email", "email_verified"}, mapping["claimName"].(string)) {
+		if slices.Contains(reads.Claims, mapping["claimName"].(string)) {
 			mapping["accessToken"] = true
 		}
 		mappings = append(mappings, mapping)
@@ -669,7 +673,7 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if said := judged(t, admin.issuer, right, kid.Kid); said != "" {
 		t.Errorf("HQ made of every reading right: %s", said)
 	}
-	step(t, started, "the copy of the built-in policy made default, with groups, email and email_verified in access tokens: nothing left")
+	step(t, started, "the copy of the built-in policy made default, with %v in access tokens: nothing left", reads.Claims)
 
 	stale, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	public := jose.JSONWebKey{Key: stale.Public(), Algorithm: "ES384", Use: "sig"}
