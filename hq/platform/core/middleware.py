@@ -23,7 +23,7 @@ from hq.platform.application.request import context as request_context
 from hq.platform.core import doorway, live, speculation, tracing
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, writes
-lazy from hq.platform.application import automation_adoption, derivations, fragments
+lazy from hq.platform.application import automation_adoption, derivations, derived_flight, fragments
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
@@ -71,6 +71,13 @@ SLOW_REQUEST_MS = 1000
 
 # The operation of a request no route answers.
 UNROUTED = "unrouted"
+
+
+def _timing(found: tuple[str, str, float | None]) -> str:
+    """One ``Server-Timing`` metric: a derivation's name, and its time where it ran."""
+
+    kind, name, milliseconds = found
+    return f'{kind};desc="{name}"' + ("" if milliseconds is None else f";dur={round(milliseconds, 2)}")
 
 
 def request_operation(path: str, *, operation_id: str) -> AbstractContextManager[None]:
@@ -124,7 +131,7 @@ class RequestContextMiddleware:
             # holds: see `core.outbound`.
             # A page fetched on a guess is further held to having no effect:
             # see `core.speculation`.
-            with serving(request):
+            with serving(request), derived_flight.timed() as derived:
                 response = speculation.answer(request, self.get_response)
             # Django has settings for the other browser-boundary headers but
             # not these three. HQ uses none of these APIs, and an operator
@@ -151,7 +158,9 @@ class RequestContextMiddleware:
             duration_ms = round((monotonic() - started) * 1000, 2)
             # The application's own time, where the operator is already
             # looking: the browser's network panel shows it beside the request.
-            response["Server-Timing"] = f"app;dur={duration_ms}"
+            # Beside it, each derivation the request ran itself and each answer
+            # it was served while the keeper refreshes it (``derived_flight``).
+            response["Server-Timing"] = ", ".join((f"app;dur={duration_ms}", *map(_timing, derived)))
             tracing.note(**{"http.response.status_code": response.status_code})
             slow = duration_ms >= SLOW_REQUEST_MS
             if slow or not _is_health_probe(request) or response.status_code >= 500:

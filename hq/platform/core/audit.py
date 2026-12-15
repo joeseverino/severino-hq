@@ -30,6 +30,7 @@ lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
+lazy from hq.platform.application import derived_flight
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.labels import capfirst, plural
 lazy from hq.platform.application.references import Kind, Reference
@@ -596,9 +597,14 @@ def record_event(
         metadata=event_metadata,
         **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
     )
-    row = write() if required or database.changed() else best_effort(write)
+    own = required or database.changed()
+    row = write() if own else best_effort(write)
     if row is None:
         return None
+    if own and request_context.current() is not None:
+        # The reader who made a change is never served an answer from before it.
+        reader = (context.interface, event_metadata["actor"])
+        transaction.on_commit(partial(derived_flight.wrote, reader), robust=True)
     for rows in _tallies.get():
         rows.append(row)
     emit_line("audit.recorded", _line(row))
@@ -734,6 +740,19 @@ def bound_who() -> Attribution:
     user = user if user is not None and user.is_authenticated else None
     metadata = {"interface": context.interface, "actor": _actor(context, user, stamped_user=False)}
     return replace(who(AuditLog(user=user, metadata=metadata)), stored=True)
+
+
+def acting() -> tuple[str, str] | None:
+    """Who a request reads as, as the rows it writes name them: the door and
+    the actor (``record_event``); None outside every door."""
+
+    context = bound()
+    if context is None:
+        return None
+    user = _signed_in(context)
+    return context.interface, _actor(
+        context, user if user is not None and user.is_authenticated else None, stamped_user=False
+    )
 
 
 def _actor(context: OperationContext, user: AbstractBaseUser | None, *, stamped_user: bool) -> str:

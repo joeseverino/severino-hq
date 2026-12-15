@@ -10,7 +10,6 @@ docs/Architecture.md#derived-once-per-change.
 import hashlib
 import inspect
 import logging
-import pickle
 import re
 import threading
 import time as monotonic_time
@@ -31,14 +30,16 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 lazy from django.core.cache import caches
 lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
-lazy from django.db import DatabaseError, OperationalError, connection, transaction
+lazy from django.db import OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
-lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
+lazy from hq.platform.core.audit import acting as audit_acting
+lazy from hq.platform.core.database import reads_before_writing, without_waiting
 lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
+from . import derived_flight
 from .answer_clock import FRAME, Frame, reached
 from .projection import answering, projection_scope, read_once, seeded
 
@@ -285,13 +286,6 @@ def _compared(declared: Derivation) -> str:
     return repr(declared._answer[0]())
 
 
-def table_revisions(tables: frozenset[str] | tuple[str, ...]) -> tuple[int, ...] | None:
-    """The revisions of ``tables``, read once per projection; None when not kept."""
-
-    found = read_once("derivation.revisions", revisions.read)
-    return None if found is None else found.of(sorted(tables))
-
-
 def every_revision() -> str | None:
     """One key that moves when any counted table is written; None when not kept.
 
@@ -380,17 +374,24 @@ def _answer(
     the answer is kept to be served (None when it is not)."""
 
     key = None if _UNCACHED.get() else _key(declared, variant)
-    value, until, found = _stored_for_the_page(declared, variant, key)
-    if not found and (handed := _awaited(key)) is not None:
+    entry = _stored_for_the_page(declared, variant, key)
+    found = entry is not None and key is not None and entry.stamp == key.stamp
+    value, until = (entry.value, entry.until) if entry is not None and found else (None, None)
+    if not found and (handed := derived_flight.awaited(key)) is not None:
         # Another thread derived this very answer and stores it under ``key``.
-        value, until = handed
-        found = True
-    if not found:
-        with _deriving(key) as derived, _for_a_request():
+        (value, until), found = handed, True
+    if not found and entry is not None and key is not None and _refreshing(declared, variant, key, entry):
+        # Outdated only by writes the keeper has in hand: served while it refreshes it.
+        derived_flight.note("refreshing", declared.name)
+        return entry.value, entry.until, None
+    if found:
+        SERVED[declared.name] += 1
+    else:
+        with derived_flight.deriving(key) as derived, derived_flight.for_a_request(ahead=_AHEAD.get()):
             value, until, learned = _compute(declared, args, kwargs)
             derived(value, until)
             if learned and key is not None:
-                # Stored under a key that moves with what it was seen to read.
+                # Stored under a stamp that moves with what it was seen to read.
                 key = _key(declared, variant)
             found = _keep(key, value, until)
     if found and key is not None:
@@ -400,160 +401,78 @@ def _answer(
     return value, until, None
 
 
-@dataclass(slots=True)
-class _InFlight:
-    """An answer being derived: set once it is derived, before it is stored,
-    since storing waits for the write lock and a waiter needs only the answer."""
+@dataclass(frozen=True, slots=True)
+class _Key:
+    """Where a call's answer is stored (``slot``: its name and variant) and
+    what an answer stored there must be stamped with to stand now: the
+    revisions of its tables and the answers it is keyed on, and their sum
+    over every table (``Revisions.total``), which orders it among the others."""
 
-    done: threading.Event = field(default_factory=threading.Event)
-    # The answer and its moment, pickled as the cache would keep them, so no
-    # two threads share one object.
-    answer: bytes = b""
-
-
-# The answers being derived right now, by key. A second thread that wants one
-# waits for it, so an answer two requests need at once is derived by one of them.
-_IN_FLIGHT: dict[str, _InFlight] = {}
-_IN_FLIGHT_LOCK = threading.Lock()
-# How much sooner than its moment a stored answer expires, in seconds: well
-# above the float error of the timestamp Django stamps an expiry from.
-_STEP = 0.001
-# The longest a thread waits for another's answer before deriving its own, in seconds.
-WAITS = 5.0
+    slot: str
+    stamp: str
+    total: int
 
 
-def _awaited(key: str | None) -> tuple[Any, datetime | None] | None:
-    """The answer and its moment another thread derives for ``key``, waited
-    for; None when none is deriving it, or it failed or took too long.
+@dataclass(frozen=True, slots=True)
+class _Entry:
+    """An answer as stored: the newest one for its name and variant."""
 
-    Never while this thread holds the write lock: the other thread may need
-    it to read what it derives from, and would wait on it.
-    """
-
-    if key is None or holds_write_lock():
-        return None
-    with _IN_FLIGHT_LOCK:
-        flight = _IN_FLIGHT.get(key)
-    if flight is None or not flight.done.wait(WAITS) or not flight.answer:
-        return None
-    return pickle.loads(flight.answer)  # noqa: S301 - pickled by this process, as the cache's values are
+    stamp: str
+    total: int
+    value: Any
+    until: datetime | None
 
 
-# The requests deriving for themselves, each by a token of its own. Two threads
-# deriving at once each run at half speed, so the pass waits between two
-# questions for requests to finish; a request never waits on the pass, only on
-# a thread deriving the very answer it needs (``_awaited``). Their end, or the
-# keeper asked meanwhile (``stop_giving_way``), ends the pass's wait.
-_REQUESTS: set[object] = set()
-_GIVE_WAY = threading.Condition()
-_CUT_SHORT = threading.Event()
-# The longest a pass waits between questions for requests to finish, in seconds.
-GIVES_WAY = 2.0
+# Set while a reader's key is read, so the answers it is keyed on are never
+# served while refreshed: a key made of one would stand for a stale answer.
+_KEYING: ContextVar[bool] = ContextVar("hq_derivation_keying", default=False)
 
 
-def give_way() -> bool:
-    """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
-    until the keeper is asked meanwhile; whether none is deriving now."""
+def _refreshing(declared: Derivation, variant: str, key: _Key, entry: _Entry) -> bool:
+    """Whether a request may be served ``entry`` while the keeper refreshes it
+    (``derived_flight.refreshing``): a question a request asks for itself,
+    outside a transaction, which holds its own writes before they commit."""
 
-    with _GIVE_WAY:
-        _GIVE_WAY.wait_for(lambda: not _REQUESTS or _CUT_SHORT.is_set(), GIVES_WAY)
-        none = not _REQUESTS
-    _CUT_SHORT.clear()
-    return none
-
-
-def stop_giving_way() -> None:
-    """End the pass's wait for requests, so what the keeper was asked is
-    settled before the next question."""
-
-    _CUT_SHORT.set()
-    with _GIVE_WAY:
-        _GIVE_WAY.notify_all()
-
-
-@contextmanager
-def _for_a_request() -> Iterator[None]:
-    """Say a request is deriving for itself, so a pass waits its turn."""
-
-    if _AHEAD.get():
-        yield
-        return
-    request = object()
-    with _GIVE_WAY:
-        _REQUESTS.add(request)
-    try:
-        yield
-    finally:
-        with _GIVE_WAY:
-            _REQUESTS.discard(request)
-            if not _REQUESTS:
-                _GIVE_WAY.notify_all()
-
-
-@contextmanager
-def _deriving(key: str | None) -> Iterator[Callable[[Any, datetime | None], None]]:
-    """Say that ``key`` is being derived, until it has been stored or failed;
-    what it yields hands the answer to those waiting, as soon as it is derived."""
-
-    flight = _InFlight()
-    with _IN_FLIGHT_LOCK:
-        mine = key is not None and _IN_FLIGHT.setdefault(key, flight) is flight
-
-    def derived(value: Any, until: datetime | None) -> None:
-        if mine:
-            try:
-                flight.answer = pickle.dumps((value, until))
-            except Exception:  # an answer that cannot be pickled is not handed on, nor stored
-                logger.debug("A derived answer could not be handed on.", exc_info=True)
-            flight.done.set()
-
-    try:
-        yield derived
-    finally:
-        if mine and key is not None:
-            with _IN_FLIGHT_LOCK:
-                _IN_FLIGHT.pop(key, None)
-            flight.done.set()
+    if FRAME.get() is not None or _AHEAD.get() or _KEYING.get() or connection.in_atomic_block:
+        return False
+    with _ASKS_LOCK:
+        remembered = variant in _ASKS.get(declared.name, {})
+    return derived_flight.refreshing(stored=entry.total, current=key.total, remembered=remembered, reader=audit_acting)
 
 
 def _answered(declared: Derivation) -> tuple[str, ...]:
     """The answers that key ``declared``, as they key it."""
 
-    return tuple(_compared(each) for each in declared.answers)
+    with _KEYING.set(True):
+        return tuple(_compared(each) for each in declared.answers)
 
 
-def _key(declared: Derivation, variant: str, answered: tuple[str, ...] | None = None) -> str | None:
-    """The cache key for this call at the tables' current revisions, and the
-    current answers it is keyed on unless ``answered`` holds them."""
+def _slot(declared: Derivation, variant: str) -> str:
+    return f"{declared.name}:{hashlib.sha256(variant.encode()).hexdigest()}"
 
-    found = table_revisions(declared.tables)
-    if found is None:
+
+def _key(declared: Derivation, variant: str) -> _Key | None:
+    """Where this call's answer is stored, and the stamp it stands under at the
+    tables' current revisions and the current answers it is keyed on."""
+
+    found = read_once("derivation.revisions", revisions.read)
+    counts = None if found is None else found.of(sorted(declared.tables))
+    if found is None or counts is None:
         return None
-    if answered is None:
-        answered = _answered(declared)
-    digest = hashlib.sha256(f"{variant}|{found}|{answered}".encode()).hexdigest()
-    return f"{declared.name}:{digest}"
+    stamp = hashlib.sha256(f"{counts}|{_answered(declared)}".encode()).hexdigest()
+    return _Key(_slot(declared, variant), stamp, found.total)
 
 
-def _stored(key: str | None) -> tuple[Any, datetime | None, bool]:
-    if key is None:
-        return None, None, False
+def _entry(found: Any) -> _Entry | None:
+    return found if isinstance(found, _Entry) else None
+
+
+def _stored(slot: str) -> _Entry | None:
     try:
-        entry = _store().get(key)
+        return _entry(_store().get(slot))
     except Exception:  # an unreadable cache is a miss, never an error page
         logger.exception("The derived cache could not be read; deriving instead.")
-        return None, None, False
-    return _served(key, entry)
-
-
-def _served(key: str, entry: Any) -> tuple[Any, datetime | None, bool]:
-    if entry is None:
-        return None, None, False
-    # Kept with the moment it stops standing, so a derivation answered from it
-    # stands no longer; Django's cache refuses it once that moment comes.
-    value, until = entry
-    SERVED[key.partition(":")[0]] += 1
-    return value, until, True
+        return None
 
 
 # ----- A page's stored answers, read in one statement ---------------------------
@@ -561,10 +480,8 @@ def _served(key: str, entry: Any) -> tuple[Any, datetime | None, bool]:
 # Where a request's projection keeps the page it answers (``page_seed``).
 _PAGE = "derivation.page"
 # The questions each page last asked for itself, by page, the most recently
-# asked last, so a page asked again reads their answers in one statement: each
-# by its name, its variant and, for one keyed on other answers, those answers
-# as they were, since reading them again would take a statement first.
-_PAGE_ASKS: dict[str, set[tuple[str, str, tuple[str, ...]]]] = {}
+# asked last, so a page asked again reads their answers in one statement.
+_PAGE_ASKS: dict[str, set[str]] = {}
 _PAGE_ASKS_LOCK = threading.Lock()
 # How many pages' questions are kept.
 PAGES_KEPT = 256
@@ -579,47 +496,45 @@ def page_seed(page: str) -> dict[str, str]:
 
 @dataclass(frozen=True, slots=True)
 class _PageRead:
-    """The questions a visit to a page asks for itself, and the answers to its
-    last visit's questions found stored, read before the first is needed.
+    """The questions a visit to a page asks for itself, by where each is
+    stored, and what its last visit's questions found there, read before the
+    first is needed: the newest answer of each, standing or not."""
 
-    Only what was found is kept: a miss read ahead goes stale as soon as this
-    request stores that answer, whichever derivation asked it."""
-
-    asked: set[tuple[str, str, tuple[str, ...]]]
+    asked: set[str]
     found: dict[str, Any]
 
 
 def _read_ahead(page: str) -> _PageRead:
-    asked: set[tuple[str, str, tuple[str, ...]]] = set()
+    asked: set[str] = set()
     with _PAGE_ASKS_LOCK:
-        last = tuple(_PAGE_ASKS.pop(page, ()))
+        last = frozenset(_PAGE_ASKS.pop(page, ()))
         _PAGE_ASKS[page] = asked
         while len(_PAGE_ASKS) > PAGES_KEPT:
             _PAGE_ASKS.pop(next(iter(_PAGE_ASKS)))
-    keys = frozenset(
-        key
-        for name, variant, answered in last
-        if (declared := DERIVATIONS.get(name)) is not None and (key := _key(declared, variant, answered)) is not None
-    )
     try:
-        found = _store().get_many(keys) if keys else {}
+        found = _store().get_many(last) if last else {}
     except Exception:  # an unreadable cache is a miss, never an error page
         logger.exception("The derived cache could not be read; deriving instead.")
         return _PageRead(asked, {})
     return _PageRead(asked, found)
 
 
-def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) -> tuple[Any, datetime | None, bool]:
+def _stored_for_the_page(declared: Derivation, variant: str, key: _Key | None) -> _Entry | None:
     """What ``_stored`` finds, read with every answer the page asked for
     itself last time when this one is the page's own question."""
 
     page = read_once(_PAGE, str) if key is not None and FRAME.get() is None and not _AHEAD.get() else ""
-    if not page or key is None:
-        return _stored(key)
+    if key is None:
+        return None
+    if not page:
+        return _stored(key.slot)
     read = read_once("derivation.page_read", partial(_read_ahead, page))
     with _PAGE_ASKS_LOCK:
-        read.asked.add((declared.name, variant, _answered(declared)))
-    return _served(key, read.found[key]) if key in read.found else _stored(key)
+        read.asked.add(key.slot)
+    # What was read ahead answers only while it stands: one outdated may have
+    # been stored anew since, by another derivation that asked it.
+    entry = _entry(read.found.get(key.slot))
+    return entry if entry is not None and entry.stamp == key.stamp else _stored(key.slot)
 
 
 def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool]:
@@ -639,8 +554,10 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         # the request already made is made again here, where it is seen.
         apart = projection_scope(seeded(), apart=True) if declared.learns else nullcontext()
         # Kept for every reader, so derived whole.
+        began = monotonic_time.perf_counter()
         with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
             value = declared.compute(*args, **kwargs)
+        derived_flight.note("ran", declared.name, (monotonic_time.perf_counter() - began) * 1000)
     if declared.compared and not _comparable(value):
         raise ImproperlyConfigured(f"Derivation {declared.name!r} is compared but answered {type(value).__name__}.")
     COMPUTED[declared.name] += 1
@@ -654,8 +571,9 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     return value, frame.until, learned
 
 
-def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
-    """Store the value under its key; whether it is there to be served again."""
+def _keep(key: _Key | None, value: Any, until: datetime | None) -> bool:
+    """Store the value as the newest for its name and variant; whether it is
+    there to be served again."""
 
     if key is None:
         return False
@@ -679,7 +597,7 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
     waits = _AHEAD.get()
     try:
         with nullcontext() if waits else without_waiting():
-            _store().set(key, (value, until), timeout=timeout)
+            _store().set(key.slot, _Entry(key.stamp, key.total, value, until), timeout=timeout)
     except OperationalError:
         if waits:
             logger.exception("A derived value could not be stored.")
@@ -688,6 +606,11 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
         logger.exception("A derived value could not be stored.")
         return False
     return True
+
+
+# How much sooner than its moment a stored answer expires, in seconds: well
+# above the float error of the timestamp Django stamps an expiry from.
+_STEP = 0.001
 
 
 # ----- Asking again, ahead of the next request ----------------------------------
@@ -707,6 +630,8 @@ class _Ask:
     asked: float
     # The moment the last answer stops standing; None when it names none.
     until: datetime | None = None
+    # What the answer the pass last stored or found is stamped with.
+    stamp: str = ""
 
 
 # Every remembered question, by derivation and by what it varied on.
@@ -751,6 +676,7 @@ def _remember(
         # The projection it was asked in is not kept: it is asked again in one
         # of its own, from the same seed.
         context.run(FRAME.set, None)
+        derived_flight.untimed(context)
         asks[variant] = _Ask(answer, args, kwargs, context, seeded(), now, until)
         # The most recently asked are kept; ``ahead`` 0 keeps none.
         while len(asks) > declared.ahead:
@@ -790,15 +716,14 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
 
     asked: list[str] = []
     for name, variant, ask in _remembered():
-        give_way()
+        derived_flight.give_way()
         between()
-        derived, _key = _ask_once(name, variant, ask)
-        if derived:
+        if _ask_once(name, variant, ask):
             asked.append(name)
     return asked
 
 
-def _ask_once(name: str, variant: str, ask: _Ask) -> tuple[bool, str]:
+def _ask_once(name: str, variant: str, ask: _Ask) -> bool:
     """One question of the pass; one that fails is forgotten, never raised."""
 
     try:
@@ -807,12 +732,11 @@ def _ask_once(name: str, variant: str, ask: _Ask) -> tuple[bool, str]:
         logger.exception("Derivation %s could not be asked again ahead.", name)
         with _ASKS_LOCK:
             _ASKS.get(name, {}).pop(variant, None)
-        return False, ""
+        return False
 
 
-def _again(ask: _Ask) -> tuple[bool, str]:
-    """Ask once more as it was first asked: whether there was anything to
-    derive, and the key the answer stands under ("" when none is kept)."""
+def _again(ask: _Ask) -> bool:
+    """Ask once more as it was first asked: whether there was anything to derive."""
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
@@ -823,19 +747,21 @@ def _again(ask: _Ask) -> tuple[bool, str]:
         if key is None:
             # Nothing is kept while the revisions are not: deriving ahead
             # would store nothing a request could be answered from.
-            return False, ""
-        if _standing_stored(key):
-            if ask.until is not None and ask.until <= timezone.now():
-                # Derived since by a request: learn how long that stands.
-                ask.until = _stored(key)[1]
-            return False, key
+            return False
+        if key.stamp == ask.stamp and (ask.until is None or ask.until > timezone.now()):
+            # What it last stored stands, and is not read back to learn so.
+            return False
+        if (entry := _stored(key.slot)) is not None and entry.stamp == key.stamp:
+            # Derived since by a request: learn how long it stands.
+            ask.until, ask.stamp = entry.until, entry.stamp
+            return False
         ask.answer(*ask.args, **ask.kwargs)
         kept = _key(declared, variant)
         answered = read_once("derivation.answered", dict)
         if kept is None or kept not in answered:
             raise LookupError(f"The answer of {declared.name} could not be kept.")
-        ask.until = answered[kept]
-        return True, kept
+        ask.until, ask.stamp = answered[kept], kept.stamp
+        return True
 
 
 def derive_after_commit(*namespaces: str) -> None:
@@ -868,13 +794,6 @@ def _asked_bare(function: Callable[..., Any]) -> bool:
     except TypeError:
         return False
     return True
-
-
-def _standing_stored(key: str) -> bool:
-    try:
-        return bool(_store().has_key(key))
-    except DatabaseError:  # an unreadable cache is a miss
-        return False
 
 
 def asked_of(table: str) -> bool:
