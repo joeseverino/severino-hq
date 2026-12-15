@@ -32,7 +32,7 @@ _ASK_JS = render_to_string("scripts/ask.html", {"csp_nonce": NONCE})
 _FRAGMENT_PROBE = f"""<!doctype html><html><head><title>Probe</title>
 {_FRAGMENT_JS}
 </head><body data-live="{{_STREAM}}"><main>
-<section data-fragment="/probe-strip/" data-fragment-live="estate">
+<section data-fragment="/probe-strip/" data-fragment-live="queue">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
 <div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>as drawn</div></div>
 </section>
