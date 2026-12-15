@@ -23,9 +23,6 @@ from datetime import datetime
 from time import monotonic
 from typing import Any
 
-lazy from hq.platform.core import revisions
-lazy from hq.platform.core.database import holds_write_lock
-
 logger = logging.getLogger("severino.derivations")
 
 
@@ -54,12 +51,11 @@ WAITS = 5.0
 def awaited(key: Hashable | None) -> tuple[Any, datetime | None] | None:
     """The answer and its moment another thread derives for ``key``, waited
     for; None when none is deriving it, or it failed or took too long.
-
-    Never while this thread holds the write lock: the other thread may need
-    it to read what it derives from, and would wait on it.
+    Never asked while this thread holds the write lock: the other thread may
+    need it to read what it derives from, and would wait on it.
     """
 
-    if key is None or holds_write_lock():
+    if key is None:
         return None
     with _IN_FLIGHT_LOCK:
         flight = _IN_FLIGHT.get(key)
@@ -182,7 +178,7 @@ _KEEPING = _Keeping()
 _KEEPING_LOCK = threading.Lock()
 
 # Each reader's newest own write, as the total its commit left, by who and
-# through which door (``audit.acting``). The fewest kept: one forgotten raises
+# through which door (``derivations.reader``). The fewest kept: one forgotten raises
 # ``_FLOOR`` to its total, so a reader never finds an answer older than a write
 # of theirs forgotten.
 _WROTE: OrderedDict[tuple[str, str], int] = OrderedDict()
@@ -223,15 +219,12 @@ def settled(total: int) -> None:
             _KEEPING.since = total
 
 
-def wrote(reader: tuple[str, str]) -> None:
-    """``reader`` committed a write: no answer older than it is served to them
-    while refreshed. Read after the commit, so the total is at least its own."""
+def wrote(reader: tuple[str, str], total: int) -> None:
+    """``reader`` committed a write, after which the revisions summed to
+    ``total``: no answer older than it is served to them while refreshed."""
 
-    found = revisions.read()
-    if found is None:
-        return
     with _KEEPING_LOCK:
-        _WROTE[reader] = max(_WROTE.pop(reader, 0), found.total)
+        _WROTE[reader] = max(_WROTE.pop(reader, 0), total)
         while len(_WROTE) > WRITERS_KEPT:
             _FLOOR[0] = max(_FLOOR[0], _WROTE.popitem(last=False)[1])
 
@@ -288,11 +281,8 @@ def timed() -> Iterator[list[tuple[str, str, float | None]]]:
     (``refreshing``): each by kind, derivation and milliseconds."""
 
     found: list[tuple[str, str, float | None]] = []
-    token = _TIMED.set(found)
-    try:
+    with _TIMED.set(found):
         yield found
-    finally:
-        _TIMED.reset(token)
 
 
 def note(kind: str, name: str, milliseconds: float | None = None) -> None:

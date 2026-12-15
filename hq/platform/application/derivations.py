@@ -33,8 +33,8 @@ lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
-lazy from hq.platform.core.audit import acting as audit_acting
-lazy from hq.platform.core.database import reads_before_writing, without_waiting
+lazy from hq.platform.core.attribution import bound
+lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
 lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
@@ -42,6 +42,8 @@ lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 from . import derived_flight
 from .answer_clock import FRAME, Frame, reached
 from .projection import answering, projection_scope, read_once, seeded
+from .request import context as request_context
+lazy from .request.identity import signed_in
 
 logger = logging.getLogger("severino.derivations")
 
@@ -377,7 +379,7 @@ def _answer(
     entry = _stored_for_the_page(declared, variant, key)
     found = entry is not None and key is not None and entry.stamp == key.stamp
     value, until = (entry.value, entry.until) if entry is not None and found else (None, None)
-    if not found and (handed := derived_flight.awaited(key)) is not None:
+    if not found and not holds_write_lock() and (handed := derived_flight.awaited(key)) is not None:
         # Another thread derived this very answer and stores it under ``key``.
         (value, until), found = handed, True
     if not found and entry is not None and key is not None and _refreshing(declared, variant, key, entry):
@@ -466,7 +468,28 @@ def _refreshing(declared: Derivation, variant: str, key: _Key, entry: _Entry) ->
         return False
     with _ASKS_LOCK:
         remembered = variant in _ASKS.get(declared.name, {})
-    return derived_flight.refreshing(stored=entry.total, current=key.total, remembered=remembered, reader=audit_acting)
+    return derived_flight.refreshing(stored=entry.total, current=key.total, remembered=remembered, reader=reader)
+
+
+def wrote(reader: tuple[str, str]) -> None:
+    """``reader`` committed a change: read after the commit, so the revisions
+    it marks are at least its own."""
+
+    if (found := revisions.read()) is not None:
+        derived_flight.wrote(reader, found.total)
+
+
+def reader() -> tuple[str, str] | None:
+    """Who the request in progress reads and writes as: the door of the
+    operation bound to it and who acts there (its actor, else whoever the
+    request signed in); None outside every request."""
+
+    request = request_context.current()
+    context = bound()
+    if request is None or context is None:
+        return None
+    user = signed_in(request)
+    return context.interface, context.actor or (user.get_username() if user is not None else "")
 
 
 def _answered(declared: Derivation) -> tuple[str, ...]:

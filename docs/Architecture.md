@@ -645,7 +645,7 @@ actor, door or capabilities. Anything else derives, as where no keeper runs (a
 test, a management command).
 
 A reader's own writes are marked by who they are and through which door
-(`audit.acting`): the sum of the revisions once their change commits, recorded
+(`derivations.reader`): the sum of the revisions once their change commits, recorded
 by `audit.record_event`, which every change's own audit row passes through. The
 marks live in one process's memory, and that holds because HQ serves every
 reader from one process, web, API and MCP alike, and a change made in a
