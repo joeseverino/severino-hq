@@ -322,6 +322,34 @@ class DerivationTests(TestCase):
             UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
             self.assertEqual((visit(), len(calls)), ((2, 1), 2))
 
+    def test_a_page_reads_its_stored_answers_at_once_after_one_derived_a_keyed_answer(self):
+        # A learning derivation, as an extension's provider is, asks one keyed
+        # on a compared answer while the page is first asked.
+        reads = ("core.UpstreamReading",)
+        with (
+            declared("test.key", reads=reads, compared=True) as (key_of, _),
+            declared("test.other", reads=reads) as (other_of, _),
+        ):
+            held = key_of(lambda: UpstreamReading.objects.exists())  # noqa: PLW0108 - a function of its own, so it registers apart from the manager
+            other = other_of(_readings)
+            with (
+                declared("test.keyed", reads=(held,)) as (keyed_of, _),
+                declared("test.learner", reads=(), learns=True) as (learner_of, _),
+            ):
+                keyed = keyed_of(lambda: (held(),))
+                learner = learner_of(keyed)
+
+                def visit():
+                    with (
+                        projection_scope(derivations.page_seed("/example/#")),
+                        CaptureQueriesContext(connection) as queries,
+                    ):
+                        learner(), other()
+                    return [query for query in queries if '"hq_derived"' in query["sql"]]
+
+                visit()
+                self.assertEqual(len(visit()), 1, "the page's stored answers are read in one statement")
+
     def test_one_projection_asks_the_cache_once(self):
         with declared("test.scope", reads=("core.UpstreamReading",)) as (register, _calls):
             count = register(_readings)
@@ -662,6 +690,7 @@ SAMPLES = {
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     "estate.drift_near": lambda s: _of("derived_inputs", "drift_near")(),
     "agents.blocked": lambda s: _of("derived_inputs", "blocked")(),
+    "people.accounts": lambda s: _of("derived_inputs", "accounts")(),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")

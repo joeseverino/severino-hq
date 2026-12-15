@@ -476,8 +476,8 @@ CACHES = {
         # served only to the code that stored it: every key starts with the
         # identity of the host and extensions this process runs.
         "KEY_PREFIX": import_module("hq.platform.application.code_identity").booted_code(),
-        # A fact is stored once per revision it was derived at, and an old
-        # revision is never asked for again: a small table, culled by halves.
+        # One entry per derivation and variant, the newest answer, stamped with
+        # the revisions it answers: a small table, culled by halves.
         "OPTIONS": {"MAX_ENTRIES": 120, "CULL_FREQUENCY": 2},
     },
 }

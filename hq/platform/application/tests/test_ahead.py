@@ -249,7 +249,7 @@ def _until_of(name: str) -> datetime | None:
     """When the answer this projection was given for ``name`` stops standing."""
 
     answered = read_once("derivation.answered", dict)
-    return next(until for key, until in answered.items() if key.startswith(f"{name}:"))
+    return next(until for key, until in answered.items() if key.slot.startswith(f"{name}:"))
 
 
 class AskedTwiceTests(Remembering):
@@ -446,6 +446,7 @@ class KeeperThreadTests(TransactionTestCase):
         """Whether a duty made due as the keeper's pass begins is settled
         before the pass's second question."""
 
+        from hq.platform.application import derived_flight as flight
         from hq.platform.core.duties import Duty
 
         derivations.forget()
@@ -455,7 +456,7 @@ class KeeperThreadTests(TransactionTestCase):
         seen: list[bool] = []
 
         def request() -> None:
-            with derivations._for_a_request():
+            with flight.for_a_request(ahead=False):
                 registered.set()
                 # Still deriving until the pass has asked both questions.
                 answered.wait(30)
@@ -478,7 +479,7 @@ class KeeperThreadTests(TransactionTestCase):
             declared("test.keeper.second", reads=(READING,)) as (second, _),
             # Longer than the wait below: a pass that gave way in full never
             # reaches its second question in time.
-            mock.patch.object(derivations, "GIVES_WAY", 60.0),
+            mock.patch.object(flight, "GIVES_WAY", 60.0),
         ):
             questions = (first(question), second(question))
             with projection_scope():
@@ -538,8 +539,10 @@ class OneThreadDerivesTests(TransactionTestCase):
         return thread
 
     def test_the_second_waits_for_the_first_and_is_served_its_answer(self):
+        from hq.platform.application import derived_flight as flight
+
         started, release, waiting = threading.Event(), threading.Event(), threading.Event()
-        awaited = derivations._awaited
+        awaited = flight.awaited
 
         def slow():
             started.set()
@@ -547,13 +550,13 @@ class OneThreadDerivesTests(TransactionTestCase):
             return _readings()
 
         def awaiting(key):
-            if key in derivations._IN_FLIGHT:
+            if key in flight._IN_FLIGHT:
                 waiting.set()
             return awaited(key)
 
         with (
             declared("test.flight.slow", reads=(READING,)) as (register, calls),
-            mock.patch.object(derivations, "_awaited", awaiting),
+            mock.patch.object(flight, "awaited", awaiting),
         ):
             read = register(slow)
             found: list[int] = []
@@ -571,9 +574,11 @@ class OneThreadDerivesTests(TransactionTestCase):
         self.assertEqual(len(calls), 1)
 
     def test_a_pass_handed_a_requests_answer_still_remembers_the_question(self):
+        from hq.platform.application import derived_flight as flight
+
         here = threading.current_thread()
         started, release = threading.Event(), threading.Event()
-        awaited = derivations._awaited
+        awaited = flight.awaited
 
         def slow():
             if threading.current_thread() is not here:
@@ -595,8 +600,8 @@ class OneThreadDerivesTests(TransactionTestCase):
             asking = self._ask_from_another_thread(read, found)
             self.assertTrue(started.wait(10))
             with (
-                mock.patch.object(derivations, "GIVES_WAY", 0.01),
-                mock.patch.object(derivations, "_awaited", awaiting),
+                mock.patch.object(flight, "GIVES_WAY", 0.01),
+                mock.patch.object(flight, "awaited", awaiting),
                 self.assertNoLogs("severino.derivations", "ERROR"),
             ):
                 derive_ahead()
@@ -631,6 +636,8 @@ class OneThreadDerivesTests(TransactionTestCase):
             first.join(10)
 
     def test_a_derivation_that_fails_releases_whoever_waits(self):
+        from hq.platform.application import derived_flight as flight
+
         started, release = threading.Event(), threading.Event()
         state = {"fail": True}
 
@@ -665,50 +672,11 @@ class OneThreadDerivesTests(TransactionTestCase):
             second.join(10)
 
         self.assertEqual(found, [0])
-        self.assertEqual(derivations._IN_FLIGHT, {})
-
-    def test_a_request_does_not_wait_for_the_pass_to_reach_its_question(self):
-        # The pass is busy on another question. The request derives its own
-        # answer at once, and the pass, when it gets there, finds it standing.
-        started, release = threading.Event(), threading.Event()
-
-        def slow():
-            if derivations.asked_ahead():
-                started.set()
-                release.wait(10)
-            return _readings()
-
-        with (
-            declared("test.flight.pass.slow", reads=(READING,)) as (register_slow, _),
-            declared("test.flight.pass.other", reads=(READING,)) as (register, calls),
-        ):
-            first, other = register_slow(slow), register(_readings)
-            with projection_scope():
-                first()
-                other()
-            _write()
-
-            def run_pass():
-                try:
-                    derive_ahead()
-                finally:
-                    connection.close()
-
-            passing = threading.Thread(target=run_pass)
-            passing.start()
-            try:
-                self.assertTrue(started.wait(10))
-                found: list[int] = []
-                self._ask_from_another_thread(other, found).join(derivations.WAITS)
-                self.assertEqual(found, [1])
-            finally:
-                release.set()
-                passing.join(10)
-
-        # Once before the write, once by the request after it; never by the pass too.
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(flight._IN_FLIGHT, {})
 
     def test_a_pass_waits_between_questions_while_a_request_derives(self):
+        from hq.platform.application import derived_flight as flight
+
         started, release = threading.Event(), threading.Event()
         here = threading.current_thread()
 
@@ -729,18 +697,18 @@ class OneThreadDerivesTests(TransactionTestCase):
             found: list[int] = []
             asking = self._ask_from_another_thread(request, found)
             self.assertTrue(started.wait(10))
-            self.assertTrue(derivations._REQUESTS)
+            self.assertTrue(flight._REQUESTS)
 
             waited = []
-            give_way = derivations.give_way
+            give_way = flight.give_way
 
             def giving_way():
                 waited.append(give_way())
                 return waited[-1]
 
             with (
-                mock.patch.object(derivations, "GIVES_WAY", 0.2),
-                mock.patch.object(derivations, "give_way", giving_way),
+                mock.patch.object(flight, "GIVES_WAY", 0.2),
+                mock.patch.object(flight, "give_way", giving_way),
             ):
                 derive_ahead()
             release.set()
@@ -749,4 +717,135 @@ class OneThreadDerivesTests(TransactionTestCase):
         # The pass waited its turn behind the request still deriving, and was not let in.
         self.assertIn(False, waited)
         self.assertEqual(len(calls), 2)
-        self.assertFalse(derivations._REQUESTS)
+        self.assertFalse(flight._REQUESTS)
+
+
+class ServedWhileRefreshedTests(TransactionTestCase):
+    """A request that comes while the keeper's pass has a change in hand."""
+
+    def setUp(self):
+        derivations.forget()
+        self.addCleanup(derivations.forget)
+
+    def _asked_by(self, reader: tuple[str, str], read: Callable[[], int]) -> tuple[int, dict[str, int]]:
+        """What ``reader`` is answered from another thread, as a request reads
+        it, and what that request derived for itself."""
+
+        from hq.platform.application.request import context as request_context
+        from hq.platform.core.bindings import operation_context
+
+        found: list[tuple[int, dict[str, int]]] = []
+
+        def ask():
+            try:
+                with (
+                    request_context.bind(object()),
+                    operation_context(interface=reader[0], actor=reader[1], operation="test.read"),
+                    projection_scope(),
+                    counting() as (ran, _served),
+                ):
+                    value = read()
+                found.append((value, dict(ran)))
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=ask)
+        thread.start()
+        thread.join(30)
+        return found[0]
+
+    def _wrote_as(self, reader: tuple[str, str]) -> None:
+        """A change ``reader`` makes through a door: its row and its own audit row."""
+
+        from hq.platform.application.request import context as request_context
+        from hq.platform.core.audit import record_event
+        from hq.platform.core.bindings import operation_context
+
+        with (
+            request_context.bind(object()),
+            operation_context(interface=reader[0], actor=reader[1], operation="test.write"),
+            transaction.atomic(),
+        ):
+            _write()
+            record_event(action="create", message="A reading.")
+
+    def _while_the_pass_is_busy(self, write: Callable[[], None], *readers: tuple[str, str]) -> list[tuple[int, dict]]:
+        """What each reader is answered while the keeper's pass, woken by
+        ``write``, is busy on another question that reads the same table."""
+
+        started, release = threading.Event(), threading.Event()
+
+        def slow():
+            if derivations.asked_ahead():
+                started.set()
+                release.wait(30)
+            return _readings()
+
+        with (
+            declared(f"test.refresh.{self._testMethodName}.slow", reads=(READING,)) as (register_slow, _),
+            declared(f"test.refresh.{self._testMethodName}.page", reads=(READING,)) as (register, _calls),
+        ):
+            first, page = register_slow(slow), register(_readings)
+            with projection_scope():
+                first()
+                page()
+            answered = []
+            with ahead.keeping():
+                try:
+                    write()
+                    self.assertTrue(started.wait(30), "The pass never began.")
+                    answered = [self._asked_by(reader, page) for reader in readers]
+                finally:
+                    release.set()
+            # Once the pass has ended, everyone reads what it stored.
+            answered += [self._asked_by(reader, page) for reader in readers]
+        return answered
+
+    def test_a_request_is_served_the_answer_the_pass_refreshes_and_derives_nothing(self):
+        reader = ("web", "reader")
+
+        answered = self._while_the_pass_is_busy(_write, reader)
+
+        self.assertEqual(answered, [(0, {}), (1, {})])
+
+    def test_a_reader_whose_own_write_outdated_the_answer_is_never_served_it(self):
+        writer, other = ("web", "writer"), ("web", "other")
+
+        # The other reader asks first: the writer's ask then stores what it derived.
+        answered = self._while_the_pass_is_busy(lambda: self._wrote_as(writer), other, writer)
+
+        self.assertEqual(answered, [(0, {}), (1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {}), (1, {})])
+
+    def test_an_answer_is_never_served_across_a_change_to_who_may_read_what(self):
+        from django.contrib.auth import get_user_model
+
+        def revoked():
+            with transaction.atomic():
+                _write()
+                get_user_model().objects.create(username="revoked")
+
+        answered = self._while_the_pass_is_busy(revoked, ("web", "reader"))
+
+        self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
+
+    def test_a_keeper_that_stopped_moving_holds_no_page_to_an_old_answer(self):
+        from hq.platform.application import derived_flight as flight
+
+        # No time at all to move on: the pass is past it as soon as it began.
+        with (
+            mock.patch.object(ahead, "SETTLES_LONGEST", 0.0),
+            mock.patch.object(flight, "GIVES_WAY", 0.0),
+            mock.patch.object(flight, "WAITS", 0.0),
+        ):
+            answered = self._while_the_pass_is_busy(_write, ("web", "reader"))
+
+        self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
+
+    def test_where_no_keeper_runs_a_request_derives_for_itself(self):
+        with declared("test.refresh.alone", reads=(READING,)) as (register, _calls):
+            page = register(_readings)
+            with projection_scope():
+                page()
+            _write()
+
+            self.assertEqual(self._asked_by(("web", "reader"), page), (1, {"test.refresh.alone": 1}))

@@ -30,6 +30,7 @@ lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
+lazy from hq.platform.application import derivations
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.labels import capfirst, plural
 lazy from hq.platform.application.references import Kind, Reference
@@ -596,9 +597,13 @@ def record_event(
         metadata=event_metadata,
         **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
     )
-    row = write() if required or database.changed() else best_effort(write)
+    own = required or database.changed()
+    row = write() if own else best_effort(write)
     if row is None:
         return None
+    if own and (reader := derivations.reader()) is not None:
+        # The reader who made a change is never served an answer from before it.
+        transaction.on_commit(partial(derivations.wrote, reader), robust=True)
     for rows in _tallies.get():
         rows.append(row)
     emit_line("audit.recorded", _line(row))

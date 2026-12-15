@@ -453,8 +453,11 @@ def _derive(principal): ...
 has it:
 
 1. the projection in progress;
-2. the `derived` cache;
-3. running the function, which stores the result.
+2. the `derived` cache, when the answer stored there stands;
+3. another thread deriving the same answer, waited on (single flight);
+4. the answer stored there that the keeper is refreshing
+   ([below](#served-while-refreshed));
+5. running the function, which stores the result.
 
 The cache is Django's database cache in the same SQLite file. So every process
 reads one copy, and a value stored inside a transaction commits or rolls back
@@ -462,8 +465,13 @@ with the rows it came from. A page's own questions are remembered by its
 address, so its next visit reads all their stored answers in one statement
 before the first is needed (`page_seed`).
 
-The key is the derivation's name, what `vary` returns for the arguments, and
-the revision of every table in `reads`. It sits behind the cache's
+Each name and variant has one entry: its key is the derivation's name and what
+`vary` returns for the arguments. The entry is stamped with the revision of
+every table in `reads` (and the compared answers it is keyed on, below), and
+stands while that stamp is the current one. It is also stamped with the sum of
+every table's revision, which orders snapshots, since every counted write moves
+it up, and with the revisions of the tables that decide who may read what. The
+key sits behind the cache's
 `KEY_PREFIX`, the identity of the running code
 (`hq.platform.application.code_identity`): a digest of the interpreter, the
 installed distributions and the source of the host and every extension.
@@ -528,7 +536,11 @@ value did not change. A heartbeat, a read asked and a look at what is open
 each write every minute or so, while what a finding says of them (a worker
 overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
-(`derived_inputs`). A compared answer is a frozen dataclass or tuple of plain
+(`derived_inputs`). Who a row names is read through the accounts as one
+answer (`people.accounts`: each one's name and whether it may sign in), so a
+sign-in, which moves when its account last signed in, leaves them stored. A
+derivation keyed on a compared answer may read that answer's tables directly,
+and what it reads there must be what the answer holds. A compared answer is a frozen dataclass or tuple of plain
 values, refused otherwise, and passes no moment to its reader: it stands until
 its own moment, and the next key read after that moment asks it again. Inside
 a derivation keyed on the heartbeats' judgment a heartbeat's moment is
@@ -608,6 +620,45 @@ session without a live ID token to the identity provider. That session is
 written without `login()`, which would record a sign-in in the audit log and
 move the operator's last sign-in on every start. It expires in five minutes
 and is deleted when the walk ends.
+
+<a id="served-while-refreshed"></a>
+**Served while refreshed.** A request that comes while the keeper has a change
+in hand is never made to derive what the keeper is deriving. When the stored
+answer for its question no longer stands, the request is served it (stale while
+revalidate) and the keeper's pass stores the new one, after which the pages
+open on it are told (`core.live`) and draw it again. `derived_flight` decides,
+and only when all of these hold:
+
+- the question is the request's own, outside a transaction and outside another
+  derivation, never one the pass asks or a key is read from;
+- the keeper runs, its first pass has ended, and it remembers the question;
+- the answer was stamped after the keeper started and after the reader's own
+  last write, so the request after a person's own press always derives;
+- no table that decides who may read what (accounts, groups, sessions, roles,
+  linked sign-ins, the agents' pause, grants and devices, capability rules) was
+  written since, so a sign-out, a revocation or a role change is never answered
+  from before it;
+- the keeper has not finished a pass past what the request read, and its pass
+  is still moving on: it began a question within its longest settling wait,
+  plus the longest it gives way between questions, plus the longest a thread
+  waits for another's answer. A stuck keeper holds no page to an old answer.
+
+An answer is only served to the variant it was derived for, since the variant
+is its key, and every reader-narrowed derivation's `vary` carries the reader's
+actor, door or capabilities. Anything else derives, as where no keeper runs (a
+test, a management command).
+
+A reader's own writes are marked by who they are and through which door
+(`derivations.reader`): the sum of the revisions once their change commits, recorded
+by `audit.record_event`, which every change's own audit row passes through. The
+marks live in one process's memory, and that holds because HQ serves every
+reader from one process, web, API and MCP alike, and a change made in a
+request records its row there. A process started afresh knows nobody's writes,
+so no answer stamped before its keeper's first pass is served this way.
+
+Each response's `Server-Timing` names, beside `app`, every derivation the
+request ran itself, as `ran` with its time, and every answer it was served
+while refreshed, as `refreshing`.
 
 | Of the pass | Rule |
 |---|---|

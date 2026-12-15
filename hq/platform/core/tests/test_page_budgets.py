@@ -109,7 +109,7 @@ class StoredPageBudgetTests(TestCase):
         self.assertEqual(small_pending[0], small_pending[1])
         self.assertEqual(large_pending[0], large_pending[1])
 
-    def test_a_heartbeat_or_a_read_asked_leaves_the_estate_derived_as_it_was(self):
+    def test_a_heartbeat_a_read_asked_or_a_sign_in_leaves_the_estate_derived_as_it_was(self):
         seeded = seed(SMALL)
         forget()
         self.client.force_login(seeded.user)
@@ -121,6 +121,8 @@ class StoredPageBudgetTests(TestCase):
                 self.client.get(urls[name])
             clock.shift(timedelta(seconds=1))
             readings.record(readings.heartbeat("controller"), {})
+            # The same person signing in again, which moves when they last did.
+            self.client.force_login(seeded.user)
             ask(every=True)
             with counting() as (ran, _served):
                 for name in ("dashboard", "action_items"):

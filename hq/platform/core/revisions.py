@@ -102,6 +102,13 @@ class Revisions:
     counts: Mapping[str, int]
     triggers: frozenset[str]
 
+    @property
+    def total(self) -> int:
+        """Every revision summed: each counted write moves it up, so it orders
+        the snapshots it is read from."""
+
+        return sum(self.counts.values())
+
     def of(self, tables: Iterable[str]) -> tuple[int, ...] | None:
         """Each table's revision, in the order asked; None when one is not kept."""
 

@@ -5,8 +5,9 @@ and scheduled work started as it comes due.
 An answer stops standing when a table it reads is written or its moment comes,
 and with a controller reporting every few minutes the next request would pay to
 derive it again. So one thread asks again once the write commits
-(docs/Architecture.md, Asked again when the change lands). Nothing here decides
-what is true: a request that comes first derives for itself.
+(docs/Architecture.md, Asked again when the change lands). A request that
+comes meanwhile is served the answer this thread refreshes, unless the change
+is its own (``derived_flight``).
 
 The thread sleeps until a commit writes the database's write-ahead log, from
 any connection in any process (``core.wal_watch``), the earliest answer's
@@ -36,7 +37,7 @@ from time import monotonic
 from django.db import connection
 from django.utils import timezone
 
-from hq.platform.application import derivations
+from hq.platform.application import derivations, derived_flight
 from hq.platform.core import live, page_costs, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -108,10 +109,12 @@ class Keeper:
         for duty in duties:
             duty.wakes = self._asked
         self._thread = threading.Thread(target=self._run, args=(self._writes,), name="hq-derive-ahead", daemon=True)
+        derived_flight.kept_by(self._thread.is_alive, settles=SETTLES_LONGEST)
         self._thread.start()
         self._started.wait(STOPS_WITHIN)
 
     def stop(self) -> None:
+        derived_flight.kept_by(None)
         self._stopping.set()
         writes, self._writes = self._writes, None
         for duty in self.duties:
@@ -130,7 +133,7 @@ class Keeper:
         """A duty was asked: end the wait, the thread's or its pass's for requests."""
 
         self.wake()
-        derivations.stop_giving_way()
+        derived_flight.stop_giving_way()
 
     def wake(self) -> None:
         """End the thread's wait, if it runs."""
@@ -160,6 +163,8 @@ class Keeper:
         try:
             if due or any(map(derivations.asked_of, changed)):
                 derivations.derive_ahead(between=lambda: self._settle_duties(set()))
+            # Every remembered question now stands at what this pass read.
+            derived_flight.settled(found.total)
         finally:
             live.HUB.told(changed)
         return changed
@@ -168,7 +173,7 @@ class Keeper:
         """Between two first visits: wait for requests, settle what was
         asked; whether to go on."""
 
-        derivations.give_way()
+        derived_flight.give_way()
         self._settle_duties(set())
         return not self._stopping.is_set()
 
@@ -188,6 +193,7 @@ class Keeper:
                     if now != version or monotonic() >= self._next(due) or any(duty.asked for duty in self.duties):
                         # The first pass reads what every later one is measured from.
                         if version is not None and now != version:
+                            derived_flight.moved_on()
                             self._settle(writes)
                             now = _version()
                         self.turn(due=monotonic() >= due)
