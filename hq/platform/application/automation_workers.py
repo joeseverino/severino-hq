@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 
+from . import readings
 from .cadence import WorkerStanding, automation_profiles, automation_standing
 from .labels import Listed
 from .projection import read_once
@@ -34,12 +35,12 @@ def profile_workers() -> tuple[ProfileWorker, ...]:
     first; none on an HQ that never had a playbook source and never heard a
     worker, where nobody set automation up."""
 
-    return read_once("automation_workers", _workers)
+    return read_once(f"automation_workers.{readings.withheld()}", _workers)
 
 
 def _workers() -> tuple[ProfileWorker, ...]:
     found = tuple(ProfileWorker(profile, automation_standing(profile)) for profile in automation_profiles())
-    if all(worker.standing.seen_at is None for worker in found) and not any(
+    if not any(worker.standing.known for worker in found) and not any(
         resource.kind == SOURCE_KIND for resource in declared_resources()
     ):
         return ()

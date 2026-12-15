@@ -360,7 +360,7 @@ def _keep_live(node: TopologyNode) -> Does:
 
 def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
     """When the drift was first seen, and what happened near then, from the
-    facts the topology carries (``topology_facts._drift_facts``)."""
+    facts the topology carries (``topology_facts.drifts``)."""
 
     since = fact_values(node, "drift-since")
     if not since:

@@ -8,12 +8,12 @@ to whoever the request being answered signed in (``request.context``).
 
 import json
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from functools import cache
+from functools import cache, partial
 from logging import getLogger
 from typing import Any, Literal, overload
 from uuid import UUID
@@ -35,11 +35,12 @@ lazy from hq.platform.application.labels import capfirst, plural
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 
-from . import speculation, tracing
+from . import database, speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said
 from .facets import Facet, Timing, as_metadata as facet_metadata
 from .models import AuditLog, object_type_label
+from .sqlite.base import Stale
 
 logger = getLogger("severino.audit")
 
@@ -536,14 +537,10 @@ def record_event(
     connection: str = "",
     name: str = "",
 ) -> AuditLog | None:
-    """Write an audit row, optionally failing the surrounding transaction.
-
-    Signals and informational events remain best-effort so an unavailable
-    audit sink cannot make unrelated reads or housekeeping fail. Mutating
-    application services can pass ``required=True`` when committed state
-    without its audit record would violate their contract. ``name`` is what a
-    person calls the object when the row is written, where its own name is a
-    key they do not know it by and its model registered no ``named``.
+    """Write an audit row: a change's own (in a transaction that changed a
+    row, or ``required``) commits with it or neither does, and any other is
+    best effort, in a savepoint of its own. ``name`` is what a person calls
+    the object, where its own name is a key and its model registered no ``named``.
     """
 
     # A page fetched on a guess does nothing worth recording, so it does not
@@ -586,28 +583,41 @@ def record_event(
         **stamps.get("metadata", {}),
     }
 
-    try:
-        row = AuditLog.objects.create(
-            user=user,
-            action=action,
-            object_type=object_type,
-            object_id=object_id,
-            object_repr=object_repr,
-            operation_id=operation_id,
-            connection=(str(connection or "").strip() or _connection_context.get())[:160],
-            message=message,
-            metadata=event_metadata,
-            **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
-        )
-    except Exception:
-        logger.exception("Failed to write AuditLog entry")
-        if required:
-            raise
+    write = partial(
+        AuditLog.objects.create,
+        user=user,
+        action=action,
+        object_type=object_type,
+        object_id=object_id,
+        object_repr=object_repr,
+        operation_id=operation_id,
+        connection=(str(connection or "").strip() or _connection_context.get())[:160],
+        message=message,
+        metadata=event_metadata,
+        **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
+    )
+    row = write() if required or database.changed() else best_effort(write)
+    if row is None:
         return None
     for rows in _tallies.get():
         rows.append(row)
     emit_line("audit.recorded", _line(row))
     return row
+
+
+def best_effort[T](write: Callable[[], T]) -> T | None:
+    """An audit write that never undoes the work around it: in a savepoint of
+    its own, its failure logged. A stale transaction, which runs again
+    (``database.serialized``), and an unbound door still raise."""
+
+    try:
+        with transaction.atomic() if transaction.get_connection().in_atomic_block else nullcontext():
+            return write()
+    except Stale, Unattributed:
+        raise
+    except Exception:
+        logger.exception("Failed to write AuditLog entry")
+        return None
 
 
 @contextmanager

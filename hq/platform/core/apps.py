@@ -36,23 +36,21 @@ def _audit_people_and_agents() -> None:
         ReleaseSnapshot,
     )
 
-    # Each commits with its row or not at all.
-    register_audit(Appearance, "Appearance", required=True)
+    register_audit(Appearance, "Appearance")
     # Confirming a role at each sign-in is HQ looking; a new role is the event.
-    register_audit(PersonRole, "Role", observation=("resolved_at",), required=True)
-    register_audit(LinkedAccount, "Linked account", required=True)
+    register_audit(PersonRole, "Role", observation=("resolved_at",))
+    register_audit(LinkedAccount, "Linked account")
     # A new picture is the event, which its digest says; fetching the same one again is not.
     register_audit(
         Avatar,
         "Avatar",
         redact=("image",),
         observation=("image", "fetched_at", "source", "content_type"),
-        required=True,
     )
-    register_audit(AgentAccess, "Agent access", required=True)
+    register_audit(AgentAccess, "Agent access")
     # What a call shows of its agent and device as it arrives is HQ looking;
     # a grant, a person, an approval or a block is the event.
-    register_audit(AgentIdentity, "Agent identity", observation=("last_seen", "interfaces", "signs_in"), required=True)
-    register_audit(AgentDevice, "Agent device", observation=("last_seen", "name", "os", "owner"), required=True)
+    register_audit(AgentIdentity, "Agent identity", observation=("last_seen", "interfaces", "signs_in"))
+    register_audit(AgentDevice, "Agent device", observation=("last_seen", "name", "os", "owner"))
     # What HQ kept of a release it ran, written as HQ.
-    register_audit(ReleaseSnapshot, "Release snapshot", required=True)
+    register_audit(ReleaseSnapshot, "Release snapshot")

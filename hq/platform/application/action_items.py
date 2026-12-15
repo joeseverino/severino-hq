@@ -344,7 +344,6 @@ def _audit(user, message: str, count: int) -> None:
         message=message,
         metadata={"count": count},
         user=user,
-        required=True,
     )
 
 

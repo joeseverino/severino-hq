@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from typing import Any
 
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
@@ -51,14 +51,20 @@ def serialized[T](work: Callable[[], T], using: str = DEFAULT_DB_ALIAS) -> T:
     it decides without writing is consistent too. Where another writer
     committed after its snapshot, or holds the lock, at its first write
     (``sqlite.Stale``), what it decided may be stale, so it runs again holding
-    the lock from the start.
+    the lock from the start, whether or not the code it ran caught the error.
     Inside a transaction already open it is part of that one.
     """
 
     connection = connections[using]
     if isinstance(connection, sqlite.DatabaseWrapper) and not connection.in_atomic_block:
-        with suppress(sqlite.Stale), connection.optimistically(), transaction.atomic(using=using):
-            return work()
+        try:
+            with connection.optimistically(), transaction.atomic(using=using):
+                answer = work()
+        except Exception:
+            if not connection.stale:
+                raise
+        if not connection.stale:
+            return answer
     with transaction.atomic(using=using):
         return work()
 
@@ -73,6 +79,13 @@ def writes(using: str = DEFAULT_DB_ALIAS) -> int | None:
     if not isinstance(connection, sqlite.DatabaseWrapper):
         return None
     return connection.connection.total_changes if connection.connection is not None else 0
+
+
+def changed(using: str = DEFAULT_DB_ALIAS) -> bool:
+    """Whether this thread's connection has changed a row in the transaction it is in."""
+
+    db = connections[using]
+    return isinstance(db, sqlite.DatabaseWrapper) and db.in_atomic_block and db.connection.total_changes != db.began
 
 
 def holds_write_lock(using: str = DEFAULT_DB_ALIAS) -> bool:

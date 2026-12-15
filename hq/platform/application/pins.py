@@ -194,7 +194,6 @@ def _audit(user, message: str, **metadata: Any) -> None:
         message=message,
         metadata=metadata,
         user=user,
-        required=True,
     )
 
 

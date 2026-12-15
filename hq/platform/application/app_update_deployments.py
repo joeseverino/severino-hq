@@ -23,6 +23,7 @@ from hq.domains.control_plane.provider_adapters.github import (
     deployments_page,
 )
 lazy from hq.platform.core.audit import made_under
+lazy from hq.platform.core.models import AuditLog
 
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
@@ -30,6 +31,7 @@ from .record_errors import PolicyError
 from .sequences import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
+lazy from .derivations import written_with
 lazy from .github_estate import repositories
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
@@ -142,6 +144,8 @@ def _asks(run: OperationRequest) -> dict[str, OperationRequest]:
     """The newest ask for each machine's deployment that ``run`` itself made,
     by machine: the reconciles its own chain queued (``asked``)."""
 
-    made = made_under(run, OperationRequest).filter(action=OperationRequest.Action.RECONCILE)
-    made = made.filter(resource__kind=DEPLOYMENT_KIND).select_related("resource").order_by("created_at")
+    # The audit row of each ask is written with the ask, so it moves with the asks' table.
+    with written_with(AuditLog._meta.db_table, frozenset({OperationRequest._meta.db_table})):
+        made = made_under(run, OperationRequest).filter(action=OperationRequest.Action.RECONCILE)
+        made = made.filter(resource__kind=DEPLOYMENT_KIND).select_related("resource").order_by("created_at")
     return {str(each.resource.spec.get("environment") or ""): each for each in made}

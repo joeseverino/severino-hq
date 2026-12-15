@@ -14,17 +14,17 @@ from django.utils import timezone
 
 from .freshness import FIRST_SEEN as READING_KEY, freshness
 from .moments import moment
-from .projection import read_once
 from .readings import record, stored
+lazy from . import derived_inputs
 
 
 def recorded() -> dict[str, datetime]:
     """Every open item whose start is known, by what it is about. One read."""
 
-    return read_once("first_seen.recorded", _recorded)
+    return dict(derived_inputs.first_seen_at())
 
 
-def _recorded() -> dict[str, datetime]:
+def stored_dates() -> dict[str, datetime]:
     found = stored(READING_KEY)
     seen = found.value if found is not None and isinstance(found.value, dict) else {}
     return {key: at for key, at in ((key, moment(stamp)) for key, stamp in seen.items()) if at}

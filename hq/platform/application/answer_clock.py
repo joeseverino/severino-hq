@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from django.utils import timezone
 
@@ -21,12 +22,24 @@ class Frame:
 
     tables: frozenset[str]
     until: datetime | None = None
+    # The derivation's name, which a refusal of what it reads names.
+    name: str = ""
     undeclared: set[str] = field(default_factory=set)
+    # The derivations whose answers, not their tables, key it, by name, and
+    # those it was seen to ask beyond them (``derivations.derivation``).
+    answers: frozenset[str] = frozenset()
+    unanswered: set[Any] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
-    # Why one of its reads was refused, kept so a catch between the refusal
-    # and this frame still fails it (``derivations._refused``).
-    refused: str | None = None
+    # The refusal of one of its reads, kept with the read's own stack so a
+    # catch between the refusal and this frame still fails it (``derivations._refused``).
+    refused: Exception | None = None
+
+    def given_up(self) -> bool:
+        """Whether its answer stands for no time (``unstored``), so is never
+        kept and nothing read after keys it."""
+
+        return self.until is not None and self.until <= timezone.now()
 
     def hold_until(self, moment: datetime) -> None:
         if self.until is None or moment < self.until:
@@ -49,8 +62,10 @@ def reached(moment: datetime) -> bool:
 
 @contextmanager
 def holding_nothing() -> Iterator[None]:
-    """Read the clock in the block for words that are worded again when read
-    back (``moments.Reworded``), so the derivation in progress is not held by them."""
+    """Run the block as no derivation's, so what it reads neither holds nor
+    keys the one in progress: the clock read for words worded again when read
+    back (``moments.Reworded``), and the error a request keeps of a failure
+    met while deriving (``server_errors.keep``)."""
 
     with FRAME.set(None):
         yield

@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from pydantic import Field, ValidationError
 
@@ -55,6 +55,7 @@ from .titled import Titled
 from .tokens import Ungranted
 from .ui import ended
 lazy from .capabilities import capability_registry
+lazy from .derived_inputs import Blocked, blocked as derived_blocked
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
 
 logger = logging.getLogger("severino.agents")
@@ -80,21 +81,30 @@ def paused_interfaces() -> frozenset[str]:
     return AGENT_SURFACES if agents_paused() else frozenset()
 
 
+def blocks() -> Blocked:
+    """Read through ``derived_inputs.blocked``, whose answer moves only with a block."""
+
+    clients = _blocked_clients().values_list("client_id", "person_key")
+    return Blocked(tuple(sorted(clients)), agent_devices.blocked_devices())
+
+
 def held_askers() -> Q:
-    """The rows asked for by a caller the brakes hold now, over ``requested_actor`` and ``requested_interface``.
+    """The rows asked for by a caller the brakes hold now, over ``requested_actor``,
+    ``requested_person_key``, ``requested_device`` and ``requested_interface``.
 
     What an agent already asked for stops with it, a pending hold and queued
     work alike: approving a hold and the controller's claim exclude these. A
-    query rather than a check per row, so the claim stays one statement and the
-    block is read in the same one. Lifting the brake releases the rows as they
-    stand.
+    query rather than a check per row, so the claim stays one statement, its
+    brakes read in the same transaction. Lifting the brake releases the rows
+    as they stand.
     """
 
-    blocked = _blocked_clients().filter(
-        client_id=OuterRef("requested_actor"), person_key=OuterRef("requested_person_key")
-    )
-    held = Q(Exists(blocked)) & Q(requested_interface__in=TOKEN_INTERFACES)
-    held |= agent_devices.blocked_askers()
+    found = derived_blocked()
+    held = Q(pk__in=())
+    for client, person_key in found.clients:
+        held |= Q(requested_actor=client, requested_person_key=person_key, requested_interface__in=TOKEN_INTERFACES)
+    for client, node in found.devices:
+        held |= Q(requested_actor=client, requested_device=node, requested_interface__in=AGENT_SURFACES)
     if paused := paused_interfaces():
         held |= Q(requested_interface__in=paused)
     return held

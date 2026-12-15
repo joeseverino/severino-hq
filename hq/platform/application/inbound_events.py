@@ -24,14 +24,14 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
 
-from . import readings, workers
+from . import workers
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
 from .projection import read_once
 from .record_errors import worded
 from .tone import Phrase, Tone
-lazy from .cadence import WorkerStanding, WorkerState
+lazy from .cadence import WorkerStanding, WorkerState, heard
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
@@ -148,18 +148,16 @@ def channel_standing(source: InboundSource) -> WorkerStanding:
     """When ``source`` last reported, and whether that is too long ago. A
     channel never heard is never silent (``unheard``)."""
 
-    return WorkerStanding.heard(
-        readings.heard(channel(source)),
-        SILENT_AFTER,
-        named=worded(
-            LISTENER_NAMED
-            if source == InboundSource.WORKER
-            else LOCAL_NAMED
-            if source == InboundSource.LOCAL
-            else HOST_NAMED
-        ),
-        unheard=unheard(source),
+    named = worded(
+        LISTENER_NAMED
+        if source == InboundSource.WORKER
+        else LOCAL_NAMED
+        if source == InboundSource.LOCAL
+        else HOST_NAMED
     )
+    if (beat := heard(channel(source))) is not None:
+        return WorkerStanding.beat(beat, named=named, unheard=unheard(source))
+    return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard(source))
 
 
 def covers(kind: str) -> bool:
@@ -170,7 +168,7 @@ def covers(kind: str) -> bool:
     for spec in INBOUND.values():
         if kind in spec.complete:
             standing = channel_standing(arrives_by(spec))
-            if standing.seen_at is not None and not standing.silent:
+            if standing.known and not standing.silent:
                 return True
     return False
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
 from django.db import DatabaseError, IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from hq.platform.core.models import AgentDevice, AgentIdentity
@@ -211,23 +211,12 @@ def placement_posture() -> str:
     return tailscaled.socket_path()
 
 
-def blocked_askers() -> Q:
-    """Rows asked for from a blocked device, over ``requested_actor``, ``requested_interface`` and ``requested_device``.
+def blocked_devices() -> tuple[tuple[str, str], ...]:
+    """Each blocked device by client and node, whoever's sign-in it was, so a
+    block withholds no less than it names."""
 
-    Matched by client and device whoever's sign-in it was, so a block withholds
-    no less than it names.
-    """
-
-    return Q(
-        Exists(
-            AgentDevice.objects.filter(
-                blocked_at__isnull=False,
-                identity__client_id=OuterRef("requested_actor"),
-                node_id=OuterRef("requested_device"),
-            )
-        ),
-        requested_interface__in=AGENT_SURFACES,
-    )
+    rows = AgentDevice.objects.filter(blocked_at__isnull=False).values_list("identity__client_id", "node_id")
+    return tuple(sorted(rows))
 
 
 @dataclass(frozen=True, slots=True)
