@@ -109,7 +109,7 @@ class Keeper:
         for duty in duties:
             duty.wakes = self._asked
         self._thread = threading.Thread(target=self._run, args=(self._writes,), name="hq-derive-ahead", daemon=True)
-        derived_flight.kept_by(self._thread.is_alive)
+        derived_flight.kept_by(self._thread.is_alive, settles=SETTLES_LONGEST)
         self._thread.start()
         self._started.wait(STOPS_WITHIN)
 
@@ -193,6 +193,7 @@ class Keeper:
                     if now != version or monotonic() >= self._next(due) or any(duty.asked for duty in self.duties):
                         # The first pass reads what every later one is measured from.
                         if version is not None and now != version:
+                            derived_flight.moved_on()
                             self._settle(writes)
                             now = _version()
                         self.turn(due=monotonic() >= due)

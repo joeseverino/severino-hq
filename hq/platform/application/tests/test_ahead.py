@@ -816,6 +816,31 @@ class ServedWhileRefreshedTests(TransactionTestCase):
 
         self.assertEqual(answered, [(0, {}), (1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {}), (1, {})])
 
+    def test_an_answer_is_never_served_across_a_change_to_who_may_read_what(self):
+        from django.contrib.auth import get_user_model
+
+        def revoked():
+            with transaction.atomic():
+                _write()
+                get_user_model().objects.create(username="revoked")
+
+        answered = self._while_the_pass_is_busy(revoked, ("web", "reader"))
+
+        self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
+
+    def test_a_keeper_that_stopped_moving_holds_no_page_to_an_old_answer(self):
+        from hq.platform.application import derived_flight as flight
+
+        # No time at all to move on: the pass is past it as soon as it began.
+        with (
+            mock.patch.object(ahead, "SETTLES_LONGEST", 0.0),
+            mock.patch.object(flight, "GIVES_WAY", 0.0),
+            mock.patch.object(flight, "WAITS", 0.0),
+        ):
+            answered = self._while_the_pass_is_busy(_write, ("web", "reader"))
+
+        self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
+
     def test_where_no_keeper_runs_a_request_derives_for_itself(self):
         with declared("test.refresh.alone", reads=(READING,)) as (register, _calls):
             page = register(_readings)

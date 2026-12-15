@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
+from time import monotonic
 from typing import Any
 
 lazy from hq.platform.core import revisions
@@ -167,6 +168,14 @@ class _Keeping:
     # The total its first pass read: an answer stamped before it predates
     # what this process knows of anybody's writes.
     since: int | None = None
+    # When its pass in progress last moved on (woke, or began a question), on
+    # the monotonic clock; None while it waits for a write.
+    moved: float | None = None
+    # When a request first found it waiting while a change it has not read
+    # had landed; None once it moves.
+    behind: float | None = None
+    # How long a pass may go without moving on before it is taken as stuck.
+    stalls: float = 0.0
 
 
 _KEEPING = _Keeping()
@@ -181,11 +190,27 @@ _FLOOR = [0]
 WRITERS_KEPT = 1024
 
 
-def kept_by(alive: Callable[[], bool] | None) -> None:
-    """The keeper starts (``alive`` says whether its thread still runs) or stops (None)."""
+def kept_by(alive: Callable[[], bool] | None, *, settles: float = 0.0) -> None:
+    """The keeper starts (``alive`` says whether its thread still runs) or stops (None).
+
+    ``settles`` is the longest it waits for writes to settle before a pass. A
+    pass moves on at least that often, plus the longest it gives way to
+    requests between two questions, plus one question as long as a thread
+    waits for another's answer before deriving its own: past that it is
+    stuck, and requests derive, so a stuck keeper never holds a page to an
+    old answer."""
 
     with _KEEPING_LOCK:
         _KEEPING.alive, _KEEPING.settled, _KEEPING.since = alive, None, None
+        _KEEPING.moved = _KEEPING.behind = None
+        _KEEPING.stalls = settles + GIVES_WAY + WAITS
+
+
+def moved_on() -> None:
+    """The keeper's pass woke for a change, or began a question."""
+
+    with _KEEPING_LOCK:
+        _KEEPING.moved, _KEEPING.behind = monotonic(), None
 
 
 def settled(total: int) -> None:
@@ -193,6 +218,7 @@ def settled(total: int) -> None:
 
     with _KEEPING_LOCK:
         _KEEPING.settled = total
+        _KEEPING.moved = _KEEPING.behind = None
         if _KEEPING.since is None:
             _KEEPING.since = total
 
@@ -224,12 +250,13 @@ def refreshing(*, stored: int, current: int, remembered: bool, reader: Callable[
     with _KEEPING_LOCK:
         alive, last, since = _KEEPING.alive, _KEEPING.settled, _KEEPING.since
         floor = _FLOOR[0]
+        moving = stored >= current or _moving(monotonic())
     if alive is None or last is None or since is None or not remembered or stored < max(since, floor):
         return False
     if stored < current and last >= current:
         # The pass has been past this snapshot and left no answer for it.
         return False
-    if not alive():
+    if not moving or not alive():
         return False
     who = reader()
     if who is None:
@@ -237,6 +264,17 @@ def refreshing(*, stored: int, current: int, remembered: bool, reader: Callable[
     with _KEEPING_LOCK:
         own = _WROTE.get(who, 0)
     return stored >= own
+
+
+def _moving(now: float) -> bool:
+    """Whether the keeper moved on within ``stalls``: in a pass, since it last
+    did; waiting, since a request first found a change it had not read."""
+
+    if _KEEPING.moved is not None:
+        return now - _KEEPING.moved <= _KEEPING.stalls
+    if _KEEPING.behind is None:
+        _KEEPING.behind = now
+    return now - _KEEPING.behind <= _KEEPING.stalls
 
 
 # ----- What a request derived, for its Server-Timing ----------------------------

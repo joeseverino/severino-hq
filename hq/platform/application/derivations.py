@@ -20,7 +20,7 @@ from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
-from functools import partial, wraps
+from functools import cache, partial, wraps
 from operator import attrgetter
 from typing import Any
 
@@ -406,11 +406,13 @@ class _Key:
     """Where a call's answer is stored (``slot``: its name and variant) and
     what an answer stored there must be stamped with to stand now: the
     revisions of its tables and the answers it is keyed on, and their sum
-    over every table (``Revisions.total``), which orders it among the others."""
+    over every table (``Revisions.total``), which orders it among the others,
+    and the revisions of the tables that decide who may read what."""
 
     slot: str
     stamp: str
     total: int
+    access: tuple[int, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,8 +421,33 @@ class _Entry:
 
     stamp: str
     total: int
+    access: tuple[int, ...] | None
     value: Any
     until: datetime | None
+
+
+# What decides who a reader is and what they may read: accounts and their
+# groups, each person's role and linked sign-in, the sessions signed in, the
+# agents' pause, grants, blocks and devices, and the rules on capabilities. An
+# answer is never served while refreshed across a write to one, so a sign-out,
+# a revocation or a role change is never answered from before it.
+_ACCESS_READS = (
+    "auth.User",
+    "auth.Group",
+    "auth.User_groups",
+    "sessions.Session",
+    "core.PersonRole",
+    "core.LinkedAccount",
+    "core.AgentAccess",
+    "core.AgentIdentity",
+    "core.AgentDevice",
+    "control_plane.CapabilityRule",
+)
+
+
+@cache
+def _access_tables() -> tuple[str, ...]:
+    return tuple(sorted(tables(_ACCESS_READS)))
 
 
 # Set while a reader's key is read, so the answers it is keyed on are never
@@ -434,6 +461,8 @@ def _refreshing(declared: Derivation, variant: str, key: _Key, entry: _Entry) ->
     outside a transaction, which holds its own writes before they commit."""
 
     if FRAME.get() is not None or _AHEAD.get() or _KEYING.get() or connection.in_atomic_block:
+        return False
+    if key.access is None or entry.access != key.access:
         return False
     with _ASKS_LOCK:
         remembered = variant in _ASKS.get(declared.name, {})
@@ -460,7 +489,7 @@ def _key(declared: Derivation, variant: str) -> _Key | None:
     if found is None or counts is None:
         return None
     stamp = hashlib.sha256(f"{counts}|{_answered(declared)}".encode()).hexdigest()
-    return _Key(_slot(declared, variant), stamp, found.total)
+    return _Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
 
 
 def _entry(found: Any) -> _Entry | None:
@@ -597,7 +626,7 @@ def _keep(key: _Key | None, value: Any, until: datetime | None) -> bool:
     waits = _AHEAD.get()
     try:
         with nullcontext() if waits else without_waiting():
-            _store().set(key.slot, _Entry(key.stamp, key.total, value, until), timeout=timeout)
+            _store().set(key.slot, _Entry(key.stamp, key.total, key.access, value, until), timeout=timeout)
     except OperationalError:
         if waits:
             logger.exception("A derived value could not be stored.")
@@ -718,6 +747,7 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
     for name, variant, ask in _remembered():
         derived_flight.give_way()
         between()
+        derived_flight.moved_on()
         if _ask_once(name, variant, ask):
             asked.append(name)
     return asked
