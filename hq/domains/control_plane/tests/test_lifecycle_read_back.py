@@ -88,7 +88,10 @@ class ReadBackTests(Estate):
 
     def test_how_a_press_stands_is_read_from_its_operations_and_once_why_it_waits(self):
         """Nothing but its operations while none waits; while one is queued,
-        why no claim takes it, read once: the pause switch and one statement."""
+        why no claim takes it, read once: the pause switch, the blocks as
+        stored (their tables' revisions, read once for the whole request, and
+        the stored answer, the two statements any stored derivation costs),
+        and one statement."""
 
         self.press(OperationRequest.Action.STOP)
         queued, waiting = self.stands()
@@ -100,7 +103,7 @@ class ReadBackTests(Estate):
 
         self.assertEqual(queued.state, QUEUED)
         self.assertEqual(self.tables(under_way), {OperationRequest._meta.db_table})
-        self.assertEqual(len(waiting), len(under_way) + 2)
+        self.assertEqual(len(waiting), len(under_way) + 4)
 
     def test_a_press_no_claim_takes_says_why(self):
         self.press(OperationRequest.Action.STOP)

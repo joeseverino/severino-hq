@@ -7,6 +7,7 @@ extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from typing import Any
@@ -15,7 +16,7 @@ lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIN
 
 from .derivations import derivation
 from .readings import HEARD, Heard, judged
-lazy from . import first_seen
+lazy from . import agent_access, first_seen
 lazy from .cadence import recently_used, silent_after
 lazy from .demo import showing_demo
 lazy from .domains import composition
@@ -66,6 +67,22 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
 
 
 ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near)
+
+
+@dataclass(frozen=True, slots=True)
+class Blocked:
+    """Each blocked agent client by person, and each blocked device by client and node."""
+
+    clients: tuple[tuple[str, str], ...]
+    devices: tuple[tuple[str, str], ...]
+
+
+# The agents' blocks, apart from when each was last seen, which every call writes.
+@derivation("agents.blocked", reads=("core.AgentIdentity", "core.AgentDevice"), compared=True)
+def blocked() -> Blocked:
+    """Who a block holds now (``agent_access.held_askers``)."""
+
+    return agent_access.blocks()
 
 
 # What a finding says of a worker's heartbeat, of a run asked and of when it
@@ -121,9 +138,10 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     # The machines each active run holds, which hold back a run asked there.
     "control_plane.OperationHost",
     # Who asked each run a workflow's step shows (``history.asked_by``), and
-    # whether agents are paused, which holds back what an agent asked.
+    # who the brakes hold back, whose asks wait: the pause and each block.
     "auth.User",
     "core.AgentAccess",
+    blocked,
     "assets.Asset",
     "calendars.Entry",
     "content.ContentItem",
