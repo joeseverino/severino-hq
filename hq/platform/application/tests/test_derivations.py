@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.cache import caches
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, connections, transaction
+from django.db.models import F
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -384,7 +385,7 @@ class DerivationTests(TestCase):
 
     def test_a_reader_keyed_on_an_answer_is_derived_again_only_when_that_answer_changes(self):
         with declared("test.any", reads=("core.UpstreamReading",), compared=True) as (light, _):
-            held = light(lambda: UpstreamReading.objects.exists())
+            held = light(lambda: UpstreamReading.objects.exists())  # noqa: PLW0108 - a function of its own, so it registers apart from the manager
             with declared("test.reader", reads=(held,)) as (reader, calls):
                 read = reader(lambda: (held(),))
 
@@ -395,12 +396,16 @@ class DerivationTests(TestCase):
                 self.assertEqual((read(), len(calls)), ((True,), 2))
 
     def test_only_a_compared_answer_of_plain_values_keys_a_reader(self):
-        with declared("test.loose", reads=("core.UpstreamReading",)) as (loose, _):
-            with self.assertRaisesMessage(ImproperlyConfigured, "no compared derivation"):
-                derivation("test.naming", reads=(loose(_readings),))
-        with declared("test.unordered", reads=("core.UpstreamReading",), compared=True) as (light, _):
-            with self.assertRaisesMessage(ImproperlyConfigured, "is compared but answered dict"):
-                light(lambda: {"one": 1})()
+        with (
+            declared("test.loose", reads=("core.UpstreamReading",)) as (loose, _),
+            self.assertRaisesMessage(ImproperlyConfigured, "no compared derivation"),
+        ):
+            derivation("test.naming", reads=(loose(_readings),))
+        with (
+            declared("test.unordered", reads=("core.UpstreamReading",), compared=True) as (light, _),
+            self.assertRaisesMessage(ImproperlyConfigured, "is compared but answered dict"),
+        ):
+            light(lambda: {"one": 1})()
 
     def _keys(self) -> list[str]:
         with connection.cursor() as cursor:
@@ -642,6 +647,9 @@ SAMPLES = {
     "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
     "read_requests.moments": lambda s: _of("read_requests", "_moments")(),
     "read_requests.pending": lambda s: _of("read_requests", "_pending")(),
+    "estate.heard": lambda s: _of("derived_inputs", "judgment")(),
+    "estate.runs_asked": lambda s: _of("derived_inputs", "runs_asked")(),
+    "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")
@@ -774,7 +782,7 @@ class ActionItemCountTests(TestCase):
             again = self.client.get(self.url, headers={"if-none-match": etag})
 
         self.assertEqual((first.status_code, again.status_code), (200, 304))
-        self.assertEqual((dict(ran), dict(served)), ({}, {"attention.count": 1}))
+        self.assertEqual((dict(ran), served["attention.count"]), ({}, 1))
         self.assertEqual(again.headers["ETag"], etag)
         self.assertEqual(first.headers["Cache-Control"], "private, no-cache")
 
@@ -782,7 +790,7 @@ class ActionItemCountTests(TestCase):
         """A write that leaves the count as it was is still "not modified"."""
 
         etag = self.client.get(self.url).headers["ETag"]
-        UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
+        ManagedResource.objects.update(key=F("key"))
 
         with counting() as (ran, _served):
             again = self.client.get(self.url, headers={"if-none-match": etag})

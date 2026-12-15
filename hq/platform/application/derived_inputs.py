@@ -7,13 +7,20 @@ extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
 
+from datetime import datetime
 from functools import cache
 from typing import Any
 
-lazy from .cadence import recently_used
+lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
+
+from .derivations import derivation
+from .readings import HEARD, Heard, judged
+lazy from . import first_seen
+lazy from .cadence import recently_used, silent_after
 lazy from .demo import showing_demo
 lazy from .domains import composition
 lazy from .hq_self import listens_at
+lazy from .read_requests import forced_reads
 
 # The estate: what is declared, what the controller observed, and the readings
 # and registry records joined to them.
@@ -36,12 +43,50 @@ ESTATE_READS: tuple[str, ...] = (
     "analytics.RumDaily",
 )
 
-# The findings: the estate, the reads asked and the workers heard, and each
-# record section a finding rule reads (``records.findings``).
-FINDINGS_READS: tuple[str, ...] = (
-    *ESTATE_READS,
+
+# What a finding says of a worker's heartbeat, of a run asked and of when it
+# was first seen moves less often than the rows each is read from, so each is
+# a compared derivation whose answer, not those rows, keys the findings
+# (``derivations.derivation``).
+@derivation(HEARD, reads=("core.UpstreamReading",), compared=True)
+def judgment() -> tuple[Heard, ...]:
+    """Every heartbeat, its moment withheld until it is overdue, when this
+    answer next changes with no write (``cadence.heard``)."""
+
+    return tuple(each.withheld() for each in judged(silent_after))
+
+
+_ASKED_READS = (
     "control_plane.ReadRequest",
+    "control_plane.ProviderConnection",
+    "control_plane.ManagedResource",
+    "control_plane.ProviderInventory",
     "core.UpstreamReading",
+)
+
+
+@derivation("estate.runs_asked", reads=_ASKED_READS, compared=True)
+def runs_asked() -> tuple[tuple[str, datetime], ...]:
+    """What each pending ask of the dependency update run names, oldest
+    first, with when it was asked (``dependency_updates.asked_at``)."""
+
+    return tuple((read.subject, read.requested_at) for read in forced_reads() if read.kind == DEPENDENCY_RUN_KIND)
+
+
+@derivation("estate.first_seen", reads=("core.UpstreamReading",), compared=True)
+def first_seen_at() -> tuple[tuple[str, datetime], ...]:
+    """When each open item of the queue was first seen, by what it is about (``first_seen``)."""
+
+    return tuple(sorted(first_seen.stored_dates().items()))
+
+
+# The findings: the estate, the reads asked, the workers heard, and each
+# record section a finding rule reads (``records.findings``).
+FINDINGS_READS: tuple[str | Any, ...] = (
+    *ESTATE_READS,
+    judgment,
+    runs_asked,
+    first_seen_at,
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
     "assets.Asset",
@@ -55,13 +100,13 @@ FINDINGS_READS: tuple[str, ...] = (
 
 # The composed queue: the findings, and the held requests, each said with
 # its asker's account name (``history.asked_by``).
-QUEUE_READS: tuple[str, ...] = (*FINDINGS_READS, "auth.User")
+QUEUE_READS: tuple[str | Any, ...] = (*FINDINGS_READS, "auth.User")
 
 # The queue as one reader reads it (``attention.readable_by``): the composed
 # queue, whether each held request's asker is paused or blocked, which
 # decides whether it is offered for approval (``approvals.refusals``), and
 # the person a credential signs in as (``security.person_of``).
-READER_QUEUE_READS: tuple[str, ...] = (
+READER_QUEUE_READS: tuple[str | Any, ...] = (
     *QUEUE_READS,
     "core.AgentAccess",
     "core.AgentIdentity",
@@ -73,7 +118,7 @@ READER_QUEUE_READS: tuple[str, ...] = (
 # The dashboard's cards and overviews: the queue, whose items about HQ its own
 # service carries in its health, and each record domain's headline reading,
 # which the findings read already.
-DASHBOARD_READS: tuple[str, ...] = QUEUE_READS
+DASHBOARD_READS: tuple[str | Any, ...] = QUEUE_READS
 
 
 def composed_variant() -> tuple[Any, ...]:
@@ -109,8 +154,8 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
         "estate": ESTATE_READS,
-        "queue": READER_QUEUE_READS,
-        "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
+        "queue": _labels(READER_QUEUE_READS),
+        "dashboard": (*_labels(DASHBOARD_READS), "control_plane.DashboardRefreshRequest"),
         "run": (
             "jobs.Job",
             "control_plane.OperationRequest",
@@ -118,6 +163,14 @@ def _reads() -> dict[str, tuple[str, ...]]:
             "control_plane.InboundFact",
         ),
     }
+
+
+def _labels(read_set: tuple[str | Any, ...]) -> tuple[str, ...]:
+    """The models a read set reads, those of each derivation it names
+    included, so a part drawn from it is drawn again when any is written."""
+
+    named = [label for each in read_set if not isinstance(each, str) for label in each.derivation.reads]
+    return tuple(dict.fromkeys((*(each for each in read_set if isinstance(each, str)), *named)))
 
 
 @cache

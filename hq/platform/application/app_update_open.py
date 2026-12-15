@@ -80,7 +80,7 @@ lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
 lazy from .approval_subjects import every_call, waits_for_a_person
 lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
-lazy from .cadence import ask
+lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
@@ -89,7 +89,6 @@ lazy from .findings.steps import Does
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
 lazy from .labels import dotted
 lazy from .projection import read_once
-lazy from .read_requests import ReadMoments
 lazy from .refusal_status import RefusalEnvelope
 lazy from .resource_operations import (
     REFUSED,
@@ -141,7 +140,7 @@ def open_standing(repository: str, branch: Branch) -> Standing | None:
     branch held, when the update's state says what Renovate waits for."""
 
     if asked_at(repository) is not None:
-        said = ReadMoments.now().controller.cannot("")
+        said = controller_standing().cannot("")
         return _opening(f"{RENOVATE} is asked", said)
     run = last_run(repository)
     if run is None:

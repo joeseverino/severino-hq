@@ -521,6 +521,19 @@ is read from the audit row written in the transaction that wrote its record,
 so that read moves with the record's table, which the derivation declares
 (`written_with`).
 
+**A write that changes nothing it says leaves it stored.** A read set may name
+a `compared` derivation in place of the tables it reads, and that answer, not
+those tables, keys the reader: early cutoff, as Salsa backdates a query whose
+value did not change. A heartbeat, a read asked and a look at what is open
+each write every minute or so, while what a finding says of them (a worker
+overdue, a run asked, when an item was first seen) changes far less often, so
+the findings and everything composed from them name those three
+(`derived_inputs`). A compared answer is a frozen dataclass or tuple of plain
+values, refused otherwise, and passes no moment to its reader: it stands until
+its own moment, and the next key read after that moment asks it again. Inside
+a derivation keyed on the heartbeats' judgment a heartbeat's moment is
+withheld until it is overdue (`readings.heard`).
+
 `test_derivations` holds every declared derivation to its `reads` over the
 bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
 It also holds each host derivation to reading the clock only through a

@@ -63,7 +63,7 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     playbooks = opens("Open playbooks", reverse("control_plane:playbooks"))
     read = worker.profile == READ_PROFILE
     named = "Playbooks" if read else f"The {worker.profile} playbook worker"
-    if worker.standing.seen_at is None:
+    if not worker.standing.known:
         return Finding(
             rule=RULE,
             subject="",

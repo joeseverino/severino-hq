@@ -37,13 +37,13 @@ from .projection import iso, read_once
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .tone import Tone
+lazy from . import derived_inputs
 lazy from .app_updates import managed_by
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
 lazy from .containers.running import containers
 lazy from .facts import loaded, stored_snapshot
 lazy from .public_registry import listed_tags
-lazy from .read_requests import forced_reads
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -188,7 +188,7 @@ def _asked() -> tuple[tuple[str, datetime], ...]:
     subject, such as the run's own unit telling HQ it ended, reads the run's
     outcome and asks no run."""
 
-    return tuple((read.subject, read.requested_at) for read in forced_reads() if read.kind == KIND)
+    return derived_inputs.runs_asked()
 
 
 def _subject(subject: str) -> tuple[str, str]:

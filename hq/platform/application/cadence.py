@@ -63,11 +63,11 @@ from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability
 from .tone import Tone, Toned
-lazy from . import outbound_work, release_snapshots
+lazy from . import derived_inputs, outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
-lazy from .inbound_events import covers, falls_silent
+lazy from .inbound_events import SILENT_AFTER as CHANNEL_SILENT_AFTER, covers, falls_silent
 lazy from .sweep_verdict import oldest_sweep, sweep_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
@@ -204,8 +204,12 @@ class WorkerStanding:
     """When a worker that pulls HQ's work (the controller, or HQ's playbook
     worker) last reached HQ, and whether that is too long ago."""
 
+    # When it last arrived, once that matters to the answer reading it
+    # (``readings.Heard``): withheld while it reports, in an answer keyed on
+    # whether it does.
     seen_at: datetime | None
     silent: bool
+    known: bool = False
     # Seen by its heartbeat, which only its own calls to HQ write, rather than
     # by readings alone. A database copied from elsewhere carries both, and
     # its heartbeat goes silent on its own.
@@ -225,11 +229,13 @@ class WorkerStanding:
         seen is never silent, and never here."""
 
         silent = seen_at is not None and not holding and reached(seen_at + silent_after)
-        return cls(seen_at=seen_at, silent=silent, here=here and seen_at is not None, **said)
+        return cls(seen_at=seen_at, silent=silent, known=seen_at is not None, here=here and seen_at is not None, **said)
 
-    @property
-    def known(self) -> bool:
-        return self.seen_at is not None
+    @classmethod
+    def beat(cls, heard: readings.Heard, **said: Any) -> WorkerStanding:
+        """A worker by its heartbeat, judged by its own window (``silent_after``)."""
+
+        return cls(seen_at=heard.at, silent=heard.overdue, known=True, here=True, **said)
 
     @property
     def heartbeat(self) -> Freshness:
@@ -258,7 +264,7 @@ class WorkerStanding:
         asked without wording how late it is, so it holds until it next
         changes and never only until the wording does."""
 
-        return self.seen_at is None or not self.takes_reads
+        return not self.known or not self.takes_reads
 
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
@@ -292,9 +298,31 @@ def controller_standing() -> WorkerStanding:
     Never seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    if (seen_at := readings.heard(_CONTROLLER)) is not None:
-        return WorkerStanding.heard(seen_at, CONTROLLER_SILENT_AFTER)
+    if (beat := heard(_CONTROLLER)) is not None:
+        return WorkerStanding.beat(beat)
     return WorkerStanding.heard(newest_reading(), CONTROLLER_SILENT_AFTER, here=False)
+
+
+def heard(name: str) -> readings.Heard | None:
+    """When the worker or channel noted as ``name`` last arrived, judged
+    overdue or not; None for never."""
+
+    return readings.heard_once(_judged).get(name)
+
+
+def _judged(withheld: bool) -> tuple[readings.Heard, ...]:
+    return derived_inputs.judgment() if withheld else readings.judged(silent_after)
+
+
+def silent_after(name: str) -> timedelta:
+    """How long after its last arrival a worker or channel noted as ``name``
+    (``readings.note``) is overdue: two of its own intervals."""
+
+    if name == _CONTROLLER:
+        return CONTROLLER_SILENT_AFTER
+    if name.startswith(f"{AUTOMATION}."):
+        return AUTOMATION_SILENT_AFTER
+    return CHANNEL_SILENT_AFTER
 
 
 # HQ's playbook workers' arrivals, one per privilege profile, each a reading
@@ -384,13 +412,19 @@ def automation_standing(profile: str) -> WorkerStanding:
     # A profile's name is the operator's, so a refusal says "its profile".
     read = profile == READ_PROFILE
     claimed, leased = _automation_claims().get(profile, (None, None))
+    said: dict[str, Any] = {
+        "named": worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile"),
+        "unheard": WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD,
+        "claimed_at": claimed,
+    }
+    beat = heard(_automation(profile))
+    if beat is not None and not beat.overdue:
+        return WorkerStanding.beat(beat, **said)
     return WorkerStanding.heard(
-        _later(readings.heard(_automation(profile)), claimed),
+        _later(beat.at if beat is not None else None, claimed),
         AUTOMATION_SILENT_AFTER,
         holding=leased is not None and not reached(leased),
-        named=worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile"),
-        unheard=WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD,
-        claimed_at=claimed,
+        **said,
     )
 
 

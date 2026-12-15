@@ -115,6 +115,8 @@ class StoredPageBudgetTests(TestCase):
         self.client.force_login(seeded.user)
         urls = dict(_pages(seeded)[0])
         with host_only(), frozen() as clock:
+            # A controller that reports, as it does every minute.
+            readings.record(readings.heartbeat("controller"), {})
             for name in ("dashboard", "action_items"):
                 self.client.get(urls[name])
             clock.shift(timedelta(seconds=1))

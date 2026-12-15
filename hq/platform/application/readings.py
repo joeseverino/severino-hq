@@ -5,13 +5,16 @@ A reading of a service outside HQ is an observation kind's, in the inventory
 (``inventory.keep``), never a value here.
 """
 
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
 
-from hq.platform.core.models import UpstreamReading
+lazy from hq.platform.core.models import UpstreamReading
 
+from .answer_clock import FRAME, reached
 from .projection import read_once
 
 # Every heartbeat's key ends so, and when each was noted is held the same way.
@@ -28,7 +31,7 @@ def record(key: str, value: Any, *, observed_at: datetime | None = None) -> None
     UpstreamReading.objects.update_or_create(
         key=key, defaults={"value": value, "observed_at": observed_at or timezone.now()}
     )
-    read_once(_HEARD, list).clear()
+    read_once(_HEARD, dict).clear()
 
 
 def heartbeat(name: str) -> str:
@@ -49,11 +52,52 @@ def note(name: str, *, every: timedelta) -> bool:
     return True
 
 
-def heard(name: str) -> datetime | None:
-    """When ``name`` last arrived, read with every other heartbeat in one
-    query a projection, so each worker or channel that reports adds none."""
+@dataclass(frozen=True, slots=True)
+class Heard:
+    """When a worker or channel last arrived, and whether that is overdue
+    (``cadence.silent_after``)."""
 
-    found = read_once(_HEARD, list)
-    if not found:
-        found.append(dict(UpstreamReading.objects.filter(key__endswith=_HEARTBEAT).values_list("key", "observed_at")))
-    return found[0].get(heartbeat(name))
+    name: str
+    # None in a derived answer keyed on every heartbeat (``derived_inputs.judgment``)
+    # until it is overdue: before then it moves with every arrival, and only
+    # whether it arrived lately keys that answer.
+    at: datetime | None
+    overdue: bool
+
+    def withheld(self) -> Heard:
+        return self if self.overdue else replace(self, at=None)
+
+
+def judged(silent_after: Callable[[str], timedelta]) -> tuple[Heard, ...]:
+    """Every heartbeat, by name, each judged overdue or not now by how long
+    after its arrival ``silent_after`` says it is due."""
+
+    rows = UpstreamReading.objects.filter(key__endswith=_HEARTBEAT).values_list("key", "observed_at")
+    return tuple(
+        Heard(name, at, reached(at + silent_after(name)))
+        for name, at in sorted((key.removesuffix(_HEARTBEAT), at) for key, at in rows)
+    )
+
+
+# The derivation of every heartbeat's judgment (``derived_inputs.judgment``).
+HEARD = "estate.heard"
+
+
+def withheld() -> bool:
+    """Whether the derivation in progress is keyed on every heartbeat's
+    judgment (``HEARD``), not on their rows, and so reads no moment until it
+    is overdue. One that learns what it reads is keyed so too."""
+
+    frame = FRAME.get()
+    return frame is not None and (frame.learns or HEARD in frame.answers)
+
+
+def heard_once(judge: Callable[[bool], tuple[Heard, ...]]) -> dict[str, Heard]:
+    """Every heartbeat by name as ``judge`` judges it for the derivation in
+    progress (``withheld``), read once a projection, so each worker or channel
+    that reports adds no query."""
+
+    found = read_once(_HEARD, dict)
+    if (mode := withheld()) not in found:
+        found[mode] = {each.name: each for each in judge(mode)}
+    return found[mode]

@@ -14,7 +14,9 @@ from hq.domains.control_plane.models import InboundEvent, InboundOutcome, Inboun
 from hq.domains.control_plane.provider_adapters import INBOUND
 from hq.domains.control_plane.provider_spec import InboundSpec
 from hq.domains.control_plane.providers import registry_label
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.entity_links import kind_label
+from hq.platform.application.inbound_events import SILENT_AFTER
 from hq.platform.core.testing import channel_heard, operator
 
 SOURCE = override_settings(SEVERINO_HQ_SOURCE="https://github.com/example/hq")
@@ -130,6 +132,20 @@ class EventsPageTests(TestCase):
             with self.subTest(page):
                 problems = self.client.get(reverse(page)).context["problems"]
                 self.assertIn("The event listener stopped reporting", [item["label"] for item in problems])
+
+    def test_the_listener_falls_silent_with_time_alone(self):
+        """Nothing is written as a worker goes quiet: the clock alone turns its
+        heartbeat overdue, and the findings drawn from it change then."""
+
+        stopped = "The event listener stopped reporting"
+        with frozen() as clock:
+            channel_heard(InboundSource.WORKER)
+            heard = self.client.get(reverse("control_plane:events")).context["problems"]
+            clock.shift(SILENT_AFTER + timedelta(seconds=1))
+            silent = self.client.get(reverse("control_plane:events")).context["problems"]
+
+        self.assertNotIn(stopped, [item["label"] for item in heard])
+        self.assertIn(stopped, [item["label"] for item in silent])
 
 
 class MadeDueTests(SimpleTestCase):
