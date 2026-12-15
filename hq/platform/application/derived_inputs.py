@@ -24,7 +24,6 @@ ESTATE_READS: tuple[str, ...] = (
     "control_plane.NotManaged",
     "control_plane.OperationRequest",
     "control_plane.ApprovalRequest",
-    "control_plane.ReadRequest",
     "control_plane.CertificateMaterial",
     "control_plane.CapabilityRule",
     "control_plane.RefusedReport",
@@ -32,16 +31,17 @@ ESTATE_READS: tuple[str, ...] = (
     "control_plane.InboundFact",
     # The adopted playbooks, which offer themselves as a finding's remedy.
     "control_plane.AdoptedCatalog",
-    "core.UpstreamReading",
     "projects.Project",
     "analytics.AnalyticsSite",
     "analytics.RumDaily",
 )
 
-# The findings: the estate, and each record section a finding rule reads
-# (``records.findings``).
+# The findings: the estate, the reads asked and the workers heard, and each
+# record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str, ...] = (
     *ESTATE_READS,
+    "control_plane.ReadRequest",
+    "core.UpstreamReading",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
     "assets.Asset",

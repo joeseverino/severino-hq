@@ -1,6 +1,5 @@
 """What commits, heard by the pages open on HQ through their one stream."""
 
-from datetime import UTC, datetime
 from unittest import mock
 
 from asgiref.sync import async_to_sync
@@ -9,8 +8,7 @@ from django.urls import reverse
 from hq.domains.jobs.models import Job
 from hq.platform.application.derived_inputs import reads
 from hq.platform.core import ahead, live
-from hq.platform.core.models import UpstreamReading
-from hq.platform.core.testing import SignedInTestCase
+from hq.platform.core.testing import SignedInTestCase, declare
 
 
 def _names(event: str) -> set[str]:
@@ -63,7 +61,7 @@ class StreamTests(SignedInTestCase):
 
     def test_a_page_hears_each_read_set_a_commit_changed_and_only_what_came_after(self):
         drawn = live.now()
-        self._committed(lambda: UpstreamReading.objects.create(key="example", value={}, observed_at=datetime.now(UTC)))
+        self._committed(lambda: declare("example", "example.kind"))
 
         response, event = self._events(after=drawn)
 
@@ -81,7 +79,7 @@ class StreamTests(SignedInTestCase):
     def test_writes_one_pass_finds_are_one_change(self):
         drawn = live.now()
         self._committed(
-            lambda: UpstreamReading.objects.create(key="example", value={}, observed_at=datetime.now(UTC)),
+            lambda: declare("example", "example.kind"),
             lambda: Job.objects.create(kind="example.work", label="Example"),
         )
 
