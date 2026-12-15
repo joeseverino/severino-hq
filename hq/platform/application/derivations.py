@@ -18,9 +18,11 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, fields, is_dataclass
+from datetime import date, datetime, timedelta
+from enum import Enum
 from functools import partial, wraps
+from operator import attrgetter
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
@@ -73,8 +75,13 @@ _BOOKKEEPING: list[frozenset[str]] = []
 
 
 def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
-    """Record a table read that the derivation in ``frame`` did not declare."""
+    """Record a table read that the derivation in ``frame`` did not declare.
 
+    A derivation it asks reads in a frame of its own, and tells it what that
+    one reads (``_tell``), so its statements are that frame's alone."""
+
+    if FRAME.get() is not frame:
+        return execute(sql, params, many, context)
     for table in _TABLES_READ.findall(sql):
         if table not in frame.tables and table not in _bookkeeping() and table not in _WRITTEN_WITH.get():
             frame.undeclared.add(table)
@@ -128,10 +135,16 @@ class Derivation:
     learns: bool = False
     # How many ways a request asked it are asked again ahead of the next one.
     ahead: int = REMEMBERED
+    # The derivations its ``reads`` name, whose answers key it in place of their tables.
+    named: tuple[Derivation, ...] = ()
+    # Whether a reader may be keyed on its answer, which is then a value made to be compared.
+    compared: bool = False
     _tables: list[frozenset[str]] = field(default_factory=list, compare=False, repr=False)
     # Tables a computation was seen to read beyond ``reads``: an installed
     # extension's, which the host cannot name. Kept for the life of the process.
     _learned: set[str] = field(default_factory=set, compare=False, repr=False)
+    # Compared derivations a learning computation was seen to ask.
+    _learned_answers: set[Derivation] = field(default_factory=set, compare=False, repr=False)
     # The function that answers it, as ``@derivation`` returned it.
     _answer: list[Callable[..., Any]] = field(default_factory=list, compare=False, repr=False)
 
@@ -150,38 +163,52 @@ class Derivation:
 
         return self.declared | self._learned if self._learned else self.declared
 
+    @property
+    def answers(self) -> tuple[Derivation, ...]:
+        """The derivations whose answers key this one, by name."""
+
+        return tuple(sorted({*self.named, *self._learned_answers}, key=attrgetter("name")))
+
     def reads_table(self, table: str) -> bool:
-        """Whether the answer is keyed on ``table``, asked without building the set."""
+        """Whether a write to ``table`` may move the answer, asked without building the set."""
 
-        return table in self.declared or table in self._learned
+        return table in self.declared or table in self._learned or any(each.reads_table(table) for each in self.answers)
 
-    def learn(self, tables: set[str]) -> bool:
-        """Key the answer on ``tables`` too; whether any of them is new."""
+    def learn(self, tables: set[str], answers: set[Derivation]) -> bool:
+        """Key the answer on ``tables`` and ``answers`` too; whether any of them is new."""
 
-        new = tables - self.tables
+        new, asked = tables - self.tables, answers - set(self.answers)
         self._learned.update(new)
-        return bool(new)
+        self._learned_answers.update(asked)
+        return bool(new or asked)
 
 
 def derivation[**P, T](
     name: str,
     *,
-    reads: tuple[str, ...],
+    reads: tuple[str | Callable[..., Any], ...],
     vary: Callable[..., Any] | None = None,
     learns: bool = False,
     ahead: int = REMEMBERED,
+    compared: bool = False,
 ) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """Declare a function as a derived fact of the tables in ``reads``.
 
     ``reads`` names every model it queries, directly or through another
-    derivation, as ``app_label.Model``; ``vary`` maps the call's arguments to
-    what the answer depends on, with a stable ``repr`` (left out, they must be
-    plain values). ``learns`` keys it on every table it is seen to read besides;
-    ``ahead`` is how many ways of asking are kept current.
+    derivation, as ``app_label.Model``, or a ``compared`` derivation, whose
+    answer keys it in place of the tables that one reads; ``vary`` maps the
+    call's arguments to what the answer depends on, with a stable ``repr``
+    (left out, they must be plain values). ``learns`` keys it on every table it
+    is seen to read besides; ``ahead`` is how many ways of asking are kept
+    current. ``compared`` lets a reader name it, and holds its answer to a
+    frozen dataclass or tuple of plain values (``_comparable``).
     """
 
+    named = tuple(sorted((_named(each) for each in reads if not isinstance(each, str)), key=attrgetter("name")))
+
     def declare(function: Callable[P, T]) -> Callable[P, T]:
-        declared = Derivation(name, tuple(sorted(set(reads))), function, vary, learns, ahead)
+        tables = tuple(sorted({each for each in reads if isinstance(each, str)}))
+        declared = Derivation(name, tables, function, vary, learns, ahead, named, compared)
         # Checked and claimed in one step, so of two declaring one name at once
         # the second is refused, never left answering with a declaration nobody reads.
         if DERIVATIONS.setdefault(name, declared) is not declared:
@@ -205,6 +232,38 @@ def derivation[**P, T](
         return answer
 
     return declare
+
+
+def _named(answer: Callable[..., Any]) -> Derivation:
+    """The derivation a read set names by its answering function, refused
+    unless it was declared ``compared``: a reader keyed on anything else
+    could be keyed on a value that never compares equal twice."""
+
+    declared = getattr(answer, "derivation", None)
+    if not isinstance(declared, Derivation) or not declared.compared or not _asked_bare(declared.compute):
+        raise ImproperlyConfigured(f"{answer!r} is named in a read set but is no compared derivation asked bare.")
+    return declared
+
+
+# What a compared answer may hold: values whose ``repr`` is the same in every
+# process for equal values, unlike a set's, a dict's order or an object's address.
+_PLAIN = (type(None), bool, int, float, str, bytes, datetime, date, timedelta, Enum)
+
+
+def _comparable(value: Any) -> bool:
+    if isinstance(value, _PLAIN):
+        return True
+    if isinstance(value, tuple):
+        return all(_comparable(each) for each in value)
+    if is_dataclass(value) and not isinstance(value, type) and value.__dataclass_params__.frozen:  # type: ignore[attr-defined]  # every dataclass carries its parameters
+        return all(_comparable(getattr(value, each.name)) for each in fields(value))
+    return False
+
+
+def _compared(declared: Derivation) -> str:
+    """The answer of ``declared`` as it keys a reader."""
+
+    return repr(declared._answer[0]())
 
 
 def table_revisions(tables: frozenset[str] | tuple[str, ...]) -> tuple[int, ...] | None:
@@ -240,9 +299,13 @@ def _may_ask(declared: Derivation) -> None:
     """
 
     parent = FRAME.get()
-    if parent is None or parent.learns or declared.declared <= parent.tables:
+    if parent is None or parent.learns or declared.name in parent.answers:
         return
-    missing = ", ".join(sorted(declared.declared - parent.tables))
+    if declared.declared <= parent.tables and {each.name for each in declared.answers} <= parent.answers:
+        return
+    missing = ", ".join(
+        sorted({*(declared.declared - parent.tables), *({each.name for each in declared.answers} - parent.answers)})
+    )
     raise _refused(
         ImproperlyConfigured(f"A derivation calls {declared.name!r} without declaring what it reads: {missing}.")
     )
@@ -278,9 +341,14 @@ def _tell(declared: Derivation, until: datetime | None) -> None:
     """Pass what one derivation reads, and how long it stands, to the one asking."""
 
     parent = FRAME.get()
-    if parent is None:
+    if parent is None or declared.name in parent.answers:
+        # One whose answer keys the one asking moves its key, never its moment.
+        return
+    if declared.compared and parent.learns:
+        parent.unanswered.add(declared)
         return
     parent.undeclared |= declared.tables - parent.tables
+    parent.unanswered |= {each for each in declared.answers if each.name not in parent.answers}
     if until is not None:
         parent.hold_until(until)
 
@@ -428,13 +496,22 @@ def _deriving(key: str | None) -> Iterator[Callable[[Any, datetime | None], None
             flight.done.set()
 
 
-def _key(declared: Derivation, variant: str) -> str | None:
-    """The cache key for this call at the tables' current revisions."""
+def _answered(declared: Derivation) -> tuple[str, ...]:
+    """The answers that key ``declared``, as they key it."""
+
+    return tuple(_compared(each) for each in declared.answers)
+
+
+def _key(declared: Derivation, variant: str, answered: tuple[str, ...] | None = None) -> str | None:
+    """The cache key for this call at the tables' current revisions, and the
+    current answers it is keyed on unless ``answered`` holds them."""
 
     found = table_revisions(declared.tables)
     if found is None:
         return None
-    digest = hashlib.sha256(f"{variant}|{found}".encode()).hexdigest()
+    if answered is None:
+        answered = _answered(declared)
+    digest = hashlib.sha256(f"{variant}|{found}|{answered}".encode()).hexdigest()
     return f"{declared.name}:{digest}"
 
 
@@ -464,8 +541,10 @@ def _served(key: str, entry: Any) -> tuple[Any, datetime | None, bool]:
 # Where a request's projection keeps the page it answers (``page_seed``).
 _PAGE = "derivation.page"
 # The questions each page last asked for itself, by page, the most recently
-# asked last, so a page asked again reads their answers in one statement.
-_PAGE_ASKS: dict[str, set[tuple[str, str]]] = {}
+# asked last, so a page asked again reads their answers in one statement: each
+# by its name, its variant and, for one keyed on other answers, those answers
+# as they were, since reading them again would take a statement first.
+_PAGE_ASKS: dict[str, set[tuple[str, str, tuple[str, ...]]]] = {}
 _PAGE_ASKS_LOCK = threading.Lock()
 # How many pages' questions are kept.
 PAGES_KEPT = 256
@@ -486,12 +565,12 @@ class _PageRead:
     Only what was found is kept: a miss read ahead goes stale as soon as this
     request stores that answer, whichever derivation asked it."""
 
-    asked: set[tuple[str, str]]
+    asked: set[tuple[str, str, tuple[str, ...]]]
     found: dict[str, Any]
 
 
 def _read_ahead(page: str) -> _PageRead:
-    asked: set[tuple[str, str]] = set()
+    asked: set[tuple[str, str, tuple[str, ...]]] = set()
     with _PAGE_ASKS_LOCK:
         last = tuple(_PAGE_ASKS.pop(page, ()))
         _PAGE_ASKS[page] = asked
@@ -499,8 +578,8 @@ def _read_ahead(page: str) -> _PageRead:
             _PAGE_ASKS.pop(next(iter(_PAGE_ASKS)))
     keys = frozenset(
         key
-        for name, variant in last
-        if (declared := DERIVATIONS.get(name)) is not None and (key := _key(declared, variant)) is not None
+        for name, variant, answered in last
+        if (declared := DERIVATIONS.get(name)) is not None and (key := _key(declared, variant, answered)) is not None
     )
     try:
         found = _store().get_many(keys) if keys else {}
@@ -519,7 +598,7 @@ def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) ->
         return _stored(key)
     read = read_once("derivation.page_read", partial(_read_ahead, page))
     with _PAGE_ASKS_LOCK:
-        read.asked.add((declared.name, variant))
+        read.asked.add((declared.name, variant, _answered(declared)))
     return _served(key, read.found[key]) if key in read.found else _stored(key)
 
 
@@ -532,7 +611,8 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     was a change to a table it had read, so the stored answer was sound.
     """
 
-    frame = Frame(declared.tables, learns=declared.learns)
+    answers = frozenset(each.name for each in declared.answers)
+    frame = Frame(declared.tables, learns=declared.learns, answers=answers)
     with _computing(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
@@ -541,13 +621,15 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         # Kept for every reader, so derived whole.
         with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
             value = declared.compute(*args, **kwargs)
+    if declared.compared and not _comparable(value):
+        raise ImproperlyConfigured(f"Derivation {declared.name!r} is compared but answered {type(value).__name__}.")
     COMPUTED[declared.name] += 1
-    learned = declared.learn(frame.undeclared)
+    learned = declared.learn(frame.undeclared, frame.unanswered)
     if learned:
         logger.info(
             "Derivation %s also reads %s; its answers are keyed on them from now on.",
             declared.name,
-            ", ".join(sorted(frame.undeclared)),
+            ", ".join(sorted({*frame.undeclared, *(each.name for each in frame.unanswered)})),
         )
     return value, frame.until, learned
 
@@ -792,7 +874,10 @@ def tables_read() -> Iterator[set[str]]:
 
     frame = Frame(frozenset(), learns=True)
     with FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(partial(_note, frame)):
-        yield frame.undeclared
+        try:
+            yield frame.undeclared
+        finally:
+            frame.undeclared.update(table for each in frame.unanswered for table in each.tables)
 
 
 def next_due() -> datetime | None:

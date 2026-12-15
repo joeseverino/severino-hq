@@ -382,6 +382,26 @@ class DerivationTests(TestCase):
             with frozen(deadline):
                 self.assertEqual((both(), len(calls)), ((True,), 3))
 
+    def test_a_reader_keyed_on_an_answer_is_derived_again_only_when_that_answer_changes(self):
+        with declared("test.any", reads=("core.UpstreamReading",), compared=True) as (light, _):
+            held = light(lambda: UpstreamReading.objects.exists())
+            with declared("test.reader", reads=(held,)) as (reader, calls):
+                read = reader(lambda: (held(),))
+
+                self.assertEqual((read(), read(), len(calls)), ((False,), (False,), 1))
+                UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
+                self.assertEqual((read(), len(calls)), ((True,), 2))
+                UpstreamReading.objects.create(key="two", value={}, observed_at=MOMENT)
+                self.assertEqual((read(), len(calls)), ((True,), 2))
+
+    def test_only_a_compared_answer_of_plain_values_keys_a_reader(self):
+        with declared("test.loose", reads=("core.UpstreamReading",)) as (loose, _):
+            with self.assertRaisesMessage(ImproperlyConfigured, "no compared derivation"):
+                derivation("test.naming", reads=(loose(_readings),))
+        with declared("test.unordered", reads=("core.UpstreamReading",), compared=True) as (light, _):
+            with self.assertRaisesMessage(ImproperlyConfigured, "is compared but answered dict"):
+                light(lambda: {"one": 1})()
+
     def _keys(self) -> list[str]:
         with connection.cursor() as cursor:
             cursor.execute('SELECT cache_key FROM "hq_derived"')

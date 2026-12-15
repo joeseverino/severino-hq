@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from django.utils import timezone
 
@@ -22,6 +23,10 @@ class Frame:
     tables: frozenset[str]
     until: datetime | None = None
     undeclared: set[str] = field(default_factory=set)
+    # The derivations whose answers, not their tables, key it, by name, and
+    # those it was seen to ask beyond them (``derivations.derivation``).
+    answers: frozenset[str] = frozenset()
+    unanswered: set[Any] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
     # Why one of its reads was refused, kept so a catch between the refusal
