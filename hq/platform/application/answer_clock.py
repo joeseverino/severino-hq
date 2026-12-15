@@ -62,8 +62,10 @@ def reached(moment: datetime) -> bool:
 
 @contextmanager
 def holding_nothing() -> Iterator[None]:
-    """Read the clock in the block for words that are worded again when read
-    back (``moments.Reworded``), so the derivation in progress is not held by them."""
+    """Run the block as no derivation's, so what it reads neither holds nor
+    keys the one in progress: the clock read for words worded again when read
+    back (``moments.Reworded``), and the error a request keeps of a failure
+    met while deriving (``server_errors.keep``)."""
 
     with FRAME.set(None):
         yield

@@ -18,6 +18,7 @@ from typing import override
 from django.db import transaction
 from django.utils.text import Truncator
 
+lazy from hq.platform.application.answer_clock import holding_nothing
 lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.request.identity import signed_in
 
@@ -72,7 +73,8 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
     if len(traceback) > TRACEBACK_CHARS:
         traceback = "…" + traceback[-TRACEBACK_CHARS:]
     field = ServerError._meta.get_field
-    with transaction.atomic():
+    # A failure met while deriving is the request's, never part of the answer.
+    with holding_nothing(), transaction.atomic():
         kept = ServerError.objects.filter(request_id=request_id)
         # As Sentry keeps an event per exception with the request beside it: a
         # request's first error goes by its id, each other failure by one of its own.
