@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
@@ -24,8 +25,10 @@ lazy from .connections.credential_sight import credential_refusals
 lazy from .connections.lifecycle import connection_standing
 lazy from .connections.reachable import unfinished_work
 lazy from .connections.rows import connection_rows
+lazy from .derived_inputs import drift_near
 lazy from .facts import Subject, connection_facts, inventory_about, snapshots_of
 lazy from .history import near
+lazy from .infrastructure import declared_resources
 lazy from .moments import when
 lazy from .tailnet import device_at, may_reach, observer, posture_facts
 lazy from .zones import ZONE_KIND
@@ -195,8 +198,12 @@ def add_observed_facts(
     # When a drifted declaration was first seen drifting, and what happened
     # near then: the deploy, recreate or edit that likely did it. Paid for only
     # when something has drifted.
-    for resource in resources:
-        _add_to(found, resource, _drift_facts(resource))
+    for key, since, others in drift_near():
+        entries = (
+            ("drift-since", since.isoformat()),
+            *(("drift-near", say(t"{Quoted(title)} ({when(at)})")) for title, at in others),
+        )
+        found[Kind.RESOURCE.of(key)] = (*found.get(Kind.RESOURCE.of(key), ()), *entries)
 
     # Nothing further when the estate holds no zone, the way `_measure` pays
     # nothing when nothing is named like a host. This runs inside the shared
@@ -251,17 +258,20 @@ def _add_to(found: dict[str, tuple[tuple[str, str], ...]], resource, entries: tu
         found[Kind.RESOURCE.of(resource.key)] = (*found.get(Kind.RESOURCE.of(resource.key), ()), *entries)
 
 
-def _drift_facts(resource) -> tuple[tuple[str, str], ...]:
-    since = held_since(resource.conditions, DRIFTED)
-    if since is None:
-        return ()
-    # What a person or another system did. HQ's own record of reading and
-    # applying this record is the check that found the change, never its cause.
-    others = [item for item in near(since, limit=20) if not _own_bookkeeping(item, resource.key)]
-    return (
-        ("drift-since", since.isoformat()),
-        *(("drift-near", say(t"{Quoted(item.title)} ({when(item.at)})")) for item in others[:5]),
-    )
+def drifts() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]], ...]:
+    """Each drifted declaration's key, when it was first seen drifting, and
+    the title and moment of what else happened near then, closest first."""
+
+    found = []
+    for resource in declared_resources():
+        since = held_since(resource.conditions, DRIFTED)
+        if since is None:
+            continue
+        # What a person or another system did. HQ's own record of reading and
+        # applying this record is the check that found the change, never its cause.
+        others = [item for item in near(since, limit=20) if not _own_bookkeeping(item, resource.key)]
+        found.append((resource.key, since, tuple((str(item.title), item.at) for item in others[:5])))
+    return tuple(found)
 
 
 _OPERATION_STATE = re.compile(r"\((queued|claimed|succeeded|failed)\)$")

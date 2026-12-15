@@ -21,10 +21,11 @@ lazy from .demo import showing_demo
 lazy from .domains import composition
 lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
+lazy from .topology_facts import drifts
 
 # The estate: what is declared, what the controller observed, and the readings
 # and registry records joined to them.
-ESTATE_READS: tuple[str, ...] = (
+_ESTATE_TABLES = (
     "control_plane.ManagedResource",
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
@@ -42,6 +43,29 @@ ESTATE_READS: tuple[str, ...] = (
     "analytics.AnalyticsSite",
     "analytics.RumDaily",
 )
+
+
+# The history every audited write adds to, read near each drift for what
+# likely caused it, so its answer moves only when a change lands near one.
+@derivation(
+    "estate.drift_near",
+    reads=(
+        "control_plane.ManagedResource",
+        "control_plane.ProviderInventory",
+        "control_plane.InboundFact",
+        "core.AuditLog",
+        "auth.User",
+    ),
+    compared=True,
+)
+def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]], ...]:
+    """Each drifted declaration's key, when it was first seen drifting, and
+    what else happened near then (``topology_facts.drifts``)."""
+
+    return drifts()
+
+
+ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near)
 
 
 # What a finding says of a worker's heartbeat, of a run asked and of when it
@@ -153,7 +177,7 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
 # (``core.live``) asks for it again when one of the set's tables changes.
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
-        "estate": ESTATE_READS,
+        "estate": _labels(ESTATE_READS),
         "queue": _labels(READER_QUEUE_READS),
         "dashboard": (*_labels(DASHBOARD_READS), "control_plane.DashboardRefreshRequest"),
         "run": (
