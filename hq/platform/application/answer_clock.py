@@ -22,6 +22,8 @@ class Frame:
 
     tables: frozenset[str]
     until: datetime | None = None
+    # The derivation's name, which a refusal of what it reads names.
+    name: str = ""
     undeclared: set[str] = field(default_factory=set)
     # The derivations whose answers, not their tables, key it, by name, and
     # those it was seen to ask beyond them (``derivations.derivation``).
@@ -32,6 +34,12 @@ class Frame:
     # Why one of its reads was refused, kept so a catch between the refusal
     # and this frame still fails it (``derivations._refused``).
     refused: str | None = None
+
+    def given_up(self) -> bool:
+        """Whether its answer stands for no time (``unstored``), so is never
+        kept and nothing read after keys it."""
+
+        return self.until is not None and self.until <= timezone.now()
 
     def hold_until(self, moment: datetime) -> None:
         if self.until is None or moment < self.until:

@@ -2,7 +2,7 @@
 
 Every model a derivation queries is named here, so the topology, the findings
 and the action queue agree on what a change to the estate is. A host table a
-derivation reads without declaring fails ``test_derivations``. An installed
+derivation reads without declaring is refused at that read under test. An installed
 extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
@@ -113,6 +113,17 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     first_seen_at,
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
+    # The operations filed in each workflow, whose steps raise its findings.
+    "control_plane.OperationFlow",
+    # The releases kept, and the server errors each raised.
+    "core.ReleaseSnapshot",
+    "core.ServerError",
+    # The machines each active run holds, which hold back a run asked there.
+    "control_plane.OperationHost",
+    # Who asked each run a workflow's step shows (``history.asked_by``), and
+    # whether agents are paused, which holds back what an agent asked.
+    "auth.User",
+    "core.AgentAccess",
     "assets.Asset",
     "calendars.Entry",
     "content.ContentItem",
@@ -122,9 +133,9 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "receipts.Receipt",
 )
 
-# The composed queue: the findings, and the held requests, each said with
-# its asker's account name (``history.asked_by``).
-QUEUE_READS: tuple[str | Any, ...] = (*FINDINGS_READS, "auth.User")
+# The composed queue: the findings, whose read set holds each held request's
+# asker too (``history.asked_by``).
+QUEUE_READS: tuple[str | Any, ...] = FINDINGS_READS
 
 # The queue as one reader reads it (``attention.readable_by``): the composed
 # queue, whether each held request's asker is paused or blocked, which
@@ -132,7 +143,6 @@ QUEUE_READS: tuple[str | Any, ...] = (*FINDINGS_READS, "auth.User")
 # the person a credential signs in as (``security.person_of``).
 READER_QUEUE_READS: tuple[str | Any, ...] = (
     *QUEUE_READS,
-    "core.AgentAccess",
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
@@ -140,9 +150,9 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
 
 
 # The dashboard's cards and overviews: the queue, whose items about HQ its own
-# service carries in its health, and each record domain's headline reading,
-# which the findings read already.
-DASHBOARD_READS: tuple[str | Any, ...] = QUEUE_READS
+# service carries in its health, each record domain's headline reading,
+# which the findings read already, and the accounts linked to its reader.
+DASHBOARD_READS: tuple[str | Any, ...] = (*QUEUE_READS, "core.LinkedAccount")
 
 
 def composed_variant() -> tuple[Any, ...]:
