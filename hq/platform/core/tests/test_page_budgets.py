@@ -1,19 +1,21 @@
 """What a page costs over the bench estate: the same at any size, and nothing derived twice."""
 
 from collections import Counter
+from datetime import timedelta
 
 from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ProviderConnection
+from hq.platform.application import readings
 from hq.platform.application.cadence import ask
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
-from hq.platform.core.bench import Seeded
+from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.management.commands.bench_pages import _pages
 
-from .estate_sizes import at_both_sizes
+from .estate_sizes import SMALL, at_both_sizes
 
 # The pages measured once their derivations are stored.
 STORED_PAGES = (
@@ -38,6 +40,8 @@ STORED_PAGES = (
     "calendar:month",
     "search?q=example",
 )
+# What a page's queue is derived from, each costly over a real estate.
+ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "attention.queue", "dashboard.sections")
 # The topology and its findings are derived per reader: the queue's and the operator's.
 READERS = 2
 
@@ -104,3 +108,20 @@ class StoredPageBudgetTests(TestCase):
         # A read waiting on the controller changes what a page's controls say, never what it costs.
         self.assertEqual(small_pending[0], small_pending[1])
         self.assertEqual(large_pending[0], large_pending[1])
+
+    def test_a_heartbeat_or_a_read_asked_leaves_the_estate_derived_as_it_was(self):
+        seeded = seed(SMALL)
+        forget()
+        self.client.force_login(seeded.user)
+        urls = dict(_pages(seeded)[0])
+        with host_only(), frozen() as clock:
+            for name in ("dashboard", "action_items"):
+                self.client.get(urls[name])
+            clock.shift(timedelta(seconds=1))
+            readings.record(readings.heartbeat("controller"), {})
+            ask(every=True)
+            with counting() as (ran, _served):
+                for name in ("dashboard", "action_items"):
+                    self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
+
+        self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
