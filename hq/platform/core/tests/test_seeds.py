@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from hq.config import sandbox
 from hq.domains.projects.models import Project
-from hq.platform.application import plugin_testing
+from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import WEB_INTERFACE
 from hq.platform.application.sequences import declared
@@ -89,6 +89,19 @@ class BuiltTests(TestCase):
         first = ids()
         self.assertTrue(first[("control_plane.ApprovalRequest", "id")])
         self.assertEqual(ids(), first)
+
+    def test_a_run_waiting_on_a_silent_playbook_worker_is_drawn_and_kept_on_the_dashboard(self):
+        """The run's wait quotes how long the worker has been silent, kept as
+        the moment it was, so the dashboard derived around it is stored."""
+
+        with throwaway_media(), seeds.built("unattended") as owner:
+            self.client.force_login(owner)
+            first = self.client.get(reverse("dashboard"))
+            with derivations.counting() as (ran, _served):
+                again = self.client.get(reverse("dashboard"))
+
+        self.assertEqual((first.status_code, again.status_code), (200, 200))
+        self.assertEqual(dict(ran), {})
 
     def test_only_a_set_that_scales_is_planted_at_a_scale(self):
         with self.assertRaises(seeds.SeedRefused):

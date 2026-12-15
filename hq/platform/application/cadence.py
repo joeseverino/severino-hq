@@ -56,6 +56,7 @@ from .contracts import Effect
 from .derivations import asked_ahead
 from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
 from .integration_specs import CapabilitySpec, requested
+from .labels import say
 from .moments import Age
 from .projection import read_once
 from .read_requests import connection_providers, forced_kinds
@@ -277,18 +278,16 @@ class WorkerStanding:
 
         if not self.absent:
             return worded("")
-        late = worded(Age("length", self.seen_at) if self.seen_at is not None and self.here else "")
+        named = self.named
+        if self.seen_at is None or not self.here:
+            if not doing:
+                return worded(say(t"Starts when a {named} reports; none ever has."))
+            return worded(say(t"Cannot {doing}: no {named} reports to this HQ."))
+        # Kept as the moment it was, worded as an age wherever it is drawn.
+        late = Age("length", self.seen_at)
         if not doing:
-            return worded(
-                f"Starts when a {self.named} reports; {late} since one last did."
-                if late
-                else f"Starts when a {self.named} reports; none ever has."
-            )
-        return worded(
-            f"Cannot {doing}: {late} since a {self.named} last reported."
-            if late
-            else f"Cannot {doing}: no {self.named} reports to this HQ."
-        )
+            return worded(say(t"Starts when a {named} reports; {late} since one last did."))
+        return worded(say(t"Cannot {doing}: {late} since a {named} last reported."))
 
 
 def controller_standing() -> WorkerStanding:
