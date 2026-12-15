@@ -662,6 +662,7 @@ SAMPLES = {
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     "estate.drift_near": lambda s: _of("derived_inputs", "drift_near")(),
     "agents.blocked": lambda s: _of("derived_inputs", "blocked")(),
+    "people.accounts": lambda s: _of("derived_inputs", "accounts")(),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")

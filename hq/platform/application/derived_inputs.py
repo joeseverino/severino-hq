@@ -12,6 +12,8 @@ from datetime import datetime
 from functools import cache
 from typing import Any
 
+lazy from django.contrib.auth import get_user_model
+
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
@@ -46,6 +48,29 @@ _ESTATE_TABLES = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class Account:
+    """What a derived answer reads of an account: whom a row names, and
+    whether they may sign in. Never when they last did, which every sign-in
+    writes."""
+
+    pk: int
+    username: str
+    active: bool
+    staff: bool
+    superuser: bool
+
+
+@derivation("people.accounts", reads=("auth.User",), compared=True)
+def accounts() -> tuple[Account, ...]:
+    """Every account as a derived answer names it (``history.who_did_each``)."""
+
+    rows = get_user_model()._default_manager.order_by("pk")
+    return tuple(
+        Account(each.pk, each.get_username(), each.is_active, each.is_staff, each.is_superuser) for each in rows
+    )
+
+
 # The history every audited write adds to, read near each drift for what
 # likely caused it, so its answer moves only when a change lands near one.
 @derivation(
@@ -55,7 +80,7 @@ _ESTATE_TABLES = (
         "control_plane.ProviderInventory",
         "control_plane.InboundFact",
         "core.AuditLog",
-        "auth.User",
+        accounts,
     ),
     compared=True,
 )
@@ -139,7 +164,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "control_plane.OperationHost",
     # Who asked each run a workflow's step shows (``history.asked_by``), and
     # who the brakes hold back, whose asks wait: the pause and each block.
-    "auth.User",
+    accounts,
     "core.AgentAccess",
     blocked,
     "assets.Asset",

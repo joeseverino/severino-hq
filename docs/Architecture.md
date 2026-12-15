@@ -536,7 +536,11 @@ value did not change. A heartbeat, a read asked and a look at what is open
 each write every minute or so, while what a finding says of them (a worker
 overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
-(`derived_inputs`). A compared answer is a frozen dataclass or tuple of plain
+(`derived_inputs`). Who a row names is read through the accounts as one
+answer (`people.accounts`: each one's name and whether it may sign in), so a
+sign-in, which moves when its account last signed in, leaves them stored. A
+derivation keyed on a compared answer may read that answer's tables directly,
+and what it reads there must be what the answer holds. A compared answer is a frozen dataclass or tuple of plain
 values, refused otherwise, and passes no moment to its reader: it stands until
 its own moment, and the next key read after that moment asks it again. Inside
 a derivation keyed on the heartbeats' judgment a heartbeat's moment is

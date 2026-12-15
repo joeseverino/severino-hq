@@ -102,12 +102,25 @@ def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, co
     if FRAME.get() is not frame or frame.given_up():
         return execute(sql, params, many, context)
     for table in _TABLES_READ.findall(sql):
-        if table not in frame.tables and table not in _bookkeeping() and table not in _WRITTEN_WITH.get():
+        if (
+            table not in frame.tables
+            and table not in _bookkeeping()
+            and table not in _WRITTEN_WITH.get()
+            and not _read_through_an_answer(frame, table)
+        ):
             if not frame.learns and settings.SEVERINO_STRICT_READS and table in _host_tables():
                 # A table the host could have named: its read set is wrong.
                 raise _refused(ImproperlyConfigured(f"Derivation {frame.name!r} reads {table} without declaring it."))
             frame.undeclared.add(table)
     return execute(sql, params, many, context)
+
+
+def _read_through_an_answer(frame: Frame, table: str) -> bool:
+    """Whether a compared answer the derivation in ``frame`` is keyed on
+    declares ``table``: what it reads there is what that answer holds (the
+    accounts' names, not when each last signed in), so the answer keys it."""
+
+    return any((named := DERIVATIONS.get(name)) is not None and table in named.declared for name in frame.answers)
 
 
 @contextmanager
@@ -495,7 +508,9 @@ def reader() -> tuple[str, str] | None:
 def _answered(declared: Derivation) -> tuple[str, ...]:
     """The answers that key ``declared``, as they key it."""
 
-    with _KEYING.set(True):
+    # Asked as a key is read, outside whatever derivation asks ``declared``:
+    # the answers that key it are its own reads, never the asker's.
+    with _KEYING.set(True), FRAME.set(None):
         return tuple(_compared(each) for each in declared.answers)
 
 
