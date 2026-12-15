@@ -15,7 +15,7 @@ import threading
 import time as monotonic_time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import date, datetime, timedelta
@@ -561,6 +561,15 @@ def page_seed(page: str) -> dict[str, str]:
     return {_PAGE: page}
 
 
+def _apart() -> AbstractContextManager[None]:
+    """A projection of a derivation's own, seeded as the one in progress but
+    for the page: a key read in it asks outside every derivation, and only the
+    request's own projection reads the page's answers, so the page's questions
+    are never taken by a second read."""
+
+    return projection_scope({name: value for name, value in seeded().items() if name != _PAGE}, apart=True)
+
+
 @dataclass(frozen=True, slots=True)
 class _PageRead:
     """The questions a visit to a page asks for itself, by where each is
@@ -619,7 +628,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
-        apart = projection_scope(seeded(), apart=True) if declared.learns else nullcontext()
+        apart = _apart() if declared.learns else nullcontext()
         # Kept for every reader, so derived whole.
         began = monotonic_time.perf_counter()
         with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
@@ -880,7 +889,7 @@ def tables_read() -> Iterator[set[str]]:
     it read standing."""
 
     frame = Frame(frozenset(), learns=True)
-    with FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(partial(_note, frame)):
+    with FRAME.set(frame), _apart(), connection.execute_wrapper(partial(_note, frame)):
         try:
             yield frame.undeclared
         finally:
