@@ -25,6 +25,8 @@ from functools import partial, wraps
 from operator import attrgetter
 from typing import Any
 
+from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 lazy from django.core.cache import caches
@@ -74,16 +76,33 @@ def _bookkeeping() -> frozenset[str]:
 _BOOKKEEPING: list[frozenset[str]] = []
 
 
+def _host_tables() -> frozenset[str]:
+    """Every table a host model owns, which the host can name in a read set."""
+
+    if not _HOST_TABLES:
+        models = apps.get_models(include_auto_created=True)
+        _HOST_TABLES.append(frozenset(each._meta.db_table for each in models if each.__module__.startswith("hq.")))
+    return _HOST_TABLES[0]
+
+
+_HOST_TABLES: list[frozenset[str]] = []
+
+
 def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
-    """Record a table read that the derivation in ``frame`` did not declare.
+    """Record a table read that the derivation in ``frame`` did not declare,
+    refused where reads are strict when it is the host's and the derivation
+    does not learn what it reads.
 
     A derivation it asks reads in a frame of its own, and tells it what that
     one reads (``_tell``), so its statements are that frame's alone."""
 
-    if FRAME.get() is not frame:
+    if FRAME.get() is not frame or frame.given_up():
         return execute(sql, params, many, context)
     for table in _TABLES_READ.findall(sql):
         if table not in frame.tables and table not in _bookkeeping() and table not in _WRITTEN_WITH.get():
+            if not frame.learns and settings.SEVERINO_STRICT_READS and table in _host_tables():
+                # A table the host could have named: its read set is wrong.
+                raise _refused(ImproperlyConfigured(f"Derivation {frame.name!r} reads {table} without declaring it."))
             frame.undeclared.add(table)
     return execute(sql, params, many, context)
 
@@ -311,17 +330,18 @@ def _may_ask(declared: Derivation) -> None:
     )
 
 
-def _refused(misdeclared: ImproperlyConfigured) -> ImproperlyConfigured:
+def _refused(misdeclared: Exception) -> Exception:
     """The refusal of the derivation in progress for reading what it did not declare.
 
     A misdeclaration is the host's defect, so it fails every derivation up to
     the one first asked, whatever catches it on its way out (a source that
     stands in for what it could not read): the frame keeps it, and
-    ``_computing`` raises it again as the frame ends.
+    ``_computing`` raises it again as the frame ends, its traceback still
+    naming the read.
     """
 
     if (frame := FRAME.get()) is not None and frame.refused is None:
-        frame.refused = str(misdeclared)
+        frame.refused = misdeclared
     return misdeclared
 
 
@@ -334,7 +354,7 @@ def _computing(frame: Frame) -> Iterator[None]:
             yield
     finally:
         if frame.refused is not None:
-            raise _refused(ImproperlyConfigured(frame.refused))
+            raise _refused(frame.refused)
 
 
 def _tell(declared: Derivation, until: datetime | None) -> None:
@@ -612,7 +632,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     answers = frozenset(each.name for each in declared.answers)
-    frame = Frame(declared.tables, learns=declared.learns, answers=answers)
+    frame = Frame(declared.tables, learns=declared.learns, answers=answers, name=declared.name)
     with _computing(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of

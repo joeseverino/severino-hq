@@ -23,6 +23,7 @@ from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
+from hq.platform.application.conditions import stamped
 from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
 from hq.platform.application.expiry import days_until
@@ -35,7 +36,7 @@ from hq.platform.core import revisions
 from hq.platform.core.bench import seed
 from hq.platform.core.example_estate.names import HQ
 from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import declare, operator
 
 READING = UpstreamReading._meta.db_table
 # A window the seeded estate has events in.
@@ -441,6 +442,14 @@ class DerivationTests(TestCase):
             with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
                 asker()
 
+    def test_a_table_it_did_not_declare_is_refused_at_that_read_under_test(self):
+        with declared("test.undeclared", reads=("assets.Asset",)) as (register, _calls):
+            count = register(_readings)
+
+            with self.assertRaisesMessage(ImproperlyConfigured, "'test.undeclared' reads core_upstreamreading"):
+                count()
+
+    @override_settings(SEVERINO_STRICT_READS=False)
     def test_a_table_it_did_not_declare_is_learned_and_keyed_on(self):
         """An installed extension's table cannot be named by the host. The
         first read of one is noticed, and the answer moves with it from then on."""
@@ -467,6 +476,7 @@ class DerivationTests(TestCase):
             with self.assertRaisesMessage(ImproperlyConfigured, ApprovalRequest._meta.db_table):
                 askers()
 
+    @override_settings(SEVERINO_STRICT_READS=False)
     def test_a_table_read_through_another_derivation_is_learned_by_its_caller(self):
         with (
             declared("test.inner", reads=("assets.Asset",)) as (register_inner, inner_calls),
@@ -658,26 +668,6 @@ SAMPLES = {
 }
 
 
-@contextmanager
-def learned_afresh():
-    """Each derivation as one that has learned nothing, derived inside the
-    block without the cache, so every table it reads beyond its ``reads`` is
-    seen there whatever ran before: those tables by derivation name, filled
-    as the block ends. What each learned before is learned again after."""
-
-    before = {name: set(declared._learned) for name, declared in DERIVATIONS.items()}
-    for declared in DERIVATIONS.values():
-        declared._learned.clear()
-    seen: dict[str, frozenset[str]] = {}
-    try:
-        with uncached():
-            yield seen
-        seen.update({name: frozenset(declared._learned) for name, declared in DERIVATIONS.items() if declared._learned})
-    finally:
-        for name, declared in DERIVATIONS.items():
-            declared._learned.update(before.get(name, ()))
-
-
 def _of(module: str, name: str):
     from importlib import import_module
 
@@ -693,14 +683,22 @@ class DeclaredDerivationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.seeded = seed(0.05)
+        # A declaration seen drifting, whose facts read what happened near then.
+        declare(
+            "example-drifted",
+            "cloudflare.dns_record",
+            conditions=stamped([], [{"type": "Drifted", "status": True}], now=timezone.now() - timedelta(hours=1)),
+        )
 
     def _run(self, name: str):
         with host_only(), projection_scope():
             return SAMPLES[name](self.seeded)
 
-    def test_every_derivation_has_a_sample(self):
-        for name in SAMPLES:
-            self._run(name)
+    def test_every_derivation_has_a_sample_and_reads_only_what_it_declared(self):
+        # Derived afresh, so a read it did not declare is refused here.
+        with uncached():
+            for name in SAMPLES:
+                self._run(name)
         # An installed extension's providers are derivations the host
         # declares as it meets them (``test_provided`` holds those), and the
         # extension declares its own from its package through the SDK.
@@ -711,13 +709,6 @@ class DeclaredDerivationTests(TestCase):
         }
 
         self.assertEqual(host, set(SAMPLES))
-
-    def test_each_reads_only_the_tables_it_declared(self):
-        with learned_afresh() as undeclared:
-            for name in SAMPLES:
-                self._run(name)
-
-        self.assertEqual(undeclared, {})
 
     def test_each_reads_the_clock_only_through_the_primitives(self):
         """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""

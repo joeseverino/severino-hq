@@ -31,9 +31,9 @@ class Frame:
     unanswered: set[Any] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
-    # Why one of its reads was refused, kept so a catch between the refusal
-    # and this frame still fails it (``derivations._refused``).
-    refused: str | None = None
+    # The refusal of one of its reads, kept with the read's own stack so a
+    # catch between the refusal and this frame still fails it (``derivations._refused``).
+    refused: Exception | None = None
 
     def given_up(self) -> bool:
         """Whether its answer stands for no time (``unstored``), so is never
