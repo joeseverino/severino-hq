@@ -314,6 +314,13 @@ def _connection_aged(owner: AbstractBaseUser) -> None:
     example_estate.infra.connection_aged()
 
 
+def _connections_unused(owner: AbstractBaseUser) -> None:
+    """The example estate before HQ used its ACME account or its events
+    socket, so each is drawn not tested."""
+
+    example_estate.infra.connections_unused()
+
+
 def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
@@ -625,6 +632,7 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
+    "connections-unused": _on_estate(_connections_unused),
     # HQ's manager client in Pocket ID before the operator registers it, and
     # each way a registered one goes wrong.
     "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),

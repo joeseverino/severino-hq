@@ -879,7 +879,11 @@ as authorized. Every page, count, finding and answer says a connection's state
 through one function: `connections.lifecycle.connection_standing` for a connection a
 controller reports (its probe, its age, a credential its service refused, and
 whether it is still reported), `connections.catalog.instance_standing` for an
-extension's instance, both composed by `connections.lifecycle.standing`.
+extension's instance, both composed by `connections.lifecycle.standing`. A
+connection no probe reads stands as HQ's last use of it proves
+(`connections.lifecycle.Use`): an authority by the newest certificate its kinds
+hold (`issued_by`), an event socket by its channel's heartbeat (`hears`),
+silent past that channel's cadence.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The

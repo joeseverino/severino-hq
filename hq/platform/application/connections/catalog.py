@@ -36,7 +36,7 @@ from .contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
-from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standing
+from .lifecycle import WORKING, Lifecycle, connection_standings, connection_use, probed, standing
 lazy from ..entity_links import entity_link, link_url
 lazy from ..routes import reverse
 lazy from ..url_query import with_query
@@ -230,6 +230,9 @@ class ConnectionView:
             return self.out_of_date
         if self.lifecycle == Lifecycle.READ_FAILED:
             return "; ".join(seen.failure for seen in self.unread)
+        # One no probe reads is said by when HQ last used it, which proves its state.
+        if self.lifecycle in (Lifecycle.REACHABLE, Lifecycle.UNREACHABLE) and (used := connection_use(self.instance)):
+            return used.said
         if self.lifecycle == Lifecycle.UNREACHABLE:
             return say(t"Last tried {when(observed)}") if observed else ""
         if self.keyless_use:
@@ -297,7 +300,9 @@ class ConnectionView:
     def state_line_quiet(self) -> bool:
         """Whether ``state_line`` is shown only in the expanded row."""
 
-        return not self.says_missing and self.authority in QUIET_AUTHORITY
+        # A use that proves it working is a current value, which the state's word says alone.
+        working = self.lifecycle == Lifecycle.REACHABLE and connection_use(self.instance) is not None
+        return not self.says_missing and (self.authority in QUIET_AUTHORITY or working)
 
     @property
     def mixed_evidence(self) -> bool:

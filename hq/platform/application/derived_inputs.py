@@ -91,7 +91,21 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
     return drifts()
 
 
-ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near)
+# What a finding says of a worker's heartbeat, of a run asked and of when it
+# was first seen moves less often than the rows each is read from, so each is
+# a compared derivation whose answer, not those rows, keys the findings
+# (``derivations.derivation``).
+@derivation(HEARD, reads=("core.UpstreamReading",), compared=True)
+def judgment() -> tuple[Heard, ...]:
+    """Every heartbeat, its moment withheld until it is overdue, when this
+    answer next changes with no write (``cadence.heard``)."""
+
+    return tuple(each.withheld() for each in judged(silent_after))
+
+
+# A connection no probe reads stands as its event channel's heartbeat
+# (``connections.lifecycle.Use``), so the estate is keyed on their judgment.
+ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near, judgment)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,18 +122,6 @@ def blocked() -> Blocked:
     """Who a block holds now (``agent_access.held_askers``)."""
 
     return agent_access.blocks()
-
-
-# What a finding says of a worker's heartbeat, of a run asked and of when it
-# was first seen moves less often than the rows each is read from, so each is
-# a compared derivation whose answer, not those rows, keys the findings
-# (``derivations.derivation``).
-@derivation(HEARD, reads=("core.UpstreamReading",), compared=True)
-def judgment() -> tuple[Heard, ...]:
-    """Every heartbeat, its moment withheld until it is overdue, when this
-    answer next changes with no write (``cadence.heard``)."""
-
-    return tuple(each.withheld() for each in judged(silent_after))
 
 
 _ASKED_READS = (

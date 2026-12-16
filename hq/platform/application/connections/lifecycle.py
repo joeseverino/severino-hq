@@ -6,16 +6,23 @@ Every surface that says how a connection stands reads it from
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
+lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
+lazy from hq.domains.control_plane.models import InboundSource, ManagedResource
+lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from ..freshness import OUT_OF_DATE, freshness
+from ..labels import say
+from ..moments import moment, when
 from ..projection import read_once
 from ..references import Kind
-from ..tone import Tone, TonedChoices
+from ..tone import Phrase, Tone, TonedChoices
 lazy from ..automation_logins import refusing_machines
+lazy from ..cadence import heard
+lazy from ..inbound_events import channel
 lazy from ..locate import host_of, machines_index
 lazy from .credential_sight import credential_refusals, sight_by_connection, stale_readings, unread
 lazy from .rows import connection_rows
@@ -66,6 +73,67 @@ def probed(*, reachable: bool, was_probed: bool) -> Lifecycle:
     return Lifecycle.REACHABLE if was_probed else Lifecycle.UNPROBED
 
 
+@dataclass(frozen=True, slots=True)
+class Use:
+    """HQ's last use of a connection no probe reads, which proves it works
+    as a read proves a credential: when, in the words its use is said in,
+    and whether it has since stopped."""
+
+    # None while a derived answer withholds the moment (``readings.Heard``).
+    at: datetime | None
+    verb: str
+    stopped: bool = False
+
+    @property
+    def proves(self) -> Lifecycle:
+        return Lifecycle.UNREACHABLE if self.stopped else Lifecycle.REACHABLE
+
+    @property
+    def said(self) -> str:
+        return say(t"Last {Phrase(self.verb)} {when(self.at)}") if self.at else ""
+
+
+def _use(provider: str) -> Use | None:
+    """HQ's last use of a ``provider`` connection where it records one: the
+    newest certificate issued through the authority its kinds name
+    (``ProviderSpec.issued_by``), or the last heartbeat of the event channel
+    it opens (``ConnectionKind.hears``), silent past that channel's cadence."""
+
+    issues = [kind for kind, spec in PROVIDERS.items() if spec.issued_by == provider]
+    if issues:
+        statuses = ManagedResource.objects.filter(kind__in=issues).values_list("status", flat=True)
+        issued = (moment(str((status or {}).get("not_before") or "")) for status in statuses)
+        newest = max(filter(None, issued), default=None)
+        return Use(newest, "issued") if newest else None
+    held = CONNECTION_KINDS.get(provider)
+    if held is None or not held.hears:
+        return None
+    beat = heard(channel(InboundSource(held.hears)))
+    return Use(beat.at, "heard", stopped=beat.overdue) if beat else None
+
+
+def connection_uses() -> Mapping[tuple[str, str], Use]:
+    """HQ's last use of each reported connection its controller has no probe
+    for, by ``(controller id, connection ref)``, read once per projection."""
+
+    def build() -> dict[tuple[str, str], Use]:
+        uses = {provider: _use(provider) for provider in {row.provider for row in connection_rows() if not row.probed}}
+        return {
+            (row.controller_id, row.connection_ref): used
+            for row in connection_rows()
+            if not row.probed and (used := uses[row.provider]) is not None
+        }
+
+    return read_once("connections.uses", build)
+
+
+def connection_use(connection: Any) -> Use | None:
+    """HQ's last use of a connection no probe reads (``connection_uses``);
+    None for one a probe reads, or one HQ has not used yet."""
+
+    return connection_uses().get((connection.controller_id, connection.connection_ref))
+
+
 def standing(
     found: Lifecycle | None,
     *,
@@ -103,14 +171,17 @@ def standing(
 def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
     """How each reported connection stands, by ``(controller id, connection ref)``,
     read once per projection. A permission it lacks is said beside its state,
-    since the credential still reads the rest."""
+    since the credential still reads the rest, and one no probe reads is as
+    HQ's last use of it proves (``Use``)."""
 
     def build() -> dict[tuple[str, str], Lifecycle]:
         refused, logins = credential_refusals(), _refusing_logins()
-        sights = sight_by_connection()[0]
+        sights, uses = sight_by_connection()[0], connection_uses()
         return {
             (row.controller_id, row.connection_ref): standing(
-                probed(reachable=row.reachable, was_probed=row.probed),
+                used.proves
+                if row.reachable and (used := uses.get((row.controller_id, row.connection_ref)))
+                else probed(reachable=row.reachable, was_probed=row.probed),
                 stale=freshness(row.provider, last_seen(row)).stale or bool(stale_readings(found)),
                 unreported=row.unreported_at is not None,
                 refused=row.provider in refused or row.connection_ref in logins,

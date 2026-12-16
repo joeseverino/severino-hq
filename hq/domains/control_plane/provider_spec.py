@@ -210,6 +210,9 @@ class ConnectionKind:
     grants: Grants | None = None
     # What it is carried for beside the kinds it reconciles.
     observes: tuple[Observes, ...] = ()
+    # The event channel its credential opens, as ``InboundSource`` names it.
+    # No probe reads it, so that channel's heartbeat proves it works.
+    hears: Literal["", "worker", "local"] = ""
 
 
 @dataclass(frozen=True, slots=True)

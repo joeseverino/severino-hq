@@ -993,6 +993,7 @@ CONNECTIONS = {
                 subject_resource="inbound_events",
             ),
         ),
+        hears="worker",
     ),
 }
 
