@@ -73,6 +73,13 @@ def _readings() -> int:
     return UpstreamReading.objects.count()
 
 
+def _running(code: str):
+    """The derived cache as the process running ``code`` keys it."""
+
+    derived = {**settings.CACHES[revisions.CACHE_ALIAS], "KEY_PREFIX": code}
+    return override_settings(CACHES={**settings.CACHES, revisions.CACHE_ALIAS: derived})
+
+
 class RevisionTests(TestCase):
     def test_every_model_table_carries_the_three_triggers(self):
         tables = revisions.counted_tables()
@@ -280,10 +287,6 @@ class DerivationTests(TestCase):
             self.assertEqual((len(calls), count(), len(calls)), (3, 2, 3))
 
     def test_a_value_stored_by_other_code_is_never_served_to_this_code(self):
-        def running(code: str):
-            derived = {**settings.CACHES[revisions.CACHE_ALIAS], "KEY_PREFIX": code}
-            return override_settings(CACHES={**settings.CACHES, revisions.CACHE_ALIAS: derived})
-
         with (
             declared("test.code", reads=("core.UpstreamReading",)) as (register, calls),
             importable({"nodes.py": FIRST}) as root,
@@ -293,15 +296,28 @@ class DerivationTests(TestCase):
             (root / "nodes.py").write_text(SECOND)
             after = code_identity([PACKAGE])
 
-            with running(before):
+            with _running(before):
                 count()
-            with running(after):
+            with _running(after):
                 count()
                 self.assertEqual(len(calls), 2)
-            with running(before):
+            with _running(before):
                 count()
             # Each identity keeps an entry of its own.
             self.assertEqual(len(calls), 2)
+
+    def test_a_stored_answer_stands_however_many_others_are_stored(self):
+        # Every other entry is stored after it, and keyed after it: this
+        # code's other answers, and a previous release's still in the table.
+        with declared("test.kept", reads=("core.UpstreamReading",)) as (register, calls):
+            count = register(_readings)
+            count()
+            others = {f"test.later:{n}": n for n in range(300)}
+            caches[revisions.CACHE_ALIAS].set_many(others)
+            with _running("f" * 16):
+                caches[revisions.CACHE_ALIAS].set_many(others)
+
+            self.assertEqual((count(), len(calls)), (0, 1))
 
     def test_a_page_derives_its_own_question_once_after_another_derivation_asked_it(self):
         # After a change, the page reads both answers ahead and misses; the outer

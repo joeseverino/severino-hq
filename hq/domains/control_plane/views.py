@@ -257,7 +257,6 @@ class InfrastructureListView(RecordListMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["changes"] = run_rows(changes(OperationRequest.objects.all(), 12))
-        context["provider_catalog"] = describe_providers()
         records = context["records"] = record_list(
             self.records,
             query=self.request.GET.get("q", ""),

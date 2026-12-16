@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from django.apps import apps
 from django.conf import settings
+from django.core.cache.backends.db import DatabaseCache
 from django.db import DatabaseError, connection as default_connection, connections
 lazy from django.core.management import call_command
 
@@ -26,6 +27,29 @@ TRIGGER_PREFIX = "hq_revision_"
 EVENTS = ("insert", "update", "delete")
 # The cache holding derived facts, keyed by the revisions they were derived at.
 CACHE_ALIAS = "derived"
+
+
+class DerivedDatabaseCache(DatabaseCache):
+    """Django's database cache, which deletes only what has expired.
+
+    An answer stands until a write it reads moves it or its own moment
+    passes, so nothing else may delete it. Before a store into a table holding
+    more than ``MAX_ENTRIES`` rows, Django culls it: it deletes what has
+    expired, then, while more remain, every key below the one
+    ``CULL_FREQUENCY`` of the way through them, standing or not
+    (``DatabaseCache._base_set`` and ``_cull``). Here every store culls, the
+    empty table's included, so each costs the same statements, and the cull is
+    handed no more rows than it keeps, so it stops after the first step. The
+    table is then bounded by the cache's ``TIMEOUT``: one entry per derivation
+    and variant asked within it, whichever code stored it.
+    """
+
+    def __init__(self, table, params):
+        super().__init__(table, params)
+        self._max_entries = -1
+
+    def _cull(self, db, cursor, now, num):
+        super()._cull(db, cursor, now, self._max_entries)
 
 
 def _trigger(table: str, event: str) -> str:

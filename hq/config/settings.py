@@ -469,16 +469,14 @@ CACHES = {
     # every process sees one copy and a value stored inside a transaction
     # commits or rolls back with the rows and revisions it was derived from.
     "derived": {
-        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "BACKEND": "hq.platform.core.revisions.DerivedDatabaseCache",
         "LOCATION": "hq_derived",
+        # How long an entry no one asks for again is kept.
         "TIMEOUT": 24 * 60 * 60,
         # A value is pickled, and the table outlives the process, so it is
         # served only to the code that stored it: every key starts with the
         # identity of the host and extensions this process runs.
         "KEY_PREFIX": import_module("hq.platform.application.code_identity").booted_code(),
-        # One entry per derivation and variant, the newest answer, stamped with
-        # the revisions it answers: a small table, culled by halves.
-        "OPTIONS": {"MAX_ENTRIES": 120, "CULL_FREQUENCY": 2},
     },
 }
 

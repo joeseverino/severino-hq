@@ -461,7 +461,9 @@ has it:
 
 The cache is Django's database cache in the same SQLite file. So every process
 reads one copy, and a value stored inside a transaction commits or rolls back
-with the rows it came from. A page's own questions are remembered by its
+with the rows it came from. It deletes an entry only once it has expired
+(`revisions.DerivedDatabaseCache`), never to make room, so an answer stands
+until a write it reads moves it or its own moment passes. A page's own questions are remembered by its
 address, so its next visit reads all their stored answers in one statement
 before the first is needed (`page_seed`).
 
