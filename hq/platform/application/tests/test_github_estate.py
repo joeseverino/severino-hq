@@ -7,7 +7,6 @@ from hq.domains.control_plane.observations.github import (
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
-    PullRequestRecord,
     RepositoryRecord,
     WorkflowRunRecord,
 )
@@ -133,16 +132,11 @@ UNANSWERED = {
 }
 
 
-def repository(pull_requests=(), **record) -> Repository:
-    """example/alpha as its records are stored, each pull request's given fields its own."""
+def repository(**record) -> Repository:
+    """example/alpha as its record is stored."""
 
     held = {"connection_ref": "github-app", "repository": "example/alpha"}
-    return Repository(
-        "example/alpha",
-        RepositoryRecord.model_validate({**held, **record}),
-        None,
-        pull_requests=tuple(PullRequestRecord.model_validate({**held, **pull}) for pull in pull_requests),
-    )
+    return Repository("example/alpha", RepositoryRecord.model_validate({**held, **record}), None)
 
 
 class LeakedCredentialItemTests(TestCase):
