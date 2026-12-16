@@ -20,6 +20,7 @@ from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import FailureClass
+from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.models import UNENDED, ManagedResource, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -735,7 +736,8 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     Held as an observation rather than a list, so a credential revoked in
     1Password stops being offered on the next sweep. Scoped to the controller
     that reported it; a report that carries none marks the rows it held rather
-    than removing them (``ProviderConnection.unreported_at``).
+    than removing them (``ProviderConnection.unreported_at``). A connection of
+    a provider HQ declares none of is for nothing HQ does, so it is not kept.
     """
 
     controller_id = admission(admitted).controller_id
@@ -743,7 +745,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     stored = []
     for connection in payload:
         connection_ref = connection["connection_ref"].strip()
-        if not connection_ref:
+        if not connection_ref or connection["provider"] not in CONNECTION_KINDS:
             continue
         endpoint = connection["endpoint"][:500]
         if endpoint and endpoint_has_private_parts(endpoint):
@@ -757,7 +759,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
             carried = ProviderConnection.objects.filter(
                 controller_id=controller_id, connection_ref=connection_ref
             ).update(
-                provider=connection["provider"][:64],
+                provider=connection["provider"],
                 endpoint=endpoint,
                 manages=connection["manages"],
                 store=store_references(connection.get("store")),
@@ -776,7 +778,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
             controller_id=controller_id,
             connection_ref=connection_ref,
             defaults={
-                "provider": connection["provider"][:64],
+                "provider": connection["provider"],
                 "endpoint": endpoint,
                 "reaches": [name for name in connection["reaches"] if name],
                 "reachable": connection["ok"],

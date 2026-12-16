@@ -366,14 +366,13 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         self.assertNotContains(response, "Secrets.md")
 
-    def test_an_unclassified_connection_is_named_rather_than_hidden(self):
-        sweep({**A_PORTAINER, "provider": ""})
+    def test_a_connection_of_a_provider_hq_does_not_declare_is_not_kept(self):
+        sweep(A_PORTAINER, {**A_CLOUDFLARE_TOKEN, "provider": "example_retired"})
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        unlabeled = list(response.context["connections"].unlabeled)
-        self.assertEqual(unlabeled, ["a-portainer"])
         self.assertContains(response, "a-portainer")
+        self.assertNotContains(response, A_CLOUDFLARE_TOKEN["connection_ref"])
 
     def test_a_second_visit_derives_nothing(self):
         sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)

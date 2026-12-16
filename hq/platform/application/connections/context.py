@@ -294,7 +294,6 @@ class ConnectionsContext:
     # The same for each provider already connected: a second account of one is
     # still a connection to add, so the page always offers a way to add one.
     again: tuple[ProviderSetup, ...]
-    unlabeled: tuple[str, ...]
     oldest: ConnectionInstance | None
     # The estate alone, the same for every caller.
     estate_posture: ConnectionSecurityPosture
@@ -399,7 +398,6 @@ class ConnectionsContext:
                 }
                 for provider in self.unconnected_providers
             ],
-            "unclassified": list(self.unlabeled),
             "posture": {
                 "state": estate.state,
                 "summary": estate.summary,
@@ -548,7 +546,6 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             unconnected_providers=unconnected,
             setups=available,
             again=tuple(setup for setup in every if setup.provider in connected),
-            unlabeled=tuple(view.instance.label for view in controller if view.instance.kind == "unclassified"),
             # The oldest, named, because the page's honesty depends on the
             # staler half: the newest would describe every row as current.
             oldest=min(

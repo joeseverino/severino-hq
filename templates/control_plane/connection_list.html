@@ -8,12 +8,6 @@
   {% include "partials/_empty_state.html" with message="No connection types installed." %}
 {% endif %}
 
-{% if connections.unlabeled %}
-  {% notice tone="warning" title="Unknown connections" %}
-    <p>HQ cannot tell which service these are for: {% listed connections.unlabeled kind="words" mark="." counted="item" %} Add a <code>provider</code> field to the item in 1Password, then press {% words "infrastructure.controller.refresh" "all" %}.</p>
-  {% endnotice %}
-{% endif %}
-
 {% if pocket_id %}{% include "control_plane/_pocket_id_card.html" with card=pocket_id check=pocket_id_check only %}{% endif %}
 {% if sign_in_key %}{% include "control_plane/_sign_in_key_card.html" with card=sign_in_key only %}{% endif %}
 {% if pocket_id_reading %}{% include "control_plane/_pocket_id_reading_card.html" with card=pocket_id_reading only %}{% endif %}

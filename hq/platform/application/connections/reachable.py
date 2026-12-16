@@ -355,7 +355,7 @@ def _controller_instances(
             ConnectionInstance(
                 id=f"{reading.controller_id}:{reading.connection_ref}",
                 label=reading.connection_ref,
-                kind=reading.provider or "unclassified",
+                kind=reading.provider,
                 status=probed(reachable=reading.reachable, was_probed=reading.probed).tone,
                 detail=reading.detail,
                 endpoint=reading.endpoint,
