@@ -442,6 +442,8 @@ class InboundFact(models.Model):
     fact = StoredJSONField(load="hq.domains.control_plane.models.told_fact")
 
     class Meta:
+        # What each subject was told since its read, one seek per subject.
+        indexes = [models.Index(fields=("subject", "said_at"))]
         constraints = [
             has_text("about", "inbound_fact_says_what_it_is_about", "A fact says what it is about."),
         ]
