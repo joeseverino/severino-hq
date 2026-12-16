@@ -192,8 +192,9 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
 
     @override
     def form_valid(self, form):
-        if self.policies[self.section].unmanaged:
-            form.add_error(None, f"HQ does not manage a {form.record} record for this domain.")
+        refusal = self.policies[self.section].refusal
+        if refusal:
+            form.add_error(None, refusal)
             return self.form_invalid(form)
         return super().form_valid(form)
 
@@ -232,8 +233,8 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
             # Each managed record's Edit, by its declaration, coming back here.
             "edits": {
                 record.resource_key: record.edit(self.request.get_full_path())
-                for section in overview.sections
-                for record in section.records
+                for name in overview.names
+                for record in name.records
                 if record.resource_key
             },
             # What is wrong with its mail, from the findings about the domain.
@@ -249,19 +250,24 @@ _SECTIONS = (MailSendersForm.SECTION, MailFailuresForm.SECTION)
 
 @dataclass(frozen=True, slots=True)
 class Policy:
-    """One section's form, the record it publishes as found in the zone, and
-    that record's declaration; neither for a domain with none of its kind."""
+    """One section's form, the records of its kind the domain publishes, and
+    the declaration of the one a save rewrites; none for a domain without one."""
 
     form: MailPolicyForm
-    record: ZoneRecord | None
+    published: tuple[ZoneRecord, ...]
     resource: ManagedResource | None
 
     @property
-    def unmanaged(self) -> bool:
-        """The domain holds the record and HQ declares none of it, so a save
-        has nothing to rewrite and creating one would publish a second."""
+    def refusal(self) -> str:
+        """Why a save is refused: the domain holds the record and HQ declares
+        none of it, or holds several, so a save has nothing to rewrite and
+        creating one would publish another."""
 
-        return self.record is not None and self.resource is None
+        if len(self.published) > 1:
+            return f"This domain publishes {counted(len(self.published), f'{self.form.record} record')}."
+        if self.published and self.resource is None:
+            return f"HQ does not manage a {self.form.record} record for this domain."
+        return ""
 
 
 def _policy(section: str, overview, data=None) -> Policy:
@@ -269,16 +275,16 @@ def _policy(section: str, overview, data=None) -> Policy:
 
     form: type[MailPolicyForm]
     if section == MailSendersForm.SECTION:
-        record = next((r for part in overview.sections if part.id == "sending" for r in part.records), None)
+        published, record = overview.part("sending").records, overview.spf_record
         form, drawn_from = MailSendersForm, {"policy": overview.spf or parse_spf("")}
     else:
-        record = overview.dmarc_record
+        published, record = overview.part("enforcing").records, overview.dmarc_record
         form, drawn_from = MailFailuresForm, {"tags": overview.dmarc_tags}
     resource = (
         ManagedResource.objects.filter(key=record.resource_key).first() if record and record.resource_key else None
     )
     initial = {"expected_updated_at": resource.updated_at.isoformat()} if resource else {}
-    return Policy(form(data, initial=initial, **drawn_from), record, resource)
+    return Policy(form(data, initial=initial, **drawn_from), published, resource)
 
 
 class ZonePinView(CommandPress):

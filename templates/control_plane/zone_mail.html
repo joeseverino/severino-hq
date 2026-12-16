@@ -35,24 +35,26 @@ not designed. Adding or removing one is a record, through the domain's own
     {% section heading id=anchor %}
       {% list %}
         {% for record in section.records %}
-          <li>
-            <code>{{ record.name }}</code>
-            {% if section.null_mx %}
-              {% muted %}Null MX: this domain receives no mail{% endmuted %}
-            {% else %}
-              {% if record.priority is not None %}{% status "Priority" record.priority tone="neutral" %}{% endif %}
-              {% muted %}{{ record.content }}{% endmuted %}
-            {% endif %}
-            {% if record.resource_key %}
-              {% with edit=edits|dictkey:record.resource_key %}{% if edit %}{% include "partials/_page_action.html" with action=edit extra="compact" only %}{% endif %}{% endwith %}
-            {% else %}
-              {% status "Not managed" tone="attention" %}
-            {% endif %}
-          </li>
+          {% include "control_plane/_mail_record.html" with record=record null_mx=section.null_mx edits=edits only %}
         {% endfor %}
       {% endlist %}
       {% if section.source %}<p class="help">{{ section.source }}</p>{% endif %}
     {% endsection %}
   {% endif %}
+{% endfor %}
+
+{% comment %}
+A subdomain that sends or receives mail of its own publishes its own
+records, which decide nothing for this domain, so each is drawn under its
+name rather than counted in the sections above.
+{% endcomment %}
+{% for other in mail.elsewhere %}
+  {% section "Email for "|add:other.name %}
+    {% list %}
+      {% for record in other.records %}
+        {% include "control_plane/_mail_record.html" with record=record typed=True edits=edits only %}
+      {% endfor %}
+    {% endlist %}
+  {% endsection %}
 {% endfor %}
 {% endblock %}

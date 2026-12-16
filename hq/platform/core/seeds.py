@@ -274,6 +274,16 @@ def _mail_unset(owner: AbstractBaseUser) -> None:
     example_estate.network.mail_unset()
 
 
+def _mail_elsewhere(owner: AbstractBaseUser) -> None:
+    """The domain publishing no SPF and no DMARC of its own beside a subdomain
+    publishing all its mail records, so the domain's Email page draws each
+    policy unset, the subdomain's under its own names, and a save creates the
+    domain's record."""
+
+    _mail_unset(owner)
+    example_estate.network.subdomain_mail()
+
+
 def _posture_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
@@ -641,6 +651,7 @@ SEEDS: dict[str, Seed] = {
     "neglected-domain": _on_estate(_neglected_domain),
     "mail-saved": _on_estate(_mail_saved),
     "mail-unset": _on_estate(_mail_unset),
+    "mail-elsewhere": _on_estate(_mail_elsewhere),
     "glance-aged": _on_estate(_glance_aged),
     "glance-asked": _on_estate(_glance_asked),
     "glance-unanswered": _on_estate(_glance_unanswered),

@@ -7,7 +7,6 @@ function takes a Zone and returns one insight or None, registered by name in
 ``zones.ZONE_INSIGHTS`` so a new one is an entry rather than an edit to a page.
 """
 
-import re
 from functools import partial
 from typing import get_args
 
@@ -32,7 +31,7 @@ from .entity_links import entity_link
 from .facts import Subject, inventory_about, inventory_records, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable
-from .mail_policy import is_null_mx
+from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
@@ -261,14 +260,11 @@ def email(zone) -> ZoneInsight | None:
     has to assemble it themselves.
     """
 
-    mail = sorted(
-        (r for r in zone.records if r.record_type == "MX"),
-        key=lambda r: r.priority if r.priority is not None else 0,
-    )
-    spf = [r for r in zone.records if r.record_type == "TXT" and "v=spf1" in r.content.lower()]
-    dmarc = [r for r in zone.records if r.record_type == "TXT" and r.name.startswith("_dmarc.")]
+    overview = mail_overview(zone)
+    mail = overview.part("receiving").records
+    spf, dmarc = overview.part("sending").records, overview.part("enforcing")
 
-    if not (mail or spf or dmarc):
+    if not (mail or spf or dmarc.records):
         return ZoneInsight(
             label="Email",
             url=reverse("zones:mail", kwargs={"zone": zone.zone}),
@@ -282,16 +278,22 @@ def email(zone) -> ZoneInsight | None:
         )
 
     # A null MX names no server: the domain says it takes no mail.
-    refuses = is_null_mx(tuple(mail))
+    refuses = is_null_mx(mail)
     if refuses:
-        mail = []
+        mail = ()
     # Assembled as whole sentences rather than joined fragments: capitalizing
     # a comma-joined list lowercases the acronyms and states nothing clearly.
     sentences = []
     if not mail:
         sentences.append("A null MX says it takes no mail." if refuses else "No server accepts mail for this domain.")
     sentences.append("SPF is published." if spf else "No SPF record.")
-    sentences.append(ended(_dmarc_policy(dmarc[0].content)) if dmarc else "No DMARC record.")
+    sentences.append(
+        ended(_dmarc_policy(overview.dmarc_tags))
+        if overview.dmarc_record
+        else dmarc.detail
+        if dmarc.records
+        else "No DMARC record."
+    )
     return ZoneInsight(
         label="Email",
         url=reverse("zones:mail", kwargs={"zone": zone.zone}),
@@ -338,15 +340,15 @@ def caa_issuers(zone) -> set[str]:
     return issuers
 
 
-def _dmarc_policy(content: str) -> str:
-    match = re.search(r"\bp=([a-z]+)", content, re.IGNORECASE)
-    if not match:
+def _dmarc_policy(tags: dict[str, str]) -> str:
+    policy = tags.get("p", "").lower()
+    if not policy:
         return "DMARC published"
     return {
         "reject": "DMARC rejects forgeries",
         "quarantine": "DMARC quarantines forgeries",
         "none": "DMARC is monitoring only",
-    }.get(match.group(1).lower(), f"DMARC p={match.group(1).lower()}")
+    }.get(policy, f"DMARC p={policy}")
 
 
 # Cloudflare's SSL modes, weakest first.

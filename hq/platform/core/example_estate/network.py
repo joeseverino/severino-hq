@@ -464,6 +464,34 @@ def mail_unset():
         amend("cloudflare.dns_record", change=lambda _record: None, **found)
 
 
+# A subdomain that sends mail through a service of its own: bounces return to
+# the service's servers, and it publishes its own sender policy, key and DMARC
+# policy, each different from the domain's, none of them the domain's.
+SUBDOMAIN_MAIL = (
+    ("notify-mx1", f"bounce.notify.{ZONE}", "MX", "mx1.mail.example.net", 10, False),
+    ("notify-mx2", f"bounce.notify.{ZONE}", "MX", "mx2.mail.example.net", 20, False),
+    ("notify-spf", f"bounce.notify.{ZONE}", "TXT", "v=spf1 include:_spf.mail.example.net ~all", None, False),
+    (
+        "notify-dkim",
+        f"s1._domainkey.notify.{ZONE}",
+        "TXT",
+        "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOC",
+        None,
+        False,
+    ),
+    ("notify-dmarc", f"_dmarc.notify.{ZONE}", "TXT", "v=DMARC1; p=quarantine", None, False),
+)
+
+
+def subdomain_mail():
+    """The domain with ``SUBDOMAIN_MAIL`` published beside its own mail, declared and live."""
+
+    for key, *fields in SUBDOMAIN_MAIL:
+        spec = record_spec("cloudflare.dns_record", _record(*fields))
+        ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
+    amend("cloudflare.dns_record", *(_record(*fields) for _key, *fields in SUBDOMAIN_MAIL))
+
+
 def adguard():
     """The rewrites as AdGuard holds them, its settings, clients and lookups."""
 

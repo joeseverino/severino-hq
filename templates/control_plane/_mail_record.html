@@ -1,0 +1,15 @@
+<li>
+  <code>{{ record.name }}</code>
+  {% if null_mx %}
+    {% muted %}Null MX: this domain receives no mail{% endmuted %}
+  {% else %}
+    {% if typed %}{% muted %}{{ record.record_type }}{% endmuted %}{% endif %}
+    {% if record.priority is not None %}{% status "Priority" record.priority tone="neutral" %}{% endif %}
+    {% muted %}{{ record.content }}{% endmuted %}
+  {% endif %}
+  {% if record.resource_key %}
+    {% with edit=edits|dictkey:record.resource_key %}{% if edit %}{% include "partials/_page_action.html" with action=edit extra="compact" only %}{% endif %}{% endwith %}
+  {% else %}
+    {% status "Not managed" tone="attention" %}
+  {% endif %}
+</li>
