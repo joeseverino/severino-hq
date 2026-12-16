@@ -25,7 +25,7 @@ from .conditions import DEGRADED, holding
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Remedy
-from .labels import dotted, lower_first
+from .labels import capfirst, dotted, lower_first, restates
 from .tone import Tone
 from .ui import ended
 lazy from .command_routes import command_url
@@ -133,7 +133,17 @@ class Step:
     def said(self) -> str:
         """Its title and its word, as a card's line and a finding's claim say them: ``Checks running``."""
 
-        return f"{self.title} {lower_first(self.standing.label)}".rstrip()
+        return f"{self.title} {lower_first(self._word)}".rstrip()
+
+    @property
+    def _word(self) -> str:
+        """Its word as said beside its title, which it never says again:
+        "Merge refused" of Merge is "Refused"."""
+
+        label = str(self.standing.label)
+        if not restates(label, self.title, opening=True):
+            return label
+        return capfirst(" ".join(label.split()[len(self.title.split()) :]))
 
     @property
     def words(self) -> str:
@@ -141,7 +151,7 @@ class Step:
         that only names its state."""
 
         own = replace(self.standing, word="").label
-        return "" if self.done or str(self.standing.label) == str(own) else str(self.standing.label)
+        return "" if self.done or str(self.standing.label) == str(own) else self._word
 
     @property
     def line(self) -> str:

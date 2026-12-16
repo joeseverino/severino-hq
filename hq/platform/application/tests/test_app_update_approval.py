@@ -747,8 +747,12 @@ class ApproveUpdateTests(TestCase):
 
         self.assertFalse(self.applies().exists())
         # Said on the update, and pressed again once its head is reviewed.
-        self.assertIn("head moved", self.standing().words)
-        self.assertFalse(self.standing().taken)
+        standing = self.standing()
+        self.assertIn("head moved", standing.words)
+        self.assertFalse(standing.taken)
+        # Its step's name said once, its words linked to the pull request GitHub refused.
+        self.assertEqual(standing.words.casefold().count(standing.title.casefold()), 1)
+        self.assertTrue(standing.url)
 
     def test_a_merge_github_refused_is_merged_by_the_next_approval_at_that_head(self):
         self.merged(success=False, status={"refused": "not_mergeable"})

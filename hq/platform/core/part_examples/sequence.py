@@ -110,7 +110,7 @@ def _failed() -> dict[str, Sequence]:
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
         Step("Approve", Standing(IDLE), by=PERSON),
-        Step("Merge", Standing(FAILED, refused, word="Merge refused"), by=GITHUB),
+        Step("Merge", Standing(FAILED, refused, word="Merge refused", url=_PULL), by=GITHUB),
         *_waiting(*_LATER),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}

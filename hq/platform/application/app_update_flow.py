@@ -232,7 +232,9 @@ def _merge(state: UpdateState) -> Read:
         "Failed",
         str(result.get("message") or ""),
     )
-    return Read(Standing(FAILED, note=why or "GitHub gave no reason", word=word))
+    return Read(
+        Standing(FAILED, note=why or "GitHub gave no reason", word=word, url=state.update.url if state.update else "")
+    )
 
 
 def _apply(state: UpdateState) -> Read:
