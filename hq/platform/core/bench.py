@@ -44,7 +44,13 @@ from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.domains.jobs.runner import SCHEDULER
+lazy from hq.platform.application import history
 lazy from hq.platform.application.facts import every_snapshot
+lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
+lazy from hq.platform.application.outbound_work import job_names
+lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
+lazy from hq.platform.core.database import optimize
 
 VENDORS = (
     "Example Hosting",
@@ -827,3 +833,125 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
         job=jobs[0],
         approval=ApprovalRequest.objects.filter(state="approved").order_by("pk")[0],
     )
+
+
+def busy(scale: float = 1.0, owner: Any = None) -> Seeded:
+    """``seed``, with the log, the jobs and the runs a year of busy use
+    leaves: the work HQ does on its own (reads asked and landed, scheduled
+    jobs, connection checks) far outnumbers what a person does, and every row
+    carries the chain and the operation it was written in."""
+
+    seeded = seed(scale, owner=owner)
+    _busy_log(seeded.user, _count(scale, 900))
+    _busy_jobs(seeded.user, _count(scale, 4200))
+    _busy_runs(_count(scale, 3000))
+    # The planner's statistics, as the daily upkeep leaves them in production.
+    optimize()
+    return seeded
+
+
+def _busy_log(user, cycles: int) -> None:
+    """``cycles`` rounds of what the log holds, 135 rows each, back over a
+    year: reads asked and landed, scheduled and connection checks, a reading
+    that found a change, and presses whose runs the controller reports."""
+
+    now, rows, ids = timezone.now(), [], iter(range(10**9))
+    step = timedelta(days=365) / cycles
+    reading, read_request = READING_AUDIT_TYPE, history.read_request_type()
+
+    def row(at, action, object_type, operation, trace, *, cause="", actor="controller", by=None, **metadata):
+        rows.append(
+            AuditLog(
+                user=by,
+                action=action,
+                object_type=object_type,
+                object_id=f"{next(ids):032x}",
+                operation_id=operation,
+                metadata={
+                    "actor": actor,
+                    "interface": "web" if by else "controller",
+                    "operation": "bench.example",
+                    "trace": trace,
+                    **({"cause": cause} if cause else {}),
+                    **metadata,
+                },
+                created_at=at,
+            )
+        )
+
+    for cycle in range(cycles):
+        start = now - step * (cycles - cycle)
+        for group in range(20):
+            at = start + step * group / 20
+            first, second, third = (f"{next(ids):032x}" for _ in range(3))
+            if group < 9:
+                for action, operation, trace, late in (
+                    ("created", first, first, 0),
+                    ("updated", second, second, 2),
+                    ("deleted", third, second, 4),
+                ):
+                    for read in range(4):
+                        row(at + timedelta(seconds=late, milliseconds=read), action, read_request, operation, trace)
+            elif group < 13:
+                row(at, "observed", "Background job", first, first, actor=SCHEDULER)
+            elif group < 15:
+                row(at, "observed", CONNECTION_AUDIT_TYPE, first, first)
+            elif group == 15:
+                row(at, "observed", reading, first, first, changes={"answer": ["192.0.2.1", "192.0.2.2"]})
+            else:
+                subject = {"subject": f"automation-example-{group}"}
+                row(at, "created", "Infrastructure operation", first, first, actor="operator", by=user, **subject)
+                for action, late in (("updated", 2), ("updated", 3), ("done", 9)):
+                    row(at + timedelta(seconds=late), action, "Infrastructure operation", second, first, cause=first)
+                row(at + timedelta(seconds=10), "updated", "Managed resource", second, first, cause=first, **subject)
+    AuditLog.objects.bulk_create(rows, batch_size=2000)
+
+
+def _busy_jobs(user, count: int) -> None:
+    """Jobs of every declared kind, most of them the schedule's quiet runs
+    of a few kinds, some failed."""
+
+    kinds = sorted(job_names())
+    jobs = Job.objects.bulk_create(
+        [
+            Job(
+                kind=kinds[0 if index % 2 else index % len(kinds)],
+                label="",
+                state="failed" if index % 23 == 0 else "succeeded",
+                percent=100,
+                actor=SCHEDULER if index % 4 else "operator",
+                requested_by=None if index % 4 else user,
+                note="" if index % 4 else "Example note.",
+            )
+            for index in range(count)
+        ],
+        batch_size=1000,
+    )
+    _spread(Job, "created_at", jobs, 365)
+
+
+def _busy_runs(count: int) -> None:
+    """Runs and applies like those already queued, asked again over a year, a few failed."""
+
+    shapes = list(OperationRequest.objects.values_list("resource_id", "action", "input", "requested_actor"))
+    now = timezone.now()
+    operations = OperationRequest.objects.bulk_create(
+        [
+            OperationRequest(
+                resource_id=resource,
+                action=action,
+                input=asked,
+                state="failed" if index % 17 == 0 else "succeeded",
+                requested_actor=actor,
+                requested_interface=WEB_INTERFACE,
+                idempotency_key=f"example-busy-{index}",
+                result={"changed": False},
+                completed_at=now,
+            )
+            for index, (resource, action, asked, actor) in enumerate(
+                shapes[index % len(shapes)] for index in range(count)
+            )
+        ],
+        batch_size=1000,
+    )
+    _spread(OperationRequest, "created_at", operations, 365)

@@ -296,10 +296,20 @@ class Repository:
     observed_at: datetime | None
     # Labels of the parts GitHub would not answer for this repository.
     refused: tuple[str, ...] = field(default=())
-    # Its ``github.workflow_run`` records, newest first, and its
-    # ``github.open_pull_request`` records, as the controller listed them.
-    runs: tuple[WorkflowRunRecord, ...] = ()
-    pull_requests: tuple[PullRequestRecord, ...] = ()
+
+    @property
+    def runs(self) -> tuple[WorkflowRunRecord, ...]:
+        """Its ``github.workflow_run`` records, newest first: read for every
+        repository at once, by a page that shows them."""
+
+        return read_once("github_estate.runs", _runs).get(self.name, ())
+
+    @property
+    def pull_requests(self) -> tuple[PullRequestRecord, ...]:
+        """Its ``github.open_pull_request`` records, as the controller listed
+        them: read for every repository at once, by a page that shows them."""
+
+        return read_once("github_estate.pulls", _pulls).get(self.name, ())
 
     @property
     def told(self) -> Mapping[str, tuple[Told, ...]]:
@@ -692,14 +702,19 @@ def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: t
     return found
 
 
-def _newest_first(runs: list[WorkflowRunRecord]) -> tuple[WorkflowRunRecord, ...]:
-    return tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
+def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
+    return {
+        name: tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
+        for name, runs in _by_repository(WORKFLOW_RUN_KIND, WorkflowRunRecord).items()
+    }
+
+
+def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
+    return {name: tuple(pulls) for name, pulls in _by_repository(PULL_REQUEST_KIND, PullRequestRecord).items()}
 
 
 def _load() -> dict[str, Repository]:
     found: dict[str, Repository] = {}
-    runs = _by_repository(WORKFLOW_RUN_KIND, WorkflowRunRecord)
-    pulls = _by_repository(PULL_REQUEST_KIND, PullRequestRecord)
     for snapshot in snapshots_of(REPOSITORY_KIND):
         refused_by_repo: dict[str, list[str]] = {}
         for item in snapshot.refused_parts:
@@ -711,14 +726,7 @@ def _load() -> dict[str, Repository]:
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
                 read_at = record.read_at or snapshot.observed_at
-                found[name] = Repository(
-                    name,
-                    record,
-                    read_at,
-                    tuple(refused_by_repo.get(name, ())),
-                    _newest_first(runs.get(name, [])),
-                    tuple(pulls.get(name, ())),
-                )
+                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
     return found
 
 

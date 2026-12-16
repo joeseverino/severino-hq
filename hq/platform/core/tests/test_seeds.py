@@ -111,7 +111,7 @@ class BuiltTests(TestCase):
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
         shape, and each workflow example's subject stands at its step, offering
-        the person the press it says. The scaled set is planted at a tenth,
+        the person the press it says. A set that scales is planted at a tenth,
         where every variant it cycles through is still stored."""
 
         examples: dict[str, list] = {}
@@ -138,12 +138,14 @@ class BuiltTests(TestCase):
                     )
 
         with throwaway_media():
-            for seed, _owner in seeds.each_built(sorted(set(seeds.SEEDS) - {"scale"})):
+            scaled = {name for name, seed in seeds.SEEDS.items() if seed.at_scale is not None}
+            for seed, _owner in seeds.each_built(sorted(set(seeds.SEEDS) - scaled)):
                 holds(seed)
-            with transaction.atomic():
-                seeds.plant("scale", example_owner(), 0.1)
-                holds("scale")
-                transaction.set_rollback(True)
+            for seed in sorted(scaled):
+                with transaction.atomic():
+                    seeds.plant(seed, example_owner(), 0.1)
+                    holds(seed)
+                    transaction.set_rollback(True)
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

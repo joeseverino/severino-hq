@@ -82,7 +82,7 @@ class Job(models.Model):
     id = models.UUIDField("ID", primary_key=True, default=uuid.uuid7, editable=False)
     # Namespaced by convention ("<extension>.<work>") so the list stays
     # readable with several extensions running work.
-    kind = models.CharField(max_length=64, db_index=True)
+    kind = models.CharField(max_length=64)
     label = models.CharField(max_length=200)
     state = models.CharField(max_length=16, choices=State, default=State.QUEUED, db_index=True)
     # 0 to 100 (``job_percent_at_most_100``), or null where the work cannot
@@ -101,7 +101,7 @@ class Job(models.Model):
     request = models.JSONField(default=dict, blank=True)
     result = models.JSONField(default=dict, blank=True)
     error = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     # Touched by every progress report. Not `auto_now`, which any unrelated
@@ -112,6 +112,11 @@ class Job(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+        indexes = [
+            # The latest of a kind, and a list newest first, read by index.
+            models.Index(fields=("kind", "created_at")),
+            models.Index(fields=("created_at", "id")),
+        ]
         constraints = [
             # One live job per kind, enforced by the database rather than by
             # checking first, which lets two through on a double-click.

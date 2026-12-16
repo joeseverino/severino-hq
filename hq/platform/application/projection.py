@@ -15,7 +15,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, overload
 
 from django.conf import settings
-from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet
+from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet, Value
 from pydantic import ConfigDict
 lazy from django.utils import timezone
 
@@ -368,11 +368,27 @@ class Combined:
 
     parts: tuple[QuerySet, ...]
 
-    def kept(self, keeps: Q | None = None) -> QuerySet:
-        """The parts' rows that ``keeps`` keeps, as one queryset to order and cut."""
+    def kept(self, keeps: Q | None = None, *, order: tuple[str, ...] = (), first: int | None = None) -> QuerySet:
+        """The parts' rows that ``keeps`` keeps, as one queryset to order and
+        cut; with ``first``, each part's first rows in ``order`` alone, so the
+        union sorts a page of each part, each read in order from its index."""
 
-        first, *rest = (part.filter(keeps or Q()).order_by() for part in self.parts)
-        return first.union(*rest, all=True)
+        parts = [part.filter(keeps or Q()).order_by() for part in self.parts]
+        if first is not None:
+            parts = [part.filter(pk__in=_first(_ordered(part, order), first)) for part in parts]
+        head, *rest = parts
+        return head.union(*rest, all=True)
+
+
+def _first(part: QuerySet, count: int) -> QuerySet:
+    """The keys of ``part``'s first ``count`` rows in its order, leaving out
+    each key the part holds at one value: it orders nothing within the part,
+    and SQLite sorts by an index only where each key is one of its columns
+    (sqlite.org/queryplanner.html#_sorting_by_index)."""
+
+    held = {name for name, value in part.query.annotations.items() if isinstance(value, Value)}
+    order = (key for key in part.query.order_by if key.removeprefix("-") not in held)
+    return part.order_by(*order).values("pk")[:count]
 
 
 def page_of(
@@ -401,7 +417,9 @@ def page_of(
     total: int | None
     summed: dict[str, Any] = {}
     if isinstance(rows, Combined):
-        rows = rows.kept(scope.keeps)
+        # Uncounted, a page reads no row past the next page's first from any part.
+        cut = None if scope.counted or scope.search or scope.totals or then else start + size + 1
+        rows = rows.kept(scope.keeps, order=scope.order or scope.default or order, first=cut)
     elif isinstance(rows, QuerySet):
         rows = rows.filter(scope.keeps)
     if isinstance(rows, QuerySet):
