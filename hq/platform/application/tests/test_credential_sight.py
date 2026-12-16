@@ -516,6 +516,20 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual(owed.state_label, "Never read")
         self.assertEqual(seen.said, "1 never read")
 
+    def test_a_reading_only_a_run_takes_says_when_no_adopted_playbook_reads_it(self):
+        from hq.domains.control_plane.observations.host import HEALTH_KIND
+
+        from ..connections.credential_sight import Sight, Standing
+        from ..hq_context.sight_part import HqSight
+
+        seen = Sight(kind=HEALTH_KIND, label="Host health", source="reading", state=NEVER_SWEPT)
+
+        (row,) = HqSight(groups=(("Example", (Standing.of(seen),)),)).table.groups[0].rows
+
+        (line,) = row.cells[0].lines
+        self.assertEqual(line.text, "No adopted playbook reads it")
+        self.assertEqual(line.url, reverse("control_plane:playbooks"))
+
     def test_a_bare_status_is_said_as_what_it_means_to_the_connection_that_read(self):
         from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
         from hq.domains.control_plane.observations import ReadingPart
