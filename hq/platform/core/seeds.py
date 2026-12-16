@@ -677,6 +677,8 @@ SEEDS: dict[str, Seed] = {
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.
     "scale": Seed(lambda owner: bench.seed(owner=owner), at_scale=lambda owner, scale: bench.seed(scale, owner=owner)),
+    # Those years, with the log, jobs and runs a busy year leaves: the lists of history at their size.
+    "busy": Seed(lambda owner: bench.busy(owner=owner), at_scale=lambda owner, scale: bench.busy(scale, owner=owner)),
 }
 
 
