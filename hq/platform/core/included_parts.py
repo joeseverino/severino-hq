@@ -360,7 +360,7 @@ PARTS = (
         "One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`.",
         *("activity-calendar", "calendar-controls", "calendar-date", "calendar-day", "calendar-dot"),
         *("calendar-legend", "calendar-marks", "calendar-period", "calendar-weekday"),
-        *("is-filler", "is-missed"),
+        "is-filler",
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
         public=True,
         example=charts.ACTIVITY_CALENDAR,
