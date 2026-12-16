@@ -22,7 +22,7 @@ from hq.platform.application.security import web_principal
 lazy from hq.platform.application.findings.derived import offered
 
 from .connection_tables import connections_table, setup_fields
-from .models import OperationRequest
+from .models import Applied, OperationRequest
 
 READ_VAULT = "Read vault"
 
@@ -71,9 +71,12 @@ class ConnectionListView(PageMixin, TemplateView):
         context["setup_fields"] = setup_fields((*self._connections.setups, *self._connections.again))
         if pocket_id := registration():
             context["pocket_id"] = pocket_id
-            # Checking is applying it: Pocket ID takes the manager's assertion or refuses it.
+            # Checking is applying it: Pocket ID takes the manager's assertion or
+            # refuses it. It leads only while its last change is not yet applied.
             context["pocket_id_check"] = PageAction.command(
-                ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], pocket_id.resource.key, primary=True
+                ACTION_CAPABILITY[OperationRequest.Action.RECONCILE],
+                pocket_id.resource.key,
+                primary=pocket_id.resource.applied is not Applied.CHECKED,
             )
         if (reading := pocket_id_reading()) is not None:
             context["pocket_id_reading"] = card(reading)
