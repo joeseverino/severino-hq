@@ -1062,7 +1062,8 @@ own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.
 A sentence of names that grows with what HQ reads (connections it could not read, records left
 unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
 are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
-panel opens over the page, so nothing on the line moves.
+panel opens over the page, so nothing on the line moves. Each link in a sentence is held whole on
+its line, so one never wraps over another's press.
 
 ### live_region (host only)
 
