@@ -8,7 +8,7 @@ from typing import Any
 from django.utils import timezone
 lazy from django.db.models import Max, Q
 
-from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
+from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, RENDER_STATUS_KIND, UNIT_KIND, SystemdName
 lazy from hq.domains.jobs.models import Job as JobRow
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
@@ -236,21 +236,30 @@ def _runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, boo
 
 
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
-    """A timer, path or socket, as the work it starts."""
+    """A timer, path or socket, as the work it starts: last run when it or
+    anything else last started that work. The controller's own run takes the
+    reading, so it always sees itself under way: its starter is drawn waiting
+    for its next run instead."""
 
-    result, tone = _result(starter) if target is None or starter.absent else _result(target)
+    if target is None or starter.absent:
+        result, tone = _result(starter)
+    elif target.unit == CONTROLLER_UNIT and target.active in ("activating", "active"):
+        result, tone = JobRow.State.QUEUED.label, JobRow.State.QUEUED.tone
+    else:
+        result, tone = _result(target)
     runs, runs_unit = (
         _runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
         else ("Nothing", False)
     )
+    started = (moment(starter.last_trigger_at), moment(target.started_at) if target is not None else None)
     return WorkUnit(
         unit=starter.unit,
         name=starter.unit.said,
         title=starter.title,
         runs=runs,
         runs_unit=runs_unit,
-        last_run=moment(starter.last_trigger_at) or (moment(target.started_at) if target is not None else None),
+        last_run=max(filter(None, started), default=None),
         result=result,
         tone=tone,
         next_run=moment(starter.next_elapse_at),

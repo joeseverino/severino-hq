@@ -238,6 +238,30 @@ class PageTests(TestCase):
 
         self.assertContains(response, "could not read")
 
+    def test_a_timer_says_its_last_start_and_the_controllers_own_waits_for_its_next(self):
+        from ..hq_context.work_part import work
+
+        started, triggered, due = timedelta(seconds=12), timedelta(hours=2), timedelta(minutes=-15)
+        store(
+            UNIT_KIND,
+            {
+                "unit": "severino-hq-controller.timer", "load": "loaded", "active": "active", "sub": "waiting",
+                "last_trigger_at": stamp(triggered), "next_elapse_at": stamp(due),
+                "activates": "severino-hq-controller.service", "read_at": stamp(),
+            },
+            # Started since by its doorbell, and under way: this pass took the reading.
+            {
+                "unit": "severino-hq-controller.service", "load": "loaded", "active": "activating", "sub": "start",
+                "started_at": stamp(started), "read_at": stamp(),
+            },
+        )  # fmt: skip
+
+        (timer,) = work().jobs
+
+        self.assertEqual(timer.result, "Waiting")
+        self.assertEqual(timer.last_run.isoformat(), stamp(started).replace("Z", "+00:00"))
+        self.assertIsNotNone(timer.next_run)
+
     def test_the_machine_page_says_hq_is_up_to_date(self):
         estate()
 

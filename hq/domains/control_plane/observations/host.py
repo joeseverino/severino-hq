@@ -289,7 +289,9 @@ class HostUnitRecord(ObservationRecord):
         default="", description="LastTriggerUSec: when a timer last started its unit."
     )
     next_elapse_at: OptionalUnitInstant = Field(
-        default="", description="NextElapseUSecRealtime: when a timer with a calendar schedule next elapses."
+        default="",
+        description="When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and "
+        "NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.",
     )
     activates: OptionalUnitName = Field(default="", description="Unit: the unit a timer or path starts.")
     restarts: int = Field(

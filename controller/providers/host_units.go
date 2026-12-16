@@ -58,12 +58,16 @@ var hostUnitProperties = map[string]func(*runtime.HostUnitRecord, string) bool{
 	"ConditionTimestamp":     func(r *runtime.HostUnitRecord, v string) bool { return unitInstant(&r.ConditionAt, v) },
 	"LastTriggerUSec":        func(r *runtime.HostUnitRecord, v string) bool { return unitInstant(&r.LastTriggerAt, v) },
 	"NextElapseUSecRealtime": func(r *runtime.HostUnitRecord, v string) bool { return unitInstant(&r.NextElapseAt, v) },
-	"Unit":                   func(r *runtime.HostUnitRecord, v string) bool { return unitName(&r.Activates, v) },
-	"NRestarts":              func(r *runtime.HostUnitRecord, v string) bool { return unitNumber(&r.Restarts, v) },
-	"ActiveEnterTimestamp":   func(r *runtime.HostUnitRecord, v string) bool { return unitInstant(&r.ActiveAt, v) },
-	"Requires":               func(r *runtime.HostUnitRecord, v string) bool { return unitRequires(r, strings.Fields(v)) },
-	"RequiresMountsFor":      func(r *runtime.HostUnitRecord, v string) bool { return unitRequires(r, mountUnits(v)) },
-	"StatusText":             func(r *runtime.HostUnitRecord, v string) bool { return unitStatus(&r.Status, v) },
+	// The monotonic pair is no field of the record: parseHostUnit reads them
+	// together into NextElapseAt (unitClock).
+	"NextElapseUSecMonotonic":       func(_ *runtime.HostUnitRecord, v string) bool { _, ok := unitSpan(v); return ok },
+	"ActiveEnterTimestampMonotonic": func(_ *runtime.HostUnitRecord, v string) bool { _, ok := unitMicros(v); return ok },
+	"Unit":                          func(r *runtime.HostUnitRecord, v string) bool { return unitName(&r.Activates, v) },
+	"NRestarts":                     func(r *runtime.HostUnitRecord, v string) bool { return unitNumber(&r.Restarts, v) },
+	"ActiveEnterTimestamp":          func(r *runtime.HostUnitRecord, v string) bool { return unitInstant(&r.ActiveAt, v) },
+	"Requires":                      func(r *runtime.HostUnitRecord, v string) bool { return unitRequires(r, strings.Fields(v)) },
+	"RequiresMountsFor":             func(r *runtime.HostUnitRecord, v string) bool { return unitRequires(r, mountUnits(v)) },
+	"StatusText":                    func(r *runtime.HostUnitRecord, v string) bool { return unitStatus(&r.Status, v) },
 }
 
 func unitName(field *string, value string) bool {
@@ -145,6 +149,64 @@ func unitNumber(field *int, value string) bool {
 	number, err := strconv.Atoi(value)
 	*field = number
 	return err == nil && number >= 0
+}
+
+// systemdSpanUnits are the units systemctl prints a span in (format_timespan
+// in systemd's time-util.c), a month and a year at systemd's own lengths.
+var systemdSpanUnits = map[string]time.Duration{
+	"y": 31557600 * time.Second, "month": 2629800 * time.Second, "w": 7 * 24 * time.Hour, "d": 24 * time.Hour,
+	"h": time.Hour, "min": time.Minute, "s": time.Second, "ms": time.Millisecond, "us": time.Microsecond,
+}
+
+// unitSpan reads a span as `systemctl show` prints a property named USec that
+// is no timestamp ("1d 2h 3min 4.500000s"); "infinity" and "0" are none.
+func unitSpan(value string) (time.Duration, bool) {
+	if value == "" || value == "0" || value == "infinity" {
+		return 0, true
+	}
+	var total time.Duration
+	for field := range strings.FieldsSeq(value) {
+		at := strings.IndexFunc(field, func(c rune) bool { return (c < '0' || c > '9') && c != '.' })
+		if at <= 0 {
+			return 0, false
+		}
+		count, err := strconv.ParseFloat(field[:at], 64)
+		unit, known := systemdSpanUnits[field[at:]]
+		if err != nil || !known {
+			return 0, false
+		}
+		total += time.Duration(count * float64(unit))
+	}
+	return total, true
+}
+
+// unitMicros reads a monotonic timestamp as `systemctl show` prints one:
+// microseconds since the boot, zero for none.
+func unitMicros(value string) (time.Duration, bool) {
+	if value == "" {
+		return 0, true
+	}
+	micros, err := strconv.ParseUint(value, 10, 63)
+	return time.Duration(micros) * time.Microsecond, err == nil
+}
+
+// unitClock is a timer's next elapse on the wall clock where its schedule
+// counts from a boot or a run (OnBootSec, OnUnitInactiveSec), which systemd
+// gives only on the monotonic clock: placed by the instant the timer last
+// went active, which systemd gives on both. Where it also has a calendar
+// schedule, it elapses at the earlier of the two.
+func unitClock(record *runtime.HostUnitRecord, next, entered string) {
+	span, _ := unitSpan(next)
+	since, _ := unitMicros(entered)
+	active, err := time.Parse(time.RFC3339, record.ActiveAt)
+	if span == 0 || since == 0 || err != nil {
+		return
+	}
+	at := active.Add(span - since)
+	if calendar, err := time.Parse(time.RFC3339, record.NextElapseAt); err == nil && calendar.Before(at) {
+		return
+	}
+	record.NextElapseAt = at.UTC().Format(time.RFC3339)
 }
 
 // systemdPrettyUTC is systemctl's default timestamp, printed where the
@@ -284,6 +346,7 @@ func hostUnitBlocks(text string) iter.Seq[string] {
 // systemctl show prints of a unit.
 func parseHostUnit(block, readAt string) (runtime.HostUnitRecord, bool) {
 	record := runtime.HostUnitRecord{ReadAt: readAt}
+	monotonic := map[string]string{}
 	for line := range strings.SplitSeq(block, "\n") {
 		property, value, ok := strings.Cut(line, "=")
 		if !ok {
@@ -292,6 +355,10 @@ func parseHostUnit(block, readAt string) (runtime.HostUnitRecord, bool) {
 		if keep := hostUnitProperties[property]; keep != nil && !keep(&record, value) {
 			return record, false
 		}
+		if strings.HasSuffix(property, "Monotonic") {
+			monotonic[property] = value
+		}
 	}
+	unitClock(&record, monotonic["NextElapseUSecMonotonic"], monotonic["ActiveEnterTimestampMonotonic"])
 	return record, record.Unit != "" && record.Load != "" && record.Active != "" && record.Sub != ""
 }

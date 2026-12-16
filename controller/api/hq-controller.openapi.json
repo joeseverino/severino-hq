@@ -6310,7 +6310,7 @@
           },
           "next_elapse_at": {
             "default": "",
-            "description": "NextElapseUSecRealtime: when a timer with a calendar schedule next elapses.",
+            "description": "When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.",
             "pattern": "^(?:|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$",
             "type": "string"
           },

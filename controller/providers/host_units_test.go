@@ -2,6 +2,7 @@ package providers
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -79,6 +80,27 @@ func TestHostUnitsAreWhatSystemdSaysOfEachUnit(t *testing.T) {
 	}
 	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("records\n%+v\nwant\n%+v", records, want)
+	}
+}
+
+// A timer counted from a boot or its unit's last run has its next elapse on
+// the monotonic clock alone, which the reading places on the wall clock by
+// the instant the timer went active; a calendar schedule that elapses first wins.
+func TestATimerCountedFromARunSaysWhenItNextElapses(t *testing.T) {
+	timer := "Id=example.timer\nLoadState=loaded\nActiveState=active\nSubState=waiting\n" +
+		"ActiveEnterTimestamp=@1767323000\nActiveEnterTimestampMonotonic=60000000\n" +
+		"NextElapseUSecMonotonic=1h 1min 30.500000s\nNextElapseUSecRealtime=%s\n"
+	for calendar, want := range map[string]string{
+		"":            "2026-01-02T04:03:50Z",
+		"@1767324000": "2026-01-02T03:20:00Z",
+	} {
+		records, err := hostUnits(t, writeHostUnits(t, fmt.Sprintf(timer, calendar)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := records[0].(runtime.HostUnitRecord).NextElapseAt; got != want {
+			t.Errorf("calendar %q: next elapse %q, want %q", calendar, got, want)
+		}
 	}
 }
 

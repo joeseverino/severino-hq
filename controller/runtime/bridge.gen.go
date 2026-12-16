@@ -3528,7 +3528,7 @@ type HostUnitRecord struct {
 	// MainStatus ExecMainStatus: the exit status or signal of the last run's main process.
 	MainStatus int `json:"main_status,omitempty"`
 
-	// NextElapseAt NextElapseUSecRealtime: when a timer with a calendar schedule next elapses.
+	// NextElapseAt When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.
 	NextElapseAt string `json:"next_elapse_at,omitempty"`
 
 	// ReadAt When the launcher asked systemd.
