@@ -12,6 +12,7 @@ from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
 from .domains import queue_sources
 from .freshness import READ_AGAIN
 from .integration_specs import ON_ITS_PAGE, CapabilitySpec, ListRead, ResourceSpec, typed_keys
+from .labels import capfirst
 from .plugins import ATTENTION_ORDER
 from .resources import TEXT_FILTER, BoundedQuery, one_of
 from .security import Capability
@@ -33,7 +34,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Pin or unpin an item",
             verb="Pin",
             # A domain's own head, where a pin is a favorite.
-            variants=(("on", f"☆ Add to {pins.FAVORITES}"), ("off", f"★ {pins.FAVORITE}")),
+            variants=(("on", f"☆ Add to {pins.FAVORITES}"), ("off", f"★ {capfirst(pins.FAVORITE)}")),
             reached_from=ON_ITS_PAGE,
         ),
         CapabilitySpec(
