@@ -253,6 +253,11 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 @media (hover: hover) { .btn.glyph:hover { color: var(--accent); } }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); --control-lift: none; }
 @media (hover: hover) { .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); } }
+/* A pinned closing row's verb (`.save-bar`) is the page's one thing only once
+   its form has something to save (app.js's first-edit mark): until then it is
+   drawn as any other button. */
+form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); color: var(--ink); border-color: var(--control-line, var(--line)); --control-lift: var(--shadow-sm); }
+@media (hover: hover) { form:not([data-changed]) .save-bar .btn.primary:hover { background: var(--surface-2); border-color: var(--line-strong); } }
 .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: var(--danger); }
 /* A quiet control: words only until hovered. */
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); --control-lift: none; }
