@@ -10,7 +10,7 @@ which on a served page logs it and shows the value instead.
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field as dataclass_field, fields
+from dataclasses import MISSING, dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
 from types import MappingProxyType, UnionType
@@ -147,19 +147,28 @@ def said_in_words(view: Any) -> None:
     as_members(view)
     for field in _fields_of(type(view)):
         value = getattr(view, field.name)
-        held = field.holds is None or isinstance(value, field.holds)
-        if not held or (isinstance(value, bool) and not field.flag):
-            refused(
-                f"{field.where} is words; got {value!r}.",
-                f"{field.where} holds a {type(value).__qualname__} where it holds words",
-            )
-        if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
-            continue
-        # An empty str, a flag or None holds no words, and most optional
-        # fields hold one; its type was checked above.
-        if value is None or isinstance(value, bool) or (type(value) is str and not value):
-            continue
-        _check_text(value, field)
+        # A field left at its default holds what its type was checked with once.
+        if value is not field.default:
+            _said(value, field, view)
+
+
+def _said(value: Any, field: _Field, view: Any = None) -> None:
+    """``said_in_words`` of one field's ``value``, of ``view`` where its words
+    are quoted by a flag of the view's."""
+
+    held = field.holds is None or isinstance(value, field.holds)
+    if not held or (isinstance(value, bool) and not field.flag):
+        refused(
+            f"{field.where} is words; got {value!r}.",
+            f"{field.where} holds a {type(value).__qualname__} where it holds words",
+        )
+    if field.quoted is True or (field.quoted and view is not None and getattr(view, field.quoted)):
+        return
+    # An empty str, a flag or None holds no words, and most optional
+    # fields hold one; its type was checked above.
+    if value is None or isinstance(value, bool) or (type(value) is str and not value):
+        return
+    _check_text(value, field)
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +182,8 @@ class _Field:
     flag: bool
     quoted: bool | str
     label: bool
+    # Its declared default, held to words once with its type; ``MISSING`` for none.
+    default: Any = MISSING
 
 
 @cache
@@ -193,8 +204,11 @@ def _fields_of(kind: type) -> tuple[_Field, ...]:
                 bool in options and str not in options,
                 field.metadata.get("quoted", False),
                 field.name.endswith("label"),
+                field.default,
             )
         )
+        if field.default is not MISSING:
+            _said(field.default, planned[-1])
     return tuple(planned)
 
 
