@@ -64,7 +64,7 @@ and the route's container step drops its reading (`HQContext.route`).
         <code title="{{ release.image }}">{{ container.standing.image.short }}</code>{% if release.digest %} {% muted tip=release.digest %}pinned by digest{% endmuted %}{% endif %}
     {% detail %}{% if release.built %}Built {{ release.built|when }}{% endif %}
     {% endfact %}
-    {% fact "Verification" %}{% status release.verification tip=release.repository.verification_tip %}{% endfact %}
+    {% fact "Verification" %}{% status release.verification %}{% endfact %}
     {% fact "Vulnerabilities" %}{% if release.vulnerabilities_unread %}{% muted %}{% include "partials/_reading_age.html" with unread=release.vulnerabilities_unread only %}{% endmuted %}{% else %}{{ release.vulnerabilities|capfirst }}{% endif %}{% if release.repository %}{% with repository=release.repository %}{% if repository.url|web_url %}{% dot %}{% entity repository.alerts_url|outside label=repository.alerts_said %}{% endif %}{% endwith %}{% endif %}{% detail %}{% if release.vulnerabilities_note and not release.vulnerabilities_unread %}<small>{{ release.vulnerabilities_note }}</small>{% endif %}{% endfact %}
     {% endif %}
     {% fact "Extensions" %}{% if release.extensions %}{% list kind="dots" %}{% for name, version in release.extensions %}<li>{{ name }} {% muted %}{{ version }}{% endmuted %}</li>{% endfor %}{% endlist %}{% else %}{% include "partials/_empty_state.html" with message="None composed into this build" inline=True %}{% endif %}{% endfact %}
