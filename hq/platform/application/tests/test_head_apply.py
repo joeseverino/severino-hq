@@ -46,6 +46,27 @@ class HeadApplyTests(TestCase):
         patcher = mock.patch("hq.platform.application.automation_sources.source_head", return_value=HEAD)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.scanned()
+
+    def scanned(self):
+        """The worker's scan of the head, which a preview waits for."""
+
+        from ..automation_sources import SCAN, propose, queue_scan
+
+        hq = internal_principal("controller")
+        with bindings.audit_operation(operation=SCAN, principal=hq):
+            scan = queue_scan(principal=hq, once=HEAD)
+        catalog = {
+            "repository": "example/automation",
+            "branch": "main",
+            "revision": HEAD,
+            "verification": {"verified": True, "reason": "valid", "committer": "web-flow"},
+            "procedures": [],
+            "files": [{"path": "playbooks/host.yml", "object": "1" * 40}],
+            "unpinned": [],
+            "reaches": [],
+        }
+        propose(scan, catalog)
 
     def runs(self, **filters):
         return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")

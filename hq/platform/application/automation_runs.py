@@ -261,7 +261,16 @@ def pinned(manifest: OperationManifest) -> dict[str, Any]:
         {
             **manifest.model_dump(
                 mode="json",
-                exclude={"id", "input_type", "privilege", "fixes", "investigates", "readings", "previews_head"},
+                exclude={
+                    "id",
+                    "input_type",
+                    "privilege",
+                    "fixes",
+                    "investigates",
+                    "readings",
+                    "previews_head",
+                    "paths",
+                },
             ),
             "operation": manifest.id,
             "privilege": manifest.privilege or "",

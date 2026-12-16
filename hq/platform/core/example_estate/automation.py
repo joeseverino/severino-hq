@@ -37,7 +37,7 @@ from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
-from hq.platform.application.automation_adoption import ADOPT, catch_up
+from hq.platform.application.automation_adoption import ADOPT, catch_up, judged
 from hq.platform.application.automation_manifest import OperationManifest
 from hq.platform.application.automation_runs import capability_name, operation_registry, resource_key
 from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
@@ -499,10 +499,17 @@ def _freed(host: str) -> None:
 
 HOST_APPLY = "homelab.host_apply"
 HOST_REVISION = _commit("Preview host.yml at each head of main.")
-# The head of the example repository before its newest, and its newest.
+# The head of the example repository before its newest, its newest, which
+# changes the role host.yml plays, and one since that moves only the pin of
+# an app the pull releases.
 EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
+PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+# An app's Compose file, which the pull releases and no playbook reads, and
+# the role host.yml plays.
+RELEASED = "compose/photos/compose.yaml"
+HOST_ROLE = "roles/host/tasks/main.yml"
 
 
 def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
@@ -516,39 +523,77 @@ def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again at the same commit; each task converges."],
         readings=["host.recap"],
         previews_head=True,
+        paths=["**", "!compose/photos/**"],
         title="Apply host.yml at a commit",
         verification=["host.yml ends with no task failed."],
         words="Apply host.yml at one commit",
     )
 
 
+def _host_catalog(revision: str, **changed: str) -> dict[str, Any]:
+    """The example repository at ``revision`` with the procedure HQ previews
+    at each head, its files by their object ids, each of ``changed`` (a
+    path's object by its name) moved since the commit it was adopted at."""
+
+    procedures = (
+        *(_moved(procedure, declared={"paths": ["**", "!compose/**"]}) for procedure in PROCEDURES),
+        _host_apply((MACHINE,)),
+    )
+    found = catalog(procedures, revision)
+    moved = {RELEASED: "", **changed}
+    found["files"] = sorted(
+        [
+            *(entry for entry in found["files"] if entry["path"] not in moved),
+            *({"path": path, "object": hexed("playbooks", path, name, length=40)} for path, name in moved.items()),
+        ],
+        key=lambda entry: entry["path"],
+    )
+    return found
+
+
+def _read_again(scan: OperationRequest) -> None:
+    """The sweep of the repositories ``scan`` asked for as it was stored,
+    which previews its head where it changes what a playbook reads."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with (
+        stamped(lambda *_: {"created_at": scan.created_at}),
+        doors.controller("sweep"),
+        bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq),
+    ):
+        preview_heads(principal=hq)
+
+
 def head_superseded(person: Principal) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server: HQ's own preview failed at the head before the newest and again
-    at the newest, and ``person``'s preview at the newest passed since,
-    saying nothing would change."""
+    at the newest, which changed its role and was adopted, and ``person``'s
+    preview at the newest passed since, saying nothing would change. A head
+    since moves only an app's pin, which nothing HQ runs reads: it waits for
+    no adoption and is previewed by nobody."""
 
-    found = catalog((*PROCEDURES, _host_apply((MACHINE,))), HOST_REVISION)
-    _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
+    _adopt(
+        _scanned("example-scan-host-apply", _host_catalog(HOST_REVISION), "Read the playbooks.", timedelta(days=1)),
+        person,
+    )
     _freed(MACHINE)
     known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
     amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
-    hq = internal_principal(doors.CONTROLLER)
+    previews = OperationRequest.objects.filter(
+        resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
+    )
+    role = {HOST_ROLE: "changed"}
     with numbered(_HEADS):
-        for head, ago in ((EARLIER_HEAD, timedelta(hours=6)), (NEWEST_HEAD, timedelta(hours=3))):
+        for head, ago, changed in ((EARLIER_HEAD, timedelta(hours=6), {}), (NEWEST_HEAD, timedelta(hours=3), role)):
             amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
-            at = back(ago, HOST_APPLY, head)
-            with (
-                stamped(lambda *_, at=at: {"created_at": at}),
-                doors.controller("sweep"),
-                bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq),
-            ):
-                preview_heads(principal=hq)
-            run = OperationRequest.objects.get(
-                resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
-            )
-            OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
-            _carry_out(run, at, _reported(HOST_PREVIEW_FAILED))
+            scan = _scanned(f"example-scan-{head}", _host_catalog(head, **changed), "Read the playbooks.", ago)
+            _read_again(scan)
+            run = previews.get()
+            OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+            _carry_out(run, scan.created_at, _reported(HOST_PREVIEW_FAILED))
+        if [change.key for change in judged(scan.result["proposal"]).changes] != [HOST_APPLY]:
+            raise RuntimeError("A change to the role host.yml plays waits to adopt more than its playbook.")
+        _adopt(scan, person)
         _asked(
             operation_registry()[HOST_APPLY],
             MACHINE,
@@ -559,6 +604,12 @@ def head_superseded(person: Principal) -> None:
             parameters={"revision": NEWEST_HEAD},
             check=True,
         )
+        amend(REPOSITORY_KIND, change={"head": {"sha": PINNED_HEAD}}, repository=SOURCE_REPOSITORY)
+        pinned = _host_catalog(PINNED_HEAD, **role, **{RELEASED: "pinned"})
+        scan = _scanned("example-scan-pinned", pinned, "Read the playbooks.", timedelta(minutes=30))
+        _read_again(scan)
+    if previews.exists() or judged(scan.result["proposal"]).changes:
+        raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
 
 def approved_held(owner, ended: str) -> None:

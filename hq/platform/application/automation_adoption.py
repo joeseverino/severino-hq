@@ -36,7 +36,7 @@ lazy from hq.platform.core.audit import say_on_delete
 from . import automation_sources
 from .answer_fields import CallMessage
 from .automation_inputs import INPUT_NAME, AdoptedInput, input_type, procedure_inputs
-from .automation_manifest import AUTHORED, PLAYBOOK, REVISION, OperationManifest, ProcedureTerms, Statement
+from .automation_manifest import AUTHORED, PLAYBOOK, REVISION, OperationManifest, ProcedureTerms, Statement, selects
 from .automation_sources import ProcedureDeclaration
 from .command_fields import Describe, RequiredText
 from .contracts import Effect, pascal
@@ -89,7 +89,8 @@ SHOWN_OBJECT = 12
 class AdoptedProcedure(ProcedureTerms):
     """One procedure of an adopted catalog: what its sidecar declares, what
     Ansible says of it, the commit it runs at, and the files it runs and the
-    ones of that commit no playbook runs (``shared``), each by its object id."""
+    ones of that commit no playbook runs that its paths take (``shared``),
+    each by its object id."""
 
     playbook: Annotated[str, StringConstraints(pattern=PLAYBOOK)]
     title: Annotated[str, StringConstraints(max_length=200), AUTHORED]
@@ -379,7 +380,7 @@ def _procedure(
             inputs=inputs,
             revision=proposal.revision,
             files={path: objects[path] for path in sorted(used) if path in objects},
-            shared=dict(shared),
+            shared={path: name for path, name in shared.items() if selects(declaration.paths, path)},
         )
         manifest(procedure)
     except (ValidationError, ValueError) as exc:
@@ -434,7 +435,7 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
     if after.files != before.files:
         gained.append(f"{named} runs different files.")
     if before.shared != after.shared:
-        gained.append(f"{named} can read changed files every playbook can read.")
+        gained.append(f"{named} can read changed files beyond its playbook and roles.")
     return gained
 
 

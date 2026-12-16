@@ -1716,6 +1716,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
+| `paths` | The files of its repository beyond its playbook and roles that its run reads, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default | A commit that changes none of them, nor its playbook and roles, changes nothing it runs: it leaves the playbook as adopted, and one that changes none of them is no head for it to preview. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.
 
@@ -1734,7 +1735,7 @@ A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
 know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
 `hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
-`fixes`, `readings` and `previews_head`, as the table above has them. It also holds `inputs`, which gives each text input
+`fixes`, `readings`, `previews_head` and `paths`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
 Ansible's own, read from the playbook and its roles at the commit ([Scanning
 the playbooks](#scanning-the-playbooks)), and a sidecar names no playbook,
@@ -1760,9 +1761,12 @@ validates every input and a run still goes through the canonical capability.
 
 A playbook whose sidecar says `previews_head` reaches its machines the way
 Argo CD's manual sync does: a diff of each commit, then one press. Each time a
-reading of the repositories is stored, HQ queues a preview of it, as itself,
-at the head of the source's default branch, on the hosts it names, once for
-each head (`automation_sources.preview_heads`). The preview is the run in check mode,
+reading of the repositories is stored, HQ queues a preview of it, as itself, at the head of the source's default branch, on the
+hosts it names, once for each head that changes one of its `paths` since the
+head it was last previewed at, as the scans of the two list their files
+(`automation_sources.preview_heads`). A head not yet scanned waits for its
+scan, which asks for the repository to be read again once it is stored, and
+the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flows`), so the
 newest preview at the head is the one its way reads, and one asked again
@@ -2430,8 +2434,10 @@ commands anew at its next request once another process adopts, with no
 restart.
 
 Each playbook of a catalog pins its own commit (`AdoptedProcedure.revision`),
-with the files it runs and the files of that commit no playbook runs, each by
-its object id. A run is handed its playbook's commit, and the worker checks
+with the files it runs and the files of that commit no playbook runs that its
+`paths` take, each by its object id, so a commit that changes no file a
+playbook reads leaves it adopted, as Argo CD syncs nothing for a commit whose
+rendered manifests are unchanged. A run is handed its playbook's commit, and the worker checks
 out that commit alone (`hq_runner.claim.bind`), so a file a newer commit
 changes, a role two playbooks share included, reaches only a playbook adopted
 from that commit. Adopting one playbook leaves every other as it was adopted,

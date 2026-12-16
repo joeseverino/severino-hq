@@ -36,6 +36,7 @@ from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
 lazy from hq.domains.control_plane.bridge_contract import declared_names
+lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -855,6 +856,10 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
     result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
     if report.catalog is not MISSING:
         result["proposal"] = propose(operation, report.catalog).pk
+        # The head's files are known now, so whether it changes what a
+        # playbook previews is too: the repository read again is the sweep
+        # that previews it (``automation_sources.preview_heads``).
+        ask(reads=(REPOSITORY_KIND,), subject=report.catalog["repository"])
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
 
