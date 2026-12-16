@@ -60,7 +60,7 @@ class HeadApplyTests(TestCase):
             "repository": "example/automation",
             "branch": "main",
             "revision": HEAD,
-            "verification": {"verified": True, "reason": "valid", "committer": "web-flow"},
+            "verification": {"verified": True, "reason": "valid", "author": "example-author"},
             "procedures": [],
             "files": [{"path": "playbooks/host.yml", "object": "1" * 40}],
             "unpinned": [],

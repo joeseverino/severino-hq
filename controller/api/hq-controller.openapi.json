@@ -2613,7 +2613,7 @@
       },
       "CommitVerification": {
         "additionalProperties": false,
-        "description": "Whether GitHub verified the commit's signature, and the GitHub account that committed it.",
+        "description": "Whether GitHub verified the commit's signature, and the GitHub account that authored it.",
         "properties": {
           "verified": {
             "type": "boolean"
@@ -2622,7 +2622,7 @@
             "maxLength": 40,
             "type": "string"
           },
-          "committer": {
+          "author": {
             "maxLength": 39,
             "type": "string"
           }
@@ -2630,7 +2630,7 @@
         "required": [
           "verified",
           "reason",
-          "committer"
+          "author"
         ],
         "type": "object"
       },

@@ -218,7 +218,7 @@
     }
   ],
   "verification": {
-    "committer": "web-flow",
+    "author": "example-author",
     "reason": "valid",
     "verified": true
   }

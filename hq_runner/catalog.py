@@ -172,11 +172,11 @@ API_TIMEOUT_SECONDS = 30
 API_BYTES = 4 << 20
 # A verification reason as GitHub spells one (``valid``, ``unsigned``, ...).
 _REASON = re.compile(r"[a-z_]{1,40}")
-# A GitHub login: what ``committer.login`` holds.
+# A GitHub login: what ``author.login`` holds.
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 
 # Whether GitHub verified the commit ``revision``'s signature, as
-# ``{"verified", "reason", "committer"}``. It may refuse.
+# ``{"verified", "reason", "author"}``. It may refuse.
 Verify = Callable[[str], Mapping[str, Any]]
 
 
@@ -599,19 +599,20 @@ def read(tip: procedures.Tip, *, role_spec: RoleSpec, modules: Modules) -> dict[
 
 def verification(payload: Any) -> dict[str, Any]:
     """What GitHub's answer for one commit (``GET /repos/{owner}/{repo}/commits/{ref}``)
-    says of its signature, and the GitHub account that committed it."""
+    says of its signature, and the GitHub account that wrote it: its author,
+    since GitHub commits every merge from its own web-flow account."""
 
     commit = payload.get("commit") if isinstance(payload, Mapping) else None
     verified = commit.get("verification") if isinstance(commit, Mapping) else None
     if not isinstance(verified, Mapping) or not isinstance(verified.get("verified"), bool):
         raise Refused("VerificationUnread", "GitHub didn't say whether the commit is signed.")
     reason = verified.get("reason")
-    committer = payload.get("committer")
-    login = committer.get("login") if isinstance(committer, Mapping) else None
+    author = payload.get("author")
+    login = author.get("login") if isinstance(author, Mapping) else None
     return {
         "verified": verified["verified"],
         "reason": reason if isinstance(reason, str) and _REASON.fullmatch(reason) else "unknown",
-        "committer": login if isinstance(login, str) and _LOGIN.fullmatch(login) else "",
+        "author": login if isinstance(login, str) and _LOGIN.fullmatch(login) else "",
     }
 
 
@@ -626,7 +627,7 @@ def github_verify(project: procedures.Project, token: str, *, host: str = GITHUB
 
     def verify(revision: str) -> Mapping[str, Any]:
         if project.origin != procedures.GITHUB:
-            return {"verified": False, "reason": "unavailable", "committer": ""}
+            return {"verified": False, "reason": "unavailable", "author": ""}
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",

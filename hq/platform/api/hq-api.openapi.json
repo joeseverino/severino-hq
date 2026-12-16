@@ -2564,7 +2564,7 @@
               "id",
               "revision",
               "branch",
-              "committer",
+              "author",
               "read_at",
               "adopted",
               "changes",
@@ -30605,6 +30605,10 @@
             "description": "True when every playbook in it is adopted as read, or rejected, so adopting it changes nothing.",
             "type": "boolean"
           },
+          "author": {
+            "description": "Who authored it, as GitHub names them; empty when it said no one.",
+            "type": "string"
+          },
           "branch": {
             "description": "The branch that commit is on.",
             "type": "string"
@@ -30615,10 +30619,6 @@
               "$ref": "#/components/schemas/ScanChange"
             },
             "type": "array"
-          },
-          "committer": {
-            "description": "Who committed it, as GitHub names them; empty when it said no one.",
-            "type": "string"
           },
           "id": {
             "description": "The scan result's id.",
@@ -30662,7 +30662,7 @@
           "id",
           "revision",
           "branch",
-          "committer",
+          "author",
           "read_at",
           "adopted",
           "changes",
@@ -30709,6 +30709,9 @@
           "adopted": {
             "$ref": "#/components/schemas/ScanResult/properties/adopted"
           },
+          "author": {
+            "$ref": "#/components/schemas/ScanResult/properties/author"
+          },
           "branch": {
             "$ref": "#/components/schemas/ScanResult/properties/branch"
           },
@@ -30718,9 +30721,6 @@
               "$ref": "#/components/schemas/ScanChangePartial"
             },
             "type": "array"
-          },
-          "committer": {
-            "$ref": "#/components/schemas/ScanResult/properties/committer"
           },
           "id": {
             "$ref": "#/components/schemas/ScanResult/properties/id"

@@ -67,7 +67,7 @@ def check(tip: procedures.Tip, *, role_spec: RoleSpec, modules: Modules) -> tupl
             "repository": _REPOSITORY,
             **catalog.read(tip, role_spec=role_spec, modules=modules),
             # GitHub says it of a pushed commit alone, so ``refusals`` reads none.
-            "verification": {"verified": False, "reason": "unavailable", "committer": ""},
+            "verification": {"verified": False, "reason": "unavailable", "author": ""},
             "reaches": [],
         }
     except Refused as refused:

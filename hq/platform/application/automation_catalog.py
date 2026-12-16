@@ -9,11 +9,11 @@ from hq.platform.application.json_schemas import MESSAGE
 
 @MESSAGE
 class CommitVerification(TypedDict):
-    """Whether GitHub verified the commit's signature, and the GitHub account that committed it."""
+    """Whether GitHub verified the commit's signature, and the GitHub account that authored it."""
 
     verified: bool
     reason: Annotated[str, Field(max_length=40)]
-    committer: Annotated[str, Field(max_length=39)]
+    author: Annotated[str, Field(max_length=39)]
 
 
 # What an automation worker read of a file that YAML or ansible-doc parsed, unjudged.

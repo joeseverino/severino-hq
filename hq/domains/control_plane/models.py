@@ -770,7 +770,7 @@ class SourceProposal(TimestampedModel):
     revision = models.CharField(max_length=40)
     verified = models.BooleanField()
     verification_reason = models.CharField(max_length=40)
-    committer = models.CharField(max_length=39, blank=True)
+    author = models.CharField(max_length=39, blank=True)
     # Each procedure as the worker read it with HQ's problems added, every
     # file with its object id, and each path Ansible reads that no setting pins.
     procedures = models.JSONField(default=list)
@@ -805,7 +805,7 @@ class AdoptedCatalog(TimestampedModel):
     proposal = models.ForeignKey(SourceProposal, on_delete=models.SET_NULL, null=True, related_name="adoptions")
     branch = models.CharField(max_length=200)
     revision = models.CharField(max_length=40)
-    committer = models.CharField(max_length=39, blank=True)
+    author = models.CharField(max_length=39, blank=True)
     # Each procedure as adopted: its manifest's fields, its inputs, the
     # commit it runs at, the files it runs and the files of that commit no
     # playbook runs, which it may read.

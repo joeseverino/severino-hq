@@ -82,7 +82,7 @@ class ScanResult(TypedDict):
     id: Annotated[int, Describe("The scan result's id.")]
     revision: Annotated[str, Describe("The commit it read, by its full id.")]
     branch: Annotated[str, Describe("The branch that commit is on.")]
-    committer: Annotated[str, Describe("Who committed it, as GitHub names them; empty when it said no one.")]
+    author: Annotated[str, Describe("Who authored it, as GitHub names them; empty when it said no one.")]
     read_at: Annotated[str | None, Describe("When HQ read it, an ISO 8601 date-time.")]
     adopted: Annotated[
         bool,
@@ -143,7 +143,7 @@ def _scan(reviewed: Reviewed) -> dict[str, Any]:
         "id": proposal.pk,
         "revision": proposal.revision,
         "branch": proposal.branch,
-        "committer": proposal.committer,
+        "author": proposal.author,
         "read_at": iso(proposal.created_at),
         "adopted": reviewed.adopted,
         "changes": [

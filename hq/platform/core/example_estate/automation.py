@@ -221,7 +221,7 @@ def catalog(
         "repository": SOURCE_REPOSITORY,
         "branch": "main",
         "revision": revision,
-        "verification": {"verified": True, "reason": "valid", "committer": GITHUB_LOGIN},
+        "verification": {"verified": True, "reason": "valid", "author": GITHUB_LOGIN},
         "procedures": [dict(procedure) for procedure in procedures],
         "files": _files(procedures),
         "unpinned": [{"path": path, "kind": "plugins"} for path in plugins],

@@ -17,7 +17,7 @@
   {% if operation or operation_id %}{% fact "Operation" %}{{ operation }}{% if operation and operation_id %} {% endif %}{% if operation_id %}<code>{{ operation_id }}</code>{% endif %}{% endfact %}{% endif %}
   {% if event.message %}{% fact "Message" value=event.message %}{% endif %}
   {% if scan %}
-    {% fact "Commit read" %}{{ scan.revision }} on {{ scan.proposal.branch }}{% if scan.proposal.committer %} from {{ scan.proposal.committer }}{% endif %}{% endfact %}
+    {% fact "Commit read" %}{{ scan.revision }} on {{ scan.proposal.branch }}{% if scan.proposal.author %} by {{ scan.proposal.author }}{% endif %}{% endfact %}
     {% fact "Commit adopted" value=adopted_revision|or_empty %}
     {% if scan.proposal.rejected_at %}
       {% fact "Rejected by" value=rejected_by.words|or_empty %}

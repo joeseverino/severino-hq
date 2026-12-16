@@ -204,7 +204,7 @@ def proposal(catalog: dict[str, Any]) -> SourceProposal:
         revision=catalog["revision"],
         verified=verification["verified"],
         verification_reason=verification["reason"],
-        committer=verification["committer"],
+        author=verification["author"],
         procedures=judged(catalog["procedures"]),
         files=catalog["files"],
         unpinned=catalog["unpinned"],

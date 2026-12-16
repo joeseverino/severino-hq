@@ -73,7 +73,9 @@ class ExampleProjectTests(ScanTestCase):
     def test_it_reads_the_tip_of_the_default_branch(self):
         self.assertEqual(self.scanned["branch"], "main")
         self.assertEqual(self.scanned["revision"], self.revision)
-        self.assertEqual(self.scanned["verification"], {"verified": True, "reason": "valid", "committer": "web-flow"})
+        self.assertEqual(
+            self.scanned["verification"], {"verified": True, "reason": "valid", "author": "example-author"}
+        )
 
     def test_each_sidecar_is_a_procedure_read_from_the_playbook_beside_it_and_its_roles(self):
         procedures_found = self.by_sidecar(self.scanned)
@@ -430,17 +432,17 @@ class ModuleTests(ScanTestCase):
 
 
 class VerificationTests(unittest.TestCase):
-    def test_github_s_answer_for_a_commit_says_whether_it_is_signed_and_who_committed_it(self):
+    def test_github_s_answer_for_a_commit_says_whether_it_is_signed_and_who_wrote_it_never_github_s_merge(self):
         self.assertEqual(
-            catalog.verification(fakes.GITHUB_COMMIT), {"verified": True, "reason": "valid", "committer": "web-flow"}
+            catalog.verification(fakes.GITHUB_COMMIT), {"verified": True, "reason": "valid", "author": "example-author"}
         )
 
-    def test_an_unsigned_commit_by_no_github_account_is_unverified_with_no_committer(self):
+    def test_an_unsigned_commit_by_no_github_account_is_unverified_with_no_author(self):
         commit = json.loads(json.dumps(fakes.GITHUB_COMMIT))
         commit["commit"]["verification"].update(verified=False, reason="unsigned", signature=None, payload=None)
-        commit["committer"] = None
+        commit["author"] = None
 
-        self.assertEqual(catalog.verification(commit), {"verified": False, "reason": "unsigned", "committer": ""})
+        self.assertEqual(catalog.verification(commit), {"verified": False, "reason": "unsigned", "author": ""})
 
     def test_an_answer_that_says_nothing_of_a_signature_is_refused(self):
         with self.assertRaises(Refused):
@@ -449,4 +451,4 @@ class VerificationTests(unittest.TestCase):
     def test_a_repository_not_on_github_is_never_verified(self):
         verify = catalog.github_verify(procedures.Project(REPOSITORY, origin="file:///srv/example"), "")
 
-        self.assertEqual(verify(fakes.REVISION), {"verified": False, "reason": "unavailable", "committer": ""})
+        self.assertEqual(verify(fakes.REVISION), {"verified": False, "reason": "unavailable", "author": ""})

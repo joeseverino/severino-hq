@@ -222,7 +222,7 @@ PAGE_HEAD_STATES = {
             "page_beside": MOST_BESIDE,
             "page_aside": "control_plane/_playbooks_read.html",
             "sources": {
-                "catalog": {"branch": "main", "committer": "example-maintainer", "created_at": DRAWN_AT},
+                "catalog": {"branch": "main", "author": "example-maintainer", "created_at": DRAWN_AT},
                 "revision": "0123456789ab",
                 "scan": True,
             },

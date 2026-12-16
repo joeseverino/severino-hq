@@ -668,12 +668,12 @@ def _judged(proposal_id: int) -> AdoptionPlan:
         compared={
             "before": {
                 "commit": short_commit(current.revision) if current else "",
-                "committer": current.committer if current else "",
+                "author": current.author if current else "",
                 "procedures": dict(sorted(shown_before.items())),
             },
             "after": {
                 "commit": short_commit(proposal.revision),
-                "committer": proposal.committer,
+                "author": proposal.author,
                 "procedures": dict(sorted(shown_after.items())),
             },
         },
@@ -796,7 +796,7 @@ def adopt(command: AdoptProposal, *, principal: Principal) -> Adopted:
         proposal=proposal,
         branch=proposal.branch,
         revision=proposal.revision,
-        committer=proposal.committer,
+        author=proposal.author,
         procedures=[procedure.model_dump(mode="json") for procedure in ordered],
         digest=_digest(ordered),
     )

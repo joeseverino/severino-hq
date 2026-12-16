@@ -2388,11 +2388,11 @@ type CloudflareZoneTLSSpecMinTLSVersion string
 // CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
 type CloudflareZoneTLSSpecSsl string
 
-// CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
+// CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that authored it.
 type CommitVerification struct {
-	Committer string `json:"committer"`
-	Reason    string `json:"reason"`
-	Verified  bool   `json:"verified"`
+	Author   string `json:"author"`
+	Reason   string `json:"reason"`
+	Verified bool   `json:"verified"`
 }
 
 // Condition defines model for Condition.
@@ -4425,7 +4425,7 @@ type SourceCatalog struct {
 	Revision   string         `json:"revision"`
 	Unpinned   []UnpinnedPath `json:"unpinned"`
 
-	// Verification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
+	// Verification Whether GitHub verified the commit's signature, and the GitHub account that authored it.
 	Verification CommitVerification `json:"verification"`
 }
 
