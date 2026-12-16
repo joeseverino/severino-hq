@@ -78,7 +78,7 @@ class Asset(TimestampedModel):
         indexes = [
             models.Index(fields=("status",)),
             models.Index(fields=("category",)),
-            models.Index(fields=("-purchase_date",)),
+            models.Index(fields=("purchase_date",)),
         ]
         constraints = [business_use.in_range("asset_business_use_in_range")]
 

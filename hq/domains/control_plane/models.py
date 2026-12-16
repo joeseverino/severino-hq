@@ -654,6 +654,9 @@ class OperationRequest(TimestampedModel):
         indexes = [
             models.Index(fields=("state", "created_at")),
             models.Index(fields=("resource", "action", "state")),
+            # The latest of an action on a record, and a list newest first, read by index.
+            models.Index(fields=("resource", "action", "created_at")),
+            models.Index(fields=("created_at", "id")),
         ]
         constraints = [
             models.UniqueConstraint(

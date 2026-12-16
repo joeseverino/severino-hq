@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
-from django.db.models import BooleanField, Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
+from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
@@ -319,12 +319,6 @@ def _failing(latest: Exists, now: datetime) -> Q:
     return latest & Q(seen__in=ENDED_BADLY) & ~Q(pk__in=_superseded(now))
 
 
-def _lead(failing: Q) -> Case:
-    """0 where the row is still failing (``_failing``), else 1."""
-
-    return Case(When(failing, then=Value(0)), default=Value(1), output_field=IntegerField())
-
-
 def _holds(condition: Q) -> Case:
     """Whether a row meets ``condition``, as a column of its own."""
 
@@ -362,10 +356,17 @@ def work(search: str = "") -> Combined:
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
             Q(procedure__icontains=search) | Q(title__icontains=search) | Q(said__icontains=search)
         )
+    # Each source in two parts, what still fails (``lead`` 0) and the rest, so
+    # each part is read newest first from its index and the union reads a page
+    # of each, never every row (sqlite.org/queryplanner.html#_sorting_by_index).
     return Combined(
-        (
-            _rows(jobs.annotate(lead=_lead(_failing(_jobs_latest(), now))), JOB),
-            _rows(runs.annotate(lead=_lead(_failing(_runs_latest(), now))), RUN),
+        tuple(
+            _rows(part.annotate(lead=Value(lead)), source)
+            for rows, failing, source in (
+                (jobs, _failing(_jobs_latest(), now), JOB),
+                (runs, _failing(_runs_latest(), now), RUN),
+            )
+            for part, lead in ((rows.filter(failing), 0), (rows.exclude(failing), 1))
         )
     )
 

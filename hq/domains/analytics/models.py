@@ -129,8 +129,8 @@ class RumDaily(models.Model):
         indexes = (
             # The three shapes every read model asks for: one breakdown over a
             # window, one path's history, and the window itself.
-            models.Index(fields=("site", "dimension", "-date")),
-            models.Index(fields=("dimension", "value", "-date")),
+            models.Index(fields=("site", "dimension", "date")),
+            models.Index(fields=("dimension", "value", "date")),
             models.Index(
                 fields=("site", "dimension", "value", "-date"),
                 name="analytics_rum_loc_date_idx",

@@ -170,13 +170,16 @@ class AuditLog(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+        # Ascending: SQLite scans an index either way and keeps the rowid as
+        # its last key, so read backwards it is a list's newest first with its
+        # id tie-break (sqlite.org/queryplanner.html#_sorting_by_index).
         indexes = [
-            models.Index(fields=("-created_at",)),
+            models.Index(fields=("created_at",)),
             models.Index(fields=("object_type", "object_id")),
             models.Index(fields=("action",)),
-            models.Index(fields=("connection", "-created_at")),
-            models.Index(fields=("actor", "-created_at")),
-            models.Index(fields=("device", "-created_at")),
+            models.Index(fields=("connection", "created_at")),
+            models.Index(fields=("actor", "created_at")),
+            models.Index(fields=("device", "created_at")),
             models.Index(fields=("subject", "created_at")),
             models.Index(fields=("cause",)),
             models.Index(fields=("trace", "created_at")),

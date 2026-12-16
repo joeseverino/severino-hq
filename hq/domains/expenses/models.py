@@ -101,7 +101,7 @@ class Expense(TimestampedModel):
     class Meta:
         ordering = ("-date", "-id")
         indexes = [
-            models.Index(fields=("-date",)),
+            models.Index(fields=("date",)),
             models.Index(fields=("category",)),
             models.Index(fields=("vendor",)),
         ]

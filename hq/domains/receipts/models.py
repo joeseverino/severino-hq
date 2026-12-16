@@ -49,8 +49,8 @@ class Receipt(TimestampedModel):
     class Meta:
         ordering = ("-uploaded_at",)
         indexes = [
-            models.Index(fields=("-uploaded_at",)),
-            models.Index(fields=("-date",)),
+            models.Index(fields=("uploaded_at",)),
+            models.Index(fields=("date",)),
             models.Index(fields=("vendor",)),
         ]
 
