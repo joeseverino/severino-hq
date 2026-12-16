@@ -146,18 +146,37 @@ TAILNET_STORE = {
 
 
 def client(
-    *lacking: str, beyond: tuple[str, ...] = (), tags: tuple[str, ...] = (), raises: tuple[Says, ...] = ()
+    *lacking: str,
+    beyond: tuple[str, ...] = (),
+    tags: tuple[str, ...] = (),
+    readings: dict | None = None,
+    raises: tuple[Says, ...] = (),
 ) -> Example:
     """A Tailscale connection whose OAuth client's own key grants every scope
-    HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``."""
+    HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``, beside
+    ``readings`` taken through it."""
 
     scopes = [*(name.api for name in credential_permissions("tailscale") if name.api not in lacking), *beyond]
     key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
     return Example(
-        readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},)},
+        readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},), **(readings or {})},
         given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
         raises=raises,
     )
+
+
+# Every read through the tailnet's connection answered.
+TAILNET_READ = {
+    "tailscale.dns": ({"connection_ref": "example-tailnet", "record": "dns"},),
+    "tailscale.settings": ({"connection_ref": "example-tailnet", "record": "settings"},),
+    "tailscale.user": ({"connection_ref": "example-tailnet", "id": "example-user"},),
+    "tailscale.device": ({"connection_ref": "example-tailnet", "name": "example-device", "key_expires": ""},),
+    "tailscale.policy": ({"connection_ref": "example-tailnet", "document": "{}"},),
+}
+# Its key's scopes as a credential that may not read them is answered: unread.
+UNREAD_KEY = {
+    "tailscale.oauth_client": ({"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "scopes": None},)
+}
 
 
 # The client's replacement, minted on the operator's Mac, or made by hand.
@@ -341,6 +360,16 @@ EXAMPLES = (
             installed({"administration": "write"}),
             # Its key grants every scope HQ reads and writes with, and reads beyond them.
             client(beyond=("logs:network:read", "all:read")),
+            # Its key lists only the writes, and every read it lacks is proven held by answering.
+            client(
+                *(name.api for name in credential_permissions("tailscale") if name.api.endswith(":read")),
+                readings=TAILNET_READ,
+            ),
+            # Its key's scopes were not read, and every read answered.
+            Example(
+                readings=TAILNET_READ | UNREAD_KEY,
+                given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
+            ),
         ),
     ),
     Examples(

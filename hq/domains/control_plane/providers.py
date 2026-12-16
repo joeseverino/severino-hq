@@ -270,7 +270,7 @@ def provider_reads() -> Mapping[str, tuple[Read, ...]]:
             for provider in (part.provider,) if part.provider else spec.connection_providers:
                 by_provider.setdefault(provider, []).append(part)
         for provider, parts in by_provider.items():
-            needs = tuple(dict.fromkeys(name for part in parts for name in part.requires))
+            needs = tuple(dict.fromkeys((*spec.requires, *(name for part in parts for name in part.requires))))
             if provider not in spec.connection_providers:
                 found.setdefault(provider, []).extend(
                     Read(kind, part.label, "part", permissions=part.requires, part=part.name) for part in parts

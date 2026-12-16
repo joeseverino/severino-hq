@@ -301,12 +301,15 @@ class _Ungranted:
         return self.granted.pages if self.granted else ()
 
 
-def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: tuple[Any, ...]) -> _Ungranted:
+def _ungranted(
+    kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: tuple[Any, ...], proven: tuple[Any, ...]
+) -> _Ungranted:
     """What a credential lacks of ``asked``: what its service ``refused``
     and, where its provider states its grants, what they state it lacks
     (``ConnectionKind.grants``), or, for a grant read without its details,
     what reading them needs, which their absence proves missing; and the
-    writes they give beyond ``asked``."""
+    writes they give beyond ``asked``. A permission a read through it has
+    ``proven`` is never lacked, whatever its grants state."""
 
     grants = kind.grants if kind else None
     if grants is None:
@@ -314,7 +317,8 @@ def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: 
     records = tuple(records_for_connection(grants.kind, connection_ref))
     shorts = [grants.short(record, asked) for record in records]
     unread = tuple(name for name in OBSERVATIONS[grants.kind].requires if name in asked) if None in shorts else ()
-    missing = tuple(dict.fromkeys((*refused, *unread, *(name for short in shorts for name in short or ()))))
+    lacked = (name for short in shorts for name in short or () if name not in proven)
+    missing = tuple(dict.fromkeys((*refused, *unread, *lacked)))
     stated = bool(records) and None not in shorts
     surplus = tuple(dict.fromkeys(name for record in records for name in grants.surplus(record, asked)))
     if not (missing or surplus) or grants.grant is None:
@@ -327,7 +331,9 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
     permissions = credential_permissions(row.provider)
-    ungranted = _ungranted(kind, row.connection_ref, permissions, sight.missing if sight else ())
+    ungranted = _ungranted(
+        kind, row.connection_ref, permissions, sight.missing if sight else (), sight.granted if sight else ()
+    )
     fix = CredentialFix(
         connection_ref=row.connection_ref,
         provider=row.provider,

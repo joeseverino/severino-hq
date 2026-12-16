@@ -939,6 +939,9 @@ class ProviderSpec:
     # that lists it, or in pieces, and what each needs. A reading declares the
     # same on its ``ObservationSpec``; a part refused is stored against it.
     parts: tuple[ReadingPart, ...] = ()
+    # What a scoped credential needs for the sweep's own read of it, beside
+    # its parts', as a reading declares its ``requires``.
+    requires: tuple[Permission, ...] = ()
 
     def __post_init__(self) -> None:
         if (self.covers or self.hostnames or self.origin) and not self.facet:
