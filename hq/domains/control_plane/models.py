@@ -23,13 +23,12 @@ from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES
-lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.approval_review import title as approval_title
-lazy from hq.platform.application.automation_runs import CHECK, run_title
 lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
+lazy from hq.platform.application.work_runs import operation_name
 
 lazy from .providers import registry_label, resource_home
 
@@ -693,15 +692,7 @@ class OperationRequest(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        # A run, a scan and a try of the logins by the title Runs and their own pages give them.
-        if self.action == self.Action.RUN:
-            asked = self.input or {}
-            return run_title(
-                str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
-            )
-        if self.action in (self.Action.SCAN, self.Action.TRY_LOGINS):
-            return self.get_action_display()
-        return f"{self.get_action_display()}: {self.resource.key}" if self.resource else self.get_action_display()
+        return operation_name(self)
 
 
 class OperationHost(models.Model):
