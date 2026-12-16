@@ -161,10 +161,13 @@ def _activity(machine, *, principal: Principal | None) -> ServiceSection | None:
     Audit entries name the object they changed, and the objects on a machine are
     its declarations, so the tie is the key each already carries. Scoped to
     those keys rather than the whole log: this answers "what changed here", not
-    "what changed".
+    "what changed". Its releases and runs are not about a declaration, and
+    its runs are a section of their own, so the heading says what it covers.
     """
 
-    return recent_changes(record_timeline(*machine.resources), limit=8, principal=principal)
+    return recent_changes(
+        record_timeline(*machine.resources), limit=8, principal=principal, label="Changes to its declarations"
+    )
 
 
 def _runs(machine, *, principal: Principal | None) -> ServiceSection | None:

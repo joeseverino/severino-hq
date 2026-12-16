@@ -114,11 +114,12 @@ class ServiceSection:
 
     @property
     def things(self) -> tuple[Any, ...]:
-        """What its rows show, which its heading counts."""
+        """What its rows show, which its heading counts: of a history, each
+        event, never the steps it folds."""
 
         if self.facts:
             return self.facts
-        return self.groups[0].things if self.history else self.records
+        return self.history or self.records
 
     @property
     def counts(self) -> tuple[Any, ...] | None:
@@ -191,20 +192,22 @@ def _activity(service, _project) -> ServiceSection | None:
     return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6)
 
 
-def recent_changes(of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None) -> ServiceSection | None:
+def recent_changes(
+    of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None, label: str = "Recent changes"
+) -> ServiceSection | None:
     """The latest audit entries ``of`` a record's story (``records.timeline``),
     as a section drawn as the audit log draws its rows; None when there are
     none. Every page that shows what changed on its thing asks it: a
     service's, a machine's of its declarations, and a record's
-    (``{% record_history %}``). Who did each is shown only to a
-    ``principal`` who may read the audit log."""
+    (``{% record_history %}``), its ``label`` saying what ``of`` covers. Who
+    did each is shown only to a ``principal`` who may read the audit log."""
 
     lines = history.recent(limit=limit, of=of)
     if not lines:
         return None
     return ServiceSection(
         id="activity",
-        label="Recent changes",
+        label=label,
         columns=tuple(heading for heading, _css in history.COLUMNS),
         records=(),
         history=tuple(lines),
