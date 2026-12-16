@@ -727,15 +727,17 @@ PAST_THE_GUTTER = (
   // with words) is no element and has no box to read, so each is read as an
   // element drawn in its place with its style, the mark itself left out
   // while it stands there. Every stand-in goes in at once and is read in
-  // one layout, which draws the page as its marks did.
+  // one layout, which draws the page as its marks did. Words with no glyph
+  // (spaces, a seam's zero-width space) draw nothing that could reach past it.
   const quoted = /^"((?:[^"\\\\]|\\\\.)*)"/;
+  const drawsAGlyph = /[^\\s\\p{Cf}]/u;
   const marks = [];
   for (const el of main.querySelectorAll('*')) {
     if (!el.checkVisibility()) continue;
     for (const side of ['before', 'after']) {
       const mark = getComputedStyle(el, `::${side}`);
       const words = quoted.exec(mark.content)?.[1];
-      if (!words?.trim() || mark.display === 'none') continue;
+      if (!drawsAGlyph.test(words ?? '') || mark.display === 'none') continue;
       if (el.matches('input, img, select, textarea, br, hr, iframe, svg, svg *') || inScroller(el)) break;
       // Its style written as one block: a mark computes hundreds of
       // properties, and WebKit's setProperty is costly on each call.
