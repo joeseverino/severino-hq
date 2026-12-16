@@ -28384,7 +28384,7 @@
             "type": "string"
           },
           "refusal": {
-            "description": "How it was refused, `credential`, `permission`, `address` or `network`; empty when the cause is unknown.",
+            "description": "How it was refused, `credential`, `permission`, `address`, `network` or `unoffered`; empty when the cause is unknown.",
             "type": "string"
           },
           "scope": {

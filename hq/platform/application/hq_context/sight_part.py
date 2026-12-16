@@ -164,8 +164,8 @@ def _reading(row: Standing) -> Cell:
 
     seen = row.sight
     if seen.part_reasons:
-        unread = {part.part.label for part in seen.parts}
-        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),)
+        unread = {part.part.label for part in seen.parts if not part.unoffered}
+        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),) if unread else ()
     else:
         said = seen.why if seen.missing or not row.read else ()
     lines = tuple(Cell(line, muted=True, tip=cause) for line, cause in said)

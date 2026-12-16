@@ -30,6 +30,7 @@ from hq.domains.control_plane.observations.host import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -545,8 +546,8 @@ def posture_short():
 
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
-    failing on its last try, and code scanning closed to the App on every
-    repository but HQ's, and the events Worker's answers by route: each
+    failing on its last try, code scanning not offered on every repository
+    but HQ's, and the events Worker's answers by route: each
     standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
@@ -567,7 +568,7 @@ def readings_aged():
     closed = [
         {
             "part": CODE_SCANNING.name,
-            "refusal": "",
+            "refusal": UNOFFERED,
             # As the controller words GitHub's answer for a feature left off:
             # HQ's words, GitHub's own behind them.
             "reason": "not available on this repository (its plan or settings leave it off)",

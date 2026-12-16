@@ -222,6 +222,7 @@ const (
 	FailureClassNetwork      FailureClass = "network"
 	FailureClassPermission   FailureClass = "permission"
 	FailureClassUnclassified FailureClass = ""
+	FailureClassUnoffered    FailureClass = "unoffered"
 )
 
 // Valid indicates whether the value is a known member of the FailureClass enum.
@@ -236,6 +237,8 @@ func (e FailureClass) Valid() bool {
 	case FailureClassPermission:
 		return true
 	case FailureClassUnclassified:
+		return true
+	case FailureClassUnoffered:
 		return true
 	default:
 		return false

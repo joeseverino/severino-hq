@@ -945,20 +945,20 @@ func TestGitHubRepositoryParts(t *testing.T) {
 			map[string]int{"/pins": 404}, "",
 			func(r GitHubRepositoryRecord) bool { return r.Pins != nil && len(r.Pins) == 0 }, ""},
 		{"rules a plan does not offer", map[string]int{"/rules/branches/main": 403}, runtime.PartBranchRules,
-			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnoffered},
 		{"environments refused read as none", map[string]int{"/environments": 403}, runtime.PartEnvironments,
-			func(r GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnoffered},
 		{"vulnerability alerts answering 404 are off, not refused", map[string]int{"/vulnerability-alerts": 404}, "",
 			func(r GitHubRepositoryRecord) bool { return r.Access != nil && !r.Access.VulnerabilityAlerts }, ""},
 		{"a vulnerability alerts answer that is neither is access refused", map[string]int{"/vulnerability-alerts": 500}, runtime.PartAccess,
 			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
 		{"access refused whole", map[string]int{"/keys?per_page=100": 404}, runtime.PartAccess,
-			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnoffered},
 		{"Dependabot alerts refused are no rows and no count, not none", map[string]int{"/dependabot/alerts?state=open&per_page=100": 403}, runtime.PartDependabot,
 			func(r GitHubRepositoryRecord) bool {
 				_, counted := r.Alerts["dependabot"]
 				return r.DependabotAlerts == nil && !counted
-			}, runtime.FailureClassUnclassified},
+			}, runtime.FailureClassUnoffered},
 		{"a refused credential keeps its class", map[string]int{"/actions/variables?per_page=100": 401}, runtime.PartVariables,
 			func(r GitHubRepositoryRecord) bool { return r.Variables == nil }, runtime.FailureClassCredential},
 	} {
@@ -1420,7 +1420,7 @@ func TestARepositoryPartLeftOffSaysWhyInHQsWordsGitHubsBehind(t *testing.T) {
 		said[part.Part] = part
 	}
 	for _, off := range githubLeftOff {
-		if got := said[off.part]; !strings.HasPrefix(got.Reason, "not available on this repository") || got.Detail != off.message || got.Refusal == runtime.FailureClassPermission || got.Scope != "example/app" {
+		if got := said[off.part]; !strings.HasPrefix(got.Reason, "not available on this repository") || got.Detail != off.message || got.Refusal != runtime.FailureClassUnoffered || got.Scope != "example/app" {
 			t.Errorf("%s refused %+v, want GitHub's %q", off.part, got, off.message)
 		}
 	}

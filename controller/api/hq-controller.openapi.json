@@ -3052,14 +3052,16 @@
           "credential",
           "permission",
           "address",
-          "network"
+          "network",
+          "unoffered"
         ],
         "x-enum-varnames": [
           "FailureClassUnclassified",
           "FailureClassCredential",
           "FailureClassPermission",
           "FailureClassAddress",
-          "FailureClassNetwork"
+          "FailureClassNetwork",
+          "FailureClassUnoffered"
         ]
       },
       "GitHubAllowanceRecord": {

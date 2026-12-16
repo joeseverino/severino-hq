@@ -502,6 +502,31 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual({row.folded for row in folded}, {head.folds})
         self.assertEqual([row.cells[0].text for row in folded], list(sight.part_reasons))
 
+    def test_a_part_the_service_does_not_offer_is_a_quiet_fact_and_a_failed_part_is_not(self):
+        from hq.domains.control_plane.observations import OBSERVATIONS
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
+
+        from ..connections.credential_sight import PARTIAL, sight
+
+        kind = next(kind for kind, spec in OBSERVATIONS.items() if spec.parts)
+        stored = {
+            "part": OBSERVATIONS[kind].parts[0].name,
+            "reason": "off",
+            "detail": "",
+            "scope": "",
+            "connection_ref": "",
+        }
+
+        def read(refusal):
+            row = ProviderInventory(kind=kind, connected=True, reachable=True, records=[])
+            row.refused_parts = [{**stored, "refusal": refusal}]
+            return sight(kind, kind, "reading", row)
+
+        quiet, failed = read("unoffered"), read("")
+        self.assertEqual((quiet.state, failed.state), (READABLE, PARTIAL))
+        # The part is still said, beside a reading that reads as it should.
+        self.assertEqual(len(quiet.part_reasons), 1)
+
     def test_a_reading_nobody_has_asked_for_says_what_asks_and_is_owed_nothing(self):
         from ..connections.credential_sight import Sight, Standing
         from ..hq_context.sight_part import HqSight
