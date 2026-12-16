@@ -457,6 +457,7 @@ CERTIFICATE = ProviderSpec(
     stands_for=lambda key, _spec: ("certificate", key),
     applies=_managed_certificate_applies,
     connection_providers=("cloudflare_api", "ssh"),
+    issued_by="acme",
     choices="hq.platform.application.provider_choices:certificate_choices",
     advanced_fields=("renewal_window_days",),
     change_effects=(

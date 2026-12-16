@@ -94,8 +94,8 @@ AUTHORITY_LABELS = {
     "missing": "Permission missing",
     "none": "HQ reads nothing through it",
 }
-# Authority the row shows only when it is expanded: true of the connection,
-# and nothing to act on.
+# Authority the row shows only when it is expanded, whatever its state: true
+# of the connection, and nothing to act on.
 QUIET_AUTHORITY = frozenset({"whole_account"})
 
 
@@ -297,7 +297,7 @@ class ConnectionView:
     def state_line_quiet(self) -> bool:
         """Whether ``state_line`` is shown only in the expanded row."""
 
-        return not self.says_missing and self.lifecycle in WORKING and self.authority in QUIET_AUTHORITY
+        return not self.says_missing and self.authority in QUIET_AUTHORITY
 
     @property
     def mixed_evidence(self) -> bool:

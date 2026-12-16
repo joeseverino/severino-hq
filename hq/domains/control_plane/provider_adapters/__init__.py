@@ -79,17 +79,45 @@ def undeclared_connections(definitions: Iterable[Any], connections: Collection[s
         {
             provider
             for definition in definitions
-            for provider in definition.connection_providers
-            if provider not in connections
+            for provider in (*definition.connection_providers, definition.issued_by)
+            if provider and provider not in connections
         }
     )
 
 
+def connection_uses(
+    definitions: Iterable[Any], connections: Mapping[str, ConnectionKind], observations: Mapping[str, ObservationSpec]
+) -> dict[str, tuple[str, ...]]:
+    """What HQ does through each connection provider, by the names of the
+    abilities the Connections page gives it: each kind it acts on or issues
+    through it, each thing it is carried to look at, and each reading it feeds."""
+
+    uses: dict[str, list[str]] = {provider: [] for provider in connections}
+    for definition in sorted(definitions, key=lambda each: each.kind):
+        for provider in (*definition.connection_providers, definition.issued_by):
+            if provider:
+                uses.setdefault(provider, []).append(definition.kind)
+    for provider, carried in connections.items():
+        uses[provider].extend(observer.name for observer in carried.observes)
+    for kind, reading in sorted(observations.items()):
+        if reading.provider:
+            uses.setdefault(reading.provider, []).append(kind)
+    return {provider: tuple(names) for provider, names in uses.items()}
+
+
 CONNECTIONS: dict[str, ConnectionKind] = admitted(ADMITTED, "CONNECTIONS")
 INBOUND: dict[str, InboundSpec] = admitted(ADMITTED, "INBOUND")
+# A connection HQ does nothing through would read on its page as a credential
+# held for no reason, so every one admitted is used.
+USES = connection_uses(DECLARATIONS, CONNECTIONS, OBSERVATIONS)
 
 if undeclared := undeclared_connections(DECLARATIONS, CONNECTIONS):
     raise ValueError(f"A kind names connection providers no admitted module declares: {undeclared}.")
+if unused := sorted(provider for provider in CONNECTIONS if not USES[provider]):
+    raise ValueError(
+        f"HQ does nothing through {unused}: name it as a kind's connection_providers or issued_by, "
+        "a reading's provider, or what the connection observes."
+    )
 
 __all__ = [
     "ADMITTED",
@@ -97,6 +125,8 @@ __all__ = [
     "DECLARATIONS",
     "INBOUND",
     "OBSERVATIONS",
+    "USES",
     "admitted",
+    "connection_uses",
     "undeclared_connections",
 ]

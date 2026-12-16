@@ -985,6 +985,14 @@ CONNECTIONS = {
         create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
         gives="Your providers' events as they happen, so what changed is read in seconds.",
+        observes=(
+            Observes(
+                name="inbound_events.hear",
+                label="Provider events",
+                summary="Hears each event your providers send the inbound-events Worker, as it arrives.",
+                subject_resource="inbound_events",
+            ),
+        ),
     ),
 }
 

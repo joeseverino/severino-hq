@@ -1095,7 +1095,10 @@ A provider module also declares the connection its credential arrives through
 (`CONNECTIONS`, a `ConnectionKind` per provider name).
 `hq.domains.control_plane.connection_kinds` gathers them from the admitted set.
 A kind naming a connection provider no admitted module declares fails at
-import.
+import, and so does a connection HQ does nothing through: each is a kind's
+`connection_providers` or `issued_by`, a reading's provider, or names what it
+`observes`, which together are the abilities its row on the Connections page
+lists (`USES`).
 
 A provider's readings are a module in
 `hq/domains/control_plane/observations/`, which its adapter brings as

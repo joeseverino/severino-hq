@@ -805,6 +805,10 @@ class ProviderSpec:
     # Plural because one resource can need two unrelated credentials: a managed
     # certificate is issued through a Cloudflare token and installed over SSH.
     connection_providers: tuple[str, ...] = ()
+    # The connection whose account issues what it holds, such as a certificate
+    # authority. Its controller uses the one it holds for every record of the
+    # kind, so no record names it and no manages switch gates it.
+    issued_by: str = ""
     # Whether it acts on the machine its controller runs on, through hq-host's
     # socket there, with no connection between: root's socket checks what it
     # is asked against the release's own set, so no manages switch gates it.

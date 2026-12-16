@@ -267,6 +267,14 @@ def connections(*more, token_left=timedelta(days=12)):
             ),
             answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
             answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
+            # Two the controller holds and has no probe for, as it reports them.
+            *(
+                {**answering(ref, provider, endpoint, "No probe for this kind of connection."), "probed": False}
+                for ref, provider, endpoint in (
+                    ("acme", "acme", "https://acme.example.com/directory"),
+                    ("events", "cloudflare_events", "wss://events.example.com/socket"),
+                )
+            ),
             *more,
         ],
         controller_id=CONTROLLER,
