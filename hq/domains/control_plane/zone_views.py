@@ -8,7 +8,7 @@ second truth, only a second way of slicing the first.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cached_property
 from types import MappingProxyType
@@ -25,6 +25,7 @@ from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
+from hq.platform.application.infrastructure import suggest_key
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.labels import Listed
 from hq.platform.application.mail_policy import mail_overview, parse_spf
@@ -35,6 +36,7 @@ from hq.platform.application.problems import About, problems_of
 from hq.platform.application.references import Kind
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
+    CREATE_CAPABILITY,
     MAIL_POLICY,
     REMOVAL_CAPABILITY,
     UPDATE_CAPABILITY,
@@ -47,7 +49,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
-from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, find_zone, zone_catalog
+from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, ZoneRecord, find_zone, zone_catalog
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 
@@ -144,13 +146,6 @@ class ZoneIndexView(View):
         )
 
 
-def _spf_value(zone) -> str:
-    for record in zone.records:
-        if record.record_type == "TXT" and "v=spf1" in record.content.lower():
-            return record.content
-    return ""
-
-
 class ZoneMailView(CapabilityCommandMixin, FormView):
     """Everything that decides a domain's mail, on one page.
 
@@ -183,44 +178,53 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
         return sent if sent in _SECTIONS else MailFailuresForm.SECTION
 
     @cached_property
-    def policies(self) -> dict[str, tuple[MailPolicyForm, ManagedResource | None]]:
-        """Each section's form and the record it rewrites, the one posted drawn as it was sent."""
+    def policies(self) -> dict[str, Policy]:
+        """Each section's form and the record it publishes, the one posted drawn as it was sent."""
 
         sent = self.request.POST if self.request.method == "POST" else None
         return {
-            section: _policy(section, self.zone, self.overview, sent if section == self.section else None)
-            for section in _SECTIONS
+            section: _policy(section, self.overview, sent if section == self.section else None) for section in _SECTIONS
         }
 
     @override
     def get_form(self, form_class=None):
-        return self.policies[self.section][0]
+        return self.policies[self.section].form
 
     @override
     def form_valid(self, form):
-        if self.policies[self.section][1] is None:
+        if self.policies[self.section].unmanaged:
             form.add_error(None, f"HQ does not manage a {form.record} record for this domain.")
             return self.form_invalid(form)
         return super().form_valid(form)
 
     @override
+    def capability(self, form):
+        return UPDATE_CAPABILITY if self.policies[self.section].resource else CREATE_CAPABILITY
+
+    @override
     def target(self):
-        return self.policies[self.section][1].key
+        resource = self.policies[self.section].resource
+        return resource.key if resource else None
 
     @override
     def payload(self, form):
-        resource = self.policies[self.section][1]
+        resource = self.policies[self.section].resource
+        content = f'"{form.published()}"'
+        if resource is None:
+            name = self.zone.zone
+            spec = {"zone": name, "name": form.record_name(name), "record_type": "TXT", "content": content}
+            return {"key": suggest_key(RECORD_KIND, spec), "kind": RECORD_KIND, "spec": spec}
         return {
             "key": resource.key,
             "kind": resource.kind,
-            "spec": {**resource.spec, "content": f'"{form.published()}"'},
+            "spec": {**resource.spec, "content": content},
             "enabled": resource.enabled,
         }
 
     @override
     def get_context_data(self, **kwargs):
         found, overview = self.zone, self.overview
-        drawn = {section: form for section, (form, _resource) in self.policies.items()}
+        drawn = {section: policy.form for section, policy in self.policies.items()}
         return {
             **super().get_context_data(**kwargs),
             "zone": found,
@@ -243,13 +247,30 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
 _SECTIONS = (MailSendersForm.SECTION, MailFailuresForm.SECTION)
 
 
-def _policy(section: str, found, overview, data=None) -> tuple[MailPolicyForm, ManagedResource | None]:
-    """One policy's form, drawn from the record it rewrites, and that record when HQ manages it."""
+@dataclass(frozen=True, slots=True)
+class Policy:
+    """One section's form, the record it publishes as found in the zone, and
+    that record's declaration; neither for a domain with none of its kind."""
+
+    form: MailPolicyForm
+    record: ZoneRecord | None
+    resource: ManagedResource | None
+
+    @property
+    def unmanaged(self) -> bool:
+        """The domain holds the record and HQ declares none of it, so a save
+        has nothing to rewrite and creating one would publish a second."""
+
+        return self.record is not None and self.resource is None
+
+
+def _policy(section: str, overview, data=None) -> Policy:
+    """One policy's form, drawn from the record it publishes, and that record."""
 
     form: type[MailPolicyForm]
     if section == MailSendersForm.SECTION:
         record = next((r for part in overview.sections if part.id == "sending" for r in part.records), None)
-        form, drawn_from = MailSendersForm, {"policy": parse_spf(_spf_value(found))}
+        form, drawn_from = MailSendersForm, {"policy": overview.spf or parse_spf("")}
     else:
         record = overview.dmarc_record
         form, drawn_from = MailFailuresForm, {"tags": overview.dmarc_tags}
@@ -257,7 +278,7 @@ def _policy(section: str, found, overview, data=None) -> tuple[MailPolicyForm, M
         ManagedResource.objects.filter(key=record.resource_key).first() if record and record.resource_key else None
     )
     initial = {"expected_updated_at": resource.updated_at.isoformat()} if resource else {}
-    return form(data, initial=initial, **drawn_from), resource
+    return Policy(form(data, initial=initial, **drawn_from), record, resource)
 
 
 class ZonePinView(CommandPress):

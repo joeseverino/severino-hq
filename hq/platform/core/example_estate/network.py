@@ -15,7 +15,12 @@ from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.tailscale import OAUTH_CLIENT_KIND
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.providers import record_spec
+from hq.platform.core import bindings
+lazy from hq.platform.application.security import internal_principal
+lazy from hq.platform.application.sweep import ADOPT
+lazy from hq.platform.application.zones import adopt_discovered_records
 
+from . import doors
 from .docker import BY_TAG
 from .names import (
     ADGUARD,
@@ -423,6 +428,40 @@ def neglected():
         {"zone": NEIGHBOR, "connection_ref": CLOUDFLARE, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
     )
     return ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key, *_ in NEGLECTED])
+
+
+# The neglected domain's DMARC policy as its mail page saves it rejecting
+# failing mail, every other tag kept.
+DMARC_SAVED = "v=DMARC1; p=reject; rua=mailto:dmarc-reports@example.com"
+
+
+def mail_saved():
+    """The neglected domain's DMARC policy saved, and the sweep that read the
+    record before the change applied: the declaration says the new policy, the
+    sweep the old, under the one id Cloudflare gives the record, which the
+    declaration was observed holding. Then the sweep's adoption, as the
+    controller's report runs it."""
+
+    key, name = f"{ZONE_KEY}-dmarc", f"_dmarc.{ZONE}"
+    record_id = hexed("dns-record", key, length=32)
+    amend("cloudflare.dns_record", change={"record_id": record_id}, name=name)
+    declared = ManagedResource.objects.get(key=key)
+    ManagedResource.objects.filter(pk=declared.pk).update(
+        spec={**declared.spec, "content": f'"{DMARC_SAVED}"'},
+        generation=declared.generation + 1,
+        status={**declared.status, "record_id": record_id},
+    )
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=ADOPT, principal=hq):
+        adopt_discovered_records(principal=hq)
+
+
+def mail_unset():
+    """The domain with no SPF and no DMARC record, declared or live."""
+
+    ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-spf", f"{ZONE_KEY}-dmarc"]).delete()
+    for found in ({"name": ZONE, "content": "v=spf1 -all"}, {"name": f"_dmarc.{ZONE}"}):
+        amend("cloudflare.dns_record", change=lambda _record: None, **found)
 
 
 def adguard():

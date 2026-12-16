@@ -19,11 +19,9 @@ four would turn a typo in a DKIM selector into a mail outage.
   {% include "partials/_form.html" with form=senders_form verb=senders_form.verb note=senders_form.note %}
 {% endsection %}
 
-{% if mail.dmarc_record %}
-  {% section "Failed mail (DMARC)" id="failed-mail" %}
-    {% include "partials/_form.html" with form=failures_form fields="control_plane/_mail_failures_fields.html" verb=failures_form.verb note=failures_form.note %}
-  {% endsection %}
-{% endif %}
+{% section "Failed mail (DMARC)" id="failed-mail" %}
+  {% include "partials/_form.html" with form=failures_form fields="control_plane/_mail_failures_fields.html" verb=failures_form.verb note=failures_form.note %}
+{% endsection %}
 
 {% comment %}
 Receiving and signing are lists of records rather than a policy with choices,

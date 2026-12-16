@@ -258,6 +258,22 @@ def _neglected_domain(owner: AbstractBaseUser) -> None:
     example_estate.infra.observe(example_estate.network.neglected())
 
 
+def _mail_saved(owner: AbstractBaseUser) -> None:
+    """The neglected domain once its DMARC policy was saved, and a sweep read
+    the record before the change applied, so its Email page draws the policy
+    as saved and the domain holds one DMARC declaration."""
+
+    _neglected_domain(owner)
+    example_estate.network.mail_saved()
+
+
+def _mail_unset(owner: AbstractBaseUser) -> None:
+    """The example estate with its domain publishing no SPF and no DMARC, so
+    its Email page draws each policy's form with no record to rewrite."""
+
+    example_estate.network.mail_unset()
+
+
 def _posture_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
@@ -623,6 +639,8 @@ SEEDS: dict[str, Seed] = {
     "certificate-not-saved": _on_estate(_not_saved),
     **{f"start-{ended}": _on_estate(_started(ended)) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": _on_estate(_neglected_domain),
+    "mail-saved": _on_estate(_mail_saved),
+    "mail-unset": _on_estate(_mail_unset),
     "glance-aged": _on_estate(_glance_aged),
     "glance-asked": _on_estate(_glance_asked),
     "glance-unanswered": _on_estate(_glance_unanswered),

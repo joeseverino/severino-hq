@@ -17,6 +17,8 @@ from .tone import Tone
 from .ui import agreed, counted, ended, measured
 
 DMARC_VERSION = "DMARC1"
+# The label a domain's DMARC policy is published under (RFC 7489 §6.1).
+DMARC_LABEL = "_dmarc."
 SPF_VERSION = "spf1"
 
 # RFC 7208 §4.6.4. Every `include`, `a`, `mx`, `ptr`, `exists` and `redirect`
@@ -367,13 +369,13 @@ class MailOverview:
 
     def place(self, section: MailSection) -> str:
         """Where a stage is changed: its section on the page, or the domain's
-        page for a record it has none of yet."""
+        page for a list of records it has none of yet."""
 
         drawn = {
             "receiving": "#delivery" if section.records else "",
             "sending": "#senders",
             "signing": "#signing" if section.records else "",
-            "enforcing": "#failed-mail" if self.dmarc_record else "",
+            "enforcing": "#failed-mail",
         }
         return drawn.get(section.id) or self.zone_url
 
@@ -401,7 +403,7 @@ def _is_spf(record) -> bool:
 
 
 def _is_dmarc(record) -> bool:
-    return record.record_type == "TXT" and record.name.lower().startswith("_dmarc.")
+    return record.record_type == "TXT" and record.name.lower().startswith(DMARC_LABEL)
 
 
 def _is_dkim(record) -> bool:
