@@ -71,11 +71,9 @@ def watching() -> tuple[Card, ...]:
     if advisories:
         return card(
             id="hq.watching",
-            label=Counted(advisories, "Advisory on starred repos", "Advisories on starred repos"),
+            label=Counted(advisories, "Starred advisory", "Starred advisories"),
             url=reverse("watching"),
         )
     return card(
-        id="hq.watching",
-        label=Counted(releases, "Release on starred repos", "Releases on starred repos"),
-        url=reverse("watching"),
+        id="hq.watching", label=Counted(releases, "Starred release", "Starred releases"), url=reverse("watching")
     )
