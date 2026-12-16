@@ -19,3 +19,13 @@ class CommandStartTests(SignedInTestCase):
 
         self.assertEqual(approve.url, reverse("action_items"))
         self.assertTrue(approve.destination_label)
+
+    def test_a_page_is_listed_once_and_found_by_every_resource_it_shows(self):
+        everything = command_center("", principal=OPERATOR)["resources"]
+        urls = [item.url for item in everything if item.url]
+        self.assertEqual(len(urls), len(set(urls)))
+
+        runs = [item for item in everything if item.url == reverse("jobs:list")]
+        self.assertEqual(len(runs), 1)
+        found = command_center("runs", principal=OPERATOR)["resources"]
+        self.assertIn(runs[0].name, {item.name for item in found})
