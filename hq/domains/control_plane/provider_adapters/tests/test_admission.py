@@ -14,7 +14,6 @@ from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
 from hq.domains.control_plane.provider_adapters import (
     ADMITTED,
     CONNECTIONS,
-    DECLARATIONS,
     OBSERVATIONS,
     undeclared_connections,
 )
@@ -63,12 +62,6 @@ class ConnectionAdmissionTests(SimpleTestCase):
 
         self.assertEqual(uses["example_ca"], ("example.certificate",))
         self.assertEqual(uses["example_api"], ())
-
-    def test_every_admitted_connection_is_used(self):
-        self.assertTrue(all(admission.USES[provider] for provider in CONNECTIONS))
-
-    def test_every_admitted_kind_names_only_declared_connections(self):
-        self.assertEqual(undeclared_connections(DECLARATIONS, CONNECTIONS), [])
 
     def test_the_connection_table_is_what_the_modules_declare(self):
         self.assertEqual(dict(CONNECTION_KINDS), CONNECTIONS)

@@ -142,7 +142,9 @@ class ScanDueTests(ScanTestCase):
         self.scanned(CATALOG)
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
-        self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
+        self.assertEqual(
+            list(ReadRequest.objects.filter(kind=REPOSITORY_KIND).values_list("subject", flat=True)), [SOURCE]
+        )
 
         self.read("1" * 40)
 
@@ -226,13 +228,6 @@ class ProposalTests(ScanTestCase):
         ((check,),) = [proposal.procedures]
         self.assertEqual(check["problems"], [])
         self.assertFalse(ManagedResource.objects.filter(kind="automation.operation").exists())
-
-    def test_a_scan_kept_asks_for_its_repository_to_be_read_again_so_its_head_is_previewed(self):
-        ReadRequest.objects.all().delete()
-
-        self.scanned(CATALOG)
-
-        self.assertEqual(list(ReadRequest.objects.values_list("kind", "subject")), [(REPOSITORY_KIND, SOURCE)])
 
     def test_the_logins_the_newest_scan_reports_are_the_ones_a_run_is_held_to(self):
         from ..playbook_reach import runner_reaches

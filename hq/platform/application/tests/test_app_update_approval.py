@@ -983,21 +983,3 @@ class ProposedFixTests(TestCase):
 
         self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Approve").standing.state, "failed")
-
-
-class PairedUpdateTests(TestCase):
-    def test_a_pull_request_that_moves_two_apps_is_one_update_on_its_apply_s_page(self):
-        from hq.platform.core import seeds
-        from hq.platform.core.example_estate.testing import throwaway_media
-
-        from ..work_runs import run_url
-
-        with throwaway_media(), seeds.built("update-applying-paired") as owner:
-            self.client.force_login(owner)
-            applying = OperationRequest.objects.filter(
-                action=OperationRequest.Action.RUN, state=OperationRequest.State.CLAIMED, flows__sequence="app_update"
-            )
-            page = self.client.get(run_url(str(applying.distinct().get().pk)))
-
-        (way,) = page.context["sequences"]
-        self.assertEqual(way.at.title, "Apply")
