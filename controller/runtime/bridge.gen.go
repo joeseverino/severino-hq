@@ -2497,8 +2497,11 @@ type ControllerRegistry struct {
 // ControllerReport defines model for ControllerReport.
 type ControllerReport struct {
 	// Catalog What a scan of an automation source found; an operation other than a scan reports none.
-	Catalog    *SourceCatalog `json:"catalog,omitempty"`
-	Conditions []Condition    `json:"conditions,omitempty"`
+	Catalog *SourceCatalog `json:"catalog,omitempty"`
+
+	// Changed Whether applying a record changed anything; a run says what it changed by its tasks' outcomes.
+	Changed    bool        `json:"changed,omitempty"`
+	Conditions []Condition `json:"conditions,omitempty"`
 
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`

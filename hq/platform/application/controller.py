@@ -84,6 +84,8 @@ class ControllerReport:
     conditions: list[Condition] = field(default_factory=list)
     message: str = ""
     """How the work ended, in a line; a run says only what its report leaves out, beside its outcome."""
+    changed: bool = False
+    """Whether applying a record changed anything; a run says what it changed by its tasks' outcomes."""
     detail: str = ""
     """A refused operation's cause in its own text, kept apart from the message; empty for none."""
     catalog: Annotated[SourceCatalog | MISSING, POINTER] = MISSING
@@ -877,7 +879,13 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     _finish(
         operation,
         report,
-        {"message": report.message, "detail": report.detail, "status": report.status, "conditions": report.conditions},
+        {
+            "message": report.message,
+            "detail": report.detail,
+            "status": report.status,
+            "conditions": report.conditions,
+            "changed": report.changed,
+        },
     )
 
     resource.conditions = stamped(resource.conditions, report.conditions)

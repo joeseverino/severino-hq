@@ -36,7 +36,7 @@ from .projection import iso, page_of
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, SearchText
 from .run_evidence import RunEvidence, TaskOutcome
-from .security import Capability
+from .security import CONTROLLER_INTERFACE, Capability
 from .tone import Tone
 from .ui import ended
 from .work_runs import (
@@ -333,19 +333,26 @@ def _jobs(*made: tuple[str, str, JobState, int]) -> list[str]:
     return ids
 
 
+def _applied(key: str, interface: str, conditions: list[dict[str, Any]]) -> OperationRequest:
+    """An apply of a new record holding ``conditions``, asked through ``interface``."""
+
+    record = ManagedResource.objects.create(
+        key=key,
+        kind="adguard.rewrite",
+        spec={"domain": f"{key}.example.com", "answer": "192.0.2.10"},
+        conditions=conditions,
+    )
+    asked = {"requested_actor": "example", "requested_interface": interface, "input": {"generation": 1}}
+    return enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))[0]
+
+
 def _failed_on(key: str, *, hours: float, ready_since_hours: float) -> str:
     """A failed apply of a record that has read Ready since that long ago, as its id."""
 
     now = timezone.now()
     since = (now - timedelta(hours=ready_since_hours)).isoformat()
-    record = ManagedResource.objects.create(
-        key=key,
-        kind="adguard.rewrite",
-        spec={"domain": f"{key}.example.com", "answer": "192.0.2.10"},
-        conditions=[{"type": READY, "status": True, "reason": "Observed", "message": "", "since": since}],
-    )
-    asked = {"requested_actor": "example", "requested_interface": "web", "input": {"generation": 1}}
-    operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
+    ready = [{"type": READY, "status": True, "reason": "Observed", "message": "", "since": since}]
+    operation = _applied(key, "web", ready)
     # Ended and dated after the insert: the column stamps itself on create.
     ended = now - timedelta(hours=hours)
     OperationRequest.objects.filter(pk=operation.pk).update(
@@ -371,10 +378,16 @@ def _failed_first() -> tuple[str, ...]:
 
 
 def _routine() -> tuple[tuple[str, ...], tuple[()]]:
-    """A job HQ's schedule started that ended well and said nothing, which the toggle brings back."""
+    """A job HQ's schedule started that ended well and said nothing, and an
+    apply its controller asked for that ended well changing nothing, which
+    the toggle brings back."""
 
     job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
-    return (str(job.pk),), ()
+    operation = _applied("example-unchanged", CONTROLLER_INTERFACE, [])
+    OperationRequest.objects.filter(pk=operation.pk).update(
+        state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), result={"changed": False}
+    )
+    return (str(job.pk), str(operation.pk)), ()
 
 
 def _a_to_z() -> tuple[str, ...]:
@@ -424,8 +437,9 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListToggle(
                         "routine",
                         "Routine work",
-                        "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are "
-                        "left out.",
+                        "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, "
+                        "and the work its controller asked for that ended well and changed nothing; absent, they "
+                        "are left out.",
                         Q(),
                         _routine,
                         unasked=NOT_ROUTINE,

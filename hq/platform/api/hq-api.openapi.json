@@ -49605,7 +49605,7 @@
             "style": "form"
           },
           {
-            "description": "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are left out.",
+            "description": "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, and the work its controller asked for that ended well and changed nothing; absent, they are left out.",
             "explode": true,
             "in": "query",
             "name": "routine",

@@ -2938,6 +2938,11 @@
             "description": "How the work ended, in a line; a run says only what its report leaves out, beside its outcome.",
             "type": "string"
           },
+          "changed": {
+            "default": false,
+            "description": "Whether applying a record changed anything; a run says what it changed by its tasks' outcomes.",
+            "type": "boolean"
+          },
           "detail": {
             "default": "",
             "description": "A refused operation's cause in its own text, kept apart from the message; empty for none.",

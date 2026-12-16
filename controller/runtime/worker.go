@@ -277,6 +277,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Status:             result.Status,
 		Conditions:         result.Conditions,
 		Message:            result.Message,
+		Changed:            result.Changed,
 		Detail:             detail,
 		Limited:            refusal != nil && refusal.Limited,
 	}

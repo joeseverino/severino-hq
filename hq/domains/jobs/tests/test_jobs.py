@@ -8,10 +8,13 @@ from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.domains.control_plane.models import OperationRequest
 from hq.platform.application.markup_testing import text, with_class
 from hq.platform.application.record_errors import RecordConflict
+from hq.platform.application.resource_operations import enqueue
+from hq.platform.application.security import CONTROLLER_INTERFACE
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import declare, operator
 from hq_sdk.testing import plain
 
 from ..models import HEARTBEAT_GRACE, Job
@@ -401,23 +404,48 @@ class EndedBadlyTests(TestCase):
 
 
 class RoutineWorkTests(TestCase):
-    """HQ's own bookkeeping that did nothing worth saying is left off Runs until asked for."""
+    """HQ's own bookkeeping that did nothing worth saying is left off Runs
+    until asked for (the list walk holds that), and nothing else is."""
 
     def setUp(self):
         operator(self.client, "owner", email="owner@example.test")
         scheduled = {"actor": "timer", "state": Job.State.SUCCEEDED}
         Job.objects.create(kind="example.tidy", label="Tidy the example", **scheduled)
-        Job.objects.create(kind="example.sync", label="Sync the example", note="Synced 3 pages.", **scheduled)
-        Job.objects.create(kind="example.read", label="Read the example", actor="timer", state=Job.State.FAILED)
-        Job.objects.create(kind="example.index", label="Index the example", state=Job.State.SUCCEEDED)
+        self.stays = {
+            str(job.pk)
+            for job in (
+                Job.objects.create(kind="example.sync", label="Sync the example", note="Synced 3 pages.", **scheduled),
+                Job.objects.create(
+                    kind="example.read", label="Read the example", actor="timer", state=Job.State.FAILED
+                ),
+                Job.objects.create(kind="example.index", label="Index the example", state=Job.State.SUCCEEDED),
+            )
+        }
+        degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
+        self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
+        self.stays |= {
+            self.applied("example-changed", CONTROLLER_INTERFACE, changed=True),
+            self.applied("example-problem", CONTROLLER_INTERFACE, changed=False, conditions=[degraded]),
+            self.applied("example-asked", "web", changed=False),
+        }
 
-    def listed(self, **query) -> set[str]:
-        return {row["title"] for row in self.client.get(reverse("jobs:list"), query).context["object_list"]}
+    def applied(self, key, interface, *, changed, conditions=()):
+        """An apply of a new record asked through ``interface``, ended well, as its id."""
 
-    def test_a_scheduled_job_that_said_nothing_is_listed_only_when_asked_for(self):
-        # One that says what it did, one that failed, and one a person asked for stay.
-        self.assertEqual(self.listed(), {"Sync the example", "Read the example", "Index the example"})
-        self.assertIn("Tidy the example", self.listed(routine="true"))
+        record = declare(key, "adguard.rewrite", {"domain": f"{key}.example.com", "answer": "192.0.2.10"})
+        asked = {"requested_actor": "example", "requested_interface": interface, "input": {"generation": 1}}
+        operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
+        result = {"message": "", "changed": changed, "conditions": list(conditions)}
+        OperationRequest.objects.filter(pk=operation.pk).update(
+            state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), result=result
+        )
+        return str(operation.pk)
+
+    def test_only_work_that_ended_well_unasked_and_changing_nothing_is_routine(self):
+        # One that says what it did or changed something, one that failed or found a problem, and one a person
+        # asked for stay.
+        listed = {row["id"] for row in self.client.get(reverse("jobs:list")).context["object_list"]}
+        self.assertEqual(listed, self.stays)
 
 
 class JobNameTests(TestCase):
