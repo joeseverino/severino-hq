@@ -1191,6 +1191,12 @@ A sweep takes a kind that stands behind access (`requires_approval`) on
 switched off, until a person switches it on
 ([Security](Security.md#what-hq-enforces)).
 
+A swept record is a declaration's when their identities match, or when the
+declaration was observed holding the provider's own id for it
+(`ProviderSpec.provider_id`, a DNS record's `record_id`). A sweep read before a
+saved change applied still finds the old value under that id, and it is never
+taken on as a second declaration.
+
 "Stop managing" an adopted record stores a `NotManaged` row (kind, record
 token, who, when), and sweeps skip it. Managing it again ("Manage domain",
 or adopting the record) clears the row. Both are audited.

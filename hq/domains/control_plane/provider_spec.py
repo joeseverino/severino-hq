@@ -713,6 +713,11 @@ class ProviderSpec:
     # record reproduces (``providers.observation``), for a reader the spec
     # cannot answer. Every other field of the record stays in the sweep's.
     observed_fields: tuple[str, ...] = ()
+    # The field of a swept record that is the provider's own id for it, which
+    # its observation keeps too. A record whose id a declaration's observation
+    # holds is that declaration's whatever either value says now, so a sweep
+    # read before a change applied is never taken on as a second record.
+    provider_id: str = ""
     # Why nothing sweeps this kind, said exactly where ``_from_record`` is
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.
@@ -963,6 +968,12 @@ class ProviderSpec:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
         if unknown := [name for name in self.fixed_fields if name not in fields]:
             raise ValueError(f"{self.kind!r} holds {', '.join(unknown)} fixed, a field its spec lacks.")
+
+    @property
+    def kept_fields(self) -> tuple[str, ...]:
+        """The fields of a swept record its observation keeps beside its spec."""
+
+        return (*self.observed_fields, *((self.provider_id,) if self.provider_id else ()))
 
     @property
     def editable(self) -> bool:

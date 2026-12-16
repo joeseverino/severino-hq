@@ -396,13 +396,19 @@ def unmanaged() -> tuple[Unmanaged, ...]:
     """Records a provider holds that no declaration accounts for.
 
     A switched-off declaration counts, since taking its record on again would
-    undo the switch-off. Matched on hostname, as the reconcilers find their own
-    records.
+    undo the switch-off. Matched on identity, as the reconcilers find their own
+    records, and on the provider's id a declaration was observed holding
+    (``ProviderSpec.provider_id``), so a record read before its declaration's
+    change applied is still that declaration's.
     """
 
     declared: dict[str, set[tuple[str, ...]]] = {}
-    for kind, spec in ManagedResource.objects.filter(kind__in=tuple(PROVIDERS)).values_list("kind", "spec"):
+    bound: dict[str, set[str]] = {}
+    rows = ManagedResource.objects.filter(kind__in=tuple(PROVIDERS)).values_list("kind", "spec", "status")
+    for kind, spec, status in rows:
         declared.setdefault(kind, set()).add(record_identity(kind, spec))
+        if (field := PROVIDERS[kind].provider_id) and isinstance(status, dict) and status.get(field):
+            bound.setdefault(kind, set()).add(str(status[field]))
 
     manages = manages_through()
     found: list[Unmanaged] = []
@@ -411,9 +417,10 @@ def unmanaged() -> tuple[Unmanaged, ...]:
         if provider is None or not provider.sweeps:
             continue
         known = declared.get(snapshot.kind, set())
+        ids = bound.get(snapshot.kind, set())
         for record in snapshot.records:
             spec = record_spec(snapshot.kind, record)
-            if spec is None:
+            if spec is None or str(record.get(provider.provider_id) or "") in ids:
                 continue
             identity = record_identity(snapshot.kind, spec)
             if not identity or identity in known:
