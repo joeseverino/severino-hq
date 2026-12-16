@@ -350,7 +350,7 @@ class CardTests(TestCase):
 
         self.assertEqual(len(cards), 1)
         card = cards[0]
-        self.assertEqual((card["label"].words, card["label"].count), ("New security advisory", 1))
+        self.assertEqual((card["label"].words, card["label"].count), ("Advisory on starred repos", 1))
         self.assertNotIn("detail", card)
 
     def test_no_linked_account_no_card(self):
