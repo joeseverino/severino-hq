@@ -378,6 +378,10 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
    set as the words around it, underlined as a link is, and opens the menu's
    panel that says them, held whole on its line as a link is. */
 .names-more { white-space: nowrap; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+/* A link among a sentence's names is held whole on its line, as an
+   identifier is (base.css): one that wrapped onto the line of the next would
+   spread its box over that one's press. */
+.names > a { display: inline-block; max-inline-size: 100%; baseline-source: first; }
 .names-panel:popover-open { display: block; inline-size: min(340px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; }
 
 /* ── Site header ──────────────────────────────────────────────────
