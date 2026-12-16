@@ -39,7 +39,7 @@ from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
 from hq.platform.application.references import Kind
-from hq.platform.application.security import API_INTERFACE, WEB_INTERFACE
+from hq.platform.application.security import API_INTERFACE, CONTROLLER_INTERFACE, WEB_INTERFACE
 from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
@@ -749,6 +749,9 @@ _WAITING = (1, 16, 31)
 
 
 def _operations(scale: float, resources: list[ManagedResource]) -> None:
+    """Applies over a year, a few failed: each third the controller's own, every
+    other one of those changing nothing, so Runs leaves it out as routine."""
+
     now = timezone.now()
     operations = OperationRequest.objects.bulk_create(
         [
@@ -756,10 +759,10 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
                 resource=resources[index % len(resources)],
                 action="reconcile",
                 state="succeeded" if index % 9 else "failed",
-                requested_actor="bench",
-                requested_interface=WEB_INTERFACE,
+                requested_actor="example-controller" if index % 3 == 0 else "bench",
+                requested_interface=CONTROLLER_INTERFACE if index % 3 == 0 else WEB_INTERFACE,
                 idempotency_key=f"example-operation-{index}",
-                result={"changed": False},
+                result={"changed": index % 2 == 1},
                 completed_at=now - timedelta(hours=index),
             )
             for index in range(_count(scale, 300))
