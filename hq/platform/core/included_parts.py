@@ -364,6 +364,7 @@ PARTS = (
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
         public=True,
         example=charts.ACTIVITY_CALENDAR,
+        states=charts.ACTIVITY_CALENDAR_STATES,
     ),
     _part(
         "allocation",

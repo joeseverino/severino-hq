@@ -33,8 +33,7 @@ can be linked to directly and works without JavaScript.
                 <span class="visually-hidden">{{ day.when|when_text:"day" }}: {{ day.detail|default:"nothing logged" }}</span>
                 <span class="calendar-marks" aria-hidden="true">
                   {% for slot in day.slots %}<i class="swatch calendar-dot series-{{ slot }}"></i>{% endfor %}
-                  {% if day.state == "missed" %}<i class="swatch calendar-dot is-missed"></i>{% endif %}
-                  {% if day.state == "planned" %}<i class="swatch calendar-dot is-planned"></i>{% endif %}
+                  {% if day.ring %}<i class="swatch calendar-dot is-{{ day.ring }}"></i>{% endif %}
                 </span>
               </td>
             {% endif %}

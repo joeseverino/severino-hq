@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cached_property
 from itertools import pairwise
 from numbers import Number
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 # A day with its year, in the layout moments declares and config.formats hands
 # Django: ui stays below moments, which reaches the workflow engine.
@@ -26,7 +26,7 @@ from .chart_numbers import (
     round_axis,
 )
 from .display_words import Code, display, refused
-from .drawings import LegendKey, SeriesColor, SeriesSlot
+from .drawings import LegendKey, SeriesColor
 from .figured import UNITS, Figure
 from .labels import Listed, dotted, longest_run, plural
 from .moments import rewords
@@ -34,6 +34,9 @@ from .money import signed_number
 from .quoted import Quoted
 from .tone import Phrase, Tone
 lazy from .absence import DoesNotApply
+
+if TYPE_CHECKING:
+    from .activity_calendar import ActivityCalendar
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -54,15 +57,6 @@ def button_classes(look: str = "") -> str:
     if {"link", "quiet", "menu"} & set(words):
         words = [word for word in words if word not in _PAINTED]
     return " ".join(dict.fromkeys(("btn", *words)))
-
-
-def _one_of(name: str, value: str, allowed: frozenset[str], *, or_empty: bool = False) -> None:
-    """Refuse a state outside its vocabulary, naming the vocabulary."""
-
-    if value in allowed or (or_empty and not value):
-        return
-    empty = " or empty" if or_empty else ""
-    raise ValueError(f"{name} must be one of {', '.join(sorted(allowed))}{empty}; got {value!r}.")
 
 
 def no_value(value: object) -> bool:
@@ -778,152 +772,6 @@ def _trend_path(points: DatedPoints, place_x: Callable[[date], float], place_y: 
         f"M {place_x(first):.1f} {place_y(intercept + slope * first.toordinal()):.1f} "
         f"L {place_x(last):.1f} {place_y(intercept + slope * last.toordinal()):.1f}"
     )
-
-
-# What a calendar day can be. "planned" is a commitment not yet due; "missed"
-# is one whose day has passed. They are separate states because they call for
-# opposite reactions, and a single hollow ring for both makes the plan look
-# broken on any mid-week check.
-CALENDAR_STATES = frozenset({"done", "missed", "planned", "empty"})
-
-
-@display
-class CalendarDay:
-    """One day: what the plan asked for, and what actually happened.
-
-    `slots` are ChartSeries slot numbers, so a filled dot takes the same color
-    as that series' band in the chart beside it. The shared vocabulary is the
-    point: "green is strength" has to mean the same thing in both, or reading
-    them together is worse than reading either alone.
-    """
-
-    when: date
-    state: str = "empty"
-    slots: tuple[SeriesSlot, ...] = ()
-    detail: str = ""
-    # Whether the plan asked for this day, kept separately from `state` so a
-    # completed day can still say whether it was scheduled or extra.
-    planned: bool = False
-    # A day outside the window, rendered as a spacer so the weekday columns
-    # line up. Alignment is what makes the grid readable as weeks at all.
-    filler: bool = False
-
-    def __post_init__(self) -> None:
-        _one_of("CalendarDay state", self.state, CALENDAR_STATES)
-        if self.state in ("missed", "planned") and not self.planned:
-            raise ValueError(f"A {self.state!r} day is by definition planned; set planned=True.")
-
-
-@display
-class ActivityCalendar:
-    """Plan against execution, day by day, laid out as weeks.
-
-    A chart answers how much and a cadence strip answers whether, per week.
-    This answers *when*, which days the plan asks for, which were kept, and
-    which were not. None of that survives aggregation into a weekly bar: four
-    sessions crammed into a weekend and four spread across the week produce
-    the same bar and are not the same training.
-    """
-
-    title: str
-    description: str
-    weeks: tuple[tuple[CalendarDay, ...], ...]
-    series: tuple[ChartSeries, ...] = ()
-    # The period being shown, e.g. "May 2026". A calendar without one asks the
-    # reader to infer the month from the date numbers, which they cannot do
-    # when the grid spans two.
-    period_label: str = ""
-    # Paging. Blank means this surface does not offer it: a composed overview
-    # shows the current period and links to the domain for the rest.
-    previous_url: str = ""
-    next_url: str = ""
-    # Jump back to the period the data ends in. Blank when already there.
-    current_url: str = ""
-
-    def __post_init__(self) -> None:
-        for week in self.weeks:
-            if len(week) != 7:
-                raise ValueError(
-                    f"A calendar week needs 7 days for the columns to line up; "
-                    f"got {len(week)}. Pad the ends with filler days."
-                )
-
-    @property
-    def legend_keys(self) -> tuple[LegendKey, ...]:
-        """Each series as a dot, as its days mark it, then the mark of a day missed."""
-
-        keys = tuple(LegendKey(mark=f"swatch series-{series.slot}", label=series.label) for series in self.series)
-        return (*keys, LegendKey(mark="swatch calendar-dot is-missed", label="Missed")) if keys else ()
-
-    def _count(self, state: str) -> int:
-        return sum(1 for week in self.weeks for day in week if day.state == state)
-
-    @property
-    def done(self) -> int:
-        return self._count("done")
-
-    @property
-    def missed(self) -> int:
-        return self._count("missed")
-
-    @property
-    def kept(self) -> str:
-        """Planned days kept, as "n/m": blank when nothing has come due.
-
-        Counts only days the plan asked for and whose day has passed. Unplanned
-        training is real work and shows as a filled dot, but crediting it here
-        would let extra sessions paper over a schedule that is not being kept;
-        counting days still ahead would make every Monday look like a failure.
-        """
-        kept = sum(1 for week in self.weeks for day in week if day.planned and day.state == "done")
-        due = kept + self.missed
-        return f"{kept}/{due}" if due else ""
-
-
-@display
-class PlannedDay:
-    """One weekday in a recurring plan.
-
-    Several things can be scheduled on the same day (a run and a lift) so
-    marks are a tuple of ChartSeries slots rather than one flag. `note` names
-    what the day is for when the dot alone does not say it.
-    """
-
-    label: str
-    full_label: str
-    slots: tuple[SeriesSlot, ...] = ()
-    note: str = ""
-    detail: str = ""
-
-    @property
-    def planned(self) -> bool:
-        return bool(self.slots)
-
-
-@display
-class PlanNote:
-    label: str
-    value: str
-
-
-@display
-class WeekPlan:
-    """The recurring shape of a week: what is scheduled, on which days.
-
-    Distinct from an ActivityCalendar, which records what happened on real
-    dates. This is the commitment those dates get judged against, and it is
-    worth stating on its own: a plan that lives only in the operator's head
-    cannot be compared to anything.
-    """
-
-    title: str
-    days: tuple[PlannedDay, ...]
-    notes: tuple[PlanNote, ...] = ()
-    url: str = ""
-
-    def __post_init__(self) -> None:
-        if len(self.days) != 7:
-            raise ValueError(f"A week plan needs 7 days; got {len(self.days)}.")
 
 
 @display
