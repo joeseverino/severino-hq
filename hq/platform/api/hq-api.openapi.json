@@ -36729,7 +36729,7 @@
     },
     "/api/v2/capabilities/app_update.approve/": {
       "post": {
-        "description": "Approve an app update: preview applying it where the app runs, then merge its pull request at the head you reviewed and apply the merge.",
+        "description": "Approve an app update: merge its pull request at the head you reviewed, then apply the merge where the app runs.",
         "operationId": "appUpdateApproveV2",
         "parameters": [
           {
@@ -38262,7 +38262,7 @@
     },
     "/api/v2/capabilities/container.hardening.apply/": {
       "post": {
-        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then preview, merge and apply it once its checks pass.",
+        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then merge and apply it once its checks pass.",
         "operationId": "containerHardeningApplyV2",
         "parameters": [
           {
