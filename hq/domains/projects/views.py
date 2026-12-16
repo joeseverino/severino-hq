@@ -118,7 +118,7 @@ def _updates(row) -> tuple[Cell, ...]:
             kept = replace(kept, parts=Listed(opened))
         found.append(kept)
     if repository and repository.open_alerts:
-        found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
+        found.append(Cell.toned(repository.alerts_said, ""))
     return tuple(found)
 
 

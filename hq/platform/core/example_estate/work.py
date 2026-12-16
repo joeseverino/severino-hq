@@ -272,6 +272,16 @@ def repositories():
             # It runs HQ's own workflow at HQ's main, so it leaves pinning
             # optional by design.
             record["access"]["pinning_required"] = False
+            # No ruleset holds its default branch, which GitHub answers with
+            # every rule off, while its pull requests run a check.
+            record["rules"] = {
+                "pull_request": False,
+                "reviews": 0,
+                "required_checks": [],
+                "blocks_force_push": False,
+                "blocks_deletion": False,
+            }
+            record["pull_request_checks"] = ["test"]
             record["pins"] = [
                 {
                     "path": ".github/workflows/checks.yml",
@@ -320,8 +330,9 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
-            # A critical alert a released version fixes, so the queue asks for it.
-            record["alerts"] = {"dependabot": {"critical": 1}}
+            # A critical alert a released version fixes, so the queue asks for
+            # it, among alerts too slight for the queue.
+            record["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
             record["dependabot_alerts"] = [
                 {
                     "number": 3,

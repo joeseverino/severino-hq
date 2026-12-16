@@ -393,15 +393,30 @@ class Repository:
         return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
 
     @property
+    def serious_said(self) -> tuple[str, str]:
+        """What its serious alerts are called, as one and as many: leaked
+        credentials where every one is, else serious alerts."""
+
+        if self.leaked_credentials == self.serious_alerts:
+            return "leaked credential", "leaked credentials"
+        return "serious alert", "serious alerts"
+
+    @property
     def alerts_said(self) -> Phrase:
-        """The open alerts counted in their tone: "Not available" where GitHub offers none."""
+        """The open alerts counted in their tone, the serious ones named in the
+        words the action queue counts them in: "Not available" where GitHub
+        offers none. Every page that counts a repository's alerts says this."""
 
         if not self.record.alerts:
             return Phrase("Not available")
         if not self.open_alerts:
             return Phrase("Clear", Tone.GOOD)
-        words = counted(self.open_alerts, "open alert", "open alerts")
-        return Phrase(words, Tone.SERIOUS if self.serious_alerts else Tone.ATTENTION)
+        if not self.serious_alerts:
+            return Phrase(counted(self.open_alerts, "open alert", "open alerts"), Tone.ATTENTION)
+        serious = counted(self.serious_alerts, *self.serious_said)
+        if self.serious_alerts == self.open_alerts:
+            return Phrase(serious, Tone.SERIOUS)
+        return Phrase(f"{counted(self.open_alerts, 'open alert', 'open alerts')}, {serious}", Tone.SERIOUS)
 
     @property
     def update_pulls(self) -> tuple[PullRequestRecord, ...]:
@@ -524,6 +539,13 @@ class Repository:
 
         links = self.alert_links()
         return links[0].url if links else f"{self.url}/security"
+
+    @property
+    def ruled(self) -> bool:
+        """Whether a ruleset holds its default branch: GitHub answers for a
+        branch none holds with every rule off."""
+
+        return any((self.record.rules or {}).values())
 
     @property
     def unrequired_said(self) -> Phrase:

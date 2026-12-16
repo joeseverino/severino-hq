@@ -185,14 +185,6 @@ def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     yield finding, "Its last deploy had refused an unsigned image"
 
 
-def _alerts_said(repo: Repository) -> tuple[str, str]:
-    """What the alert finding counts, as one and as many."""
-
-    if repo.leaked_credentials == repo.serious_alerts:
-        return "leaked credential", "leaked credentials"
-    return "serious alert", "serious alerts"
-
-
 # What settles the alerts of each part GitHub raises them in.
 _SETTLES = {
     DEPENDABOT: Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade dependencies"),
@@ -224,7 +216,7 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     kinds = repo.alert_links(SERIOUS_ALERTS)
     if not kinds:
         return
-    one, many = _alerts_said(repo)
+    one, many = repo.serious_said
     unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
     unfixed = sum(
         1
