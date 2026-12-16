@@ -121,7 +121,8 @@ MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 # The template checks read every template Django loads, so they hold the
 # plugin's wording and markup as they hold the host's; the view checks read
 # every routed view's source, the plugin's included, and the POST walk holds
-# each routed view that takes a post to the shared write views. A package keeps no copy
+# each routed view that takes a post to the shared write views, and the index
+# check every model's indexes. A package keeps no copy
 # of any of them. Its pages and routes are read where it reaches the host's
 # (installed_pages), the host's own crawl being the host suite's.
 "$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
@@ -130,7 +131,8 @@ MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
     hq.platform.application.tests.test_action_words.CallSiteWordsTests \
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
-    hq.platform.application.tests.test_architecture.DeliveryAdapterArchitectureTests.test_no_page_paginates_a_list_of_its_own
+    hq.platform.application.tests.test_architecture.DeliveryAdapterArchitectureTests.test_no_page_paginates_a_list_of_its_own \
+    hq.platform.core.tests.test_indexes
 
 # Production installs admitted wheels with --no-deps. Recreate that exact
 # dependency boundary in an isolated environment so an undeclared host pin

@@ -132,7 +132,7 @@ class RumDaily(models.Model):
             models.Index(fields=("site", "dimension", "date")),
             models.Index(fields=("dimension", "value", "date")),
             models.Index(
-                fields=("site", "dimension", "value", "-date"),
+                fields=("site", "dimension", "value", "date"),
                 name="analytics_rum_loc_date_idx",
             ),
         )
