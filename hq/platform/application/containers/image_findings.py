@@ -7,6 +7,8 @@ as it takes its words from ``container_words``.
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..images import affected
+
 if TYPE_CHECKING:
     from .running import ImageStanding
 
@@ -20,6 +22,25 @@ def ranked(findings) -> tuple[Mapping[str, Any], ...]:
 
     rank = {level: index for index, level in enumerate(SEVERITIES)}
     return tuple(sorted(findings, key=lambda item: rank.get(str(item.get("severity", "")), len(SEVERITIES))))
+
+
+def fixed(standing: Any, target: str, checked: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:
+    """Which of what is known against the running version (``standing``) the
+    version ``target`` is clear of: an advisory its range leaves the target out
+    of, a serious package finding the target's checked packages (``checked``,
+    None where not scanned) no longer hold. The one judge of what a move fixes."""
+
+    pairs = {str(item.get("id", "")): item.get("vulnerabilities") for item in standing.advisories}
+    serious = {str(item.get("id", "")) for item in standing.serious_findings}
+    after = None if checked is None else {str(item.get("id", "")) for item in (checked.get("findings") or ())}
+
+    def clear(item: Mapping[str, Any]) -> bool:
+        key = str(item.get("id", ""))
+        if key in pairs and affected(target, [tuple(pair) for pair in pairs[key] or ()]) is False:
+            return True
+        return after is not None and key in serious and key not in after
+
+    return ranked(item for item in standing.known_vulnerabilities if clear(item))
 
 
 class ImageFindings:
@@ -36,15 +57,19 @@ class ImageFindings:
         return tuple(item for item in self.findings if item.get("severity") in SERIOUS)
 
     @property
-    def urgent(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
-        """Critical or high, and gone from the packages of the release an
-        upgrade would pin: what to act on. One no release is known to fix is
-        shown, never raised, since nothing can be done about it yet."""
+    def fixable(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+        """What is known against it that its newest release is clear of,
+        whether its project's advisories or OSV told HQ of it: what to act on.
+        The rest is shown, never raised, since nothing can be done about it yet."""
 
-        if not self.newer or self.target_checked is None:
-            return ()
-        after = {str(item.get("id", "")) for item in self.target_checked.get("findings") or ()}
-        return tuple(item for item in self.serious_findings if str(item.get("id", "")) not in after)
+        return fixed(self, self.newer[0], self.target_checked) if self.newer else ()
+
+    @property
+    def urgent(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+        """Its critical or high package findings its newest release fixes."""
+
+        ids = {str(item.get("id", "")) for item in self.fixable}
+        return tuple(item for item in self.serious_findings if str(item.get("id", "")) in ids)
 
     @property
     def fix_unread(self: ImageStanding) -> bool:
@@ -73,10 +98,10 @@ class ImageFindings:
 
     @property
     def actionable(self: ImageStanding) -> bool:
-        """Whether something known against it is the image's to act on: its
-        own project's advisory, or a serious finding a newer release clears."""
+        """Whether a newer release clears something known against it: what
+        decides its state, its tone, its words, its count and its finding."""
 
-        return bool(self.advisories or self.urgent)
+        return bool(self.fixable)
 
     @property
     def known_vulnerabilities(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:

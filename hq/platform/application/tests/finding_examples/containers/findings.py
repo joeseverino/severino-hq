@@ -77,6 +77,7 @@ def pinned(claim: str, pin: str) -> Raised:
 
 
 ADVISED = "ghcr.io/example/app:v1.2.0 has 1 known vulnerability"
+OWN = "v1.3.0 has a known vulnerability of its own"
 # The target, v1.3.0, is still affected by one; affected by the other alone.
 UNFIXED = {**HIGH, "id": "GHSA-unfixed", "vulnerabilities": [["< 2.0.0", ""]]}
 BROUGHT = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
@@ -466,24 +467,27 @@ EXAMPLES = (
     Examples(
         "container-image-advisory",
         fires=(
-            # Only where no move fixes it; many advisories are one finding.
-            held("no release fixes it yet", advisories=[HIGH], app_tags=("v1.2.0",)),
-            box(
-                advisories=[HIGH, {**HIGH, "id": "GHSA-high-2"}],
-                app_tags=("v1.2.0",),
-                raises=("app: ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and no release fixes them yet",),
-            ),
-            held("v1.3.0 is not known to fix it", advisories=[UNFIXED]),
-            # Whatever it fixes, a release that brings its own is no move to make.
+            # Only where the release that fixes it brings its own; many advisories are one finding.
             held(
-                "v1.3.0 has a known vulnerability of its own",
+                OWN,
                 ("Upgrade plan", PLANNED),
                 advisories=[HIGH, BROUGHT],
                 declared={"app": {}},
             ),
+            box(
+                advisories=[HIGH, {**HIGH, "id": "GHSA-high-2"}, BROUGHT],
+                reach=OPEN,
+                raises=(f"app: ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and {OWN}",),
+            ),
         ),
-        # A version no release fixes is said only where the internet may reach it; one a move fixes, as its update.
-        quiet=(box(), box(advisories=[UNFIXED], reach=PRIVATE), box(advisories=[HIGH], reach=OPEN)),
+        # What no release fixes is said, never raised, wherever it is reached;
+        # one a move fixes, as its update.
+        quiet=(
+            box(),
+            box(advisories=[HIGH], app_tags=("v1.2.0",), reach=OPEN),
+            box(advisories=[UNFIXED], reach=OPEN),
+            box(advisories=[HIGH], reach=OPEN),
+        ),
     ),
     Examples(
         "container-image-update",

@@ -404,11 +404,11 @@ class ImageStanding(ImageStandingWords, ImageFindings):
     def vulnerability_tone(self) -> str:
         """What is known against it as a tone: good only once its packages were
         checked, since its project's advisories alone miss what its image adds,
-        and neutral while what is serious has no fix to move to."""
+        and neutral while what is known has no fix to move to."""
 
-        if self.state == VULNERABLE:
+        if self.actionable:
             return Tone.SERIOUS if self.serious else Tone.ATTENTION
-        if self.unfixed:
+        if self.known_vulnerabilities:
             return Tone.NEUTRAL
         return Tone.GOOD if self.checked else ""
 

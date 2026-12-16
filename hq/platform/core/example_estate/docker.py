@@ -373,6 +373,8 @@ ADVISED = {
     "immich": [_advisory("immich", "< 1.120.1", "1.120.1")],
     "jellyfin": [_advisory("jellyfin", "< 10.11.0")],
     "forgejo": [_advisory("forgejo-running", "< 9.0.2", "9.0.2"), _advisory("forgejo-target", ">= 9.0.2")],
+    # Against its newest release, so nothing published fixes it.
+    "portainer": [_advisory("portainer", "<= 2.24.0")],
 }
 
 

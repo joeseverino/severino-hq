@@ -153,11 +153,7 @@ class ContainerListView(PageMixin, TemplateView):
             }
             for heading, lede, listed in (
                 ("Update now", "", update_now),
-                (
-                    "No update yet",
-                    "Vulnerable images no release is known to fix, listed while the internet may reach them.",
-                    no_update,
-                ),
+                ("No update yet", "", no_update),
             )
             if listed
         ]

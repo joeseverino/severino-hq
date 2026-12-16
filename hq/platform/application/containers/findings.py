@@ -320,8 +320,8 @@ def _risk(plan: Plan) -> tuple[tuple[str, str], ...]:
 
 
 def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Finding:
-    """What is known against a version no move offered fixes, said once
-    however many advisories."""
+    """What is known against a version whose fixing release is no move to
+    make, said once however many advisories."""
 
     standing = running[0].standing
     fixed = fixed_in(
@@ -510,7 +510,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
+        bars={Tone.ATTENTION: "a container the internet may reach has an advisory whose fixing release brings its own"},
     ),
     FindingRule(
         UPDATE,

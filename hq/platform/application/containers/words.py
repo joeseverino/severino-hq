@@ -17,7 +17,7 @@ from ..entity_links import EntityLink, declared_link
 from ..images import version
 from ..labels import capfirst
 from ..tone import Phrase
-from ..ui import agreed, counted, ended
+from ..ui import counted, ended
 lazy from ..upgrades import weigh
 
 if TYPE_CHECKING:
@@ -29,6 +29,8 @@ UPDATE_AVAILABLE = "available"
 UPDATE_HELD = "held"
 UP_TO_DATE = "current"
 UPDATE_UNKNOWN = "unknown"
+# What is known against a version that nothing published fixes.
+NO_FIX = "no fix yet"
 
 
 class ImageStandingWords:
@@ -52,17 +54,14 @@ class ImageStandingWords:
     def vulnerabilities(self: ImageStanding) -> str:
         """What is known against the version that runs, in a few words."""
 
-        if self.advisories:
-            return f"{len(self.known_vulnerabilities)} known"
-        if self.urgent:
-            return f"{len(self.known_vulnerabilities)} serious"
         if self.awaiting_read:
             return NotRead.HEAD
         if not self.checkable:
             return "cannot check"
-        if self.unfixed:
-            return f"{len(self.known_vulnerabilities)} serious" + ("" if self.fix_unread else f", {self.unfixed_said}")
-        return "none serious" if self.findings else "none known"
+        if not self.known_vulnerabilities:
+            return "none serious" if self.findings else "none known"
+        said = f"{len(self.known_vulnerabilities)} {'known' if self.advisories else 'serious'}"
+        return said if self.actionable or self.fix_unread else f"{said}, {self.unfixed_said}"
 
     @property
     def vulnerabilities_note(self: ImageStanding) -> str:
@@ -94,7 +93,7 @@ class ImageStandingWords:
         """Why nothing raises what no release fixes, as a reading says it:
         no release carries a fix its packages name, or no fix is published."""
 
-        return "no release yet" if self.packaged_fix else "no fix yet"
+        return "no release yet" if self.packaged_fix else NO_FIX
 
     @property
     def checked_against(self: ImageStanding) -> str:
@@ -130,8 +129,7 @@ class ImageStandingWords:
     @property
     def recommended(self: ImageStanding) -> bool:
         """Whether moving to its newest release is worth doing: it brings no
-        known vulnerability of its own and, where the running version has one
-        to act on, fixes at least one. Everything that offers the move reads this."""
+        known vulnerability of its own. Everything that offers the move reads this."""
 
         return bool(self.newer) and not self.held_back
 
@@ -141,12 +139,8 @@ class ImageStandingWords:
 
         if not self.newer:
             return ""
-        fixes, introduces = weigh(self, self.latest, self.target_advisories, self.target_checked)
-        if introduces:
-            return f"{self.latest} has a known vulnerability of its own"
-        if self.actionable and not fixes:
-            return f"{self.latest} is not known to fix {agreed(len(self.known_vulnerabilities), 'it', 'them')}"
-        return ""
+        _fixes, introduces = weigh(self, self.latest, self.target_advisories, self.target_checked)
+        return f"{self.latest} has a known vulnerability of its own" if introduces else ""
 
     @property
     def update_state(self: ImageStanding) -> str:

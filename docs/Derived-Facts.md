@@ -646,7 +646,7 @@ container that runs it, with one step for each compose project
 (`hq/platform/application/containers/findings.py`). A version with a move to
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
-is raised only where no move fixes it. A finding's id is the hash
+is raised only where the release that fixes it is no move to make. A finding's id is the hash
 of its queue key (`findings.derived.finding_id`), so two findings a page tells apart
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
@@ -788,11 +788,13 @@ declaration (`source`, for an image that does not say), the image's label, its
 provenance's stated source, the GitHub repository its SBOM's main modules
 are paths in, then the GitHub registry it lives in (`containers.source_of`).
 The page says which, and the upstream reads follow it. An image is vulnerable
-when an advisory on its source matches its version, or when a critical or high
-vulnerability in its packages is gone from the packages of the newest release,
-the one an upgrade would pin. A serious one no release is known to fix is
-shown as such, with no warning tone, and raised once a release fixes it; an
-unrated one is shown, never raised.
+when the newest release, the one an upgrade would pin, is clear of something
+known against its version: an advisory on its source whose range leaves that
+release out, or a critical or high vulnerability in its packages gone from that
+release's packages (`ImageFindings.fixable`). One no release is known to fix,
+whichever told HQ of it, is shown as such, with no warning tone, not counted
+among the vulnerable, and raised once a release fixes it; an unrated one is
+shown, never raised.
 
 `portainer.runtime` is how each container is run, from Docker's inspect
 through Portainer: user, privilege, capabilities, host namespaces, security
@@ -834,7 +836,7 @@ GitHub posture uses too):
 
 `hq.platform.application.supply_chain` holds the image to a second standard:
 pinned to a digest, its source known, its build described, its packages
-listed, no fixable serious vulnerability, no advisory against its version, its
+listed, no fixable serious vulnerability, no fixable advisory, its
 tag still naming what runs. A check HQ could not read is unavailable, never
 failed.
 
@@ -848,8 +850,7 @@ card's title and its risk are of one move. A plan holds:
 - which of the running version's known vulnerabilities (its advisories and
   its serious package findings) it clears, and what
   it would bring of its own (the two digests' OSV readings compared);
-- whether the move is recommended: it brings nothing of its own and, where
-  the running version is vulnerable, fixes something. A finding's claim, its
+- whether the move is recommended: it brings nothing of its own. A finding's claim, its
   action and its steps all read that one answer;
 - the writable mounts that hold its data;
 - what would verify it (its health check, a request to each name it serves);
