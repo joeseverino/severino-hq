@@ -229,13 +229,23 @@ EXAMPLES = (
                     {
                         "environment": "production",
                         "url": "u",
-                        "verified": [{"name": "Verify the image was signed", "conclusion": "failure"}],
+                        "state": "failure",
+                        "outcome": "refused",
                     }
                 ],
-                raises=("alpha: Its last deploy failed verification",),
+                raises=("alpha: Its last deploy refused an unsigned image",),
             ),
         ),
-        quiet=(QUIET,),
+        # A deploy that failed after its signature was verified, or before it was read.
+        quiet=(
+            QUIET,
+            alpha(
+                deployments=[{"environment": "production", "url": "u", "state": "error", "outcome": "rollback-failed"}]
+            ),
+            alpha(
+                deployments=[{"environment": "production", "url": "u", "state": "failure", "outcome": "not-deployed"}]
+            ),
+        ),
     ),
     Examples(
         "github-alerts",

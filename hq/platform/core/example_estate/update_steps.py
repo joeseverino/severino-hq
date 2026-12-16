@@ -110,7 +110,7 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
         ).save()
         return
     held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
-    deployment = {**held, "verified": [], "check_failed": False}
+    deployment = {**held, "check_failed": False}
     amend(
         REPOSITORY_KIND,
         change=lambda each: {**each, "deployments": [deployment, *each.get("deployments", [])]},

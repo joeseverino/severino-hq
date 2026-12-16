@@ -98,12 +98,13 @@ const deployLockWait = 6 * time.Minute
 
 // verified refuses image unless root's cosign finds it signed by the
 // source's compose workflow. image is pinned by digest, so what is verified
-// is what is pulled and run.
+// is what is pulled and run. The refusal is the deploy's outcome, so the
+// deployment says its signature was refused.
 func (d *Deployer) verified(ctx context.Context, image, what string) error {
 	if err := d.run(ctx, d.Cosign, "verify",
 		"--certificate-oidc-issuer", signerIssuer,
 		"--certificate-identity-regexp", d.Source.Signer(), image); err != nil {
-		return fmt.Errorf("refusing to deploy %s: %s is not signed by this repository's compose workflow", image, what)
+		return outcomeError{fmt.Errorf("refusing to deploy %s: %s is not signed by this repository's compose workflow", image, what), DeployRefused}
 	}
 	return nil
 }

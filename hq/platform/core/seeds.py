@@ -471,6 +471,10 @@ def _rehearsal_refused(owner: AbstractBaseUser) -> None:
     example_estate.work.rehearsal_refused()
 
 
+def _unsigned(owner: AbstractBaseUser) -> None:
+    example_estate.work.unsigned()
+
+
 def _deploying_next(owner: AbstractBaseUser) -> None:
     example_estate.work.deploying_next()
 
@@ -684,6 +688,8 @@ SEEDS: dict[str, Seed] = {
     },
     # HQ's newest deploy refused by its rehearsal on production's copy.
     "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    # HQ's newest deploy refused by root's hq-host: its image not signed by the compose workflow.
+    "deploy-unsigned": _on_estate(_unsigned),
     # HQ's next release deploying a minute after the running one went live.
     "deploy-next": _on_estate(_deploying_next),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},

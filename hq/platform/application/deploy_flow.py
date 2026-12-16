@@ -1,6 +1,6 @@
 """HQ's deploy, declared as a sequence (``sequences.SequenceSpec``): what is
 on its way to production, the run that composes it, the approval GitHub's
-required reviewer gives, the checks the Deploy job runs before deploying, the
+required reviewer gives, the image's signature root's hq-host verifies, the
 rehearsal on a copy of production's data, the deploy and the production HQ
 reads after it. Each step is read from a record HQ already keeps: the
 delivery the controller reports (``github.delivery``, each extension's
@@ -182,23 +182,16 @@ def _approval(deploy: Deploy) -> Read | None:
     return WAITING if deploy.reviewed else None
 
 
-def _checks(deploy: Deploy) -> Read | None:
+def _signature(deploy: Deploy) -> Read | None:
+    """What root's hq-host found of the image's signature, once its deploy's outcome says."""
+
     release = deploy.release
     if release is None:
         return WAITING if deploy.going else None
-    ran = release.get("verified") or ()
-    if not ran:
+    verified = deploy_outcomes.signature_verified(release)
+    if verified is None:
         return None
-    parts = tuple(
-        Step(
-            str(each.get("name", "")),
-            Standing(DONE if each.get("conclusion") == "success" else FAILED, word=each.get("conclusion") or "Not run"),
-            by=GITHUB,
-        )
-        for each in ran
-    )
-    failed = any(part.standing.state == FAILED for part in parts)
-    return Read(Standing(FAILED if failed else DONE, word="Failed" if failed else "Passed"), parts)
+    return Read(Standing(DONE, word="Verified") if verified else Standing(FAILED, word="Refused"))
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
@@ -279,7 +272,7 @@ APPROVAL = StepSpec(
     stalls_after=WAITING_SERIOUS_AFTER.value,
     finds=WAITING_RULE,
 )
-CHECKS = StepSpec("Checks", _checks, GITHUB, finds=ON_ITS_WAY)
+SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY)
 REHEARSE = StepSpec("Rehearse", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB)
@@ -289,7 +282,7 @@ _DELIVERY = "delivery"
 
 DEPLOYS = SequenceSpec(
     "deploy",
-    (MERGED, COMPOSE, APPROVAL, CHECKS, REHEARSE, DEPLOY, PRODUCTION),
+    (MERGED, COMPOSE, APPROVAL, SIGNATURE, REHEARSE, DEPLOY, PRODUCTION),
     about=_about,
     record=KIND,
     subject=_subject,

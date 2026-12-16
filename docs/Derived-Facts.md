@@ -447,9 +447,10 @@ A container's commit (`Container.commit`) is the one production's deployment of
 its image's digest records (`Repository.commit_of`), for an image a repository
 HQ reads deploys: an image promoted from its pull request names that head, a
 commit no branch holds. Only an image no deployment records is named by its own
-label or provenance. HQ's release panel reads the same rule, and says what the
-deploy verified before deploying (`Repository.verification_said`) in the words
-the container step says it.
+label or provenance. HQ's release panel reads the same rule, and says what root's
+hq-host found of the image's signature before deploying it, as the deploy's
+outcome in `deploy/outcomes.json` declares it (`Repository.verification_said`), in
+the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last
@@ -946,7 +947,7 @@ carries (`run`), say how it stands.
 
 `hq.platform.application.github_estate` joins a project to its repository by
 URL and queues what waits on a person: a deploy held for approval, a failing
-default branch, a deploy that failed its own verification, serious alerts, an
+default branch, a deploy that refused an unsigned image, serious alerts, an
 admission about to lapse. A leaked credential counts as serious whatever its
 scanner calls it, since anyone who reads the code can use it. An alert item
 links to GitHub's list for each part holding alerts (code scanning,

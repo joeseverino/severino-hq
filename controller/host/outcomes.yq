@@ -10,6 +10,7 @@
   .value as $outcome |
   (if ($outcome.state | test("^(error|failure|inactive|success)$")) | not then error("outcome " + $name + ": " + $outcome.state + " is not a state a deploy ends in") else . end) |
   (if ($outcome.production | test("^(release|previous|unknown)$")) | not then error("outcome " + $name + ": production is release, previous or unknown") else . end) |
+  (if ($outcome | has("signature") | not) or ($outcome.signature != null and ($outcome.signature | test("^(verified|refused)$") | not)) then error("outcome " + $name + ": signature is verified, refused or null") else . end) |
   ($name | split("-") | map((.[:1] | upcase) + .[1:]) | join("")) as $ident |
   {
     "ident": "Deploy" + $ident,

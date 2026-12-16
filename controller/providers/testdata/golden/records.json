@@ -646,12 +646,6 @@
           "created_at": "example",
           "state": "example",
           "url": "example",
-          "verified": [
-            {
-              "name": "example",
-              "conclusion": "example"
-            }
-          ],
           "check_failed": true,
           "image": "example",
           "outcome": "example",

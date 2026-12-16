@@ -134,7 +134,6 @@ class ReleaseRecord(ReleaseItem):
     pages_unread: Annotated[
         str, Describe("Why no page of its rehearsal was kept; empty where pages were, or nothing was kept.")
     ]
-    verified: Annotated[list[dict[str, str]], Describe("Each check its deploy ran before deploying, and its end.")]
     previous: Annotated[ReleaseLink | None, Describe("The release production ran before it; null for none.")]
     history: Annotated[
         list[HistoryRecord],
@@ -368,7 +367,6 @@ def get_release(commit: str) -> dict[str, Any]:
         "extensions": [each.model_dump() for each in taken.extensions] if taken is not None else [],
         "pages": release_pages.rows(taken, earlier),
         "pages_unread": taken.pages_unread if taken is not None else "",
-        "verified": [dict(step) for step in deployment.get("verified") or ()],
         "previous": link(before) if before is not None else None,
         "history": _history(line, snapshots),
     }

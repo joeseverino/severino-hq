@@ -750,7 +750,6 @@ def _deployment(release: rehearsals.Release) -> dict:
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
         "approved_by": GITHUB_LOGIN,
-        "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
         "subject": release.subject,
         **(
             {
@@ -774,8 +773,7 @@ def approved() -> dict:
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
         release_snapshots.keep(rehearsals.APPROVED.sha, _readings(rehearsals.APPROVED, 0))
-    verified = [{"name": "Verify the image signature", "conclusion": "success"}]
-    return {**_deployment(rehearsals.APPROVED), "state": "success", "verified": verified}
+    return {**_deployment(rehearsals.APPROVED), "state": "success"}
 
 
 def releases() -> None:
@@ -826,7 +824,7 @@ def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
     anonymous read and the GitHub App's token alike, so no signature on it is
-    read), and its running deploy one that ran no check before deploying."""
+    read)."""
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -835,12 +833,7 @@ def hq_as_run() -> None:
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-
-    def unverified(record):
-        running, *before = record["deployments"]
-        return {**record, "images": [], "deployments": [{**running, "verified": []}, *before]}
-
-    amend(REPOSITORY_KIND, change=unverified, repository="example/hq")
+    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
@@ -1074,14 +1067,27 @@ def rehearsal_refused() -> None:
     """HQ's deploy with nothing held for its reviewer, its newest the
     release its rehearsal refused (``rehearsals.REFUSED``)."""
 
+    _newest(rehearsals.REFUSED)
+    rehearsals.refused()
+
+
+def unsigned() -> None:
+    """HQ's deploy with nothing held for its reviewer, its newest the
+    release whose image root's hq-host refused unsigned (``rehearsals.UNSIGNED``)."""
+
+    _newest(rehearsals.UNSIGNED)
+
+
+def _newest(release: rehearsals.Release) -> None:
+    """HQ's deploy with nothing held for its reviewer, ``release`` its newest deployment."""
+
     deploying("")
-    refused = _deployment(rehearsals.REFUSED)
+    newest = _deployment(release)
     amend(
         REPOSITORY_KIND,
-        change=lambda record: {**record, "deployments": [refused, *record["deployments"]]},
+        change=lambda record: {**record, "deployments": [newest, *record["deployments"]]},
         repository="example/hq",
     )
-    rehearsals.refused()
 
 
 def update_states(newer: dict[str, str]) -> None:

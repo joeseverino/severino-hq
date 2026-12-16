@@ -2452,7 +2452,6 @@
               "pages.moved.said",
               "pages.moved.worse",
               "pages_unread",
-              "verified",
               "previous",
               "previous.commit",
               "previous.short",
@@ -29137,16 +29136,6 @@
           },
           "verdict": {
             "$ref": "#/components/schemas/ReleaseItem/properties/verdict"
-          },
-          "verified": {
-            "description": "Each check its deploy ran before deploying, and its end.",
-            "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "type": "array"
           }
         },
         "required": [
@@ -29175,7 +29164,6 @@
           "extensions",
           "pages",
           "pages_unread",
-          "verified",
           "previous",
           "history"
         ],
@@ -29290,9 +29278,6 @@
           },
           "verdict": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/verdict"
-          },
-          "verified": {
-            "$ref": "#/components/schemas/ReleaseRecord/properties/verified"
           }
         },
         "type": "object"
@@ -29432,7 +29417,7 @@
             "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
-            "description": "Whether the checks after its last deployment confirmed production.",
+            "description": "Whether its last deployment's image was verified as signed before it deployed.",
             "type": "boolean"
           }
         },

@@ -23,7 +23,6 @@ def deployment(sha: str, outcome: str, ended: Ago, *, state: str = "success", ch
         "created_at": ago(hours=ended.age.total_seconds() / 3600 + 0.1),
         "state": state,
         "url": f"{SOURCE}/actions/runs/9",
-        "verified": [],
         "check_failed": check_failed,
         "outcome": outcome,
         "ended_at": ended,

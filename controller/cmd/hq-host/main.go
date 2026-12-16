@@ -273,8 +273,8 @@ func drifted(drift []string, stdout, stderr io.Writer, clean string) int {
 
 // exitStatus is the status deploy/outcomes.json declares for the outcome a
 // deploy's error reports, which the Deploy workflow reads to say what
-// production runs. Any other command's failure carries no outcome, so it
-// exits as not-deployed does, 1.
+// production runs. A failure that carries no outcome exits as not-deployed
+// does, 1.
 func exitStatus(err error) int {
 	return host.OutcomeOf(err).Exit
 }

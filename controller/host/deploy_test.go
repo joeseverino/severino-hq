@@ -141,8 +141,8 @@ func TestAnUnsignedImageIsNotPulled(t *testing.T) {
 
 	err := d.Deploy(context.Background(), next, nil)
 
-	if err == nil || !strings.Contains(err.Error(), "not signed") {
-		t.Fatalf("got %v", err)
+	if got := OutcomeOf(err); err == nil || got != DeployRefused {
+		t.Fatalf("ended %s: %v", got.Name, err)
 	}
 	if f.called("docker pull") || handed.argv0 != "" {
 		t.Error("an unsigned image went further than its check")
@@ -239,10 +239,15 @@ func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
 			}
 			d, _ := newDeployer(f)
 
-			if err := d.Release(context.Background(), next); err == nil {
+			err := d.Release(context.Background(), next)
+			if err == nil {
 				t.Fatal("released what it should have refused")
 			}
 
+			// Only a signature refused says so; every refusal leaves the previous image.
+			if want := map[bool]DeployOutcome{true: DeployRefused, false: DeployNotDeployed}[name == "unsigned"]; OutcomeOf(err) != want {
+				t.Errorf("ended %s, want %s: %v", OutcomeOf(err).Name, want.Name, err)
+			}
 			if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
 				t.Errorf("the release went further than its worker's check: %q", f.calls())
 			}

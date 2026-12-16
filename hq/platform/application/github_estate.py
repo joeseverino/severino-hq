@@ -545,21 +545,10 @@ class Repository:
 
     @property
     def production_verified(self) -> bool | None:
-        """Whether production's last deploy passed every check it ran before
-        deploying (a signature verified, say): None when it ran none."""
+        """Whether production's last deploy found its image signed before
+        deploying it, or refused it: None where its outcome does not say."""
 
-        steps = (self.production or {}).get("verified") or []
-        if not steps:
-            return None
-        return all(step.get("conclusion") == "success" for step in steps)
-
-    @property
-    def verification_tip(self) -> str:
-        """Each check production's last deploy ran before deploying, a line
-        apiece with what it came to, as its verdict says on hover."""
-
-        steps = (self.production or {}).get("verified") or []
-        return "\n".join(f"{step.get('name')}: {step.get('conclusion') or 'not run'}" for step in steps)
+        return deploy_outcomes.signature_verified(self.production) if self.production else None
 
     @property
     def releases(self) -> tuple[Mapping[str, Any], ...]:
@@ -611,28 +600,24 @@ class Repository:
 
     @property
     def deploy_said(self) -> Phrase:
-        """Production's last deploy and whether it passed the checks it ran, in their tone."""
+        """Production's last deploy, and what its image's signature came to where its outcome says."""
 
-        if self.production_verified:
-            return Phrase("Verified", Tone.GOOD)
-        if self.production_verified is False:
-            return Phrase("Failed its checks", Tone.SERIOUS)
-        return Phrase("Deployed" if self.production else "No deploy found")
+        return self.verification_said or Phrase("Deployed" if self.production else "No deploy found")
 
     @property
     def verification_said(self) -> Phrase:
-        """What the checks production's last deploy ran came to, where it ran any."""
+        """What production's last deploy found of its image's signature, where its outcome says."""
 
         if self.production_verified is None:
             return Phrase("")
         if self.production_verified:
-            return Phrase("Verified before deploying", Tone.GOOD)
-        return Phrase("Verification failed", Tone.SERIOUS)
+            return Phrase("Signature verified", Tone.GOOD)
+        return Phrase("Signature refused", Tone.SERIOUS)
 
     @property
     def deployed_cleanly(self) -> bool:
-        """Whether production has a deploy that did not fail its checks: one
-        that ran none is still the deploy."""
+        """Whether production has a deploy whose signature was not refused:
+        one whose outcome does not say is still the deploy."""
 
         return bool(self.production) and self.production_verified is not False
 

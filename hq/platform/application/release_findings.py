@@ -1,7 +1,7 @@
 """Findings about the release of HQ that production runs: what to check once
 it went live, where no other rule says it.
 
-A unit that failed, a deploy that failed verification, one on its way or
+A unit that failed, a deploy that refused an unsigned image, one on its way or
 waiting on a reviewer each have their own rule (``findings.unit``,
 ``findings.repository``, ``deploy_flow``); these read what only the
 release says: how its deploy ended, the pages that failed since, and the
@@ -43,13 +43,6 @@ def _subject(release: Mapping[str, Any]) -> ActionLink:
     return read_link("subject", f"Release {short_commit(release.get('sha'))}", _page(release))
 
 
-def _failed_checks(release: Mapping[str, Any]) -> str:
-    """The checks its deploy ran that did not pass, by name, where the deploy recorded them."""
-
-    failed = [str(step.get("name")) for step in release.get("verified") or () if step.get("conclusion") != "success"]
-    return ended(f"Failed: {get_text_list(failed, 'and')}") if failed else ""
-
-
 def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None or not release.get("check_failed"):
@@ -62,7 +55,6 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Went live with a check failed",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            gist=_failed_checks(release),
             evidence=(("Went live", when(release.get("ended_at"))),),
             since=moment(release.get("ended_at")),
         ),

@@ -578,7 +578,7 @@ INBOUND = {
             # environment and the run or image its payload carries, so what
             # production runs moves as its deploy ends, and an app update's
             # apply reads how its own deployment stands. One that ended asks
-            # for the read that holds what its deploy verified.
+            # for the read that holds how its deploy ended.
             "deployment_status": EventFact(
                 readings.DeploymentStatus,
                 {
