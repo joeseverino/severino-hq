@@ -640,6 +640,9 @@ class DataTable:
     # rows, its column gone. Found by the table itself (``_share``), and kept
     # by a copy (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
+    # Whether any row ends with a cell of controls, so every row keeps that
+    # column: found once, since each drawn row asks it.
+    has_actions: bool = field(init=False, default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         held_data(self.data, "A table")
@@ -648,6 +651,7 @@ class DataTable:
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
         self._share()
+        object.__setattr__(self, "has_actions", any(row.controls for group in self.bodies for row in group.rows))
         # A column past its grid's last track would be drawn over that one.
         if (drawn := len(self.columns) + self.has_actions) > TRACKS:
             raise ValueError(f"{self.label!r} draws {drawn} columns; a table holds {TRACKS}, its controls among them.")
@@ -730,7 +734,3 @@ class DataTable:
             else replace(column, css=f"{column.css} date-col".strip())
             for at, column in enumerate(self.columns)
         )
-
-    @property
-    def has_actions(self) -> bool:
-        return any(row.controls for group in self.bodies for row in group.rows)
