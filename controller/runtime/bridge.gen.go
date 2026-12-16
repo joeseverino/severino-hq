@@ -222,6 +222,7 @@ const (
 	FailureClassNetwork      FailureClass = "network"
 	FailureClassPermission   FailureClass = "permission"
 	FailureClassUnclassified FailureClass = ""
+	FailureClassUnoffered    FailureClass = "unoffered"
 )
 
 // Valid indicates whether the value is a known member of the FailureClass enum.
@@ -236,6 +237,8 @@ func (e FailureClass) Valid() bool {
 	case FailureClassPermission:
 		return true
 	case FailureClassUnclassified:
+		return true
+	case FailureClassUnoffered:
 		return true
 	default:
 		return false
@@ -2385,11 +2388,11 @@ type CloudflareZoneTLSSpecMinTLSVersion string
 // CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
 type CloudflareZoneTLSSpecSsl string
 
-// CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
+// CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that authored it.
 type CommitVerification struct {
-	Committer string `json:"committer"`
-	Reason    string `json:"reason"`
-	Verified  bool   `json:"verified"`
+	Author   string `json:"author"`
+	Reason   string `json:"reason"`
+	Verified bool   `json:"verified"`
 }
 
 // Condition defines model for Condition.
@@ -2497,8 +2500,11 @@ type ControllerRegistry struct {
 // ControllerReport defines model for ControllerReport.
 type ControllerReport struct {
 	// Catalog What a scan of an automation source found; an operation other than a scan reports none.
-	Catalog    *SourceCatalog `json:"catalog,omitempty"`
-	Conditions []Condition    `json:"conditions,omitempty"`
+	Catalog *SourceCatalog `json:"catalog,omitempty"`
+
+	// Changed Whether applying a record changed anything; a run says what it changed by its tasks' outcomes.
+	Changed    bool        `json:"changed,omitempty"`
+	Conditions []Condition `json:"conditions,omitempty"`
 
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
@@ -3522,7 +3528,7 @@ type HostUnitRecord struct {
 	// MainStatus ExecMainStatus: the exit status or signal of the last run's main process.
 	MainStatus int `json:"main_status,omitempty"`
 
-	// NextElapseAt NextElapseUSecRealtime: when a timer with a calendar schedule next elapses.
+	// NextElapseAt When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.
 	NextElapseAt string `json:"next_elapse_at,omitempty"`
 
 	// ReadAt When the launcher asked systemd.
@@ -4419,7 +4425,7 @@ type SourceCatalog struct {
 	Revision   string         `json:"revision"`
 	Unpinned   []UnpinnedPath `json:"unpinned"`
 
-	// Verification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
+	// Verification Whether GitHub verified the commit's signature, and the GitHub account that authored it.
 	Verification CommitVerification `json:"verification"`
 }
 

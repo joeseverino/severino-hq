@@ -235,8 +235,9 @@ var Renderers = []struct{ Name, Status string }{
 var UnitProperties = []string{
 	"Id", "Description", "LoadState", "UnitFileState", "ActiveState", "SubState", "Result",
 	"ExecMainCode", "ExecMainStatus", "InactiveExitTimestamp", "InactiveEnterTimestamp",
-	"ConditionResult", "ConditionTimestamp", "LastTriggerUSec", "NextElapseUSecRealtime", "Unit",
-	"NRestarts", "ActiveEnterTimestamp", "Requires", "RequiresMountsFor", "StatusText",
+	"ConditionResult", "ConditionTimestamp", "LastTriggerUSec", "NextElapseUSecRealtime",
+	"NextElapseUSecMonotonic", "Unit", "NRestarts", "ActiveEnterTimestamp", "ActiveEnterTimestampMonotonic",
+	"Requires", "RequiresMountsFor", "StatusText",
 }
 
 // Volume is a named docker volume and where the container mounts it. The

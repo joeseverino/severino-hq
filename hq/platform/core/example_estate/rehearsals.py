@@ -123,6 +123,9 @@ RELEASES = (
 RUNNING = RELEASES[0]
 # A release after it, which its rehearsal refused: its deploy is the newest.
 REFUSED = Release("refused", "Read each check of the rehearsal", 290, 0.02, "not-deployed")
+# A release after it whose image root's hq-host refused as not signed by the
+# compose workflow: its deploy is the newest.
+UNSIGNED = Release("unsigned", "Pin the worker's image", 291, 0.02, "refused")
 # The deploy that waits on production's reviewer; the demo approves it,
 # and it goes live after ``RUNNING`` and the estate's last server error.
 APPROVED = Release("approved", "Say who approved each deploy", 288, 0.06, changes=((4, FEWER),))

@@ -502,6 +502,31 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual({row.folded for row in folded}, {head.folds})
         self.assertEqual([row.cells[0].text for row in folded], list(sight.part_reasons))
 
+    def test_a_part_the_service_does_not_offer_is_a_quiet_fact_and_a_failed_part_is_not(self):
+        from hq.domains.control_plane.observations import OBSERVATIONS
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
+
+        from ..connections.credential_sight import PARTIAL, sight
+
+        kind = next(kind for kind, spec in OBSERVATIONS.items() if spec.parts)
+        stored = {
+            "part": OBSERVATIONS[kind].parts[0].name,
+            "reason": "off",
+            "detail": "",
+            "scope": "",
+            "connection_ref": "",
+        }
+
+        def read(refusal):
+            row = ProviderInventory(kind=kind, connected=True, reachable=True, records=[])
+            row.refused_parts = [{**stored, "refusal": refusal}]
+            return sight(kind, kind, "reading", row)
+
+        quiet, failed = read("unoffered"), read("")
+        self.assertEqual((quiet.state, failed.state), (READABLE, PARTIAL))
+        # The part is still said, beside a reading that reads as it should.
+        self.assertEqual(len(quiet.part_reasons), 1)
+
     def test_a_reading_nobody_has_asked_for_says_what_asks_and_is_owed_nothing(self):
         from ..connections.credential_sight import Sight, Standing
         from ..hq_context.sight_part import HqSight
@@ -515,6 +540,20 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual(asked.state_label, "Read when an address is looked up")
         self.assertEqual(owed.state_label, "Never read")
         self.assertEqual(seen.said, "1 never read")
+
+    def test_a_reading_only_a_run_takes_says_when_no_adopted_playbook_reads_it(self):
+        from hq.domains.control_plane.observations.host import HEALTH_KIND
+
+        from ..connections.credential_sight import Sight, Standing
+        from ..hq_context.sight_part import HqSight
+
+        seen = Sight(kind=HEALTH_KIND, label="Host health", source="reading", state=NEVER_SWEPT)
+
+        (row,) = HqSight(groups=(("Example", (Standing.of(seen),)),)).table.groups[0].rows
+
+        (line,) = row.cells[0].lines
+        self.assertEqual(line.text, "No adopted playbook reads it")
+        self.assertEqual(line.url, reverse("control_plane:playbooks"))
 
     def test_a_bare_status_is_said_as_what_it_means_to_the_connection_that_read(self):
         from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS

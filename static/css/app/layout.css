@@ -359,10 +359,10 @@
 }
 .calendar-date { display: block; color: var(--muted); font-size: var(--text-2xs); line-height: 1; font-weight: 550; font-feature-settings: "tnum"; }
 .calendar-marks { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 10px; margin-top: var(--space-3); }
-.calendar-dot.is-missed { background: transparent; border-color: var(--muted-2); }
-/* A day still ahead is drawn faintly: information, not a verdict. Drawn like a
-   miss, every plan would look broken early in the week. */
-.calendar-dot.is-planned { background: transparent; border-color: var(--line-2); }
+/* A day the plan asked for and nothing done is a ring, dashed while the day is
+   still ahead (surfaces.css): drawn like a miss, every plan would look broken
+   early in the week. */
+.calendar-dot:is(.is-missed, .is-planned) { background: transparent; border-color: var(--muted-2); }
 /* Trained days are the figure, everything else the ground. */
 .calendar-day.is-done { background: var(--surface-2); border-color: var(--line-2); }
 .calendar-day.is-done .calendar-date { color: var(--ink); font-weight: 650; }
@@ -398,7 +398,7 @@
 .whole-rows li { position: relative; }
 /* A link or a label stretched over the whole of its row or card, so
    the box is the target. */
-.whole-rows .row-main > a::after, .choice-card > label::after { content: ""; position: absolute; inset: 0; }
+.whole-rows .row-main > a::before, .choice-card > label::before { content: ""; position: absolute; inset: 0; }
 /* A title is ink however it links: its own address, or a thing it names. */
 .list-rows :is(a strong, strong > a) { color: var(--ink); font-weight: 600; }
 .list-rows :is(a:hover strong, strong > a:hover) { color: var(--accent); }

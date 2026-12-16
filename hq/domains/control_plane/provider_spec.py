@@ -210,6 +210,9 @@ class ConnectionKind:
     grants: Grants | None = None
     # What it is carried for beside the kinds it reconciles.
     observes: tuple[Observes, ...] = ()
+    # The event channel its credential opens, as ``InboundSource`` names it.
+    # No probe reads it, so that channel's heartbeat proves it works.
+    hears: Literal["", "worker", "local"] = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -713,6 +716,11 @@ class ProviderSpec:
     # record reproduces (``providers.observation``), for a reader the spec
     # cannot answer. Every other field of the record stays in the sweep's.
     observed_fields: tuple[str, ...] = ()
+    # The field of a swept record that is the provider's own id for it, which
+    # its observation keeps too. A record whose id a declaration's observation
+    # holds is that declaration's whatever either value says now, so a sweep
+    # read before a change applied is never taken on as a second record.
+    provider_id: str = ""
     # Why nothing sweeps this kind, said exactly where ``_from_record`` is
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.
@@ -800,6 +808,10 @@ class ProviderSpec:
     # Plural because one resource can need two unrelated credentials: a managed
     # certificate is issued through a Cloudflare token and installed over SSH.
     connection_providers: tuple[str, ...] = ()
+    # The connection whose account issues what it holds, such as a certificate
+    # authority. Its controller uses the one it holds for every record of the
+    # kind, so no record names it and no manages switch gates it.
+    issued_by: str = ""
     # Whether it acts on the machine its controller runs on, through hq-host's
     # socket there, with no connection between: root's socket checks what it
     # is asked against the release's own set, so no manages switch gates it.
@@ -934,6 +946,9 @@ class ProviderSpec:
     # that lists it, or in pieces, and what each needs. A reading declares the
     # same on its ``ObservationSpec``; a part refused is stored against it.
     parts: tuple[ReadingPart, ...] = ()
+    # What a scoped credential needs for the sweep's own read of it, beside
+    # its parts', as a reading declares its ``requires``.
+    requires: tuple[Permission, ...] = ()
 
     def __post_init__(self) -> None:
         if (self.covers or self.hostnames or self.origin) and not self.facet:
@@ -963,6 +978,12 @@ class ProviderSpec:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
         if unknown := [name for name in self.fixed_fields if name not in fields]:
             raise ValueError(f"{self.kind!r} holds {', '.join(unknown)} fixed, a field its spec lacks.")
+
+    @property
+    def kept_fields(self) -> tuple[str, ...]:
+        """The fields of a swept record its observation keeps beside its spec."""
+
+        return (*self.observed_fields, *((self.provider_id,) if self.provider_id else ()))
 
     @property
     def editable(self) -> bool:

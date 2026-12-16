@@ -33,6 +33,9 @@ class Panel:
     @property
     def label(self) -> str: ...
 
+    @property
+    def card(self) -> Card: ...
+
 
 def lookup(name: str, *, limit: int = 10) -> str:
     return name
@@ -61,9 +64,11 @@ class VerdictTests(SimpleTestCase):
         version: int = 1,
         stacked_on: int | None = None,
         trunk: str = "main",
+        added: dict[str, str] | None = None,
     ) -> tuple[int, str]:
         """The gate's verdict on the change, against a base on ``trunk``, or with ``stacked_on``
-        against a branch off it whose one commit already moved the version to it."""
+        against a branch off it whose one commit already moved the version to it, with the host
+        modules ``added`` beside them."""
 
         from tools import sdk_breaking
 
@@ -92,6 +97,8 @@ class VerdictTests(SimpleTestCase):
         (root / "hq/platform/application/shapes.py").write_text(shapes)
         (root / "hq_sdk/example.py").write_text(sdk)
         (root / PLUGINS).write_text(f"PLUGIN_API_VERSION = {version}\n")
+        for name, text in (added or {}).items():
+            (root / name).write_text(text)
         said = StringIO()
         with (
             patch.object(sdk_breaking, "ROOT", root),
@@ -180,14 +187,22 @@ class VerdictTests(SimpleTestCase):
         self.assertIn("Panel.label", said)
 
     def test_a_type_spelled_another_way_passes(self):
-        """An imported name against its dotted module path, and ``Optional[X]`` within a union
-        against ``X | None``, read as the same type."""
+        """An imported name against its dotted module path, ``Optional[X]`` within a union against
+        ``X | None``, and a class the SDK exports moved to another host module behind the same
+        export, read as the same type."""
 
+        card = SHAPES[SHAPES.index("@dataclass_transform") : SHAPES.index("class Panel")]
         respelled = (
             SHAPES.replace("import datetime\n", "from datetime import datetime\n")
             .replace("-> datetime.datetime", "-> datetime")
             .replace("Optional[int] | str", "int | None | str")
+            .replace(card, "from hq.platform.application.cards import Card\n\n\n")
         )
-        code, said = self.judge(shapes=respelled)
+        moved = "from dataclasses import dataclass\nfrom typing import dataclass_transform\n\n\n" + card
+        code, said = self.judge(
+            shapes=respelled,
+            sdk=SDK.replace("shapes import Card, ", "cards import Card\nfrom hq.platform.application.shapes import "),
+            added={"hq/platform/application/cards.py": moved},
+        )
 
         self.assertEqual(code, 0, said)

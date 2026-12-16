@@ -9,6 +9,7 @@ from django import forms
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.forms import ChoiceCards, ListField, ReadAt, SuffixedInput
 from hq.platform.application.mail_policy import (
+    DMARC_LABEL,
     DMARC_TAGS,
     SPF_DEFAULTS,
     SPF_LOOKUP_LIMIT,
@@ -47,9 +48,11 @@ class MailPolicyForm(forms.Form):
     which was sent.
     """
 
-    # The section the page posts it as, the record it rewrites, and its verb.
+    # The section the page posts it as, the record it publishes, the label
+    # its name holds under the domain's, and its verb.
     SECTION: ClassVar[str]
     record: ClassVar[str]
+    under: ClassVar[str]
     verb: ClassVar[str]
 
     section = forms.CharField(widget=forms.HiddenInput)
@@ -61,7 +64,12 @@ class MailPolicyForm(forms.Form):
 
     @property
     def note(self) -> str:
-        return f"Saving rewrites the {self.record} record. {APPLIES_SHORTLY}"
+        return f"Saving publishes the {self.record} record. {APPLIES_SHORTLY}"
+
+    def record_name(self, zone: str) -> str:
+        """The name its record is published at in ``zone``."""
+
+        return f"{self.under}{zone}"
 
     def published(self) -> str:
         """The record the cleaned form publishes as."""
@@ -75,6 +83,7 @@ class MailSendersForm(MailPolicyForm):
 
     SECTION = "spf"
     record = "SPF"
+    under = ""
     verb = "Save senders"
 
     rule = ListField(label="Allowed senders", required=False)
@@ -125,6 +134,7 @@ class MailFailuresForm(MailPolicyForm):
 
     SECTION = "dmarc"
     record = "DMARC"
+    under = DMARC_LABEL
     verb = "Save policy"
 
     def __init__(self, *args, tags: Mapping[str, str], **kwargs):

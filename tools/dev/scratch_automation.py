@@ -56,7 +56,7 @@ HERE = "scratch-host"
 # The profile whose server declares it: dev:scratch's (tools/dev/dev.sh).
 DECLARES = "scratch"
 # The verification `work` reports for a commit of the local repository.
-VOUCHED = {"verified": True, "reason": "valid", "committer": "dev"}
+VOUCHED = {"verified": True, "reason": "valid", "author": "dev"}
 
 
 @dataclass(frozen=True, slots=True)

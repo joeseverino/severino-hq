@@ -98,7 +98,10 @@ Rules:
   missing-permissions finding and the mint. It is an unreadable fact on every
   subject it could hide something about, and a path hop that depends on it says
   "<part> not read: missing <permissions>". The sweep's result (`kinds`) uses
-  the same words, and `Not connected` for a kind no connection reads.
+  the same words, and `Not connected` for a kind no connection reads. A part
+  the service does not offer on its subject (a plan without the feature, a
+  setting that leaves it off) is refused as `unoffered`: a fact that hides
+  nothing, so the kind still reads **Readable** with the part said beneath.
 - **Join keys are declared.** `hostnames`, `machines`, `addresses` and
   `containers` are how a reading attaches to a machine, a service, a zone or a
   container. Nothing else parses records to join them. `hostnames` are DNS
@@ -447,9 +450,10 @@ A container's commit (`Container.commit`) is the one production's deployment of
 its image's digest records (`Repository.commit_of`), for an image a repository
 HQ reads deploys: an image promoted from its pull request names that head, a
 commit no branch holds. Only an image no deployment records is named by its own
-label or provenance. HQ's release panel reads the same rule, and says what the
-deploy verified before deploying (`Repository.verification_said`) in the words
-the container step says it.
+label or provenance. HQ's release panel reads the same rule, and says what root's
+hq-host found of the image's signature before deploying it, as the deploy's
+outcome in `deploy/outcomes.json` declares it (`Repository.verification_said`), in
+the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last
@@ -646,7 +650,7 @@ container that runs it, with one step for each compose project
 (`hq/platform/application/containers/findings.py`). A version with a move to
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
-is raised only where no move fixes it. A finding's id is the hash
+is raised only where the release that fixes it is no move to make. A finding's id is the hash
 of its queue key (`findings.derived.finding_id`), so two findings a page tells apart
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
@@ -788,11 +792,13 @@ declaration (`source`, for an image that does not say), the image's label, its
 provenance's stated source, the GitHub repository its SBOM's main modules
 are paths in, then the GitHub registry it lives in (`containers.source_of`).
 The page says which, and the upstream reads follow it. An image is vulnerable
-when an advisory on its source matches its version, or when a critical or high
-vulnerability in its packages is gone from the packages of the newest release,
-the one an upgrade would pin. A serious one no release is known to fix is
-shown as such, with no warning tone, and raised once a release fixes it; an
-unrated one is shown, never raised.
+when the newest release, the one an upgrade would pin, is clear of something
+known against its version: an advisory on its source whose range leaves that
+release out, or a critical or high vulnerability in its packages gone from that
+release's packages (`ImageFindings.fixable`). One no release is known to fix,
+whichever told HQ of it, is shown as such, with no warning tone, not counted
+among the vulnerable, and raised once a release fixes it; an unrated one is
+shown, never raised.
 
 `portainer.runtime` is how each container is run, from Docker's inspect
 through Portainer: user, privilege, capabilities, host namespaces, security
@@ -834,7 +840,7 @@ GitHub posture uses too):
 
 `hq.platform.application.supply_chain` holds the image to a second standard:
 pinned to a digest, its source known, its build described, its packages
-listed, no fixable serious vulnerability, no advisory against its version, its
+listed, no fixable serious vulnerability, no fixable advisory, its
 tag still naming what runs. A check HQ could not read is unavailable, never
 failed.
 
@@ -848,8 +854,7 @@ card's title and its risk are of one move. A plan holds:
 - which of the running version's known vulnerabilities (its advisories and
   its serious package findings) it clears, and what
   it would bring of its own (the two digests' OSV readings compared);
-- whether the move is recommended: it brings nothing of its own and, where
-  the running version is vulnerable, fixes something. A finding's claim, its
+- whether the move is recommended: it brings nothing of its own. A finding's claim, its
   action and its steps all read that one answer;
 - the writable mounts that hold its data;
 - what would verify it (its health check, a request to each name it serves);
@@ -945,7 +950,7 @@ carries (`run`), say how it stands.
 
 `hq.platform.application.github_estate` joins a project to its repository by
 URL and queues what waits on a person: a deploy held for approval, a failing
-default branch, a deploy that failed its own verification, serious alerts, an
+default branch, a deploy that refused an unsigned image, serious alerts, an
 admission about to lapse. A leaked credential counts as serious whatever its
 scanner calls it, since anyone who reads the code can use it. An alert item
 links to GitHub's list for each part holding alerts (code scanning,
@@ -1190,6 +1195,12 @@ manage. Anything else shows everywhere as observed and is never declared.
 A sweep takes a kind that stands behind access (`requires_approval`) on
 switched off, until a person switches it on
 ([Security](Security.md#what-hq-enforces)).
+
+A swept record is a declaration's when their identities match, or when the
+declaration was observed holding the provider's own id for it
+(`ProviderSpec.provider_id`, a DNS record's `record_id`). A sweep read before a
+saved change applied still finds the old value under that id, and it is never
+taken on as a second declaration.
 
 "Stop managing" an adopted record stores a `NotManaged` row (kind, record
 token, who, when), and sweeps skip it. Managing it again ("Manage domain",

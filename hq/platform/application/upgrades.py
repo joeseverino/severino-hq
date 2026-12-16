@@ -13,12 +13,12 @@ from typing import Annotated, Any
 from django.utils.text import get_text_list
 
 from .card_items import Answer
-from .containers.image_findings import SERIOUS, ranked
+from .containers.image_findings import SERIOUS, fixed, ranked
 from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, standing_of
 from .containers.words import named
 from .describe import Describe
 from .display_words import Code
-from .images import affected, version
+from .images import version
 from .labels import capfirst
 from .tone import Phrase, Tone
 from .ui import counted, ended
@@ -267,25 +267,7 @@ def weigh(
     introduces = ranked(
         (*(advisory for advisory in advisories if advisory.get("id") not in running), *_brought(standing, checked))
     )
-    return _fixed(standing, target, checked), introduces
-
-
-def _fixed(standing: Any, target: str, checked: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:
-    """Which of what makes the running version vulnerable the target is clear
-    of: an advisory its range leaves the target out of, a serious package
-    finding the target's checked packages no longer hold."""
-
-    pairs = {str(item.get("id", "")): item.get("vulnerabilities") for item in standing.advisories}
-    serious = {str(item.get("id", "")) for item in standing.serious_findings}
-    after = None if checked is None else {str(item.get("id", "")) for item in (checked.get("findings") or ())}
-
-    def clear(item: Mapping[str, Any]) -> bool:
-        key = str(item.get("id", ""))
-        if key in pairs and affected(target, [tuple(pair) for pair in pairs[key] or ()]) is False:
-            return True
-        return after is not None and key in serious and key not in after
-
-    return ranked(item for item in standing.known_vulnerabilities if clear(item))
+    return fixed(standing, target, checked), introduces
 
 
 def _brought(standing: Any, checked: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:

@@ -581,7 +581,6 @@ func githubRepositoryRoutes() map[string]string {
 		api("/commits/9999/pulls"):                           `[]`,
 		api("/actions/runs/3/approvals"):                     `[{"state":"rejected","user":{"login":"octo"}},{"state":"approved","user":{"login":"example"}}]`,
 		api("/actions/runs/2/approvals"):                     `[]`,
-		api("/actions/jobs/77"):                              `{"id":77,"steps":[{"name":"Verify signature","conclusion":"success"},{"name":"Deploy","conclusion":"success"}]}`,
 		api("/code-scanning/alerts?state=open&per_page=100"): `[{"rule":{"security_severity_level":"high","severity":"error"}},{"rule":{"severity":"warning"}}]`,
 		api("/dependabot/alerts?state=open&per_page=100"): `[{"number":3,"html_url":"https://github.com/example/app/security/dependabot/3","dependency":{"package":{"ecosystem":"npm","name":"example-lib"},"manifest_path":"web/package.json"},
 				"security_advisory":{"severity":"critical"},"security_vulnerability":{"package":{"ecosystem":"npm","name":"example-lib"},"first_patched_version":{"identifier":"2.0.1"}}},
@@ -725,8 +724,8 @@ func TestGitHubRepositoryReading(t *testing.T) {
 			`"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"],"job":61}},"carried":false}]`},
 		{"waiting", record.Waiting[0].Environments, `["production"]`},
 		{"release", record.Release, `{"tag":"v1.2.0","url":"https://github.com/example/app/releases/v1.2.0","published_at":"2030-01-01T00:00:00Z"}`},
-		{"production's releases, newest first, each with what its job verified, the outcome its deploy reported, who approved its run, its commit's subject and the pull request that merged it", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","verified":[{"name":"Verify signature","conclusion":"success"}],"check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example","subject":"Show what changed in a release","pull_request":{"number":7,"title":"Show what changed in a release","url":"https://github.com/example/app/pull/7"}},` +
-			`{"environment":"production","sha":"9999","created_at":"2030-01-01T00:00:00Z","state":"inactive","url":"https://github.com/example/app/actions/runs/2","verified":[],"check_failed":true,"outcome":"live-check-failed","ended_at":"2030-01-01T00:10:00Z","subject":"Pushed straight to main"}]`},
+		{"production's releases, newest first, each with the outcome its deploy reported, who approved its run, its commit's subject and the pull request that merged it", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example","subject":"Show what changed in a release","pull_request":{"number":7,"title":"Show what changed in a release","url":"https://github.com/example/app/pull/7"}},` +
+			`{"environment":"production","sha":"9999","created_at":"2030-01-01T00:00:00Z","state":"inactive","url":"https://github.com/example/app/actions/runs/2","check_failed":true,"outcome":"live-check-failed","ended_at":"2030-01-01T00:10:00Z","subject":"Pushed straight to main"}]`},
 		{"alerts by severity; a refused kind is absent, not zero", record.Alerts, `{"code_scanning":{"high":1,"warning":1},"dependabot":{"critical":1,"high":1}}`},
 		{"live artifacts, soonest first", record.Artifacts, `[{"name":"soon","expires_at":"2030-02-01T00:00:00Z","sha":"aaaa"},{"name":"late","expires_at":"2030-03-01T00:00:00Z","sha":"aaaa"}]`},
 		{"rules", record.Rules, `{"pull_request":true,"reviews":2,"required_checks":["lint","test"],"blocks_force_push":true,"blocks_deletion":true}`},
@@ -946,20 +945,20 @@ func TestGitHubRepositoryParts(t *testing.T) {
 			map[string]int{"/pins": 404}, "",
 			func(r GitHubRepositoryRecord) bool { return r.Pins != nil && len(r.Pins) == 0 }, ""},
 		{"rules a plan does not offer", map[string]int{"/rules/branches/main": 403}, runtime.PartBranchRules,
-			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnoffered},
 		{"environments refused read as none", map[string]int{"/environments": 403}, runtime.PartEnvironments,
-			func(r GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnoffered},
 		{"vulnerability alerts answering 404 are off, not refused", map[string]int{"/vulnerability-alerts": 404}, "",
 			func(r GitHubRepositoryRecord) bool { return r.Access != nil && !r.Access.VulnerabilityAlerts }, ""},
 		{"a vulnerability alerts answer that is neither is access refused", map[string]int{"/vulnerability-alerts": 500}, runtime.PartAccess,
 			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
 		{"access refused whole", map[string]int{"/keys?per_page=100": 404}, runtime.PartAccess,
-			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
+			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnoffered},
 		{"Dependabot alerts refused are no rows and no count, not none", map[string]int{"/dependabot/alerts?state=open&per_page=100": 403}, runtime.PartDependabot,
 			func(r GitHubRepositoryRecord) bool {
 				_, counted := r.Alerts["dependabot"]
 				return r.DependabotAlerts == nil && !counted
-			}, runtime.FailureClassUnclassified},
+			}, runtime.FailureClassUnoffered},
 		{"a refused credential keeps its class", map[string]int{"/actions/variables?per_page=100": 401}, runtime.PartVariables,
 			func(r GitHubRepositoryRecord) bool { return r.Variables == nil }, runtime.FailureClassCredential},
 	} {
@@ -1421,7 +1420,7 @@ func TestARepositoryPartLeftOffSaysWhyInHQsWordsGitHubsBehind(t *testing.T) {
 		said[part.Part] = part
 	}
 	for _, off := range githubLeftOff {
-		if got := said[off.part]; !strings.HasPrefix(got.Reason, "not available on this repository") || got.Detail != off.message || got.Refusal == runtime.FailureClassPermission || got.Scope != "example/app" {
+		if got := said[off.part]; !strings.HasPrefix(got.Reason, "not available on this repository") || got.Detail != off.message || got.Refusal != runtime.FailureClassUnoffered || got.Scope != "example/app" {
 			t.Errorf("%s refused %+v, want GitHub's %q", off.part, got, off.message)
 		}
 	}

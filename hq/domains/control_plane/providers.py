@@ -147,9 +147,9 @@ def observed_by_sweep(kind: str) -> bool:
 
 def observation(kind: str, spec: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
     """What a sweep keeps as ``status`` of a record it read: the spec the
-    record reproduces, and its kind's ``observed_fields``."""
+    record reproduces, and the fields its kind keeps (``kept_fields``)."""
 
-    kept = PROVIDERS[kind].observed_fields
+    kept = PROVIDERS[kind].kept_fields
     return {**spec, **{name: record[name] for name in kept if name in record}}
 
 
@@ -163,7 +163,7 @@ def observed_spec(resource: Any) -> dict[str, Any] | None:
     if not resource.status or not observed_by_sweep(resource.kind):
         return None
     provider = PROVIDERS[resource.kind]
-    spec = {name: value for name, value in resource.status.items() if name not in provider.observed_fields}
+    spec = {name: value for name, value in resource.status.items() if name not in provider.kept_fields}
     if unknown := sorted(set(spec) - set(getattr(provider.spec_type, "model_fields", ()))):
         raise ValueError(f"A {resource.kind} observation holds {', '.join(unknown)}, which its spec does not.")
     return spec
@@ -270,7 +270,7 @@ def provider_reads() -> Mapping[str, tuple[Read, ...]]:
             for provider in (part.provider,) if part.provider else spec.connection_providers:
                 by_provider.setdefault(provider, []).append(part)
         for provider, parts in by_provider.items():
-            needs = tuple(dict.fromkeys(name for part in parts for name in part.requires))
+            needs = tuple(dict.fromkeys((*spec.requires, *(name for part in parts for name in part.requires))))
             if provider not in spec.connection_providers:
                 found.setdefault(provider, []).extend(
                     Read(kind, part.label, "part", permissions=part.requires, part=part.name) for part in parts

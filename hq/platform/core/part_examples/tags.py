@@ -181,7 +181,9 @@ def _approval(
                 "example-agent", "wants to empty a cache" if runs else "wants to adopt the playbooks", "", ""
             ),
             "preview": shown,
-            "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
+            "warnings": ("The check playbook can read changed files beyond its playbook and roles.",)
+            if pending
+            else (),
             "ends": ends,
             **following(shown, work),
             "resource_url": "/example/",

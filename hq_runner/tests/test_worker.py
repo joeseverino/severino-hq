@@ -743,7 +743,7 @@ class ScanTests(PassTestCase):
     CATALOG = {
         "branch": "main",
         "revision": fakes.REVISION,
-        "verification": {"verified": True, "reason": "valid", "committer": "web-flow"},
+        "verification": {"verified": True, "reason": "valid", "author": "example-author"},
         "procedures": [],
         "files": [],
         "unpinned": [],

@@ -17,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 from collections.abc import Iterator
+from functools import cache
 from pathlib import Path
 from typing import Any, override
 
@@ -83,9 +84,11 @@ def transforms(cls: griffe.Class, path: str) -> bool:
 
 
 def spelled(annotation: str | griffe.Expr, collection: griffe.ModulesCollection) -> str:
-    """An annotation as the objects its names finally resolve to, so a renamed import, a dotted
-    module path, a re-export or ``Optional[X]`` against ``X | None`` reads as the same type, and a
-    re-export repointed at another class reads as another."""
+    """An annotation as the names an extension writes for its types: the ``hq_sdk`` export that
+    reaches a type, else the object its name finally resolves to. A renamed import, a dotted module
+    path, a re-export, a class moved behind its export or ``Optional[X]`` against ``X | None`` reads
+    as the same type. A re-export repointed at another class reads as the same name, and griffe's
+    ``find_breaking_changes`` compares the members the two classes offer under it."""
 
     if not isinstance(annotation, griffe.Expr):
         return annotation
@@ -96,8 +99,24 @@ def spelled(annotation: str | griffe.Expr, collection: griffe.ModulesCollection)
             found = target(collection[path])
         except KeyError:
             return path
-        return found.path if found else path
+        return exported(collection).get(found.path, found.path) if found else path
     return "".join(spelled(part, collection) for part in annotation.iterate(flat=False))
+
+
+@cache
+def exported(collection: griffe.ModulesCollection) -> dict[str, str]:
+    """Each object ``hq_sdk`` re-exports, by its path, to the first export that names it."""
+
+    names: dict[str, str] = {}
+    modules = [collection[PACKAGE]]
+    while modules:
+        module = modules.pop()
+        for member in module.members.values():
+            if not member.is_alias and member.is_module:
+                modules.append(member)
+            elif member.is_alias and member.is_public and (found := target(member)):
+                names[found.path] = min(member.path, names.get(found.path, member.path))
+    return names
 
 
 class ParameterChangedTypeBreakage(griffe.Breakage):

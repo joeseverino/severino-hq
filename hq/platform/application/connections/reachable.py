@@ -16,6 +16,7 @@ from pydantic import Field, create_model
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS, connection_credential
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_adapters import USES
 from hq.domains.control_plane.providers import PROVIDERS, registry_label, resource_home
 lazy from hq.domains.control_plane.names import normalized_hostname
 
@@ -289,67 +290,56 @@ def _change_grant(kind: str, providers: tuple[str, ...]) -> dict:
     return {"grant": "coarse"} if held else {}
 
 
-def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], dict[str, tuple[str, ...]]]:
-    """Derive abilities and their connection kinds in one provider scan."""
+def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, tuple[str, ...]]]:
+    """Every ability a controller's connection may have, and each provider's
+    by name (``provider_adapters.USES``)."""
 
-    abilities = []
-    by_provider: dict[str, list[str]] = {}
-    for kind, spec in sorted(PROVIDERS.items()):
-        if not spec.connection_providers:
-            continue
-        abilities.append(
-            ConnectionAbility(
-                name=kind,
-                label=registry_label(kind),
-                summary=spec.summary,
-                effect=Effect.DESTRUCTIVE if spec.destructive else Effect.INFRASTRUCTURE_CHANGE,
-                governs_kinds=(kind,),
-                subject_resource="infrastructure",
-                **_change_grant(kind, spec.connection_providers),
-            )
+    abilities = [
+        ConnectionAbility(
+            name=kind,
+            label=registry_label(kind),
+            summary=spec.summary,
+            effect=Effect.DESTRUCTIVE if spec.destructive else Effect.INFRASTRUCTURE_CHANGE,
+            governs_kinds=(kind,),
+            subject_resource="infrastructure",
+            **_change_grant(kind, spec.connection_providers),
         )
-        for provider in spec.connection_providers:
-            by_provider.setdefault(provider, []).append(kind)
-
-    # Readers, which derive from no kind. Appended rather than merged into the
-    # loop above because they are a different claim: a kind says what a
-    # credential may change, an observer says what it may look at.
-    for provider, carried in CONNECTION_KINDS.items():
-        for observer in carried.observes:
-            abilities.append(
-                ConnectionAbility(
-                    name=observer.name,
-                    label=observer.label,
-                    summary=observer.summary,
-                    effect=Effect.READ,
-                    subject_resource=observer.subject_resource,
-                    required_scopes=observer.requires,
-                    grant=carried.credential,
-                )
-            )
-            by_provider.setdefault(provider, []).append(observer.name)
-
+        for kind, spec in sorted(PROVIDERS.items())
+        if spec.connection_providers or spec.issued_by
+    ]
+    # Readers, which derive from no kind: a kind says what a credential may
+    # change, an observer what it may look at.
+    abilities.extend(
+        ConnectionAbility(
+            name=observer.name,
+            label=observer.label,
+            summary=observer.summary,
+            effect=Effect.READ,
+            subject_resource=observer.subject_resource,
+            required_scopes=observer.requires,
+            grant=carried.credential,
+        )
+        for carried in CONNECTION_KINDS.values()
+        for observer in carried.observes
+    )
     # Every reading a provider feeds is something its credential lets HQ see.
-    for kind, reading in sorted(OBSERVATIONS.items()):
-        if not reading.provider:
-            continue
-        abilities.append(
-            ConnectionAbility(
-                name=kind,
-                label=reading.label,
-                summary=ended(f"Reads {reading.label}"),
-                effect=Effect.READ,
-                required_scopes=tuple(reading.requires),
-                grant=held.credential if (held := CONNECTION_KINDS.get(reading.provider)) else "",
-            )
+    abilities.extend(
+        ConnectionAbility(
+            name=kind,
+            label=reading.label,
+            summary=ended(f"Reads {reading.label}"),
+            effect=Effect.READ,
+            required_scopes=tuple(reading.requires),
+            grant=held.credential if (held := CONNECTION_KINDS.get(reading.provider)) else "",
         )
-        by_provider.setdefault(reading.provider, []).append(kind)
-
-    return tuple(abilities), {provider: tuple(kinds) for provider, kinds in by_provider.items()}
+        for kind, reading in sorted(OBSERVATIONS.items())
+        if reading.provider
+    )
+    return tuple(abilities), USES
 
 
 def _controller_instances(
-    ability_names: dict[str, tuple[str, ...]],
+    ability_names: Mapping[str, tuple[str, ...]],
 ) -> tuple[ConnectionInstance, ...]:
     instances = []
     readings = connection_readings()
@@ -365,7 +355,7 @@ def _controller_instances(
             ConnectionInstance(
                 id=f"{reading.controller_id}:{reading.connection_ref}",
                 label=reading.connection_ref,
-                kind=reading.provider or "unclassified",
+                kind=reading.provider,
                 status=probed(reachable=reading.reachable, was_probed=reading.probed).tone,
                 detail=reading.detail,
                 endpoint=reading.endpoint,

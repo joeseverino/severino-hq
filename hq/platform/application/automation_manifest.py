@@ -5,6 +5,7 @@ What each field holds and why: docs/Architecture.md, "Operation manifests".
 
 import re
 from collections.abc import Iterator, Mapping
+from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self, get_args, get_origin
 
@@ -84,6 +85,22 @@ REVISION = r"^[0-9a-f]{40}$"
 # configuration, never a manifest's.
 PLAYBOOK = r"^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.yml$"
 PLAYBOOK_LONGEST = 200
+
+# A path pattern as GitHub Actions' ``on.push.paths`` writes one: a glob of
+# the repository's relative paths, ``**`` crossing directories, and a leading
+# ``!`` leaving out what an earlier pattern took.
+PATH_PATTERN = r"^!?[^!/\s][^\s]*$"
+
+
+def selects(patterns: tuple[str, ...], path: str) -> bool:
+    """Whether ``patterns`` take ``path``: the last pattern that matches it
+    decides, as GitHub's ``paths`` filter does, and none leaves it out."""
+
+    taken = False
+    for pattern in patterns:
+        if PurePosixPath(path).full_match(pattern.removeprefix("!")):
+            taken = not pattern.startswith("!")
+    return taken
 
 
 _HOST_NAMES = Reason("host_names", "must each be a host name in HQ's spelling, lowercase with no trailing dot")
@@ -195,6 +212,15 @@ class ProcedureTerms(Closed):
     # repository's default branch, which a person then approves to apply
     # (``automation_sources.HEAD``), as Argo CD diffs each commit before a sync.
     previews_head: bool = False
+    # The files of its repository beyond its playbook and roles that its run
+    # reads (``selects``), as GitHub Actions' ``on.push.paths`` filters a
+    # push: a commit that changes none of them, nor its playbook and roles,
+    # leaves it as adopted, and one that changes none of them is no new head
+    # for it to preview.
+    paths: Annotated[
+        tuple[Annotated[str, StringConstraints(pattern=PATH_PATTERN, max_length=PLAYBOOK_LONGEST)], ...],
+        Field(max_length=100),
+    ] = ("**",)
 
     @model_validator(mode="after")
     @checked

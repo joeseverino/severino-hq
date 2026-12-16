@@ -195,6 +195,9 @@ class MailPageTests(TestCase):
             ("mx1", "example.com", "mx01.mail.example.net", 10),
             ("spf", "example.com", '"v=spf1 include:example.net -all"', None),
             ("dmarc", "_dmarc.example.com", '"v=DMARC1; p=none; rua=mailto:box@example.com; fo=1"', None),
+            # A subdomain's own policies, which no save of the domain's rewrites.
+            ("notify-spf", "bounce.notify.example.com", '"v=spf1 include:mail.example.org ~all"', None),
+            ("notify-dmarc", "_dmarc.notify.example.com", '"v=DMARC1; p=quarantine"', None),
         ):
             declare(
                 key,
@@ -255,6 +258,22 @@ class MailPageTests(TestCase):
 
         self.assertIn("include:other.example", content)
         self.assertTrue(content.rstrip('"').endswith("~all"))
+
+    def test_a_domain_without_a_policy_publishes_its_own_and_leaves_its_subdomains(self):
+        subdomains = {key: ManagedResource.objects.get(key=key).spec for key in ("notify-spf", "notify-dmarc")}
+        ManagedResource.objects.filter(key__in=["spf", "dmarc"]).delete()
+
+        self.client.post(self.url, form_keyed({"section": "spf", "rule": ["include:example.net"], "default": "-"}))
+        self.client.post(self.url, form_keyed({"section": "dmarc", "p": "reject", "pct": "100"}))
+
+        self.assertEqual({key: ManagedResource.objects.get(key=key).spec for key in subdomains}, subdomains)
+        published = {
+            each.spec["name"]: each.spec["content"]
+            for each in ManagedResource.objects.filter(kind="cloudflare.dns_record").exclude(key__in=subdomains)
+            if each.spec["record_type"] == "TXT"
+        }
+        self.assertIn("-all", published["example.com"])
+        self.assertIn("p=reject", published["_dmarc.example.com"])
 
     def test_the_sender_policy_always_ends_with_a_decision(self):
         """Without a final `all`, unlisted senders are simply unhandled."""

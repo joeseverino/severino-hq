@@ -176,21 +176,26 @@ class Sight:
         """Why the refused parts were not read, where no permission opens them:
         one line per reason, naming every part and everything it was refused
         on ("Code scanning alerts, Branch rules not read on app, site: ..."),
-        each with the provider's own words behind it."""
+        each with the provider's own words behind it. A part the service
+        does not offer there was never there to read, so says only why."""
 
         if self.missing:
             return ()
-        grouped: dict[str, tuple[dict[str, None], dict[str, None], dict[str, None]]] = {}
+        grouped: dict[tuple[str, bool], tuple[dict[str, None], dict[str, None], dict[str, None]]] = {}
         for part in self.parts:
-            labels, scopes, causes = grouped.setdefault(part.said, ({}, {}, {}))
+            labels, scopes, causes = grouped.setdefault((part.said, part.unoffered), ({}, {}, {}))
             labels[part.part.label] = None
             if part.scope:
                 scopes[part.scope.rsplit("/", 1)[-1]] = None
             if part.detail:
                 causes[part.detail] = None
         return tuple(
-            (f"{', '.join(labels)} not read{' on ' + ', '.join(scopes) if scopes else ''}: {reason}", "; ".join(causes))
-            for reason, (labels, scopes, causes) in grouped.items()
+            (
+                f"{', '.join(labels)}{'' if unoffered else ' not read'}{' on ' + ', '.join(scopes) if scopes else ''}: "
+                + reason,
+                "; ".join(causes),
+            )
+            for (reason, unoffered), (labels, scopes, causes) in grouped.items()
         )
 
     @property
@@ -337,7 +342,7 @@ def sight(
         kind,
         label,
         source,
-        EMPTIED if emptied else PARTIAL if refused else READABLE,
+        EMPTIED if emptied else PARTIAL if any(not part.unoffered for part in refused) else READABLE,
         records=len(row.records or ()) if records is None else records,
         observed_at=row.observed_at,
         tried_at=row.read_at,

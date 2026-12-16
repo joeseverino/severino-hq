@@ -2613,7 +2613,7 @@
       },
       "CommitVerification": {
         "additionalProperties": false,
-        "description": "Whether GitHub verified the commit's signature, and the GitHub account that committed it.",
+        "description": "Whether GitHub verified the commit's signature, and the GitHub account that authored it.",
         "properties": {
           "verified": {
             "type": "boolean"
@@ -2622,7 +2622,7 @@
             "maxLength": 40,
             "type": "string"
           },
-          "committer": {
+          "author": {
             "maxLength": 39,
             "type": "string"
           }
@@ -2630,7 +2630,7 @@
         "required": [
           "verified",
           "reason",
-          "committer"
+          "author"
         ],
         "type": "object"
       },
@@ -2938,6 +2938,11 @@
             "description": "How the work ended, in a line; a run says only what its report leaves out, beside its outcome.",
             "type": "string"
           },
+          "changed": {
+            "default": false,
+            "description": "Whether applying a record changed anything; a run says what it changed by its tasks' outcomes.",
+            "type": "boolean"
+          },
           "detail": {
             "default": "",
             "description": "A refused operation's cause in its own text, kept apart from the message; empty for none.",
@@ -3047,14 +3052,16 @@
           "credential",
           "permission",
           "address",
-          "network"
+          "network",
+          "unoffered"
         ],
         "x-enum-varnames": [
           "FailureClassUnclassified",
           "FailureClassCredential",
           "FailureClassPermission",
           "FailureClassAddress",
-          "FailureClassNetwork"
+          "FailureClassNetwork",
+          "FailureClassUnoffered"
         ]
       },
       "GitHubAllowanceRecord": {
@@ -6303,7 +6310,7 @@
           },
           "next_elapse_at": {
             "default": "",
-            "description": "NextElapseUSecRealtime: when a timer with a calendar schedule next elapses.",
+            "description": "When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.",
             "pattern": "^(?:|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$",
             "type": "string"
           },

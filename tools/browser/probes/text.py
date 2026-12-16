@@ -191,11 +191,12 @@ STRAYS_OPENING_A_LINE = (
       if (child.nodeType === Node.TEXT_NODE) {
         if (!child.data.trim() || !textShown(child)) continue;
         const block = blockOf(child.parentElement);
+        const part = drawable(child.parentElement);
         for (let at = 0; at < child.length; at++) {
           if (!child.data[at].trim()) { add(block, {ch: ' '}); continue; }
           range.setStart(child, at);
           range.setEnd(child, at + 1);
-          const rect = [...range.getClientRects()].find((r) => drawnRect(child.parentElement, r));
+          const rect = [...range.getClientRects()].find((r) => r.width > 0.5 && meets(r, part));
           if (rect) add(block, {ch: child.data[at], rect, el: child.parentElement});
         }
       } else if (child.nodeType === Node.ELEMENT_NODE) {
@@ -386,13 +387,14 @@ BROKEN_TOKENS = (
     let whole = 0;
     const walker = document.createTreeWalker(token, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const part = drawable(node.parentElement);
       for (let at = 0; at < node.length; at++) {
         if (!node.data[at].trim()) continue;
         range.setStart(node, at);
         range.setEnd(node, at + 1);
         const rect = [...range.getClientRects()].find((r) => r.width);
         whole += rect ? rect.width : 0;
-        if (rect && painted(node.parentElement, rect) && !lines.some((top) => Math.abs(top - rect.top) < rect.height / 2)) lines.push(rect.top);
+        if (rect && meets(rect, part) && !lines.some((top) => Math.abs(top - rect.top) < rect.height / 2)) lines.push(rect.top);
       }
     }
     if (lines.length < 2) continue;

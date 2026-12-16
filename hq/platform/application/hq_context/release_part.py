@@ -52,7 +52,7 @@ class Release:
 
     @property
     def verification(self) -> Phrase:
-        """What production's deploy verified before deploying, in the words its
+        """What production's deploy found of its image's signature, in the words its
         container says it (``Repository.verification_said``)."""
 
         if self.repository is None or not self.repository.production:

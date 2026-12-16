@@ -16,12 +16,11 @@ import (
 // environment, and production's releases, each with how it ended.
 
 type GitHubDeployment struct {
-	Environment string               `json:"environment"`
-	SHA         string               `json:"sha"`
-	CreatedAt   string               `json:"created_at"`
-	State       string               `json:"state"`
-	URL         string               `json:"url"`
-	Verified    []GitHubVerification `json:"verified"`
+	Environment string `json:"environment"`
+	SHA         string `json:"sha"`
+	CreatedAt   string `json:"created_at"`
+	State       string `json:"state"`
+	URL         string `json:"url"`
 	// CheckFailed is whether its status is an outcome deploy/outcomes.json
 	// declares with a check failed, as a release live with one failed is.
 	CheckFailed bool `json:"check_failed"`
@@ -53,11 +52,6 @@ type GitHubReleasePull struct {
 	URL    string `json:"url"`
 }
 
-type GitHubVerification struct {
-	Name       string `json:"name"`
-	Conclusion string `json:"conclusion"`
-}
-
 // deployments is the newest deployment to each environment, and production's
 // last githubReleasesKept, newest first: GitHub lists them so. Each carries
 // its latest status, and the outcome its deploy reported.
@@ -84,13 +78,13 @@ func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment,
 }
 
 // deployment is one deployment with its latest status, the outcome deploy/
-// outcomes.json declares that its newest status naming one reports, what its
-// job verified and, for a release, who approved its run, its commit's subject
+// outcomes.json declares that its newest status naming one reports and, for a
+// release, who approved its run, its commit's subject
 // and the pull request that merged it. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
 func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (GitHubDeployment, error) {
 	payload := payloadOf(deployment.Payload)
-	record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run, Verified: []GitHubVerification{}}
+	record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run}
 	statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(deployment.ID), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(githubStatusesPage)}))
 	if err != nil {
 		return record, err
@@ -103,9 +97,6 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 			record.Outcome, record.EndedAt, record.CheckFailed = outcome.Name, status.CreatedAt, outcome.CheckFailed
 			break
 		}
-	}
-	if record.Verified, err = g.verifications(ctx, record.URL); err != nil {
-		return record, err
 	}
 	if !release {
 		return record, nil
@@ -175,30 +166,6 @@ func payloadOf(payload json.RawMessage) deploymentPayload {
 		return deploymentPayload{}
 	}
 	return named
-}
-
-// verifications is what the job that made a deployment verified before it
-// deployed: its steps named for verifying. The deployment's own log link names
-// the job, so nothing here guesses which run deployed.
-func (g *githubRepository) verifications(ctx context.Context, link string) ([]GitHubVerification, error) {
-	_, job, found := strings.Cut(link, "/job/")
-	job, _, _ = strings.Cut(job, "/")
-	job, _, _ = strings.Cut(job, "?")
-	found = found && job != "" && strings.Trim(job, "0123456789") == ""
-	verified := []GitHubVerification{}
-	if !found {
-		return verified, nil
-	}
-	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, job))
-	if err != nil {
-		return nil, err
-	}
-	for _, step := range answer.Steps {
-		if strings.HasPrefix(strings.ToLower(step.Name), "verify") {
-			verified = append(verified, GitHubVerification{Name: step.Name, Conclusion: step.Conclusion})
-		}
-	}
-	return verified, nil
 }
 
 // An app update's apply on one machine as a GitHub deployment: HQ asks it to

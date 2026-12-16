@@ -13,7 +13,7 @@ from typing import Any
 
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
-from .containers.findings import ADVISORY, UPDATE
+from .containers.findings import UPDATE
 from .findings.steps import Do
 from .standards import Check, Examples, Measurement, Reading, measure
 from .ui import counted
@@ -54,10 +54,17 @@ def _no_urgent(container: Any) -> Reading:
 
 
 def _no_advisory(container: Any) -> Reading:
+    """Unmet only when its newest release is clear of an advisory against
+    what runs: one nothing published fixes is said, and failed once one does."""
+
     standing = container.standing
     if not standing.source or standing.upstream_read_at is None:
         return Reading.unavailable("Its project's advisories have not been read")
-    return Reading.judged(not standing.advisories)
+    if any(item in standing.advisories for item in standing.fixable):
+        return Reading.unmet()
+    if standing.advisories:
+        return Reading.met(f"{counted(len(standing.advisories), 'advisory', 'advisories')}, {standing.unfixed_said}")
+    return Reading.met()
 
 
 def _tag_current(container: Any) -> Reading:
@@ -108,14 +115,16 @@ STANDARD: tuple[Check, ...] = (
     ),
     Check(
         "no-advisory",
-        "No advisory against its version",
+        "No fixable advisory",
         _no_advisory,
-        "Its own project says this version is affected.",
+        "Its own project says this version is affected, and its newest release is not.",
         Do("Upgrade past the patched version.", label="Upgrade release"),
         serious=True,
-        raised_by=ADVISORY,
-        unmet="An advisory names its version",
-        breaks=({"advisories": ({"id": "GHSA-4"},)},),
+        raised_by=UPDATE,
+        unmet="An advisory its newest release fixes names its version",
+        breaks=({"newer": ("1.1",), "advisories": ({"id": "GHSA-4", "vulnerabilities": [["< 1.1", "1.1"]]},)},),
+        # One nothing published fixes is said, never failed.
+        keeps=({"advisories": ({"id": "GHSA-5", "vulnerabilities": [["<= 1.0", ""]]},)},),
     ),
     Check(
         "tag-current",

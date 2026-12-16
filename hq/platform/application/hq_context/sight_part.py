@@ -17,6 +17,7 @@ from ..projection import iso, read_once
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone
 from ..ui import counted
+lazy from ..automation_runs import readers
 lazy from ..cadence import own_clock
 lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
@@ -158,20 +159,32 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
 def _reading(row: Standing) -> Cell:
     """A reading kind, with why it is not read beneath: how many of its parts
     were refused, whose reasons its row folds, else its remedy, else the
-    error that stopped it."""
+    error that stopped it, else, for one only a playbook's run states, that
+    no adopted playbook reads it, linked to the Playbooks page."""
 
     seen = row.sight
     if seen.part_reasons:
-        unread = {part.part.label for part in seen.parts}
-        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),)
+        unread = {part.part.label for part in seen.parts if not part.unoffered}
+        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),) if unread else ()
     else:
         said = seen.why if seen.missing or not row.read else ()
-    return Cell(
-        seen.label,
-        title=seen.kind,
-        fold=bool(seen.part_reasons),
-        lines=tuple(Cell(line, muted=True, tip=cause) for line, cause in said),
-    )
+    lines = tuple(Cell(line, muted=True, tip=cause) for line, cause in said)
+    if not lines and row.state != READABLE and _unread_by_any_run(seen.kind):
+        lines = (Cell(NO_READER, muted=True, url=reverse("control_plane:playbooks")),)
+    return Cell(seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=lines)
+
+
+# Why a reading only a playbook's run states is not current, where no adopted
+# playbook states it.
+NO_READER = "No adopted playbook reads it"
+
+
+def _unread_by_any_run(kind: str) -> bool:
+    """Whether ``kind`` is a reading only a playbook's run takes, and no
+    adopted playbook takes it."""
+
+    spec = OBSERVATIONS.get(kind)
+    return spec is not None and spec.read_by == "run" and not readers(kind)
 
 
 def _age(row: Standing) -> Cell:

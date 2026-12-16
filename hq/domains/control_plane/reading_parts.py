@@ -24,6 +24,7 @@ from .provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     FAILURES,
     PERMISSION_REFUSAL,
+    UNOFFERED,
 )
 lazy from .providers import PROVIDERS
 
@@ -80,6 +81,13 @@ class RefusedPart:
     ] = ""
     connection_ref: Annotated[str, Describe("The connection it was refused to; empty for none.")] = ""
     address: Annotated[str, Describe("The machine's address, when it was refused on a machine; else empty.")] = ""
+
+    @property
+    def unoffered(self) -> bool:
+        """Whether the service does not offer the part there, a plan's or a
+        setting's fact that hides nothing, rather than a read that failed."""
+
+        return self.refusal == UNOFFERED
 
     @property
     def missing(self) -> tuple[str, ...]:

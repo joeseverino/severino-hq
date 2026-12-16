@@ -15,7 +15,7 @@ from ..containers.findings import ADVISORY, UPDATE
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
-from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
+from ..exposure import OPEN, Exposure, RouteExposure, front_door_names, listening_ports
 from ..findings.derived import finding_key, rule_of
 from ..findings.steps import ByHand, Do, Why
 from .test_github_estate import store
@@ -356,6 +356,7 @@ class ToneTests(TestCase):
             vulnerable=0,
             vulnerable_images=0,
             vulnerable_tone="good",
+            unfixed=0,
             update_available=0,
             update_held=0,
             up_to_date=2,
@@ -425,21 +426,20 @@ class PageTests(SignedInTestCase):
         tally = response.context["tally"]
         self.assertEqual((tally.pinned, tally.checkable), (2, 1))
 
-    def test_a_version_nothing_can_fix_and_nothing_public_reaches_does_not_need_you(self):
+    def test_a_version_nothing_published_fixes_does_not_need_you(self):
         estate(advisories=[HIGH], app_tags=("v1.2.0",))
 
-        with exposed(PRIVATE):
+        with exposed(OPEN):
             response = self.client.get(reverse("control_plane:containers"))
 
         self.assertNotIn("ghcr.io/example/app:v1.2.0", _needs(response))
-        # Still counted where the page says what is known.
-        self.assertEqual(response.context["tally"].vulnerable, 1)
-        with exposed(OPEN):
-            response = self.client.get(reverse("control_plane:containers"))
-        self.assertIn("ghcr.io/example/app:v1.2.0", _needs(response))
+        # Said apart from what there is to act on.
+        tally = response.context["tally"]
+        self.assertEqual((tally.vulnerable, tally.unfixed, tally.vulnerable_said.tone), (0, 1, "neutral"))
 
     def test_each_reason_to_act_is_a_section_headed_by_it(self):
-        estate(advisories=[HIGH], app_tags=("v1.2.0",))
+        # v1.3.0 fixes it, and brings one of its own.
+        estate(advisories=[HIGH, {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}])
 
         with exposed(OPEN):
             response = self.client.get(reverse("control_plane:containers"))

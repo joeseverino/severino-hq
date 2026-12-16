@@ -14,7 +14,6 @@ from hq.domains.control_plane.bridge_actions import DECLARED
 lazy from hq.platform.core.example_estate import doors
 
 _QUIET_CONNECTION = {
-    "provider": "",
     "endpoint": "",
     "manages": False,
     "probed": True,
@@ -32,7 +31,7 @@ def bridged(action: str, payload: Any, *, controller_id: str = "") -> Any:
 
 
 def connection_record(**members: Any) -> dict[str, Any]:
-    """One ``ConnectionRecord`` with ``members`` set."""
+    """One ``ConnectionRecord`` with ``members`` set, its ``provider`` among them."""
 
     return {**_QUIET_CONNECTION, **members}
 

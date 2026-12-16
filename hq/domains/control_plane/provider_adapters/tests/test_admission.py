@@ -14,7 +14,6 @@ from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
 from hq.domains.control_plane.provider_adapters import (
     ADMITTED,
     CONNECTIONS,
-    DECLARATIONS,
     OBSERVATIONS,
     undeclared_connections,
 )
@@ -50,12 +49,19 @@ class ConnectionAdmissionTests(SimpleTestCase):
             admission.admitted((first, second), "CONNECTIONS")
 
     def test_a_kind_naming_an_undeclared_connection_is_found(self):
-        kind = SimpleNamespace(connection_providers=("example_api",))
+        acting = SimpleNamespace(connection_providers=("example_api",), issued_by="")
+        issued = SimpleNamespace(connection_providers=(), issued_by="example_ca")
 
-        self.assertEqual(undeclared_connections((kind,), CONNECTIONS), ["example_api"])
+        self.assertEqual(undeclared_connections((acting, issued), CONNECTIONS), ["example_api", "example_ca"])
 
-    def test_every_admitted_kind_names_only_declared_connections(self):
-        self.assertEqual(undeclared_connections(DECLARATIONS, CONNECTIONS), [])
+    def test_a_connection_is_used_by_what_hq_does_through_it(self):
+        issued = SimpleNamespace(kind="example.certificate", connection_providers=(), issued_by="example_ca")
+        connections = {"example_ca": EXAMPLE, "example_api": EXAMPLE}
+
+        uses = admission.connection_uses((issued,), connections, {})
+
+        self.assertEqual(uses["example_ca"], ("example.certificate",))
+        self.assertEqual(uses["example_api"], ())
 
     def test_the_connection_table_is_what_the_modules_declare(self):
         self.assertEqual(dict(CONNECTION_KINDS), CONNECTIONS)

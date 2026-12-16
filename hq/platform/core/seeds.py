@@ -258,6 +258,32 @@ def _neglected_domain(owner: AbstractBaseUser) -> None:
     example_estate.infra.observe(example_estate.network.neglected())
 
 
+def _mail_saved(owner: AbstractBaseUser) -> None:
+    """The neglected domain once its DMARC policy was saved, and a sweep read
+    the record before the change applied, so its Email page draws the policy
+    as saved and the domain holds one DMARC declaration."""
+
+    _neglected_domain(owner)
+    example_estate.network.mail_saved()
+
+
+def _mail_unset(owner: AbstractBaseUser) -> None:
+    """The example estate with its domain publishing no SPF and no DMARC, so
+    its Email page draws each policy's form with no record to rewrite."""
+
+    example_estate.network.mail_unset()
+
+
+def _mail_elsewhere(owner: AbstractBaseUser) -> None:
+    """The domain publishing no SPF and no DMARC of its own beside a subdomain
+    publishing all its mail records, so the domain's Email page draws each
+    policy unset, the subdomain's under its own names, and a save creates the
+    domain's record."""
+
+    _mail_unset(owner)
+    example_estate.network.subdomain_mail()
+
+
 def _posture_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
@@ -286,6 +312,13 @@ def _connection_aged(owner: AbstractBaseUser) -> None:
     past."""
 
     example_estate.infra.connection_aged()
+
+
+def _connections_unused(owner: AbstractBaseUser) -> None:
+    """The example estate before HQ used its ACME account or its events
+    socket, so each is drawn not tested."""
+
+    example_estate.infra.connections_unused()
 
 
 def _certificate(days: int) -> Callable[[Any], None]:
@@ -445,6 +478,10 @@ def _rehearsal_refused(owner: AbstractBaseUser) -> None:
     example_estate.work.rehearsal_refused()
 
 
+def _unsigned(owner: AbstractBaseUser) -> None:
+    example_estate.work.unsigned()
+
+
 def _deploying_next(owner: AbstractBaseUser) -> None:
     example_estate.work.deploying_next()
 
@@ -595,6 +632,7 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
+    "connections-unused": _on_estate(_connections_unused),
     # HQ's manager client in Pocket ID before the operator registers it, and
     # each way a registered one goes wrong.
     "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),
@@ -623,6 +661,9 @@ SEEDS: dict[str, Seed] = {
     "certificate-not-saved": _on_estate(_not_saved),
     **{f"start-{ended}": _on_estate(_started(ended)) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": _on_estate(_neglected_domain),
+    "mail-saved": _on_estate(_mail_saved),
+    "mail-unset": _on_estate(_mail_unset),
+    "mail-elsewhere": _on_estate(_mail_elsewhere),
     "glance-aged": _on_estate(_glance_aged),
     "glance-asked": _on_estate(_glance_asked),
     "glance-unanswered": _on_estate(_glance_unanswered),
@@ -631,8 +672,7 @@ SEEDS: dict[str, Seed] = {
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
-            "queued",
-            "preview-failed",
+            "merging",
             "not-applied",
             "not-applied-merged-since",
             "applying",
@@ -656,6 +696,8 @@ SEEDS: dict[str, Seed] = {
     },
     # HQ's newest deploy refused by its rehearsal on production's copy.
     "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    # HQ's newest deploy refused by root's hq-host: its image not signed by the compose workflow.
+    "deploy-unsigned": _on_estate(_unsigned),
     # HQ's next release deploying a minute after the running one went live.
     "deploy-next": _on_estate(_deploying_next),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},

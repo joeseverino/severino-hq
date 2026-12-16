@@ -8,23 +8,16 @@ in ``permissions``.
 
 from collections.abc import Mapping
 
-from .permissions import Cloudflare, Permission, Tailscale
+from .permissions import Cloudflare, Permission
 lazy from .connection_kinds import CONNECTION_KINDS
 lazy from .providers import provider_reads
 
 # Reads an observer credential needs that neither a registered reading nor a
-# resource kind's declared parts state: what the sweep asks for on the way to
+# resource kind's ``requires`` and parts state: what the sweep asks for on the way to
 # them. Everything else is derived from those declarations.
 UNREGISTERED_READS: Mapping[str, tuple[tuple[Permission, str], ...]] = frozendict(
     {
         "cloudflare_api": ((Cloudflare.ACCOUNT_SETTINGS_READ, "The account and its analytics sites"),),
-        "tailscale": (
-            (Tailscale.DEVICES_CORE_READ, "Tailnet devices"),
-            (Tailscale.DEVICES_ROUTES_READ, "Advertised and approved routes"),
-            (Tailscale.POLICY_FILE_READ, "Tailnet policy"),
-            # The policy read needs it beside devices:core:read, the scopes table says.
-            (Tailscale.DEVICES_POSTURE_ATTRIBUTES_READ, "Tailnet policy"),
-        ),
     }
 )
 

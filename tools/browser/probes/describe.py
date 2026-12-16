@@ -90,6 +90,11 @@ const painted = (el, rect, own = false) => {
   }
   return {left, top, right, bottom, width: right - left, height: bottom - top};
 };
+// The part of the page what `el` holds can be drawn in, read once for all of
+// it (each character of a text), and whether a rect meets it: what painted()
+// keeps of that rect.
+const drawable = (el) => painted(el, {left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity});
+const meets = (r, part) => Boolean(part) && Math.min(r.right, part.right) > Math.max(r.left, part.left) && Math.min(r.bottom, part.bottom) > Math.max(r.top, part.top);
 """
 
 # Whether a text node is drawn: as far as the box it lays out in is.

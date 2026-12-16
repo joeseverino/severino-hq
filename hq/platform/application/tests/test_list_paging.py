@@ -190,6 +190,10 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
                     found = {item[key] for page in walked(name, {toggle.name: True}) for item in page["items"]}
                     self.assertLessEqual({*kept}, found)
                     self.assertFalse({*left} & found)
+                    # One that brings records back leaves them out until asked.
+                    if toggle.unasked is not None:
+                        unasked = {item[key] for page in walked(name, {}) for item in page["items"]}
+                        self.assertFalse({*kept} & unasked)
                     transaction.set_rollback(True)
 
     def test_every_sort_example_reads_in_its_order(self):

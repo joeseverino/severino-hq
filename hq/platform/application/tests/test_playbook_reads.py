@@ -12,7 +12,7 @@ from .test_automation_adoption import AdoptionTestCase, catalog, procedure
 
 class ScanReadTests(AdoptionTestCase):
     def test_a_scan_hq_will_not_adopt_says_why(self):
-        unsigned = {"verified": False, "reason": "unsigned", "committer": ""}
+        unsigned = {"verified": False, "reason": "unsigned", "author": ""}
         scanned = self.proposed(catalog(procedure("check"), verification=unsigned))
 
         found = get_resource("playbook_scans", scanned, principal=MCP_READER)

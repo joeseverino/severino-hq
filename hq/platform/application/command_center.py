@@ -1,7 +1,7 @@
 """Operator discovery across HQ's declared resources and commands."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.url_query import with_query
@@ -340,19 +340,30 @@ def _live_connection_items(principal: Principal) -> tuple[DiscoveryItem, ...]:
 
 
 def _resource_items(registered: tuple[ResourceSpec, ...], principal: Principal) -> tuple[DiscoveryItem, ...]:
-    return tuple(
-        DiscoveryItem(
-            kind="resource",
-            name=spec.name,
-            label=spec.label,
-            summary=spec.summary,
-            url=_resource_url(spec),
-            destination_label="",
-            badges=(),
-        )
-        for spec in registered
-        if spec.permitted_to(principal)
-    )
+    """One item per page: resources that share a route make one item, found by
+    the words of each. A resource with no page of its own stands alone."""
+
+    items: dict[str, DiscoveryItem] = {}
+    for spec in registered:
+        if not spec.permitted_to(principal):
+            continue
+        url = _resource_url(spec)
+        words = (spec.name, spec.label, spec.summary)
+        held = items.get(url) if url else None
+        if held is None:
+            items[url or spec.name] = DiscoveryItem(
+                kind="resource",
+                name=spec.name,
+                label=spec.label,
+                summary=spec.summary,
+                url=url,
+                destination_label="",
+                badges=(),
+                search_terms=words,
+            )
+        else:
+            items[url] = replace(held, search_terms=(*held.search_terms, *words))
+    return tuple(items.values())
 
 
 def _command_items(

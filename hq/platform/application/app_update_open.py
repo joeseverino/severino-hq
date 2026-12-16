@@ -22,8 +22,8 @@ branch of HQ's own and opens the pull request, reporting the commit it made.
 The pull request is then an app update (``app_update_flow.UPDATE``), and the
 press is its approval: once a reading of the repository, which a check's end
 on GitHub makes due, holds every check on that commit passed, the sweep
-(``fixes_due``) queues the approval's preview, and its merge and apply follow
-as an approval's do (``app_update_approval``). The press fixes the playbook
+(``fixes_due``) queues the approval's merge, and its apply follows as an
+approval's does (``app_update_approval``). The press fixes the playbook
 that applies it and the machines it runs on, refused as an approval would be.
 
 Its security properties:
@@ -32,20 +32,20 @@ Its security properties:
   commit the proposal reported making (``GitHubProposalStatus.committed``),
   never to a head read later; a head that moved since stops it, said on the
   update, and only a person's approval of the new head merges it. GitHub
-  refuses a merge whose head moved after the preview (``head_moved``).
+  refuses a merge whose head moved after the press (``head_moved``).
 - Only a branch under HQ's proposal prefix is merged: the update must be from
   the branch the press proposed, under ``PROPOSAL_BRANCH``, opened by HQ's App
   from the repository itself (``AppUpdate.proposed``), changing the one file
   the press proposed and nothing beside it, into the default branch. The
   controller refuses a commit of its own whose parent is not the default
   branch's head, so a push under it never rides along.
-- A failing or missing check never merges: the preview waits while the
+- A failing or missing check never merges: the merge waits while the
   checks run, and a merge GitHub finds checks failing on is refused. A press
   carries the chain through one conclusion of them: a failure ends it, and a
   later pass merges nothing until a new press.
 - A person's press is the one approval, and every step is audit-attributed to
   them: each is asked as the press's requester and its approver
-  (``resource_operations.acting_for``), and the preview and the merge are
+  (``resource_operations.acting_for``), and the merge and the apply are
   refused once that person may no longer run the playbook
   (``security.held_now``). An agent's press waits for a person every time, as
   an approval's does.
@@ -75,7 +75,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, refused_when
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from .app_update_approval import applies_on, held_back, preview_fix
+lazy from .app_update_approval import applies_on, held_back, merge_fix
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
 lazy from .approval_subjects import every_call, waits_for_a_person
@@ -265,7 +265,7 @@ def proposed(_operation: Any, then: dict[str, Any]) -> dict[str, Any]:
 @dataclass(frozen=True, slots=True)
 class Fix:
     """The newest press of Fix of one branch, once a proposal of it opened its
-    pull request: the press, the commit HQ made there, and why its preview
+    pull request: the press, the commit HQ made there, and why its merge
     was refused, None while nothing refused it."""
 
     asked: OperationRequest
@@ -307,7 +307,7 @@ def _fixes() -> dict[tuple[str, str], Fix]:
 
 
 def fixes_due() -> None:
-    """Preview each fix whose checks passed at the commit HQ made, once for
+    """Merge each fix whose checks passed at the commit HQ made, once for
     its press: asked once a reading of the repositories is stored. A refusal
     is said on its press, which the update shows until it is asked again,
     and ends it: only a new press carries the fix on."""
@@ -317,7 +317,7 @@ def fixes_due() -> None:
             continue
         try:
             with transaction.atomic():
-                preview_fix(fix.asked, fix.head, fix.carried)
+                merge_fix(fix.asked, fix.head, fix.carried)
         except STEP_REFUSALS as refused:
             said = {THEN: {REFUSED: str(refused)}}
             OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
@@ -344,7 +344,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         CapabilitySpec(
             FIX,
             "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then "
-            "preview, merge and apply it once its checks pass.",
+            "merge and apply it once its checks pass.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
@@ -358,8 +358,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
-                    "Once every check on the commit HQ made has passed, preview the apply where the container runs, "
-                    "merge at that commit and apply the merge, each as you. A head that moved since stops it."
+                    "Once every check on the commit HQ made has passed, merge at that commit and apply the merge "
+                    "where the container runs, each as you. A head that moved since stops it."
                 ),
                 "An agent's call waits for an operator's approval.",
             ),

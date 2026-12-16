@@ -28,7 +28,7 @@ from .cadence import ask, controller_standing, swept
 from .command_fields import Describe
 from .freshness import PAGE_VISIT, freshness
 from .pages import PageVisit
-from .read_requests import forced_reads
+from .read_requests import ForcedRead, forced_reads
 from .record_errors import RecordNotFound
 lazy from . import machines
 lazy from .connections.credential_sight import fed_kinds
@@ -134,10 +134,18 @@ def reads_of(subject: str, name: str) -> Reads | None:
     return lookup(name) if lookup and name else None
 
 
+def _whole_reads() -> list[ForcedRead]:
+    """The pending reads that read all of what they name. A page is assembled
+    from whole kinds, so a read narrowed to one subject (one repository an
+    event or a scan names) neither answers it nor stands for its ask."""
+
+    return [read for read in forced_reads() if not read.subject]
+
+
 def _due(kinds: tuple[str, ...], now: datetime) -> list[str]:
     """The kinds old enough to ask for again, not already asked for."""
 
-    asked = {read.kind for read in forced_reads() if read.kind}
+    asked = {read.kind for read in _whole_reads() if read.kind}
     # Judged by the last attempt, not the last reading that worked: a provider
     # that is down or refusing stores nothing new, and judged by its last good
     # reading it would be due again the moment it was asked, without end.
@@ -172,7 +180,7 @@ def _watching(kinds: tuple[str, ...]) -> tuple[list[str], datetime | None]:
     earliest of those was asked for."""
 
     waiting: dict[str, datetime] = {}
-    for read in forced_reads():
+    for read in _whole_reads():
         for kind in (read.kind,) if read.kind else read.kinds or ():
             waiting[kind] = min(read.requested_at, waiting.get(kind, read.requested_at))
     found = [kind for kind in kinds if kind in waiting]

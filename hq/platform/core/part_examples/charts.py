@@ -4,22 +4,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application.activity_calendar import ActivityCalendar, CalendarDay, PlannedDay, PlanNote, WeekPlan
 lazy from hq.platform.application.cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
 lazy from hq.platform.application.drawings import SERIES_SLOTS
 lazy from hq.platform.application.moments import when_day
 lazy from hq.platform.application.tone import Tone
-lazy from hq.platform.application.ui import (
-    ActivityCalendar,
-    CalendarDay,
-    ChartSeries,
-    LineChart,
-    PlannedDay,
-    PlanNote,
-    StackedBarChart,
-    WeekPlan,
-    line_chart,
-    stacked_bar_chart,
-)
+lazy from hq.platform.application.ui import ChartSeries, LineChart, StackedBarChart, line_chart, stacked_bar_chart
 
 # The first day of the week every chart's readings start on.
 WEEK = date(2026, 1, 5)
@@ -90,25 +80,26 @@ CADENCE_MARK = Example(
 )
 
 
-def _month() -> ActivityCalendar:
-    """A month of plan against what was done, paged, with its period."""
+def _month(*kinds: str, ahead: int = 0) -> ActivityCalendar:
+    """A month of plan against what was done, paged, with its period: each Friday
+    of the plan missed, or, with weeks ``ahead`` still to come, every day due
+    kept and those ahead planned. A day done is drawn in each of ``kinds`` in turn."""
 
-    first = WEEK
+    def day(at: int, weekday: int) -> CalendarDay:
+        when = WEEK + timedelta(days=at * 7 + weekday)
+        if weekday not in (0, 2, 4):
+            return CalendarDay(when)
+        if at >= 4 - ahead:
+            return CalendarDay(when, "planned", planned=True)
+        if weekday == 4 and not ahead:
+            return CalendarDay(when, "missed", planned=True)
+        return CalendarDay(when, "done", slots=(SERIES_SLOTS[(at + weekday) % len(kinds)],), planned=True)
+
     return ActivityCalendar(
         "Example training",
         "Planned days against what was done.",
-        tuple(
-            tuple(
-                CalendarDay(first + timedelta(days=at * 7 + day), "done", slots=(1,), planned=True)
-                if day in (0, 2)
-                else CalendarDay(first + timedelta(days=at * 7 + day), "missed", planned=True)
-                if day == 4
-                else CalendarDay(first + timedelta(days=at * 7 + day))
-                for day in range(7)
-            )
-            for at in range(4)
-        ),
-        series=(ChartSeries("Example running", (), 1),),
+        tuple(tuple(day(at, weekday) for weekday in range(7)) for at in range(4)),
+        series=tuple(ChartSeries(kind, (), slot) for slot, kind in zip(SERIES_SLOTS, kinds, strict=False)),
         period_label="January 2026",
         previous_url="/example/?month=2025-12",
         next_url="/example/?month=2026-02",
@@ -201,7 +192,20 @@ CHART_STATES = {
         },
     ),
 }
-ACTIVITY_CALENDAR = Example(context=lambda: {"calendar": _month()})
+ACTIVITY_CALENDAR = Example(context=lambda: {"calendar": _month("Example running")})
+ACTIVITY_CALENDAR_STATES = {
+    # Half a month to come and nothing missed: its rings are the plan ahead, and the legend says so.
+    "planned": Example(
+        '{% include "partials/_activity_calendar.html" %}',
+        lambda: {"calendar": _month("Example running", ahead=2)},
+    ),
+    # Three kinds and the missed ring, the legend a training month draws: the count
+    # of days kept beside it keeps its line.
+    "kinds": Example(
+        '{% include "partials/_activity_calendar.html" %}',
+        lambda: {"calendar": _month("Example running", "Example cycling", "Example strength")},
+    ),
+}
 # Whether a thing happened, week by week: hits, a miss, a week counted more
 # than once, one nothing is known of, and a run up to now.
 CADENCE = Example(

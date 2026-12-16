@@ -456,7 +456,8 @@ def inventory_could_join(kind: str, subject: Subject) -> bool:
 
 
 def part_refusals(kinds: Iterable[str] | None = None) -> tuple[RefusedPart, ...]:
-    """Every part refused on a connected snapshot that otherwise read."""
+    """Every part refused on a connected snapshot that otherwise read; one
+    the service does not offer there hides nothing."""
 
     def load() -> tuple[RefusedPart, ...]:
         return tuple(
@@ -465,6 +466,7 @@ def part_refusals(kinds: Iterable[str] | None = None) -> tuple[RefusedPart, ...]
             for snapshot in rows
             if snapshot.connected and snapshot.reachable
             for refused in refused_parts(snapshot)
+            if not refused.unoffered
         )
 
     wanted = frozenset(kinds) if kinds is not None else None

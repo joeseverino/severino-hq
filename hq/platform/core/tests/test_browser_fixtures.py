@@ -17,6 +17,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest
+from hq.platform.application.activity_calendar import ActivityCalendar, CalendarDay
 from hq.platform.application.approvals import entry_event
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.card_items import Kpi
@@ -25,7 +26,7 @@ from hq.platform.application.drawings import Dot, Dots
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.links import example_command
-from hq.platform.application.ui import ActivityCalendar, CalendarDay, ChartSeries, DomainOverview, stacked_bar_chart
+from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 from hq.platform.core import sign_in_key
 from hq.platform.core.example_estate import REQUEST
 from hq.platform.core.example_estate.records import SERVER_ASSET, UNFILED_RECEIPT

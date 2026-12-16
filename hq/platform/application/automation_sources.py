@@ -44,7 +44,7 @@ lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
 from .asks import DONE, IDLE, Standing
-from .automation_manifest import REVISION_INPUT as REVISION, DottedName, OperationManifest, ProcedureTerms
+from .automation_manifest import REVISION_INPUT as REVISION, DottedName, OperationManifest, ProcedureTerms, selects
 from .command_fields import Checked, Reason, RequiredText
 from .contracts import Closed
 from .derivations import derivation
@@ -204,7 +204,7 @@ def proposal(catalog: dict[str, Any]) -> SourceProposal:
         revision=catalog["revision"],
         verified=verification["verified"],
         verification_reason=verification["reason"],
-        committer=verification["committer"],
+        author=verification["author"],
         procedures=judged(catalog["procedures"]),
         files=catalog["files"],
         unpinned=catalog["unpinned"],
@@ -633,9 +633,14 @@ class HeadWay:
 
     @cached_property
     def head(self) -> str:
-        """The head of its repository's default branch; "" for a playbook that previews none."""
+        """The head its newest preview ran at, else the head of its
+        repository's default branch; "" for a playbook that previews none.
+        A head that changes none of its paths is never previewed, so the
+        one previewed before it still stands for it."""
 
-        return read_once("automation_sources.head", source_head) if self.manifest else ""
+        if not self.manifest:
+            return ""
+        return _previewed(self.record.key) or read_once("automation_sources.head", source_head)
 
     @property
     def key(self) -> str:
@@ -735,17 +740,63 @@ def head_flows(manifest: OperationManifest, bound: Mapping[str, Any]) -> tuple[F
     return (HEAD.flow(_at(resource_key(manifest.id), str(revision))),)
 
 
+def _previewed(key: str) -> str:
+    """The revision the newest preview of the playbook whose record is
+    ``key`` ran at, however asked; "" before any."""
+
+    newest = max(
+        (
+            run
+            for filed, runs in HEAD.filed().items()
+            if filed.startswith(_at(key, ""))
+            for run in runs
+            if (run.input or {}).get(CHECK)
+        ),
+        key=lambda run: run.created_at,
+        default=None,
+    )
+    return str(((newest.input or {}).get("parameters") or {}).get(REVISION, "")) if newest else ""
+
+
+def _objects(revision: str) -> dict[str, str] | None:
+    """Each file of ``revision`` by its object id, as its newest scan read
+    it; None while HQ holds no scan of it."""
+
+    found = models.SourceProposal.objects.filter(revision=revision).order_by("-pk").values_list("files", flat=True)
+    files = found.first()
+    return None if files is None else {entry["path"]: entry["object"] for entry in files}
+
+
+def _due(manifest: OperationManifest, head: str) -> bool:
+    """Whether ``head`` changes a path of ``manifest`` since the head it was
+    last previewed at, as the scans of the two read them. A head not yet
+    scanned waits for its scan; one with no preview or scan before it is due."""
+
+    since = _previewed(resource_key(manifest.id))
+    if since == head:
+        return False
+    after = _objects(head)
+    if after is None:
+        return False
+    before = _objects(since) if since else None
+    if before is None:
+        return True
+    changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+    return any(selects(manifest.paths, path) for path in changed)
+
+
 def preview_heads(*, principal: Principal) -> None:
     """Queue, as HQ, ``principal``, a preview of each adopted playbook that
     previews each head, at the head of its repository's default branch,
-    once for each head. Asked once a reading of the repositories is stored,
-    which a push makes due, so a merge is previewed with nobody asking."""
+    once for each head that changes one of its paths. Asked once a reading
+    of the repositories is stored, which a push makes due, and once the
+    scan of a head is, so a merge is previewed with nobody asking."""
 
     head = source_head()
     if not head:
         return
     for manifest in operation_registry().values():
-        if not manifest.previews_head:
+        if not manifest.previews_head or not _due(manifest, head):
             continue
         parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
         bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}

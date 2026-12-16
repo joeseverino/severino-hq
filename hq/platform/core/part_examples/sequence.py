@@ -1,6 +1,6 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
-its end with a part that failed, one stopped on the host, one whose
+its end with a part that failed, one whose merge GitHub refused, one whose
 person's step is held by a run in its way, its press in that step's line, and one whose
 person's step folds its parts, its press under the fold."""
 
@@ -18,7 +18,7 @@ lazy from hq.platform.application.sequences import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
 _DEPLOYMENTS = "https://github.com/example/apps/deployments/example-host"
-_KEY = "app_update:example-host:apps"
+_KEY = "app_update:example/apps#58"
 _DRAWN = '{% section "Example update" %}{% steps of=sequence %}{% endsection %}'
 
 
@@ -26,7 +26,7 @@ def _waiting(*titles: str) -> tuple[Step, ...]:
     return tuple(Step(title, Standing(IDLE), by=HOST) for title in titles)
 
 
-_AFTER = ("Preview", "Merge")
+_AFTER = ("Merge",)
 _LATER = ("Apply", "Health check")
 
 
@@ -89,7 +89,6 @@ def _ended() -> dict[str, Sequence]:
         _opened(),
         Step("Checks", Standing(DONE, "2 of 2 passed", word="Passed"), passed, by=GITHUB),
         Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
-        Step("Preview", Standing(DONE, since=since, word="Passed", url="/example/runs/1/"), by=HOST),
         Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
         Step(
             "Apply",
@@ -103,16 +102,16 @@ def _ended() -> dict[str, Sequence]:
 
 
 def _failed() -> dict[str, Sequence]:
-    """Its preview stopped on the host, said where, the approval the person's again."""
+    """Its merge refused by GitHub, said why, the approval the person's again."""
 
-    stopped = "At “Require sudo to let the deploy login start the pull unit” · sudo refuses to start the pull unit."
+    refused = "GitHub says it cannot merge it as it stands"
     checks = (_check("validate", DONE, "Passed", "58 s"),)
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
         Step("Approve", Standing(IDLE), by=PERSON),
-        Step("Preview", Standing(FAILED, stopped, word="Failed", url="/example/runs/1/"), by=HOST),
-        *_waiting(_AFTER[1], *_LATER),
+        Step("Merge", Standing(FAILED, refused, word="Merge refused", url=_PULL), by=GITHUB),
+        *_waiting(*_LATER),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
@@ -164,7 +163,6 @@ def _retry() -> dict[str, object]:
             by=GITHUB,
         ),
         Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
-        Step("Preview", Standing(DONE, word="Passed", url="/example/runs/1/"), by=HOST),
         Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
         Step("Apply", Standing(FAILED, word="Failed", url="/example/runs/2/"), (deployment,), by=PERSON),
         *_waiting(_LATER[1]),

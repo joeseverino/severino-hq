@@ -403,6 +403,11 @@ class CapabilitySpec(Requires):
                 f"Capability {self.name!r} keeps what it is not sent of its target, so it names the resource "
                 "that lists its targets: declare subject_resource."
             )
+        # A press, a heading and a toast open on these words as written, so
+        # each opens raised past a leading glyph ("★ Favorite").
+        for said in (self.label, self.verb, *(words for _, words in self.variants)):
+            if next((letter for letter in said if letter.isalpha()), "").islower():
+                raise ValueError(f"Capability {self.name!r} words {said!r} open lowercase; raise the first letter.")
         takes = declared(self.handler, RUNNER_KEYWORDS)
         object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
 

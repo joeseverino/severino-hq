@@ -393,15 +393,30 @@ class Repository:
         return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
 
     @property
+    def serious_said(self) -> tuple[str, str]:
+        """What its serious alerts are called, as one and as many: leaked
+        credentials where every one is, else serious alerts."""
+
+        if self.leaked_credentials == self.serious_alerts:
+            return "leaked credential", "leaked credentials"
+        return "serious alert", "serious alerts"
+
+    @property
     def alerts_said(self) -> Phrase:
-        """The open alerts counted in their tone: "Not available" where GitHub offers none."""
+        """The open alerts counted in their tone, the serious ones named in the
+        words the action queue counts them in: "Not available" where GitHub
+        offers none. Every page that counts a repository's alerts says this."""
 
         if not self.record.alerts:
             return Phrase("Not available")
         if not self.open_alerts:
             return Phrase("Clear", Tone.GOOD)
-        words = counted(self.open_alerts, "open alert", "open alerts")
-        return Phrase(words, Tone.SERIOUS if self.serious_alerts else Tone.ATTENTION)
+        if not self.serious_alerts:
+            return Phrase(counted(self.open_alerts, "open alert", "open alerts"), Tone.ATTENTION)
+        serious = counted(self.serious_alerts, *self.serious_said)
+        if self.serious_alerts == self.open_alerts:
+            return Phrase(serious, Tone.SERIOUS)
+        return Phrase(f"{counted(self.open_alerts, 'open alert', 'open alerts')}, {serious}", Tone.SERIOUS)
 
     @property
     def update_pulls(self) -> tuple[PullRequestRecord, ...]:
@@ -526,6 +541,13 @@ class Repository:
         return links[0].url if links else f"{self.url}/security"
 
     @property
+    def ruled(self) -> bool:
+        """Whether a ruleset holds its default branch: GitHub answers for a
+        branch none holds with every rule off."""
+
+        return any((self.record.rules or {}).values())
+
+    @property
     def unrequired_said(self) -> Phrase:
         """How many checks run without being required, in attention."""
 
@@ -545,21 +567,10 @@ class Repository:
 
     @property
     def production_verified(self) -> bool | None:
-        """Whether production's last deploy passed every check it ran before
-        deploying (a signature verified, say): None when it ran none."""
+        """Whether production's last deploy found its image signed before
+        deploying it, or refused it: None where its outcome does not say."""
 
-        steps = (self.production or {}).get("verified") or []
-        if not steps:
-            return None
-        return all(step.get("conclusion") == "success" for step in steps)
-
-    @property
-    def verification_tip(self) -> str:
-        """Each check production's last deploy ran before deploying, a line
-        apiece with what it came to, as its verdict says on hover."""
-
-        steps = (self.production or {}).get("verified") or []
-        return "\n".join(f"{step.get('name')}: {step.get('conclusion') or 'not run'}" for step in steps)
+        return deploy_outcomes.signature_verified(self.production) if self.production else None
 
     @property
     def releases(self) -> tuple[Mapping[str, Any], ...]:
@@ -611,28 +622,24 @@ class Repository:
 
     @property
     def deploy_said(self) -> Phrase:
-        """Production's last deploy and whether it passed the checks it ran, in their tone."""
+        """Production's last deploy, and what its image's signature came to where its outcome says."""
 
-        if self.production_verified:
-            return Phrase("Verified", Tone.GOOD)
-        if self.production_verified is False:
-            return Phrase("Failed its checks", Tone.SERIOUS)
-        return Phrase("Deployed" if self.production else "No deploy found")
+        return self.verification_said or Phrase("Deployed" if self.production else "No deploy found")
 
     @property
     def verification_said(self) -> Phrase:
-        """What the checks production's last deploy ran came to, where it ran any."""
+        """What production's last deploy found of its image's signature, where its outcome says."""
 
         if self.production_verified is None:
             return Phrase("")
         if self.production_verified:
-            return Phrase("Verified before deploying", Tone.GOOD)
-        return Phrase("Verification failed", Tone.SERIOUS)
+            return Phrase("Signature verified", Tone.GOOD)
+        return Phrase("Signature refused", Tone.SERIOUS)
 
     @property
     def deployed_cleanly(self) -> bool:
-        """Whether production has a deploy that did not fail its checks: one
-        that ran none is still the deploy."""
+        """Whether production has a deploy whose signature was not refused:
+        one whose outcome does not say is still the deploy."""
 
         return bool(self.production) and self.production_verified is not False
 

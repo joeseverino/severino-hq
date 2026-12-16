@@ -7,8 +7,11 @@ choice does all derive from it. Nothing here talks to DNS: publishing a policy
 is the DNS record's own use case, which knows how to reconcile a change.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
+
+from hq.domains.control_plane.names import normalized_hostname
 
 from .card_items import Insight
 from .entity_links import entity_link
@@ -17,6 +20,10 @@ from .tone import Tone
 from .ui import agreed, counted, ended, measured
 
 DMARC_VERSION = "DMARC1"
+# The label a domain's DMARC policy is published under (RFC 7489 §6.1).
+DMARC_LABEL = "_dmarc."
+# The label a DKIM key sits under, after its selector (RFC 6376 section-3.6.2.1).
+DKIM_LABEL = "._domainkey."
 SPF_VERSION = "spf1"
 
 # RFC 7208 §4.6.4. Every `include`, `a`, `mx`, `ptr`, `exists` and `redirect`
@@ -358,22 +365,36 @@ class MailOverview:
 
     zone: str
     sections: tuple[MailSection, ...]
+    # The one record each policy is published as; None for none, or for more
+    # than one, which receivers read as no policy at all.
+    spf_record: Any = None
     dmarc_record: Any = None
     dmarc_tags: dict[str, str] = field(default_factory=dict)
     # The published SPF policy, as parsed; None for none.
     spf: SpfPolicy | None = None
     # The domain's page, where a record no section here edits is added.
     zone_url: str = ""
+    # Each name in the zone with mail records of its own, the domain's first.
+    names: tuple[MailName, ...] = ()
+
+    @property
+    def elsewhere(self) -> tuple[MailName, ...]:
+        """The names below the domain that publish mail of their own."""
+
+        return self.names[1:]
+
+    def part(self, id: str) -> MailSection:
+        return next(section for section in self.sections if section.id == id)
 
     def place(self, section: MailSection) -> str:
         """Where a stage is changed: its section on the page, or the domain's
-        page for a record it has none of yet."""
+        page for a list of records it has none of yet."""
 
         drawn = {
             "receiving": "#delivery" if section.records else "",
             "sending": "#senders",
             "signing": "#signing" if section.records else "",
-            "enforcing": "#failed-mail" if self.dmarc_record else "",
+            "enforcing": "#failed-mail",
         }
         return drawn.get(section.id) or self.zone_url
 
@@ -401,11 +422,80 @@ def _is_spf(record) -> bool:
 
 
 def _is_dmarc(record) -> bool:
-    return record.record_type == "TXT" and record.name.lower().startswith("_dmarc.")
+    return record.record_type == "TXT" and normalized_hostname(record.name).startswith(DMARC_LABEL)
 
 
 def _is_dkim(record) -> bool:
-    return "._domainkey." in record.name.lower()
+    return DKIM_LABEL in normalized_hostname(record.name)
+
+
+@dataclass(frozen=True, slots=True)
+class MailName:
+    """The mail records one name publishes: who receives for it, who may send
+    as it, what signs for it and what it asks of mail failing them."""
+
+    name: str
+    mx: tuple[Any, ...] = ()
+    spf: tuple[Any, ...] = ()
+    dkim: tuple[Any, ...] = ()
+    dmarc: tuple[Any, ...] = ()
+
+    @property
+    def records(self) -> tuple[Any, ...]:
+        return (*self.mx, *self.spf, *self.dkim, *self.dmarc)
+
+
+def _governs(record) -> tuple[str, str]:
+    """The name a mail record speaks for, and which of its records it is;
+    blank for a record that is not mail's."""
+
+    name = normalized_hostname(record.name)
+    if record.record_type == "MX":
+        return name, "mx"
+    if _is_spf(record):
+        return name, "spf"
+    if _is_dmarc(record):
+        return name.removeprefix(DMARC_LABEL), "dmarc"
+    if _is_dkim(record):
+        return name.partition(DKIM_LABEL)[2], "dkim"
+    return "", ""
+
+
+def mail_names(zone) -> tuple[MailName, ...]:
+    """Each name in the zone that has mail records, the zone's own first.
+
+    A record speaks only for the name it governs: MX and SPF their own,
+    DMARC the name under ``_dmarc``, DKIM the one under its selector's
+    ``_domainkey``. So a subdomain's mail is never the domain's.
+    """
+
+    own = normalized_hostname(zone.zone)
+    found: dict[str, dict[str, list[Any]]] = {own: defaultdict(list)}
+    for record in zone.records:
+        name, part = _governs(record)
+        if part:
+            found.setdefault(name, defaultdict(list))[part].append(record)
+    return tuple(
+        MailName(
+            name,
+            mx=tuple(sorted(parts["mx"], key=lambda r: r.priority if r.priority is not None else 0)),
+            spf=tuple(parts["spf"]),
+            dkim=tuple(sorted(parts["dkim"], key=lambda r: r.name)),
+            dmarc=tuple(parts["dmarc"]),
+        )
+        for name, parts in sorted(found.items(), key=lambda item: (item[0] != own, item[0]))
+    )
+
+
+def _one(records: tuple[Any, ...]) -> Any:
+    """A name's policy record: its only one. Two are no policy (RFC 7208
+    §4.5, RFC 7489 §6.6.3)."""
+
+    return records[0] if len(records) == 1 else None
+
+
+def _several(records: tuple[Any, ...], kind: str) -> str:
+    return f"{counted(len(records), f'{kind} record')}, so receivers apply none of them."
 
 
 def is_null_mx(mx: tuple[Any, ...]) -> bool:
@@ -479,25 +569,17 @@ def mail_overview(zone) -> MailOverview:
     answer rather than a missing record.
     """
 
-    records = tuple(zone.records)
-    mx = tuple(
-        sorted(
-            (r for r in records if r.record_type == "MX"),
-            key=lambda r: r.priority if r.priority is not None else 0,
-        )
-    )
-    spf_records = tuple(r for r in records if _is_spf(r))
-    dkim = tuple(sorted((r for r in records if _is_dkim(r)), key=lambda r: r.name))
-    dmarc_records = tuple(r for r in records if _is_dmarc(r))
-
-    spf = parse_spf(spf_records[0].content) if spf_records else None
-    dmarc_value = dmarc_records[0].content if dmarc_records else ""
-    dmarc_tags = parse_dmarc(dmarc_value) if dmarc_records else {}
+    names = mail_names(zone)
+    own = names[0]
+    spf_record, dmarc_record = _one(own.spf), _one(own.dmarc)
+    spf = parse_spf(spf_record.content) if spf_record else None
+    dmarc_value = dmarc_record.content if dmarc_record else ""
+    dmarc_tags = parse_dmarc(dmarc_value) if dmarc_record else {}
     policy = dmarc_tags.get("p", "")
-    signers, signing = _signing(dkim)
+    signers, signing = _signing(own.dkim)
 
     sections = (
-        _receiving(mx),
+        _receiving(own.mx),
         MailSection(
             id="sending",
             label="Sending",
@@ -506,9 +588,11 @@ def mail_overview(zone) -> MailOverview:
             detail=(
                 spf.default_result
                 if spf and spf.valid
+                else _several(own.spf, "SPF")
+                if own.spf and not spf
                 else "No SPF record. Nothing states who may send as this domain."
             ),
-            records=spf_records,
+            records=own.spf,
             add_type="TXT",
         ),
         MailSection(
@@ -517,10 +601,10 @@ def mail_overview(zone) -> MailOverview:
             question="What proves a message really came from here?",
             answer=signers,
             detail=signing,
-            records=dkim,
+            records=own.dkim,
             source=(
                 "Issued by your mail service, which also rotates the keys. HQ publishes the records."
-                if any(not _revoked(record) for record in dkim)
+                if any(not _revoked(record) for record in own.dkim)
                 else ""
             ),
             add_type="CNAME",
@@ -536,19 +620,23 @@ def mail_overview(zone) -> MailOverview:
             }.get(policy, "Nothing"),
             detail=(
                 " ".join(describe_dmarc(dmarc_value))
-                if dmarc_records
+                if dmarc_record
+                else _several(own.dmarc, "DMARC")
+                if own.dmarc
                 else "No DMARC record. Anyone can send mail claiming to be this "
                 "domain and receivers have no instruction to refuse it."
             ),
-            records=dmarc_records,
+            records=own.dmarc,
             add_type="TXT",
         ),
     )
     return MailOverview(
         zone=zone.zone,
         sections=sections,
-        dmarc_record=dmarc_records[0] if dmarc_records else None,
+        spf_record=spf_record,
+        dmarc_record=dmarc_record,
         dmarc_tags=dmarc_tags,
         spf=spf,
         zone_url=entity_link("zone", zone.zone).url,
+        names=names,
     )

@@ -90,7 +90,7 @@ def catalog(*procedures: dict[str, Any], revision: str = FIRST, changed: str = "
         "repository": SOURCE,
         "branch": "main",
         "revision": revision,
-        "verification": {"verified": True, "reason": "valid", "committer": "example-maintainer"},
+        "verification": {"verified": True, "reason": "valid", "author": "example-maintainer"},
         "procedures": list(procedures),
         "files": [{"path": path, "object": ("b" if path == changed else "a") * 40} for path in paths],
         "unpinned": [],
@@ -161,7 +161,7 @@ class AdoptTests(AdoptionTestCase):
         self.assertIsNotNone(capability_spec("automation.example.check.run"))
 
     def test_a_commit_github_did_not_verify_is_refused(self):
-        unsigned = {"verified": False, "reason": "unsigned", "committer": ""}
+        unsigned = {"verified": False, "reason": "unsigned", "author": ""}
 
         said = self.refused(self.adopt(self.proposed(catalog(procedure("check"), verification=unsigned))))
 

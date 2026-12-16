@@ -193,6 +193,45 @@ class DerivationTests(TestCase):
         store(CONTAINER_KIND)
         self.assertIn(connection_standing(row), WORKING)
 
+    def test_a_connection_no_probe_reads_stands_as_its_last_use_proves(self):
+        """An authority stands working once a certificate was issued through
+        it, and an event socket while its channel is heard; silent past its
+        cadence, the socket is not answering. Unused, each is not tested."""
+
+        from hq.platform.core.testing import channel_heard
+
+        from ..connections.lifecycle import connection_standing
+
+        unprobed = {"reaches": [], "ok": True, "probed": False, "detail": "No probe for this kind of connection."}
+        sweep(
+            {**unprobed, "connection_ref": "example-ca", "provider": "acme", "endpoint": "https://ca.example/dir"},
+            {
+                **unprobed,
+                "connection_ref": "example-events",
+                "provider": "cloudflare_events",
+                "endpoint": "wss://e.example",
+            },
+        )
+        authority, socket = (
+            ProviderConnection.objects.get(provider="acme"),
+            ProviderConnection.objects.get(provider="cloudflare_events"),
+        )
+        self.assertEqual(connection_standing(authority), Lifecycle.UNPROBED)
+        self.assertEqual(connection_standing(socket), Lifecycle.UNPROBED)
+
+        issued = timezone.now() - timedelta(days=20)
+        declare("example-certificate", "tls.certificate", status={"not_before": issued.isoformat()})
+        channel_heard()
+        self.assertEqual(connection_standing(authority), Lifecycle.REACHABLE)
+        self.assertEqual(connection_standing(socket), Lifecycle.REACHABLE)
+
+        from ..connections.lifecycle import connection_use
+
+        self.assertEqual(connection_use(authority).at, issued)
+
+        channel_heard(silent=True)
+        self.assertEqual(connection_standing(socket), Lifecycle.UNREACHABLE)
+
     def test_menus_are_empty_before_the_first_sweep(self):
         """And the fields stay typeable. An empty menu is a smaller failure
         than one that cannot describe what already exists."""
@@ -366,14 +405,13 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         self.assertNotContains(response, "Secrets.md")
 
-    def test_an_unclassified_connection_is_named_rather_than_hidden(self):
-        sweep({**A_PORTAINER, "provider": ""})
+    def test_a_connection_of_a_provider_hq_does_not_declare_is_not_kept(self):
+        sweep(A_PORTAINER, {**A_CLOUDFLARE_TOKEN, "provider": "example_retired"})
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        unlabeled = list(response.context["connections"].unlabeled)
-        self.assertEqual(unlabeled, ["a-portainer"])
         self.assertContains(response, "a-portainer")
+        self.assertNotContains(response, A_CLOUDFLARE_TOKEN["connection_ref"])
 
     def test_a_second_visit_derives_nothing(self):
         sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)

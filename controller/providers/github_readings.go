@@ -560,14 +560,17 @@ func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingP
 // A part is read from a repository the token already reached, so its 404 is the
 // same: GitHub answers a feature that is off (code scanning never set up) as not found.
 // GitHub's own words say which (a plan without it, a setting left off), kept
-// as its cause.
+// as its cause. It is unoffered: a fact about the repository, not a failed read.
 func asRepositoryRefusal(err error) error {
 	failure, _, _ := runtime.Classify(err)
 	answered, _ := errors.AsType[*ProviderError](err)
 	if failure != runtime.FailureClassPermission && (answered == nil || answered.HTTPStatus != http.StatusNotFound) {
 		return err
 	}
-	off := &ProviderError{Message: "not available on this repository (its plan or settings leave it off)"}
+	off := &ProviderError{
+		Message: "not available on this repository (its plan or settings leave it off)",
+		Failure: runtime.FailureClassUnoffered,
+	}
 	if answered != nil {
 		return off.Told(githubSaid(answered.Body))
 	}

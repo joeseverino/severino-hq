@@ -97,9 +97,11 @@ class AnswersBeforeTheWorkTests(TestCase):
                 self.assertEqual(self.stored(), before)
 
     def test_a_job_is_recorded_and_its_work_has_not_run(self):
+        asked = ReadRequest.objects.count()
+
         response = self.post("jobs:ask")
 
         job = Job.objects.get(kind="project.refresh")
         self.assertEqual(response.status_code, 302)
         self.assertEqual((job.state, job.started_at, job.result), ("queued", None, {}))
-        self.assertFalse(ReadRequest.objects.exists())
+        self.assertEqual(ReadRequest.objects.count(), asked)

@@ -360,10 +360,11 @@ PARTS = (
         "One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`.",
         *("activity-calendar", "calendar-controls", "calendar-date", "calendar-day", "calendar-dot"),
         *("calendar-legend", "calendar-marks", "calendar-period", "calendar-weekday"),
-        *("is-filler", "is-missed"),
+        "is-filler",
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
         public=True,
         example=charts.ACTIVITY_CALENDAR,
+        states=charts.ACTIVITY_CALENDAR_STATES,
     ),
     _part(
         "allocation",
@@ -597,10 +598,20 @@ PARTS = (
         A repeat press sends nothing while the first is out. A refusal in place has its own
         visible line, which the announcer says too, and a press after it sends again.
         *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
+
+        **A pinned row's verb is primary once there is something to save.** A form with `bar=True`
+        stands among a page's other sections, so until its first edit marks it (`data-changed`) its
+        verb is drawn as any other button. A form that is the page keeps its verb primary from the
+        first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
+        `part/form-actions-bar-changed`.
         """,
         public=True,
         example=forms.FORM_ACTIONS,
-        states={"in-place": forms.FORM_ACTIONS_IN_PLACE},
+        states={
+            "in-place": forms.FORM_ACTIONS_IN_PLACE,
+            "bar": forms.FORM_ACTIONS_BAR,
+            "bar-changed": forms.FORM_ACTIONS_BAR_CHANGED,
+        },
     ),
     _part(
         "form_errors",

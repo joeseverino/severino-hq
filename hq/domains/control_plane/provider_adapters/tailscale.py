@@ -157,6 +157,8 @@ DEVICE = ProviderSpec(
         "approve-routes": applies(),
     },
     label="Tailnet device",
+    # Each device with its advertised and approved routes.
+    requires=(Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
     # The tailnet's name for the machine, which the machine catalog knows it by.
     stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     connection_providers=("tailscale",),
@@ -315,6 +317,8 @@ POLICY = ProviderSpec(
     },
     label="Tailnet policy",
     connection_providers=("tailscale",),
+    # The policy file, which the scopes table says needs posture attributes beside it.
+    requires=(Tailscale.POLICY_FILE_READ, Tailscale.DEVICES_POSTURE_ATTRIBUTES_READ),
     hostnames=None,
     # There is one, it came with the tailnet, and nobody adds a second.
     created_from="tailnet",

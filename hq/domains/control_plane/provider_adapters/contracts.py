@@ -16,8 +16,12 @@ REFUSALS = (CREDENTIAL_REFUSAL, PERMISSION_REFUSAL)
 # answered (no route, refused connection, timeout).
 ADDRESS_FAILURE = "address"
 NETWORK_FAILURE = "network"
+# Why a part of a read is not there to read: the service does not offer it on
+# this subject (its plan lacks the feature, or a setting leaves it off). A fact
+# about the subject, never a read that failed.
+UNOFFERED = "unoffered"
 # Every cause a failed read is stored with: a refusal, or one of these.
-FAILURES = (*REFUSALS, ADDRESS_FAILURE, NETWORK_FAILURE)
+FAILURES = (*REFUSALS, ADDRESS_FAILURE, NETWORK_FAILURE, UNOFFERED)
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,7 +12,8 @@ from hq.platform.application.asks import Ask, Standing
 from hq.platform.application.drawings import SERIES_SLOTS
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
-from hq.platform.application.ui import ActivityCalendar, CalendarDay, ChartSeries, line_chart
+from hq.platform.application.ui import line_chart
+from hq.platform.core.part_examples.charts import ACTIVITY_CALENDAR_STATES
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
 from hq.platform.core.test_runner import browser_engine
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -352,30 +353,10 @@ class ComponentLayoutTests(LayoutBrowserTests):
         """A legend of three kinds and the missed mark, as a training calendar
         draws it, leaves its count whole on a line at every width."""
 
-        kinds = tuple(
-            ChartSeries(label, (), slot)
-            for slot, label in zip(SERIES_SLOTS, ("Running", "Cycling", "Strength"), strict=False)
-        )
-        start = date(2026, 1, 5)
-        calendar = ActivityCalendar(
-            "Example training",
-            "Planned days against what was done.",
-            tuple(
-                tuple(
-                    CalendarDay(start + timedelta(days=week * 7 + day), "missed", planned=True)
-                    if day in (0, 2, 4) and week * 7 + day < 25
-                    else CalendarDay(start + timedelta(days=week * 7 + day))
-                    for day in range(7)
-                )
-                for week in range(5)
-            ),
-            series=kinds,
-            period_label="Example month",
-        )
-        self.assertEqual(calendar.kept, "0/11")
+        kinds = ACTIVITY_CALENDAR_STATES["kinds"].given()
         self.pages = {
             **self.pages,
-            "calendar-probe": probe(render_to_string("partials/_activity_calendar.html", {"calendar": calendar})),
+            "calendar-probe": probe(render_to_string("partials/_activity_calendar.html", kinds)),
         }
         for width in (NARROWEST, *WIDTHS):
             with self.subTest(width=width):

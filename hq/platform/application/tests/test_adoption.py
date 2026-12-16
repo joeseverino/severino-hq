@@ -101,6 +101,15 @@ class ManagingConnectionTests(TestCase):
             [RECORD_KIND, ZONE_KIND],
         )
 
+    def test_a_record_read_before_its_declaration_s_change_applied_is_not_taken_on_again(self):
+        connection("cloudflare_api", "example-dns", manages=True)
+        swept()
+        declared = ManagedResource.objects.filter(kind=RECORD_KIND)
+        declared.update(spec={**declared.get().spec, "content": "192.0.2.20"})
+
+        self.assertEqual(swept()["adopted"], [])
+        self.assertEqual(declared.count(), 1)
+
     def test_a_record_follows_the_connection_it_names(self):
         connection("cloudflare_api", "example-dns", manages=False)
         connection("cloudflare_api", "example-other", manages=True)

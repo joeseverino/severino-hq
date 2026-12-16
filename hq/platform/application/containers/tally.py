@@ -3,13 +3,14 @@ containers page count it, each container by what its row says."""
 
 from typing import Any
 
+from .. import tone
 from ..card_items import Answer
 from ..display_words import display
 from ..tone import Phrase, Tone
 from ..ui import counted, measured
 from .running import Container, containers
 from .state import ContainerCount
-from .words import UPDATE_HELD, UPDATE_UNKNOWN
+from .words import NO_FIX, UPDATE_HELD, UPDATE_UNKNOWN
 lazy from ..app_updates import has_update, update_said
 
 
@@ -18,11 +19,13 @@ class Tally:
     """What a set of containers comes to, as a band counts it."""
 
     count: ContainerCount
-    # Containers whose row counts a known vulnerability, the images they run,
-    # and the worst tone those rows draw.
+    # Containers with a known vulnerability a newer release fixes, the images
+    # they run, and the worst tone their rows draw; then those whose known
+    # vulnerabilities nothing published fixes yet.
     vulnerable: int
     vulnerable_images: int
     vulnerable_tone: str
+    unfixed: int
     # Counted per container and apart from vulnerabilities: an update as its
     # finding raises it (``app_updates.has_update``), one its row says is up
     # to date (``app_updates.update_said``), then among the containers a
@@ -43,10 +46,16 @@ class Tally:
 
     @property
     def vulnerable_said(self) -> Phrase:
-        """The containers with a known vulnerability, in the worst tone their rows draw."""
+        """The containers with a known vulnerability to act on, in the worst
+        tone their rows draw, else those with one no release fixes yet."""
 
-        words = counted(self.vulnerable, "container") if self.vulnerable else "None serious"
-        return Phrase(words, self.vulnerable_tone)
+        if self.vulnerable:
+            return Phrase(counted(self.vulnerable, "container"), self.vulnerable_tone)
+        return Phrase(self.unfixed_said, Tone.NEUTRAL) if self.unfixed else Phrase("None serious", Tone.GOOD)
+
+    @property
+    def unfixed_said(self) -> str:
+        return f"{counted(self.unfixed, 'container')}, {NO_FIX}"
 
     @property
     def updates_said(self) -> Phrase:
@@ -84,13 +93,15 @@ class Tally:
 def tally(found: list[Container]) -> Tally:
     """What ``found`` comes to, counted by what each one's row says."""
 
-    vulnerable = [item.standing for item in found if item.standing.known_vulnerabilities]
+    vulnerable = [item.standing for item in found if item.standing.actionable]
+    known = tone.Tally(item.standing.vulnerability_tone for item in found if item.standing.known_vulnerabilities)
     pulled = [item.standing.update_state for item in found if not item.standing.built_here]
     return Tally(
         count=ContainerCount.of(item.running.state for item in found),
         vulnerable=len(vulnerable),
         vulnerable_images=len({standing.label for standing in vulnerable}),
         vulnerable_tone=Tone.worst(standing.vulnerability_tone for standing in vulnerable),
+        unfixed=known.toned(Tone.NEUTRAL),
         update_available=sum(has_update(item) for item in found),
         update_held=pulled.count(UPDATE_HELD),
         up_to_date=sum(update_said(item).tone == Tone.GOOD for item in found),

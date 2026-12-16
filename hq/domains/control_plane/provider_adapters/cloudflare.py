@@ -587,8 +587,8 @@ DNS_RECORD = ProviderSpec(
     answers=_dns_record_answers,
     readout=_dns_record_readout,
     _from_record=_dns_record_from_record,
-    # How a reconcile finds the record again after its name changes.
-    observed_fields=("record_id",),
+    # How a reconcile finds the record again after its name or value changes.
+    provider_id="record_id",
     fronts=lambda spec: bool(spec.get("proxied")),
     slot=lambda spec: str(spec.get("record_type", "")).upper(),
     sample_record={
@@ -985,6 +985,15 @@ CONNECTIONS = {
         create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
         gives="Your providers' events as they happen, so what changed is read in seconds.",
+        observes=(
+            Observes(
+                name="inbound_events.hear",
+                label="Provider events",
+                summary="Hears each event your providers send the inbound-events Worker, as it arrives.",
+                subject_resource="inbound_events",
+            ),
+        ),
+        hears="worker",
     ),
 }
 

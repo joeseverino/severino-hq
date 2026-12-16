@@ -30,6 +30,7 @@ from hq.domains.control_plane.observations.host import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -272,6 +273,16 @@ def repositories():
             # It runs HQ's own workflow at HQ's main, so it leaves pinning
             # optional by design.
             record["access"]["pinning_required"] = False
+            # No ruleset holds its default branch, which GitHub answers with
+            # every rule off, while its pull requests run a check.
+            record["rules"] = {
+                "pull_request": False,
+                "reviews": 0,
+                "required_checks": [],
+                "blocks_force_push": False,
+                "blocks_deletion": False,
+            }
+            record["pull_request_checks"] = ["test"]
             record["pins"] = [
                 {
                     "path": ".github/workflows/checks.yml",
@@ -320,8 +331,9 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
-            # A critical alert a released version fixes, so the queue asks for it.
-            record["alerts"] = {"dependabot": {"critical": 1}}
+            # A critical alert a released version fixes, so the queue asks for
+            # it, among alerts too slight for the queue.
+            record["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
             record["dependabot_alerts"] = [
                 {
                     "number": 3,
@@ -534,8 +546,8 @@ def posture_short():
 
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
-    failing on its last try, and code scanning closed to the App on every
-    repository but HQ's, and the events Worker's answers by route: each
+    failing on its last try, code scanning not offered on every repository
+    but HQ's, and the events Worker's answers by route: each
     standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
@@ -556,7 +568,7 @@ def readings_aged():
     closed = [
         {
             "part": CODE_SCANNING.name,
-            "refusal": "",
+            "refusal": UNOFFERED,
             # As the controller words GitHub's answer for a feature left off:
             # HQ's words, GitHub's own behind them.
             "reason": "not available on this repository (its plan or settings leave it off)",
@@ -750,7 +762,6 @@ def _deployment(release: rehearsals.Release) -> dict:
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
         "approved_by": GITHUB_LOGIN,
-        "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
         "subject": release.subject,
         **(
             {
@@ -774,8 +785,7 @@ def approved() -> dict:
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
         release_snapshots.keep(rehearsals.APPROVED.sha, _readings(rehearsals.APPROVED, 0))
-    verified = [{"name": "Verify the image signature", "conclusion": "success"}]
-    return {**_deployment(rehearsals.APPROVED), "state": "success", "verified": verified}
+    return {**_deployment(rehearsals.APPROVED), "state": "success"}
 
 
 def releases() -> None:
@@ -826,7 +836,7 @@ def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
     anonymous read and the GitHub App's token alike, so no signature on it is
-    read), and its running deploy one that ran no check before deploying."""
+    read)."""
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -835,12 +845,7 @@ def hq_as_run() -> None:
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-
-    def unverified(record):
-        running, *before = record["deployments"]
-        return {**record, "images": [], "deployments": [{**running, "verified": []}, *before]}
-
-    amend(REPOSITORY_KIND, change=unverified, repository="example/hq")
+    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
@@ -1074,14 +1079,27 @@ def rehearsal_refused() -> None:
     """HQ's deploy with nothing held for its reviewer, its newest the
     release its rehearsal refused (``rehearsals.REFUSED``)."""
 
+    _newest(rehearsals.REFUSED)
+    rehearsals.refused()
+
+
+def unsigned() -> None:
+    """HQ's deploy with nothing held for its reviewer, its newest the
+    release whose image root's hq-host refused unsigned (``rehearsals.UNSIGNED``)."""
+
+    _newest(rehearsals.UNSIGNED)
+
+
+def _newest(release: rehearsals.Release) -> None:
+    """HQ's deploy with nothing held for its reviewer, ``release`` its newest deployment."""
+
     deploying("")
-    refused = _deployment(rehearsals.REFUSED)
+    newest = _deployment(release)
     amend(
         REPOSITORY_KIND,
-        change=lambda record: {**record, "deployments": [refused, *record["deployments"]]},
+        change=lambda record: {**record, "deployments": [newest, *record["deployments"]]},
         repository="example/hq",
     )
-    rehearsals.refused()
 
 
 def update_states(newer: dict[str, str]) -> None:

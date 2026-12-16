@@ -245,7 +245,9 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         said += f" Snapshot {counted(len(plan.data), 'mount')} first." if plan.stateful else ""
         said += f" {ended(f'Checked afterwards by {plan.verified_by[0]}')}" if plan.verified_by else ""
     else:
-        said = "" if update else f"{capfirst(standing.summary)}, and no newer release yet."
+        said = (
+            "" if update else ended(capfirst(f"{standing.summary}, and {standing.held_back or 'no newer release yet'}"))
+        )
     if standing.release and standing.release.get("published"):
         said += f" Released {when(standing.release['published'])}."
     moved = (

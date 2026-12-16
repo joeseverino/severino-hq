@@ -1,13 +1,11 @@
-"""Approving an app update: one press previews the apply where the app runs,
-merges the pull request at the head a person saw once the preview passes,
-then applies the merge.
+"""Approving an app update: one press merges the pull request at the head a
+person saw, then applies the merge where the app runs.
 
-The preview and the apply are runs of the adopted playbook that fixes an
-image update and takes the commit to apply as its ``revision``, the preview
-in Ansible's check mode; the merge is the controller's
-(``github.pull_request``'s ``merge``). Each step carries the next in its
-input (``THEN``), queued once it ends (``resource_operations.follow``). What binds them
-and what each may do: docs/Architecture.md, "Approving an app update".
+The merge is the controller's (``github.pull_request``'s ``merge``); the
+apply is a run of the adopted playbook that fixes an image update and takes
+the commit to apply as its ``revision``. The merge carries the apply in its
+input (``THEN``), queued once it ends (``resource_operations.follow``). What
+binds them and what each may do: docs/Architecture.md, "Approving an app update".
 """
 
 import hashlib
@@ -41,6 +39,7 @@ from .resource_operations import (
     OperationAsked,
     acting_for,
     queue_carried,
+    request_merge,
 )
 from .run_readings import Stated, StatedKind
 from .security import Capability
@@ -65,7 +64,6 @@ lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, wa
 lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
-    CHECK,
     may_run,
     operation_registry,
     queue_follow_up,
@@ -275,9 +273,8 @@ def updates_of(repository: str, targets: list[list[str]], commit: str) -> Flow:
 
 @transaction.atomic
 def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> OperationAsked:
-    """Preview the apply of the update at the head reviewed where it runs,
-    carrying the merge to queue once the preview passes, and the run that
-    applies the merge once it is made."""
+    """Merge the update's pull request at the head reviewed, carrying the run
+    that applies the merge where the app runs once GitHub made it."""
 
     manifest = _applier_for(consented)
     updates = _updates(command)
@@ -285,47 +282,46 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
         raise RecordNotFound("No open app update is that pull request.")
     if updates[0].head != command.head_sha:
         raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
+    items = _moved(updates)
+    if (repeated := _at_work(items)) is not None:
+        return repeated
+    hosts = applied_on(manifest, items)
+    reached(manifest, hosts)
 
     def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
         save_managed_resource(declared, consented=consented, current_key=current_key)
 
-    flow, then = _previewed(manifest, updates, command.head_sha, save)
-    # The preview is the run in check mode, asked the one way every preview
-    # is (``queue_run``), whose record is the playbook's as approved: the
-    # apply runs only while it still is.
-    return _queue_apply(manifest, _moved(updates), command.head_sha, then, consented=consented, flow=flow, check=True)
+    pull, carries, flow = _merging(manifest, updates, command.head_sha, hosts, save)
+    return request_merge(pull, consented=consented, carries=carries, flow=flow)
 
 
-def _previewed(
+def _merging(
     manifest: OperationManifest,
     updates: tuple[AppUpdate, ...],
     head: str,
+    hosts: tuple[str, ...],
     save: Callable[[ManagedResourceCommand, str | None], None],
-) -> tuple[Flow, Callable[[tuple[str, ...]], dict[str, Any]]]:
-    """What a preview of ``updates`` at ``head`` is filed as, and what it
-    carries on the machines it runs on: the pull request's record at that
-    head, written by ``save``, then its merge and the apply after it."""
+) -> tuple[ManagedResource, dict[str, Any], Flow]:
+    """The merge of ``updates`` at ``head``: the pull request's record at
+    that head, written by ``save``; what it carries, the apply after it on
+    ``hosts``; and what it is filed as."""
 
     repository, number = updates[0].repository, updates[0].number
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
-
-    def then(hosts: tuple[str, ...]) -> dict[str, Any]:
-        pull = _declared({"repository": repository, "number": number, "head_sha": head}, save)
-        applies = SEQUENCE.then(**_bound(manifest, hosts), repository=repository, targets=targets)
-        apps = sorted({update.app for update in updates})
-        return SEQUENCE.then(pull_request=pull.key, head_sha=head, apps=apps, **{THEN: applies})
-
-    return updates_of(repository, targets, head), then
+    pull = _declared({"repository": repository, "number": number, "head_sha": head}, save)
+    applies = SEQUENCE.then(**_bound(manifest, hosts), repository=repository, targets=targets)
+    carries = {"head_sha": head, "apps": sorted({update.app for update in updates}), THEN: applies}
+    return pull, carries, updates_of(repository, targets, head)
 
 
-def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) -> OperationRequest | None:
-    """Preview the fix HQ proposed (``app_update_open``) at ``head``, the
+def merge_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) -> OperationRequest | None:
+    """Merge the fix HQ proposed (``app_update_open``) at ``head``, the
     commit HQ made, as the approval of the press ``asked`` is, once for that
-    press and head: as its requester, on the machines and with the playbook
-    the press fixed (``carried``). None while its checks run; refused once
-    they fail, which ends the press, and where anything else would refuse an
-    approval or its requester may no longer run the playbook."""
+    press and head: as its requester, carrying the apply on the machines and
+    with the playbook the press fixed (``carried``). None while its checks
+    run; refused once they fail, which ends the press, and where anything
+    else would refuse an approval or its requester may no longer run the playbook."""
 
     updates = tuple(
         update
@@ -354,9 +350,10 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
         save_carried(declared, principal=acting, current_key=current_key)
 
     with own_operation(asked, operation=APPROVE, principal=acting):
-        flow, then = _previewed(manifest, updates, head, save)
-        bound = {**_run_input(manifest, head, hosts, then(hosts)), CHECK: True}
-    return queue_follow_up(manifest, bound, asked=asked, once=f"fix:{asked.pk}:{head}", flow=flow)
+        pull, carries, flow = _merging(manifest, updates, head, hosts, save)
+    return queue_carried(
+        pull, OperationRequest.Action.MERGE, asked=asked, once=f"fix:{asked.pk}:{head}", carries=carries, flow=flow
+    )
 
 
 def _approved_playbook(then: Mapping[str, Any]) -> tuple[OperationManifest, tuple[str, ...]]:
@@ -381,35 +378,13 @@ def _applier_for(consented: Consented) -> OperationManifest:
 
 def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
     """The playbook that would apply a change to ``items`` and the machines it
-    runs on, as a press fixes them for the steps after it (``preview_fix``),
+    runs on, as a press fixes them for the steps after it (``merge_fix``),
     refused as an approval of it would be."""
 
     manifest = _applier_for(consented)
     hosts = applied_on(manifest, items)
     reached(manifest, hosts)
     return _bound(manifest, hosts)
-
-
-def _queue_apply(
-    manifest: OperationManifest,
-    items: tuple[Container, ...],
-    revision: str,
-    then: Callable[[tuple[str, ...]], dict[str, Any]],
-    *,
-    consented: Consented,
-    flow: Flow,
-    check: bool = False,
-) -> OperationAsked:
-    """Queue ``manifest``'s run at ``revision`` on the machines ``items`` run
-    on, carrying what ``then`` makes of them; while HQ moves the update
-    already, where that stands, queuing nothing (``again``)."""
-
-    if (repeated := _at_work(items)) is not None:
-        return repeated
-    hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
-    bound = _run_input(manifest, revision, hosts, then(hosts))
-    return queue_run(manifest, bound, reason="", consented=consented, check=check, flows=(flow,))
 
 
 def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
@@ -504,19 +479,20 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
         raise RecordNotFound("Every container of that app runs what its default branch pins.")
     if (repositories()[command.repository].head or {}).get("sha") != command.head_sha:
         raise PolicyError("Its default branch has a new head since you looked. Look again.")
+    if (repeated := _at_work(items)) is not None:
+        return repeated
+    hosts = applied_on(manifest, items)
+    reached(manifest, hosts)
     flow = updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha)
-    then = SEQUENCE.then(repository=command.repository)
-    return _queue_apply(manifest, items, command.head_sha, lambda _hosts: then, consented=consented, flow=flow)
+    bound = _run_input(manifest, command.head_sha, hosts, SEQUENCE.then(repository=command.repository))
+    return queue_run(manifest, bound, reason="", consented=consented, flows=(flow,))
 
 
 def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
-    """What follows a run of the applier once it ended: a passed preview's
-    merge, and after an apply, however it ended, a read of the containers it
-    may have moved, so its health check says now what it left them as."""
+    """What follows an apply once it ended, however it ended: a read of the
+    containers it may have moved, so its health check says now what it left
+    them as."""
 
-    # Only a preview carries a merge: a run that acted merges nothing.
-    if (run.input or {}).get(CHECK) is True:
-        return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
     # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
     try:
@@ -524,35 +500,6 @@ def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
             return deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
     except PolicyError as refused:
         return {REFUSAL: str(refused)}
-
-
-def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
-    """Queue the merge a preview carries, now that it passed."""
-
-    pull = (
-        ManagedResource.objects.select_for_update()
-        .filter(kind=PULL_REQUEST_KIND, key=str(then.get("pull_request", "")))
-        .first()
-    )
-    if pull is None or pull.spec.get("head_sha") != then.get("head_sha"):
-        raise PolicyError("The pull request was approved at another head since, so nothing merged.")
-    # The merge is its approver's while they may still run what applies it.
-    manifest = operation_registry().get(str((then.get(THEN) or {}).get("operation", "")))
-    if manifest is None:
-        raise PolicyError("The playbook changed after it was approved, so nothing merged.")
-    may_run(manifest, held_now(acting_for(preview)))
-    # The merge is a step of each update its preview is.
-    filed = SEQUENCE.flow(*preview.flows.filter(sequence=SEQUENCE.name).values_list("key", flat=True))
-    # Keyed on the preview, so a merge GitHub refused is asked again by the next approval at the same head.
-    merge = queue_carried(
-        pull,
-        OperationRequest.Action.MERGE,
-        asked=preview,
-        once=f"merge:{pull.pk}:{pull.spec['head_sha']}:{preview.pk}",
-        carries={"head_sha": pull.spec["head_sha"], "apps": then.get("apps"), THEN: then.get(THEN)},
-        flow=filed,
-    )
-    return {"merge": str(merge.pk)}
 
 
 def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
@@ -567,6 +514,8 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     if not _COMMIT.fullmatch(sha):
         raise PolicyError("GitHub reported no commit for the merge, so nothing was applied.")
     manifest, hosts = _approved_playbook(then)
+    # The apply is its approver's while they may still run it.
+    may_run(manifest, held_now(acting_for(merge)))
     bound = _run_input(manifest, sha, hosts, SEQUENCE.then(repository=str(then.get("repository", ""))))
     filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
@@ -619,8 +568,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             APPROVE,
-            "Approve an app update: preview applying it where the app runs, then merge its pull request at the "
-            "head you reviewed and apply the merge.",
+            "Approve an app update: merge its pull request at the head you reviewed, then apply the merge where "
+            "the app runs.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApproveUpdateCommand,
@@ -628,14 +577,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Refuse unless one adopted playbook applies app updates and you may run it.",
                 "Refuse an update whose head moved, whose diff GitHub did not give, or whose checks are not passing.",
-                "Refuse while an approval at that head previews, merges or applies, or once it merged.",
+                "Refuse while an approval at that head merges or applies, or once it merged.",
                 (
-                    "Queue a preview of that playbook at the head, in check mode, on the machines the app runs on. "
-                    "Once it passes, "
-                    "queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
-                    "playbook with the commit as its revision. Each runs as you, a step of the update."
+                    "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
+                    "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
+                    "a step of the update."
                 ),
-                "A preview that fails merges nothing, and the update says which step it stopped on.",
                 "An agent's call waits for an operator's approval.",
             ),
             label="Approve update",
@@ -727,7 +674,7 @@ def waits_on(operation: OperationRequest) -> str:
 # The readings the applier states of each machine it runs on, each record
 # read through its model alone: what each app runs after the pull, stated
 # once the machine's last pull is of the revision asked, and one record of
-# that pull, stated by a preview too.
+# that pull.
 PULLED = "apps.pull"
 RECEIPT = "apps.receipt"
 RELEASED = "ok"

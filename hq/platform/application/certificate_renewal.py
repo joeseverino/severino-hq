@@ -15,7 +15,7 @@ from uuid import UUID
 from django.db.models import OuterRef, Subquery
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, certificate_expiry
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND, certificate_expiry
 
 from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -31,7 +31,7 @@ from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 lazy from .work_runs import run_url, seen_as_runs, standings
 
 # The authority HQ issues each certificate through, which renews it.
-_AUTHORITY = "acme"
+_AUTHORITY = CERTIFICATE.issued_by
 
 
 @dataclass(frozen=True)

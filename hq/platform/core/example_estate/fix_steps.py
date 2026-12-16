@@ -1,7 +1,7 @@
 """The privileged thumbnailer's hardening fix carried by its one press, each
 step through the path a real one takes: Fix pressed, its proposal opened by
 the controller, its pull request read with its checks running, failed, or
-passed and carried through the preview, the merge and the apply."""
+passed and carried through the merge and the apply."""
 
 from datetime import timedelta
 
@@ -55,10 +55,8 @@ def fixing(owner, at: str) -> None:
         app_update_open.fixes_due()
     if at != APPLIED:
         return
-    runs = OperationRequest.objects.filter(action=OperationRequest.Action.RUN)
-    _taken(runs.get(idempotency_key__startswith="fix:"))
     _settled(("github.pull_request", "merge"), {"merge_sha": _MERGED})
-    _taken(runs.get(input__parameters__revision=_MERGED))
+    _taken(OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=_MERGED))
     # Read since: its pull request merged, and the container recreated as the fix leaves it.
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=_NUMBER)
     amend(portainer.RUNTIME_KIND, change={"privileged": False}, container=BUILT)

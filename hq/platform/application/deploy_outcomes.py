@@ -65,6 +65,16 @@ def production(deployment: Mapping[str, Any]) -> str:
     return release_timeline.RELEASE if deployment.get("state") == "success" else ""
 
 
+def signature_verified(deployment: Mapping[str, Any]) -> bool | None:
+    """Whether root's hq-host found its image signed by the compose workflow
+    before deploying it, as its declared outcome says: None where that
+    outcome does not say, or it reported none."""
+
+    declared_outcome = outcome(deployment)
+    found = declared_outcome.get("signature") if declared_outcome is not None else None
+    return None if found is None else found == "verified"
+
+
 def deployed(deployment: Mapping[str, Any], at: datetime | None = None) -> release_timeline.Deployed:
     """A deployment as the timeline reads it: its commit, what production ran
     after it, and ``at``, when its deploy said so, where the reader needs it."""

@@ -879,7 +879,11 @@ as authorized. Every page, count, finding and answer says a connection's state
 through one function: `connections.lifecycle.connection_standing` for a connection a
 controller reports (its probe, its age, a credential its service refused, and
 whether it is still reported), `connections.catalog.instance_standing` for an
-extension's instance, both composed by `connections.lifecycle.standing`.
+extension's instance, both composed by `connections.lifecycle.standing`. A
+connection no probe reads stands as HQ's last use of it proves
+(`connections.lifecycle.Use`): an authority by the newest certificate its kinds
+hold (`issued_by`), an event socket by its channel's heartbeat (`hears`),
+silent past that channel's cadence.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The
@@ -1095,7 +1099,10 @@ A provider module also declares the connection its credential arrives through
 (`CONNECTIONS`, a `ConnectionKind` per provider name).
 `hq.domains.control_plane.connection_kinds` gathers them from the admitted set.
 A kind naming a connection provider no admitted module declares fails at
-import.
+import, and so does a connection HQ does nothing through: each is a kind's
+`connection_providers` or `issued_by`, a reading's provider, or names what it
+`observes`, which together are the abilities its row on the Connections page
+lists (`USES`).
 
 A provider's readings are a module in
 `hq/domains/control_plane/observations/`, which its adapter brings as
@@ -1716,6 +1723,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
+| `paths` | The files of its repository beyond its playbook and roles that its run reads, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default | A commit that changes none of them, nor its playbook and roles, changes nothing it runs: it leaves the playbook as adopted, and one that changes none of them is no head for it to preview. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.
 
@@ -1734,7 +1742,7 @@ A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
 know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
 `hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
-`fixes`, `readings` and `previews_head`, as the table above has them. It also holds `inputs`, which gives each text input
+`fixes`, `readings`, `previews_head` and `paths`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
 Ansible's own, read from the playbook and its roles at the commit ([Scanning
 the playbooks](#scanning-the-playbooks)), and a sidecar names no playbook,
@@ -1760,9 +1768,12 @@ validates every input and a run still goes through the canonical capability.
 
 A playbook whose sidecar says `previews_head` reaches its machines the way
 Argo CD's manual sync does: a diff of each commit, then one press. Each time a
-reading of the repositories is stored, HQ queues a preview of it, as itself,
-at the head of the source's default branch, on the hosts it names, once for
-each head (`automation_sources.preview_heads`). The preview is the run in check mode,
+reading of the repositories is stored, HQ queues a preview of it, as itself, at the head of the source's default branch, on the
+hosts it names, once for each head that changes one of its `paths` since the
+head it was last previewed at, as the scans of the two list their files
+(`automation_sources.preview_heads`). A head not yet scanned waits for its
+scan, which asks for the repository to be read again once it is stored, and
+the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flows`), so the
 newest preview at the head is the one its way reads, and one asked again
@@ -1903,8 +1914,8 @@ that:
 - What a preview changes on a machine is bounded by its reviewed playbook: only
   the tasks its author marked `check_mode: false`, in the files an adoption
   reviewed. Nothing a caller sends adds one.
-- A preview carries nothing on. Only the app-update approval writes `then`,
-  so a preview asked by hand queues no merge and counts as no apply.
+- A preview carries nothing on: no preview writes `then`, so one counts as
+  no apply.
 
 A queued run is stored, then announced: once its transaction commits, HQ
 rings the automation worker's doorbell (`cadence.ask(doorbell="automation")`),
@@ -1916,38 +1927,34 @@ A refused run, or a retry answered with the run already queued, rings nothing.
 ### Approving an app update
 
 One press of `app_update.approve` (`hq/platform/application/app_update_approval.py`)
-previews applying an app update where the app runs, merges its pull request at
-the head commit the person reviewed once the preview passes, then applies the
-merge. The command names the repository, the number and that head. The
+merges an app update's pull request at the head commit the person reviewed,
+then applies the merge where the app runs. The command names the repository, the number and that head. The
 handler resolves the one adopted playbook whose manifest `fixes` the
 image-update finding and takes a `revision` input. It refuses none, and more
 than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
 denies it), a head that moved, an update open against any branch but the
 repository's default, an update whose diff GitHub did not give,
-checks that are not passing, and an approval at that head that is previewing,
-merging, applying or merged. Otherwise it writes the `github.pull_request`
-record at that head and queues the preview: a run of the playbook, as the
-person, on each machine the update's containers run on (`applied_on`, which
-preview, merge and apply all read, since the playbook releases every app of
-the machine it runs on and refuses a commit that moves an app the machine does
-not run), with the head as its `revision` and
-`check` set (`automation_runs.queue_run`, which writes the playbook's record as
-adopted now).
+checks that are not passing, and an approval at that head that is merging,
+applying or merged. Otherwise it writes the `github.pull_request` record at
+that head and queues its merge as the person
+(`resource_operations.request_merge`), carrying the apply: the playbook on each
+machine the update's containers run on (`applied_on`, which approval and apply
+both read, since the playbook releases every app of the machine it runs on and
+refuses a commit that moves an app the machine does not run). The pull
+request's diff and its checks are the review; nothing runs on a host before
+the merge.
 
 Each step carries the next in its `input` under `then`, naming the workflow
 that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
 follow-on for the step's action once the step ends, however it ended
-(`_end`): the worker's report of a passing
-preview queues the merge once for that preview, as its requester and
-approver (`resource_operations.queue_carried`), so a replayed report
-queues nothing and a merge GitHub refused is asked again by the next approval
-at the same head. It is refused once they may no longer run the playbook, by
-what their role grants now (`security.held_now`), and the controller reads the
-pull request and refuses a merge into any branch but the default
-(`not_default_branch`). The controller's settle
-of the merge with its commit queues the apply, that commit as its `revision`
-(`automation_runs.queue_follow_up`), and an apply that ends, a held one once
+(`_end`). A merge GitHub refused is asked again by the next approval at the
+same head, and the controller reads the pull request and refuses a merge into
+any branch but the default (`not_default_branch`). The controller's settle of
+the merge with its commit queues the apply, that commit as its `revision`, as
+the merge's requester and approver (`automation_runs.queue_follow_up`),
+refused once they may no longer run the playbook, by what their role grants
+now (`security.held_now`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them.
@@ -1978,17 +1985,14 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-a step of (`sequences.ways_of_operation`), one per update an apply moves. Each
-step's result says what it queued, or why nothing was. A preview that fails
-queues nothing, so nothing merges. An agent's call waits for a person every
+a step of (`sequences.ways_of_operation`), one per pull request an apply
+merged (`UpdateState.way`), however many containers it moves. Each step's
+result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
 what the new pins fix and bring, and the apply, so a moved head, a changed pin
 or a new adoption stales it.
 
-The preview is a run with `check` ([Previewing a run](#previewing-a-run)),
-queued through `queue_run` as any preview is; a `check` that is not a boolean
-is refused before anything runs. `then` is HQ's alone and never reaches the
-worker's claim.
+`then` is HQ's alone and never reaches the worker's claim.
 
 Every update of a running image has one state, `app_updates.update_state`,
 which the finding and the container page both draw: its words ("<container>
@@ -2086,17 +2090,15 @@ Its security properties:
   changes lies under `compose/<app>/` of an app it names, and HQ read as many
   files as GitHub says it changes (`app_update_approval._unapprovable`).
   Anything else reads "Review it on GitHub".
-- Nothing merges before the host shows it can apply. Only a preview that
-  succeeded queues a merge, and only one carrying the approval's `then`, so no
-  run that acted, and no preview a person asks for by hand, merges anything.
-- A preview never acts beyond its `check_mode: false` tasks. `check` is kept
-  on a run put back after a lapsed lease, and Apply never carries it.
+- The review is the pull request's: its diff and its checks. Nothing runs on
+  a host before the merge, and only a merge carrying the approval's `then`
+  queues an apply.
 - No new merge rights. The merge goes through the same controller action,
-  token and `Consent.require` as before; the consent is the press's, held as
-  the preview's requester and the approval it is keyed to.
+  token and `Consent.require` as every queued operation; the consent is the
+  press's, and the approval it is keyed to.
 - The follow-ups were fixed at approval. The merge's pull request and head,
   and the apply's playbook, revision, machines and targets, are the
-  preview's `input`. The only value taken later is GitHub's merge commit,
+  merge's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
   the requester of the one before, keyed to its approval
@@ -2118,14 +2120,14 @@ A container's hardening finding offers Fix (`container.hardening.apply`,
 container: it proposes the Compose edit as a pull request from a branch of
 HQ's own, and is that update's approval. Once a stored reading of the
 repository, which a check's end on GitHub makes due, holds every check on the
-commit HQ made passed, the sweep queues the preview as the person who pressed
-Fix, and the merge and apply follow as above. A head that moved since stops
+commit HQ made passed, the sweep queues the merge as the person who pressed
+Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
 
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,
-so the band reads how the approval at that head stands (previewing, merging,
+so the band reads how the approval at that head stands (merging,
 applying, applied, or where it stopped and why), and the run's page names the pull request it
 applies. A playbook that `fixes` a finding but needs an input of its own (this
 one's `revision`) is never offered from the finding as a plain run
@@ -2439,8 +2441,10 @@ commands anew at its next request once another process adopts, with no
 restart.
 
 Each playbook of a catalog pins its own commit (`AdoptedProcedure.revision`),
-with the files it runs and the files of that commit no playbook runs, each by
-its object id. A run is handed its playbook's commit, and the worker checks
+with the files it runs and the files of that commit no playbook runs that its
+`paths` take, each by its object id, so a commit that changes no file a
+playbook reads leaves it adopted, as Argo CD syncs nothing for a commit whose
+rendered manifests are unchanged. A run is handed its playbook's commit, and the worker checks
 out that commit alone (`hq_runner.claim.bind`), so a file a newer commit
 changes, a role two playbooks share included, reaches only a playbook adopted
 from that commit. Adopting one playbook leaves every other as it was adopted,

@@ -225,7 +225,7 @@ def _catalog() -> tuple[Machine, ...]:
     names = set(containers) | set(reached) | set(resources) | set(declared) | set(present)
     states = {connection.connection_ref: connection_standing(connection) for connection in connections}
     answered = {ref for ref, state in states.items() if state in WORKING}
-    standing = defaultdict(lambda: Lifecycle.CONFIGURED.label, {ref: state.label for ref, state in states.items()})
+    standing = defaultdict(lambda: Lifecycle.UNPROBED.label, {ref: state.label for ref, state in states.items()})
     aliases = same_machine(index, addresses, connections, present)
     canonical = sorted(names - set(aliases))
     hq_names = hq_hostnames()

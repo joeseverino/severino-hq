@@ -133,6 +133,27 @@ POSTS = {
     "zone-mail-past-all": Posted(
         "zones:mail", lambda: (ZONE,), lambda: {"section": "dmarc", "p": "reject", "pct": "150"}
     ),
+    # A domain's senders and its failed-mail policy saved, each as its form
+    # sends every field: the page drawing the policy saved, the record
+    # created where the domain had none (``--seed mail-unset``).
+    "zone-mail-senders-saved": Posted(
+        "zones:mail",
+        lambda: (ZONE,),
+        lambda: {"section": "spf", "rule": f"include:_spf.{ZONE}", "default": "-"},
+        status=200,
+    ),
+    "zone-mail-failures-saved": Posted(
+        "zones:mail",
+        lambda: (ZONE,),
+        lambda: {
+            "section": "dmarc",
+            "p": "quarantine",
+            "sp": "",
+            "rua": f"mailto:dmarc-reports@{ZONE}",
+            "pct": "100",
+        },
+        status=200,
+    ),
     # A save of the agents' rules naming an action HQ no longer has: why that
     # rule could not change, said over the tables.
     "agent-policy-retired-action": Posted("agent_policy", (), lambda: {field_name(AGENT, "example.retired"): "deny"}),

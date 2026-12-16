@@ -39,7 +39,7 @@ CATALOG = {
     "repository": SOURCE,
     "branch": "main",
     "revision": "0" * 40,
-    "verification": {"verified": True, "reason": "valid", "committer": "web-flow"},
+    "verification": {"verified": True, "reason": "valid", "author": "example-author"},
     "procedures": [
         {
             "sidecar": "playbooks/check.hq.yml",
@@ -142,7 +142,9 @@ class ScanDueTests(ScanTestCase):
         self.scanned(CATALOG)
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
-        self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
+        self.assertEqual(
+            list(ReadRequest.objects.filter(kind=REPOSITORY_KIND).values_list("subject", flat=True)), [SOURCE]
+        )
 
         self.read("1" * 40)
 
@@ -220,8 +222,8 @@ class ProposalTests(ScanTestCase):
         proposal = proposals().objects.get(operation=operation)
         self.assertEqual(operation.result["proposal"], proposal.pk)
         self.assertEqual(
-            (proposal.repository, proposal.revision, proposal.verified, proposal.committer),
-            (SOURCE, "0" * 40, True, "web-flow"),
+            (proposal.repository, proposal.revision, proposal.verified, proposal.author),
+            (SOURCE, "0" * 40, True, "example-author"),
         )
         ((check,),) = [proposal.procedures]
         self.assertEqual(check["problems"], [])

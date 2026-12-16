@@ -11,6 +11,7 @@ from hq.domains.control_plane.models import (
     DashboardConfiguration,
     DashboardMachine,
     DashboardRefreshRequest,
+    InboundSource,
     ManagedResource,
     OperationRequest,
     ProviderConnection,
@@ -21,14 +22,16 @@ from hq.domains.control_plane.observations.public_registry import IMAGE_KIND, UP
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import cadence
+from hq.platform.application import cadence, readings
 from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY
 from hq.platform.application.images import ImageRef
+from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
+from hq.platform.core.models import UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.connections.credential_sight import sight_by_connection
 lazy from hq.platform.application.controller import (
@@ -181,6 +184,17 @@ def connection_aged() -> None:
     )
 
 
+def connections_unused() -> None:
+    """The ACME account and the events socket before HQ used either: the
+    certificate it issues not issued yet, and the event listener never heard."""
+
+    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
+    issued = ("issuer", "not_after", "not_before")
+    unissued = {key: value for key, value in certificate.get().status.items() if key not in issued}
+    certificate.update(status=unissued)
+    UpstreamReading.objects.filter(key=readings.heartbeat(channel(InboundSource.WORKER))).delete()
+
+
 def certificate_renewal(ended: str) -> None:
     """The certificate HQ issues, 20 days from expiring, its renewal queued by
     the controller as its window opened and left as ``ended`` says: taken
@@ -267,6 +281,14 @@ def connections(*more, token_left=timedelta(days=12)):
             ),
             answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
             answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
+            # Two the controller holds and has no probe for, as it reports them.
+            *(
+                {**answering(ref, provider, endpoint, "No probe for this kind of connection."), "probed": False}
+                for ref, provider, endpoint in (
+                    ("acme", "acme", "https://acme.example.com/directory"),
+                    ("events", "cloudflare_events", "wss://events.example.com/socket"),
+                )
+            ),
             *more,
         ],
         controller_id=CONTROLLER,

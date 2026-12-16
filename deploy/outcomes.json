@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "_comment": "What a production deploy can end in: the status hq-host deploy exits with (null where hq-host never answered), the state and description the Deploy workflow gives the deployment, what production runs after it (the release, the previous image, or unknown), and whether a check failed. hq-host's exit statuses are generated from it (controller/host/outcomes.gen.go), the Deploy workflow's Report step reads it with jq, and HQ's GitHub reading tells the outcomes apart by its descriptions. A deploy that exits a status named nowhere here is not-deployed. The signer is the one identity a deployable composition is signed with, the source repository's workflow at ref: hq-host deploy requires it, and the Report step prints the cosign command that checks it.",
+  "_comment": "What a production deploy can end in: the status hq-host deploy exits with (null where hq-host never answered), the state and description the Deploy workflow gives the deployment, what production runs after it (the release, the previous image, or unknown), whether a check failed, and what root's hq-host found of the image's signature before it deployed (verified, refused, or null where the outcome does not say). hq-host's exit statuses are generated from it (controller/host/outcomes.gen.go), the Deploy workflow's Report step reads it with jq, and HQ's GitHub reading tells the outcomes apart by its descriptions. A deploy that exits a status named nowhere here is not-deployed. The signer is the one identity a deployable composition is signed with, the source repository's workflow at ref: hq-host deploy requires it, and the Report step prints the cosign command that checks it.",
   "signer": {
     "issuer": "https://token.actions.githubusercontent.com",
     "workflow": ".github/workflows/compose.yml",
@@ -12,6 +12,7 @@
       "state": "success",
       "production": "release",
       "check_failed": false,
+      "signature": "verified",
       "description": "Live: passed its health check, and the host is its release"
     },
     "live-check-failed": {
@@ -19,6 +20,7 @@
       "state": "success",
       "production": "release",
       "check_failed": true,
+      "signature": "verified",
       "description": "Live; a check after the deploy failed, named in the Deploy job's log"
     },
     "rollback-failed": {
@@ -26,13 +28,23 @@
       "state": "error",
       "production": "unknown",
       "check_failed": true,
+      "signature": "verified",
       "description": "Not deployed, and the rollback failed: production's state is unknown; the Deploy job's log names what failed"
+    },
+    "refused": {
+      "exit": 5,
+      "state": "failure",
+      "production": "previous",
+      "check_failed": true,
+      "signature": "refused",
+      "description": "Refused: not signed by the compose workflow; production still runs the previous image"
     },
     "not-deployed": {
       "exit": 1,
       "state": "failure",
       "production": "previous",
       "check_failed": true,
+      "signature": null,
       "description": "Not deployed: production still runs the previous image"
     },
     "interrupted": {
@@ -40,6 +52,7 @@
       "state": "error",
       "production": "unknown",
       "check_failed": false,
+      "signature": null,
       "description": "Interrupted after hq-host began, before it answered: production's state is unknown until the host is read"
     },
     "not-approved": {
@@ -47,6 +60,7 @@
       "state": "inactive",
       "production": "previous",
       "check_failed": false,
+      "signature": null,
       "description": "Not approved or superseded: production still runs the previous image"
     }
   }

@@ -527,13 +527,19 @@ func TestTailscaleOAuthClientIsReadFromItsOwnKey(t *testing.T) {
 	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("%#v", records)
 	}
-	api.answer("GET /tailnet/-/keys/client-id", tailnetAnswer{status: http.StatusForbidden, body: `{"message":"forbidden"}`})
-	records, err = tailnetRegistry(t, api).tailscaleOAuthClient(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := records[0].(runtime.TailscaleOAuthClientRecord); got.Scopes != nil || got.ID != "client-id" {
-		t.Fatalf("a refused key read is unread, never granted nothing: %#v", got)
+	for _, answer := range []tailnetAnswer{
+		{status: http.StatusForbidden, body: `{"message":"forbidden"}`},
+		// The bare key, as a credential without oauth_keys:read is answered.
+		{body: `{"id": "client-id", "created": "2026-01-01T00:00:00Z", "expires": "0001-01-01T00:00:00Z", "invalid": false}`},
+	} {
+		api.answer("GET /tailnet/-/keys/client-id", answer)
+		records, err = tailnetRegistry(t, api).tailscaleOAuthClient(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := records[0].(runtime.TailscaleOAuthClientRecord); got.Scopes != nil || got.ID != "client-id" {
+			t.Fatalf("a key read without its grants is unread, never granted nothing: %#v", got)
+		}
 	}
 	api.answer("GET /tailnet/-/keys/client-id", tailnetAnswer{status: http.StatusUnauthorized, body: `{"message":"unauthorized"}`})
 	if _, err := tailnetRegistry(t, api).tailscaleProbe(t.Context(), ""); err == nil {

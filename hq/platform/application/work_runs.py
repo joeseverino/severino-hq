@@ -12,13 +12,21 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
+from django.db.models.expressions import RawSQL
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationHost, OperationRequest, OperationState
+from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
+    UNENDED,
+    ManagedResource,
+    OperationHost,
+    OperationRequest,
+    OperationState,
+)
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE, SCHEDULER
 
@@ -30,14 +38,14 @@ from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_evidence import STOPPED_REPORTING, RunEvidence, TaskOutcome, run_events, run_said, stated
 from .run_outcome import OUTCOME, Ending
-from .security import Capability, Principal
+from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
 lazy from . import approvals, automation_adoption, pages
 lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
-lazy from .entity_links import entity_link
+lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
 lazy from .outbound_work import job_names
@@ -239,10 +247,52 @@ def _job_title() -> Case:
     )
 
 
-def _run_title() -> Collate:
-    """``run_title`` of a run, a preview's included, or any other operation's
-    action in words (a scan's among them), as SQL. Case-blind, so the list
-    sorts by it as it reads."""
+# Work on a record HQ keeps of its own (a source, its logins), named by its action alone, as its page is.
+_ITS_OWN = (OperationRequest.Action.SCAN, OperationRequest.Action.TRY_LOGINS)
+_BETWEEN = ": "
+
+
+def record_words(resource: ManagedResource) -> str:
+    """A record as its page names it: its kind's label, then its name where that says more."""
+
+    label = kind_label(resource.kind)
+    name = record_name(resource.kind, resource.spec or {}, resource.key)
+    return label if name == label else f"{label} {name}"
+
+
+def operation_name(operation: OperationRequest) -> str:
+    """What ``operation`` is called: a playbook's run by its title, any other
+    by what it does and the record it does it to. The one name Runs, a run's
+    own page and the audit log give it; ``operation_titles`` is the same in
+    SQL, from the same words."""
+
+    asked = operation.input or {}
+    if operation.action == OperationRequest.Action.RUN:
+        return run_title(
+            str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
+        )
+    if operation.action in _ITS_OWN or operation.resource is None:
+        return operation.get_action_display()
+    return f"{operation.get_action_display()}{_BETWEEN}{record_words(operation.resource)}"
+
+
+def verbs() -> Case:
+    """Each operation's action in its label's words, as SQL."""
+
+    return Case(
+        *(When(action=action, then=Value(action.label)) for action in OperationRequest.Action), output_field=CharField()
+    )
+
+
+def _records() -> dict[object, str]:
+    """``record_words`` of each record any operation was asked of, read once for a page."""
+
+    asked = ManagedResource.objects.filter(pk__in=OperationRequest.objects.values("resource"))
+    return read_once("work_runs.operation_records", lambda: {resource.pk: record_words(resource) for resource in asked})
+
+
+def operation_titles() -> Collate:
+    """``operation_name`` as SQL, for a list that sorts and searches by it. Case-blind, so it sorts as it reads."""
 
     operation, titles = KT("input__operation"), automation_adoption.playbook_titles()
 
@@ -255,12 +305,16 @@ def _run_title() -> Collate:
         return Case(*titled, default=unadopted, output_field=CharField())
 
     run = Case(When(Q(**{f"input__{CHECK}": True}), then=runs(True)), default=runs(False), output_field=CharField())
-    acted = (
-        When(action=action, then=Value(action.label))
-        for action in OperationRequest.Action
-        if action != OperationRequest.Action.RUN
+    # A record no longer there, or asked of after the page's read, leaves the verb alone.
+    record = Case(
+        *(When(resource=pk, then=Value(f"{_BETWEEN}{words}")) for pk, words in _records().items()),
+        default=Value(""),
+        output_field=CharField(),
     )
-    return Collate(Case(*acted, default=run, output_field=CharField()), "NOCASE")
+    done = Case(When(action__in=_ITS_OWN, then=verbs()), default=Concat(verbs(), record), output_field=CharField())
+    return Collate(
+        Case(When(action=OperationRequest.Action.RUN, then=run), default=done, output_field=CharField()), "NOCASE"
+    )
 
 
 def _run_procedure() -> Case:
@@ -332,6 +386,22 @@ def _routine() -> Q:
     return Q(actor=SCHEDULER, state=JobState.SUCCEEDED, note="")
 
 
+def _routine_run() -> Q:
+    """An operation that is HQ's own upkeep, as ``_routine`` is a job's: its
+    controller asked for it, and it ended well changing nothing and finding
+    no problem."""
+
+    problem = RawSQL(
+        "EXISTS (SELECT 1 FROM json_each(result, '$.conditions') AS said"
+        " WHERE json_extract(said.value, '$.status') = 1"
+        " AND json_extract(said.value, '$.type') IN (SELECT value FROM json_each(%s)))",
+        (json.dumps(PROBLEMS),),
+        output_field=BooleanField(),
+    )
+    asked = Q(requested_interface=CONTROLLER_INTERFACE, state=OperationState.SUCCEEDED, result__changed=False)
+    return asked & ~Q(problem)
+
+
 # What the list keeps while its routine toggle is off.
 NOT_ROUTINE = Q(routine=False)
 
@@ -350,7 +420,7 @@ def work(search: str = "") -> Combined:
 
     now = timezone.now()
     jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
-    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind(), routine=Value(False))
+    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind(), routine=_holds(_routine_run()))
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
@@ -424,7 +494,7 @@ def _kinds() -> list[WorkKind]:
     )
     runs = (
         OperationRequest.objects.annotate(
-            seen=run_seen_state(now), title=_run_title(), named=_run_kind(), procedure=_run_procedure()
+            seen=run_seen_state(now), title=verbs(), named=_run_kind(), procedure=_run_procedure()
         )
         .filter(_runs_latest())
         .annotate(failing=_holds(_failing(_runs_latest(), now)))
@@ -445,7 +515,7 @@ def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
     """``operations`` with the state each is seen in (``run_seen_state``) and
     what each is called, for a list that filters or orders by them."""
 
-    return operations.annotate(seen=run_seen_state(now or timezone.now()), title=_run_title())
+    return operations.annotate(seen=run_seen_state(now or timezone.now()), title=operation_titles())
 
 
 def _untaken(operation: OperationRequest, seen: JobState) -> str:
@@ -708,7 +778,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         source=RUN,
         id=str(operation.pk),
         # As the author wrote it (``quoted.Quoted``), which SQL's copy is not.
-        title=str(operation) if operation.action == OperationRequest.Action.RUN else operation.get_action_display(),
+        title=operation_name(operation),
         kind=_kind_of(operation.action, procedure),
         procedure=procedure,
         state=seen.value,

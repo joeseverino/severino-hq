@@ -12,7 +12,7 @@ CONTROLLER = "example-controller"
 
 def report(*refs: str, controller_id: str = CONTROLLER) -> None:
     report_connections(
-        [{"connection_ref": ref, "provider": "example"} for ref in refs],
+        [{"connection_ref": ref, "provider": "cloudflare_api"} for ref in refs],
         controller_id=controller_id,
     )
 

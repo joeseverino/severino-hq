@@ -253,6 +253,11 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 @media (hover: hover) { .btn.glyph:hover { color: var(--accent); } }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); --control-lift: none; }
 @media (hover: hover) { .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); } }
+/* A pinned closing row's verb (`.save-bar`) is the page's one thing only once
+   its form has something to save (app.js's first-edit mark): until then it is
+   drawn as any other button. */
+form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); color: var(--ink); border-color: var(--control-line, var(--line)); --control-lift: var(--shadow-sm); }
+@media (hover: hover) { form:not([data-changed]) .save-bar .btn.primary:hover { background: var(--surface-2); border-color: var(--line-strong); } }
 .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: var(--danger); }
 /* A quiet control: words only until hovered. */
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); --control-lift: none; }
@@ -373,6 +378,10 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    set as the words around it, underlined as a link is, and opens the menu's
    panel that says them, held whole on its line as a link is. */
 .names-more { white-space: nowrap; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+/* A link among a sentence's names is held whole on its line, as an
+   identifier is (base.css): one that wrapped onto the line of the next would
+   spread its box over that one's press. */
+.names > a { display: inline-block; max-inline-size: 100%; baseline-source: first; }
 .names-panel:popover-open { display: block; inline-size: min(340px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; }
 
 /* ── Site header ──────────────────────────────────────────────────

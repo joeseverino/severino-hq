@@ -14,7 +14,7 @@ refresh does, daily and whenever a sweep finds a new image, and the band says wh
     {% fact "Known vulnerabilities" icon="shield" %}
       {% status tally.vulnerable_said %}
     {% detail %}
-      <small>{% if tally.vulnerable %}in {{ tally.vulnerable_images|counted:"image" }}{% endif %}{% if tally.unchecked %}{% if tally.vulnerable %}{% dot %}{% endif %}{{ tally.unchecked }} of {{ tally.count.total }} cannot be checked{% endif %}</small>
+      <small>{% if tally.vulnerable %}in {{ tally.vulnerable_images|counted:"image" }}{% if tally.unfixed %}{% dot %}{{ tally.unfixed_said }}{% endif %}{% endif %}{% if tally.unchecked %}{% if tally.vulnerable %}{% dot %}{% endif %}{{ tally.unchecked }} of {{ tally.count.total }} cannot be checked{% endif %}</small>
     {% endfact %}
     {% fact "Updates" icon="deploy" %}
       {% status tally.updates_said %}

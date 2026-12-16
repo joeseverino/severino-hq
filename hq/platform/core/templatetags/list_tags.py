@@ -3,6 +3,7 @@ way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
 import hashlib
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, override
@@ -332,7 +333,7 @@ def _sentence(context: Context, links: list[Any], *, code: bool, last: str, mark
     sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
     # Links among words read as words of a sentence, underlined wherever the run stands.
     linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
-    return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
+    return format_html('<span class="prose names">{}</span>', sentence) if linked else sentence
 
 
 def _rest(context: Context, rest: list[Any], counted: str, *, code: bool) -> str:
@@ -392,8 +393,11 @@ LISTED = Part(
     A sentence of names that grows with what HQ reads (connections it could not read, records left
     unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
     are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
-    panel opens over the page, so nothing on the line moves.
+    panel opens over the page, so nothing on the line moves. Each link in a sentence is held whole on
+    its line, so one never wraps over another's press.
     """,
+    classes=("names", "names-more", "names-panel", "names-rest"),
+    marked_in=sys.modules[__name__],
     # Links on one line by what each name is, one long enough to wrap on a
     # phone; names in code; and names in code in a sentence.
     example=Example(

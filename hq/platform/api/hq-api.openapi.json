@@ -2452,7 +2452,6 @@
               "pages.moved.said",
               "pages.moved.worse",
               "pages_unread",
-              "verified",
               "previous",
               "previous.commit",
               "previous.short",
@@ -2565,7 +2564,7 @@
               "id",
               "revision",
               "branch",
-              "committer",
+              "author",
               "read_at",
               "adopted",
               "changes",
@@ -10406,7 +10405,7 @@
             "description": "The latest audit entry about it; null for none."
           },
           "lifecycle": {
-            "description": "The credential's lifecycle state: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
+            "description": "The credential's lifecycle state: `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
             "type": "string"
           },
           "observed_at": {
@@ -28385,7 +28384,7 @@
             "type": "string"
           },
           "refusal": {
-            "description": "How it was refused, `credential`, `permission`, `address` or `network`; empty when the cause is unknown.",
+            "description": "How it was refused, `credential`, `permission`, `address`, `network` or `unoffered`; empty when the cause is unknown.",
             "type": "string"
           },
           "scope": {
@@ -29137,16 +29136,6 @@
           },
           "verdict": {
             "$ref": "#/components/schemas/ReleaseItem/properties/verdict"
-          },
-          "verified": {
-            "description": "Each check its deploy ran before deploying, and its end.",
-            "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "type": "array"
           }
         },
         "required": [
@@ -29175,7 +29164,6 @@
           "extensions",
           "pages",
           "pages_unread",
-          "verified",
           "previous",
           "history"
         ],
@@ -29290,9 +29278,6 @@
           },
           "verdict": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/verdict"
-          },
-          "verified": {
-            "$ref": "#/components/schemas/ReleaseRecord/properties/verified"
           }
         },
         "type": "object"
@@ -29432,7 +29417,7 @@
             "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
-            "description": "Whether the checks after its last deployment confirmed production.",
+            "description": "Whether its last deployment's image was verified as signed before it deployed.",
             "type": "boolean"
           }
         },
@@ -30620,6 +30605,10 @@
             "description": "True when every playbook in it is adopted as read, or rejected, so adopting it changes nothing.",
             "type": "boolean"
           },
+          "author": {
+            "description": "Who authored it, as GitHub names them; empty when it said no one.",
+            "type": "string"
+          },
           "branch": {
             "description": "The branch that commit is on.",
             "type": "string"
@@ -30630,10 +30619,6 @@
               "$ref": "#/components/schemas/ScanChange"
             },
             "type": "array"
-          },
-          "committer": {
-            "description": "Who committed it, as GitHub names them; empty when it said no one.",
-            "type": "string"
           },
           "id": {
             "description": "The scan result's id.",
@@ -30677,7 +30662,7 @@
           "id",
           "revision",
           "branch",
-          "committer",
+          "author",
           "read_at",
           "adopted",
           "changes",
@@ -30724,6 +30709,9 @@
           "adopted": {
             "$ref": "#/components/schemas/ScanResult/properties/adopted"
           },
+          "author": {
+            "$ref": "#/components/schemas/ScanResult/properties/author"
+          },
           "branch": {
             "$ref": "#/components/schemas/ScanResult/properties/branch"
           },
@@ -30733,9 +30721,6 @@
               "$ref": "#/components/schemas/ScanChangePartial"
             },
             "type": "array"
-          },
-          "committer": {
-            "$ref": "#/components/schemas/ScanResult/properties/committer"
           },
           "id": {
             "$ref": "#/components/schemas/ScanResult/properties/id"
@@ -36729,7 +36714,7 @@
     },
     "/api/v2/capabilities/app_update.approve/": {
       "post": {
-        "description": "Approve an app update: preview applying it where the app runs, then merge its pull request at the head you reviewed and apply the merge.",
+        "description": "Approve an app update: merge its pull request at the head you reviewed, then apply the merge where the app runs.",
         "operationId": "appUpdateApproveV2",
         "parameters": [
           {
@@ -38262,7 +38247,7 @@
     },
     "/api/v2/capabilities/container.hardening.apply/": {
       "post": {
-        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then preview, merge and apply it once its checks pass.",
+        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then merge and apply it once its checks pass.",
         "operationId": "containerHardeningApplyV2",
         "parameters": [
           {
@@ -49605,7 +49590,7 @@
             "style": "form"
           },
           {
-            "description": "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are left out.",
+            "description": "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, and the work its controller asked for that ended well and changed nothing; absent, they are left out.",
             "explode": true,
             "in": "query",
             "name": "routine",

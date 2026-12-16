@@ -866,6 +866,11 @@ func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.Tails
 	if err != nil {
 		return runtime.TailscaleOAuthClientRecord{}, err
 	}
+	// A credential that may not read OAuth keys (oauth_keys:read) is answered
+	// the bare key, with no type and no scopes: its grants were not read.
+	if key.KeyType == "" {
+		return read, nil
+	}
 	read.KeyType, read.Tags = key.KeyType, key.Tags
 	// Read, a client granted nothing is an empty list, never nil (null).
 	read.Scopes = append([]string{}, key.Scopes...)

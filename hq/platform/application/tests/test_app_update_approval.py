@@ -1,7 +1,6 @@
-"""One approval of an app update previews its apply where the app runs, merges
-its pull request at the head a person reviewed only once the preview passes,
-and then applies the merge's commit through the adopted playbook that applies
-app updates, as that person, once. Each step that ends badly says so on the
+"""One approval of an app update merges its pull request at the head a person
+reviewed, and then applies the merge's commit through the adopted playbook
+that applies app updates, as that person, once. Each step that ends badly says so on the
 update, and stops what comes after it."""
 
 from types import SimpleNamespace
@@ -39,7 +38,7 @@ MERGED = "c" * 40
 STOPPED = "The host did not apply it: {'apps': [{'project': 'app', 'result': 'failed'}]}"
 PERSON = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
 AGENT = Principal("example-agent", "mcp", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
-# The task a preview stops on when the host refuses the start, and what it says.
+# The task an apply stops on when the host refuses the start, and what it says.
 REFUSED_TASK = "Require sudo to let the deploy login start the pull unit"
 REFUSED_SAID = "sudo does not let the deploy login start the pull unit."
 
@@ -97,11 +96,8 @@ class ApproveUpdateTests(TestCase):
     def runs(self, **filters):
         return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")
 
-    def preview(self):
-        return self.runs(input__check=True).get()
-
     def applies(self):
-        return self.runs().exclude(input__has_key="check")
+        return self.runs()
 
     def started(self):
         """The run the worker claims next, once its claim committed and what it asks as it starts ran."""
@@ -134,10 +130,9 @@ class ApproveUpdateTests(TestCase):
         return self.merge()
 
     def merged(self, **settled):
-        """An approval whose preview passed and whose merge settled."""
+        """An approval whose merge settled."""
 
         self.press()
-        self.worked()
         return self.settle(**settled)
 
     def standing(self):
@@ -167,56 +162,19 @@ class ApproveUpdateTests(TestCase):
         declare(f"example-box-{name}", "portainer.container", spec)
         return self.client.get(reverse("control_plane:detail", args=[f"example-box-{name}"]))
 
-    def test_a_persons_press_previews_the_apply_at_the_head_before_anything_merges(self):
+    def test_a_persons_press_merges_at_the_head_reviewed_before_anything_runs(self):
         answer = self.press()
 
         self.assertTrue(answer["ok"], answer)
-        self.assertFalse(self.merges().exists())
-        preview = self.preview()
-        self.assertEqual(preview.input["parameters"], {"revision": HEAD})
-        self.assertEqual(preview.input["hosts"], [APP])
-        self.assertEqual(preview.requested_actor, PERSON.actor)
-        # Under way, said as its run stands, with its page.
-        from ..work_runs import run_url
+        self.assertFalse(self.runs().exists())
+        merge = self.merge()
+        self.assertEqual(merge.resource.spec, {"repository": "example/alpha", "number": 7, "head_sha": HEAD})
+        self.assertEqual(merge.input["then"]["operation"], APPLY)
+        self.assertEqual(merge.input["then"]["hosts"], [APP])
+        self.assertEqual(merge.requested_actor, PERSON.actor)
+        self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
 
-        self.assertTrue(self.standing().live)
-        self.assertEqual(self.standing().url, run_url(str(preview.pk)))
-        # The worker is told nothing of the steps after it.
-        claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
-        self.assertNotIn("then", claimed["input"])
-        # The run's own page draws the update it is a step of.
-        from hq.platform.core.testing import operator
-
-        operator(self.client)
-        page = self.client.get(run_url(str(preview.pk)))
-        (way,) = page.context["sequences"]
-        self.assertEqual(way.at.title, "Preview")
-
-    def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
-        from ..app_update_approval import approval_of
-        from ..app_updates import app_updates
-        from ..work_runs import run_url
-
-        self.press()
-
-        preview = self.worked(success=False, events=stopped())
-
-        self.assertFalse(self.merges().exists())
-        standing = self.standing()
-        # It names the task it stopped on, in its own words as in its detail.
-        self.assertEqual((standing.tone, standing.live), ("serious", False))
-        self.assertIn(REFUSED_TASK, standing.words)
-        self.assertIn(REFUSED_SAID, standing.words)
-        self.assertEqual(standing.url, run_url(str(preview.pk)))
-        # Once the host is fixed it is approved again, which previews again.
-        self.assertEqual(approval_of(app_updates()[0]).held, "")
-        page = self.container_page()
-        self.assertContains(page, REFUSED_TASK)
-        self.assertContains(page, run_url(str(preview.pk)))
-        self.assertTrue(self.press(key="example-approve-2")["ok"])
-        self.assertEqual(self.runs(input__check=True).count(), 2)
-
-    def test_a_retried_press_neither_previews_nor_merges_twice(self):
+    def test_a_retried_press_merges_once(self):
         from ..resource_operations import follow
 
         self.assertTrue(self.press()["ok"])
@@ -226,29 +184,14 @@ class ApproveUpdateTests(TestCase):
         again = self.press(key="example-approve-2")
         self.assertTrue(again["ok"], again)
         self.assertTrue(again["standing"]["live"])
-        self.assertEqual((again["queued"], again["operation"]["id"]), (False, str(self.runs().get().pk)))
+        self.assertEqual((again["queued"], again["operation"]["id"]), (False, str(self.merge().pk)))
 
-        preview = self.worked()
-        follow(preview)
+        follow(self.settle())
 
         self.assertEqual(self.merges().count(), 1)
         self.assertEqual(self.runs().count(), 1)
 
-    def test_a_preview_that_passes_merges_at_the_head_reviewed_as_the_person_who_approved(self):
-        self.press()
-
-        preview = self.worked()
-
-        merge = self.merge()
-        self.assertEqual(merge.resource.spec, {"repository": "example/alpha", "number": 7, "head_sha": HEAD})
-        self.assertEqual(merge.input["then"]["operation"], APPLY)
-        self.assertEqual(merge.input["then"]["hosts"], [APP])
-        self.assertEqual(merge.requested_actor, PERSON.actor)
-        self.assertEqual(set(merge.flows.values_list("key")), set(preview.flows.values_list("key")))
-        self.assertEqual(preview.result["then"], {"merge": str(merge.pk)})
-        self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
-
-    def test_the_container_page_draws_the_press_that_previews_the_update(self):
+    def test_the_container_page_draws_the_press_that_merges_the_update(self):
         page = self.container_page()
         approve = page.context["container"]["act"]
 
@@ -259,7 +202,7 @@ class ApproveUpdateTests(TestCase):
         )
         self.assertContains(page, "/approve/?next=")
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
-        self.assertEqual(self.preview().input["parameters"], {"revision": HEAD})
+        self.assertEqual(self.merge().input["head_sha"], HEAD)
 
     def test_an_agents_call_waits_for_a_person(self):
         answer = self.press(principal=AGENT)
@@ -314,7 +257,7 @@ class ApproveUpdateTests(TestCase):
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
         self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].approval.said)
 
-    def test_an_approved_agents_call_previews_and_merges_as_approved(self):
+    def test_an_approved_agents_call_merges_and_applies_as_approved(self):
         from hq.platform.core.testing import operator
 
         from ..history import asked_by
@@ -325,8 +268,8 @@ class ApproveUpdateTests(TestCase):
         held = ApprovalRequest.objects.get()
         approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
 
-        self.worked()
-        steps = (self.preview(), self.merge())
+        self.settle()
+        steps = (self.merge(), self.applies().get())
         who = asked_by(OperationRequest, steps)
         for step in steps:
             with self.subTest(step=step.action):
@@ -383,14 +326,13 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual((approval.held, approval.adopt), (answer["error"]["message"], supplied == ()))
                 self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_playbook_written_for_more_machines_previews_and_applies_only_where_the_app_runs(self):
+    def test_a_playbook_written_for_more_machines_applies_only_where_the_app_runs(self):
         from .procedures import APP as ELSEWHERE
 
         self.supply(applies(hosts=(APP, ELSEWHERE)))
 
         self.merged()
 
-        self.assertEqual(self.preview().input["hosts"], [APP])
         self.assertEqual([run.input["hosts"] for run in self.applies()], [[APP]])
 
     def test_a_caller_kept_off_the_playbooks_run_may_not_approve_it(self):
@@ -426,7 +368,11 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.standing().url, run_url(str(run.pk)))
         self.assertTrue(self.standing().live)
         operator(self.client)
-        (steps,) = self.client.get(run_url(str(run.pk))).context["entries"]
+        page = self.client.get(run_url(str(run.pk)))
+        # The run's own page draws the update it is a step of.
+        (way,) = page.context["sequences"]
+        self.assertEqual(way.at.title, "Apply")
+        (steps,) = page.context["entries"]
         merging = [step for step in steps.lines if step.page.operation_id == str(merge.pk)]
         self.assertEqual(len(merging), 1)
         # The pull request's record only anchored the merge, so it is gone and the step opens the merge's own entry.
@@ -514,7 +460,7 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(approve.standing.url, run_url(str(held["operation"]["id"])))
                 transaction.set_rollback(True)
 
-    def test_a_failed_apply_held_back_by_another_run_leads_with_its_own_run(self):
+    def test_a_failed_apply_held_back_by_another_run_leads_with_its_update(self):
         from ..work_runs import run_url
         from .procedures import RESTART_RUN, manifest
         from .test_containers import named, queued
@@ -527,8 +473,12 @@ class ApproveUpdateTests(TestCase):
         held = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-in-the-way").answer
         self.assertTrue(held["ok"], held)
 
+        self.container_page()
         (card,) = [item for item in queued() if "app" in named(item, "Container")]
-        self.assertEqual(card.primary.url, run_url(str(applied.pk)))
+        self.assertEqual(card.primary.label, "Open update")
+        # The update it opens leads to the run it failed at.
+        page = self.client.get(card.primary.url)
+        self.assertContains(page, run_url(str(applied.pk)))
 
     def built_after(self, *commits):
         """The container page of thumb, built on example-box and released
@@ -566,15 +516,6 @@ class ApproveUpdateTests(TestCase):
 
         self.assertEqual((container["state"], container["act"]), (None, None))
         self.assertEqual(self.update_said(container), ("good", "good"))
-
-    def test_run_again_of_a_preview_fills_no_run_that_acts(self):
-        from ..findings.runs import run_again
-
-        self.press()
-        preview = self.worked(success=False, events=stopped())
-
-        self.assertEqual(run_again(APPLY_RUN, str(preview.pk)), {"hosts": [APP]})
-        self.assertEqual(run_again("automation.example.other.run", str(preview.pk)), {})
 
     def test_a_merge_whose_apply_passes_stands_applied(self):
         self.merged()
@@ -738,37 +679,31 @@ class ApproveUpdateTests(TestCase):
         self.assertNotIn("applied", standing.words.lower())
         self.assertIn("Rolled back", standing.words)
 
-    def test_a_preview_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
+    def test_an_apply_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
         from ..labels import short_commit
         from ..work_runs import run_rows
 
-        self.press()
-        # The machine's last pull was of another commit, which did not release every app.
-        preview = self.worked(stated=receipt(HEAD, last="7" * 40, ok=False))
-
-        (pull,) = run_rows((preview,))[0].evidence.readings
-        ((_title, said, tone),) = pull.records
-        self.assertIn(short_commit("7" * 40), said)
-        self.assertNotIn("Applied", said)
-        self.assertNotIn(tone, ("good", "serious"))
-        # An app the merge's pull left as it ran says so, beside one it replaced.
-        merge = self.settle()
-        self.assertTrue(merge.result["then"]["run"])
+        self.merged()
+        # The machine's last pull was of another commit, so the apps it names were left as they ran.
         # Each service of an app is its own record, named apart from the app's others.
         apps = [
             {"project": "app", "result": "ok", "changed": False},
             {"project": "web", "service": "web", "result": "ok", "changed": True},
             {"project": "web", "service": "proxy", "result": "ok", "changed": False},
         ]
-        applied = self.worked(stated=receipt(apps=apps))
+        applied = self.worked(stated=receipt(last="7" * 40, ok=False, apps=apps))
+
         words = {reading.kind: reading.records for reading in run_rows((applied,))[0].evidence.readings}
+        ((_title, said, tone),) = words["apps.receipt"]
+        self.assertIn(short_commit("7" * 40), said)
+        self.assertNotIn("Applied", said)
+        self.assertNotIn(tone, ("good", "serious"))
         self.assertEqual(
             [said for _title, said, _tone in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
         )
         titles = [title for title, _said, _tone in words["apps.pull"]]
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
-        self.assertEqual(words["apps.receipt"][0][1:], ("Applied", "good"))
 
     def test_an_applied_runs_result_says_what_it_released_and_leaves_the_revision_to_its_detail(self):
         from ..labels import short_commit
@@ -812,14 +747,17 @@ class ApproveUpdateTests(TestCase):
 
         self.assertFalse(self.applies().exists())
         # Said on the update, and pressed again once its head is reviewed.
-        self.assertIn("head moved", self.standing().words)
-        self.assertFalse(self.standing().taken)
+        standing = self.standing()
+        self.assertIn("head moved", standing.words)
+        self.assertFalse(standing.taken)
+        # Its step's name said once, its words linked to the pull request GitHub refused.
+        self.assertEqual(standing.words.casefold().count(standing.title.casefold()), 1)
+        self.assertTrue(standing.url)
 
     def test_a_merge_github_refused_is_merged_by_the_next_approval_at_that_head(self):
         self.merged(success=False, status={"refused": "not_mergeable"})
 
         self.assertTrue(self.press(key="example-approve-2")["ok"])
-        self.worked()
 
         self.assertEqual(self.merges().filter(state=OperationRequest.State.QUEUED).count(), 1)
         self.assertEqual((self.standing().live, self.standing().taken), (True, True))
@@ -831,7 +769,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("refused", merge.result["then"])
         self.assertEqual(self.standing().tone, "serious")
 
-    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_merged(self):
+    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_applied(self):
         from django.contrib.auth import get_user_model
 
         from ..roles import Role, assign
@@ -839,16 +777,15 @@ class ApproveUpdateTests(TestCase):
         self.press()
         assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
 
-        preview = self.worked()
+        merge = self.settle()
 
-        self.assertFalse(self.merges().exists())
-        self.assertIn("refused", preview.result["then"])
+        self.assertFalse(self.applies().exists())
+        self.assertIn("refused", merge.result["then"])
 
     def test_a_new_adoption_since_the_approval_runs_nothing(self):
         from .procedures import NEXT_REVISION
 
         self.press()
-        self.worked()
         self.supply(applies(revision=NEXT_REVISION))
 
         merge = self.settle()
@@ -865,12 +802,11 @@ COMMITTED = "e" * 40
 class ProposedFixTests(TestCase):
     """One press of Fix proposes a container's hardening change as a pull
     request from a branch of HQ's own, and once every check on the commit HQ
-    made passes, previews, merges and applies it as that person."""
+    made passes, merges and applies it as that person."""
 
     merges = ApproveUpdateTests.merges
     merge = ApproveUpdateTests.merge
     runs = ApproveUpdateTests.runs
-    preview = ApproveUpdateTests.preview
     applies = ApproveUpdateTests.applies
     worked = ApproveUpdateTests.worked
     settle = ApproveUpdateTests.settle
@@ -979,20 +915,17 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.propose(key="example-propose-2")["ok"])
         self.assertFalse(self.proposals().exists())
 
-    def test_one_press_previews_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
+    def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
         self.opened()
         self.read({"state": "pending", "total": 1, "failing": [], "running": 1})
 
-        # Its checks running, the press stands as its approval and nothing runs yet.
-        self.assertFalse(self.runs().exists())
+        # Its checks running, the press stands as its approval and nothing merges yet.
+        self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Approve").standing.label, "Approved")
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0})
 
-        preview = self.preview()
-        self.assertEqual(preview.input["parameters"], {"revision": COMMITTED})
-        self.worked()
         merge = self.settle()
         self.assertEqual(merge.input["head_sha"], COMMITTED)
         self.worked(stated=receipt())
@@ -1006,16 +939,16 @@ class ProposedFixTests(TestCase):
         self.opened()
         self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
 
-        self.assertFalse(self.runs().exists())
+        self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Checks").standing.state, "failed")
         self.assertEqual(self.step("Approve").standing.state, "failed")
         self.assertContains(self.container_page(), "Failing check: scan")
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0})
 
-        self.assertFalse(self.runs().exists())
+        self.assertFalse(self.merges().exists())
 
-    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_previewed(self):
+    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_merged(self):
         from django.contrib.auth import get_user_model
 
         from ..roles import Role, assign
@@ -1026,7 +959,7 @@ class ProposedFixTests(TestCase):
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0})
 
-        self.assertFalse(self.runs().exists())
+        self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Approve").standing.state, "failed")
 
     def test_a_commit_hq_did_not_make_merges_nothing_and_its_row_says_why(self):
@@ -1036,7 +969,7 @@ class ProposedFixTests(TestCase):
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0}, head="d" * 40)
 
-        self.assertFalse(self.runs().exists())
+        self.assertFalse(self.merges().exists())
         approve = self.step("Approve")
         self.assertEqual(approve.standing.state, "failed")
         self.assertIn(moved, approve.line)
@@ -1052,5 +985,5 @@ class ProposedFixTests(TestCase):
             {"state": "success", "total": 1, "failing": [], "running": 0}, files=[committed, beside], changed_files=2
         )
 
-        self.assertFalse(self.runs().exists())
+        self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Approve").standing.state, "failed")

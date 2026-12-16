@@ -175,25 +175,14 @@ def _next_step(failure: JobFailure) -> Advice | None:
 def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if repo.production_verified is not False:
         return
-    failed = [step["name"] for step in repo.production["verified"] if step.get("conclusion") != "success"]
     finding = _about(
         repo,
         UNVERIFIED,
-        claim="Its last deploy failed verification",
+        claim="Its last deploy refused an unsigned image",
         severity=Tone.SERIOUS,
-        gist=_named("Failed step", "Failed steps", failed),
-        evidence=(("Failed steps", str(len(failed))),),
         primary=opens("Open deploy", web_url(repo.production.get("url")) or repo.url),
     )
-    yield finding, "Its last deploy had failed verification"
-
-
-def _alerts_said(repo: Repository) -> tuple[str, str]:
-    """What the alert finding counts, as one and as many."""
-
-    if repo.leaked_credentials == repo.serious_alerts:
-        return "leaked credential", "leaked credentials"
-    return "serious alert", "serious alerts"
+    yield finding, "Its last deploy had refused an unsigned image"
 
 
 # What settles the alerts of each part GitHub raises them in.
@@ -227,7 +216,7 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     kinds = repo.alert_links(SERIOUS_ALERTS)
     if not kinds:
         return
-    one, many = _alerts_said(repo)
+    one, many = repo.serious_said
     unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
     unfixed = sum(
         1
@@ -378,12 +367,12 @@ RULES: tuple[FindingRule, ...] = (
         _each(_unverified),
         remedy=Yours(
             Do(
-                "Read the failed step in the deploy's log on GitHub, then fix the repository.",
+                "Read the deploy's log on GitHub, then deploy an image the compose workflow signed.",
                 label="Read deploy log",
             ),
-            "HQ sees which step failed, not why.",
+            "HQ sees that the signature was refused, not why.",
         ),
-        bars={Tone.SERIOUS: "a step of the last deploy's verification failed"},
+        bars={Tone.SERIOUS: "the last deploy refused its image's signature"},
         domain=PROJECTS,
         gathered=True,
     ),

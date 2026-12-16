@@ -99,6 +99,13 @@ FORM_ACTIONS = Example(context={"verb": "Save example", "cancel_url": "#", "note
 FORM_ACTIONS_IN_PLACE = Example(
     '{% include "partials/_form_actions.html" with verb="Save example" cancel_url="#" live=True in_place=True only %}'
 )
+# Pinned once its form has changed (``bar``): quiet while nothing is, primary once something is.
+FORM_ACTIONS_BAR = Example(
+    '<form>{% include "partials/_form_actions.html" with verb="Save example" bar=True only %}</form>'
+)
+FORM_ACTIONS_BAR_CHANGED = Example(
+    '<form data-changed>{% include "partials/_form_actions.html" with verb="Save example" bar=True only %}</form>'
+)
 FILTER_BAR = Example(
     '{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}'
     '{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}',
