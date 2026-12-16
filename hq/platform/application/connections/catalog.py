@@ -206,7 +206,7 @@ class ConnectionView:
     instance: ConnectionInstance
     abilities: tuple[ConnectionAbilityState, ...]
     actions: tuple[ActionLink, ...] = ()
-    lifecycle: Lifecycle = Lifecycle.CONFIGURED
+    lifecycle: Lifecycle = Lifecycle.UNPROBED
     authority: str = "none"
 
     @property

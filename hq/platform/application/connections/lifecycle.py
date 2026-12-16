@@ -27,7 +27,6 @@ class Lifecycle(TonedChoices):
     connection never tested is neither. A person has to act on any state drawn
     above neutral (``Tone.acted_on``)."""
 
-    CONFIGURED = "configured", Tone.NEUTRAL, "Added"
     UNPROBED = "unprobed", Tone.NEUTRAL, "Not tested"
     REACHABLE = "reachable", Tone.GOOD, "Working"
     UNREACHABLE = "unreachable", Tone.SERIOUS, "Not answering"
@@ -78,8 +77,8 @@ def standing(
 ) -> Lifecycle:
     """One state from everything known of a connection, most telling first.
 
-    ``found`` is what its last probe found (``probed``), None when nothing was
-    ever observed. A connection its controller no longer reports has no current
+    ``found`` is what its last probe found (``probed``), None when nothing ever
+    answered through it, which is a connection not tested yet. A connection its controller no longer reports has no current
     reading at all, and a credential the service refused is refused whatever a
     probe found. An old observation is stale before it is anything else,
     because every later claim rests on it, and missing access
@@ -93,7 +92,7 @@ def standing(
     if refused:
         return Lifecycle.REVOKED
     if found is None:
-        return Lifecycle.CONFIGURED
+        return Lifecycle.UNPROBED
     if stale:
         return Lifecycle.STALE
     if authority == "missing":
@@ -164,4 +163,4 @@ def connection_standing(connection: Any) -> Lifecycle:
     finding and answer says it in. ``connection`` is anything naming one by
     ``controller_id`` and ``connection_ref``: its row, instance or topology node."""
 
-    return connection_standings().get((connection.controller_id, connection.connection_ref), Lifecycle.CONFIGURED)
+    return connection_standings().get((connection.controller_id, connection.connection_ref), Lifecycle.UNPROBED)

@@ -213,9 +213,12 @@ def _state(row: Any) -> Cell:
             muted=True,
             shows="more" if connection.state_line_quiet else "narrow-more",
         )
-    elif row.changes_only and instance.observed_at:
+    # A connection nothing has tested was never checked or read, whenever it was reported.
+    elif not instance.observed_at or connection.lifecycle is Lifecycle.UNPROBED:
+        pass
+    elif row.changes_only:
         line = Cell(f"Checked {when(instance.observed_at)}", muted=True, shows="narrow-more")
-    elif not (row.sight and row.sight.sights) and instance.observed_at:
+    elif not (row.sight and row.sight.sights):
         line = Cell(piece=reading_age(at=instance.observed_at), muted=True, shows="narrow-more")
     problems = (Cell.toned(counted(row.problems, "problem"), "attention", row.problems_url),) if row.problems else ()
     state = Cell.toned(row.state_label, row.lifecycle.tone, dot=True)

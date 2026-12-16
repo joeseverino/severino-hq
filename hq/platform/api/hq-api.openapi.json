@@ -10406,7 +10406,7 @@
             "description": "The latest audit entry about it; null for none."
           },
           "lifecycle": {
-            "description": "The credential's lifecycle state: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
+            "description": "The credential's lifecycle state: `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
             "type": "string"
           },
           "observed_at": {
