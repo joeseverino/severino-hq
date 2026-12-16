@@ -358,7 +358,7 @@ class Lines:
 
 
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
+UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open it and read why.", label="Open run")
 
 
 @dataclass(frozen=True, slots=True)

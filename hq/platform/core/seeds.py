@@ -649,8 +649,7 @@ SEEDS: dict[str, Seed] = {
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
-            "queued",
-            "preview-failed",
+            "merging",
             "not-applied",
             "not-applied-merged-since",
             "applying",

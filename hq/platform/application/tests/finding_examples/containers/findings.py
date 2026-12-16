@@ -186,8 +186,8 @@ def held_by(why: str, press: str = APPROVE) -> Raised:
 
 
 def waiting_run(*, own: bool) -> None:
-    """A run of the playbook that applies app updates, waiting on example-box:
-    the update's own preview, filed as its step, or another run in its way."""
+    """The update's own merge, filed as its step, or a run of the playbook
+    that applies app updates waiting on example-box, in its way."""
 
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
@@ -202,11 +202,16 @@ def waiting_run(*, own: bool) -> None:
     note_automation(login_profile(applies()))
     playbook = declare(resource_key(APPLIER), OPERATION_KIND)
     (found,) = app_updates()
-    filed = updates_of(found.repository, [[found.app, target] for target in found.targets], found.head)
-    # The preview its approval asks: the run in check mode at the head reviewed.
-    preview = {"parameters": {"revision": found.head}, "check": True} if own else {}
-    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **preview)
-    enqueue("run", lambda: (playbook, asked), flows=(filed,) if own else ())
+    if own:
+        # The merge its approval asks, at the head reviewed.
+        filed = updates_of(found.repository, [[found.app, target] for target in found.targets], found.head)
+        spec = {"repository": found.repository, "number": found.number, "head_sha": found.head}
+        pull_request = declare("example-pull-request", "github.pull_request", spec)
+        merge = asked_fields(PERSON, reason="", head_sha=found.head)
+        enqueue("merge", lambda: (pull_request, merge), flows=(filed,))
+        return
+    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX])
+    enqueue("run", lambda: (playbook, asked))
 
 
 def pulled_on_box(*apps: str) -> None:
@@ -320,7 +325,7 @@ def unpassed(why: str, primary: tuple[str, str]) -> Raised:
 
 # An app a repository holds, in each state its update can stand in.
 STATES = (
-    # An open pull request is approved in one press, which previews, merges and applies it.
+    # An open pull request is approved in one press, which merges and applies it.
     update(
         pull(moves=[moved()]),
         raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(PULLED, ("New vulnerabilities", "Nothing serious"))),),
@@ -408,7 +413,7 @@ STATES = (
         pulled=("kuma",),
         raises=(held_by(NOT_RELEASED, APPLY),),
     ),
-    # Its own run under way: the row opens that run, and nothing is asked until it stalls.
+    # Its own work under way: the row opens the update, and nothing is asked until it stalls.
     update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
     # Another run holds its playbook: its press is held back, beside that run and when it was asked.
     update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED, presses=(APPROVE,)),)),

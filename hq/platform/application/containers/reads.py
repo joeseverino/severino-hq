@@ -247,7 +247,6 @@ def _key(update: Any) -> str:
 
 
 def serialize_app_update(update: Any) -> AppUpdateRecord:
-    # Each container it moves stands on the one pull request, so the first names the way of all.
     return row(
         update,
         AppUpdateRecord,
@@ -265,7 +264,7 @@ def serialize_app_update(update: Any) -> AppUpdateRecord:
         ],
         fixes=_advisories(update.fixes),
         brings=_advisories(update.brings),
-        sequence=f"{UPDATE.name}:{update.containers[0].address}" if update.containers else "",
+        sequence=f"{UPDATE.name}:{update.pull_request}",
     )
 
 

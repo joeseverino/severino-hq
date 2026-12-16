@@ -133,6 +133,12 @@ class AppUpdate:
         return f"#{self.number}"
 
     @property
+    def pull_request(self) -> str:
+        """Its pull request, ``owner/name#number``: the subject of its way, one for every app and container it moves."""
+
+        return f"{self.repository}#{self.number}"
+
+    @property
     def scanned(self) -> bool:
         """Whether every new pin's packages were checked: until then, what it
         brings is not known. An update that moves no pin rebuilds on the host,
@@ -495,7 +501,7 @@ class UpdateState:
     # Where its step is taken while it offers no press: the plan of a move
     # a person makes, the deploy of an image its repository deploys.
     step: ActionLink | None = None
-    # The container it is of, by its address, which its way is keyed by.
+    # The container it is of, by its address.
     address: str = ""
 
     @property
@@ -542,11 +548,25 @@ class UpdateState:
         managed = self.managed
         return managed is not None and _behind(item, repositories()[managed.repository], managed.app) is not None
 
+    @property
+    def way(self) -> str:
+        """The subject its way is keyed by, the same for every container one
+        change moves: its pull request while one is open, Renovate's branch
+        while it holds one, its app once merged, else its container."""
+
+        if self.update is not None:
+            return self.update.pull_request
+        if self.managed is None:
+            return self.address
+        if self.branch is not None:
+            return f"{self.managed.repository}@{self.branch.branch}"
+        return f"{self.managed.repository}:{self.managed.app}"
+
     @cached_property
     def flow(self) -> Sequence:
         """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
 
-        return UPDATE.of(self, self.address)
+        return UPDATE.of(self, self.way)
 
     @cached_property
     def lines(self) -> Lines | None:

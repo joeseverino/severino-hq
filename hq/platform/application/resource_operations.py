@@ -380,9 +380,11 @@ def _queue_operation(
     require_enabled: bool = True,
     carries: dict[str, Any] | None = None,
     once: str = "",
+    flow: Flow | None = None,
 ) -> OperationAsked:
     """Queue ``action`` on ``resource`` under the consent of the run asking,
-    with what its worker reads beside the generation in ``carries``."""
+    with what its worker reads beside the generation in ``carries``, a step
+    of ``flow`` where it is one."""
 
     operation, queued = enqueue(
         action,
@@ -396,6 +398,7 @@ def _queue_operation(
             carries=carries,
         ),
         once=once,
+        flows=(flow,) if flow is not None else (),
     )
     said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
     if not queued:
@@ -862,6 +865,21 @@ def request_proposal(
     resource = _resource_for_operation(current_key)
     return _queue_operation(
         resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries
+    )
+
+
+def request_merge(
+    resource: ManagedResource, *, consented: Consented, carries: dict[str, Any], flow: Flow
+) -> OperationAsked:
+    """Merge the pull request ``resource`` is, carrying what follows it, a step of ``flow``."""
+
+    return _queue_operation(
+        resource,
+        OperationCommand(),
+        consented=consented,
+        action=OperationRequest.Action.MERGE,
+        carries=carries,
+        flow=flow,
     )
 
 

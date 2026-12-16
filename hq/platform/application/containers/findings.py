@@ -253,17 +253,13 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         primary = state.step or opens(plan.upgrade_said, page.url)
         return {"primary": primary, "fixes": _by_hand(running, plan), "evidence": evidence}
     if state.flow.at_work and state.lines:
-        # Its own work's line says where it stands; the row opens its run.
-        at = state.lines.step
-        return {
-            "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
-            **_said_once(UNLESS_STALLED, evidence),
-        }
+        # Its own work's line says where it stands; the row opens the whole update.
+        return {"primary": _whole(lead), **_said_once(UNLESS_STALLED, evidence)}
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back. It leads with
-        # the run its own way failed at, else the run in its way.
+        # the update where a run of its own failed, else the run in its way.
         fixes = (press.remedy,)
-        primary = _failed_run(state) or state.approval.run or state.step
+        primary = (_whole(lead) if _failed_at_run(state) else None) or state.approval.run or state.step
         return {"primary": primary, "fixes": fixes, "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
@@ -274,16 +270,20 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     return {"evidence": evidence, "fixes": (offered.remedy,)}
 
 
-def _failed_run(state: UpdateState) -> ActionLink | None:
-    """The run page of the step ``state``'s way failed at, None where it failed at none or at one
-    whose page is not a run of HQ's (a failing check on GitHub)."""
+def _whole(lead: Container) -> ActionLink:
+    """The update of ``lead`` whole, every step linked to its run, as its container's page draws it."""
+
+    return opens("Open update", f"{lead.url}#upgrade") if lead.running.watcher else _containers()
+
+
+def _failed_at_run(state: UpdateState) -> bool:
+    """Whether ``state``'s way failed at a run of HQ's, not at a failing check on GitHub."""
 
     lines = state.lines
     url = lines.step.standing.url if lines is not None and lines.failed else ""
     with suppress(Resolver404):
-        if url and resolve(url).view_name == "jobs:run":
-            return opens("Open its run", url)
-    return None
+        return bool(url) and resolve(url).view_name == "jobs:run"
+    return False
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:

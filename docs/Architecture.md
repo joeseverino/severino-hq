@@ -1903,8 +1903,8 @@ that:
 - What a preview changes on a machine is bounded by its reviewed playbook: only
   the tasks its author marked `check_mode: false`, in the files an adoption
   reviewed. Nothing a caller sends adds one.
-- A preview carries nothing on. Only the app-update approval writes `then`,
-  so a preview asked by hand queues no merge and counts as no apply.
+- A preview carries nothing on: no preview writes `then`, so one counts as
+  no apply.
 
 A queued run is stored, then announced: once its transaction commits, HQ
 rings the automation worker's doorbell (`cadence.ask(doorbell="automation")`),
@@ -1916,38 +1916,34 @@ A refused run, or a retry answered with the run already queued, rings nothing.
 ### Approving an app update
 
 One press of `app_update.approve` (`hq/platform/application/app_update_approval.py`)
-previews applying an app update where the app runs, merges its pull request at
-the head commit the person reviewed once the preview passes, then applies the
-merge. The command names the repository, the number and that head. The
+merges an app update's pull request at the head commit the person reviewed,
+then applies the merge where the app runs. The command names the repository, the number and that head. The
 handler resolves the one adopted playbook whose manifest `fixes` the
 image-update finding and takes a `revision` input. It refuses none, and more
 than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
 denies it), a head that moved, an update open against any branch but the
 repository's default, an update whose diff GitHub did not give,
-checks that are not passing, and an approval at that head that is previewing,
-merging, applying or merged. Otherwise it writes the `github.pull_request`
-record at that head and queues the preview: a run of the playbook, as the
-person, on each machine the update's containers run on (`applied_on`, which
-preview, merge and apply all read, since the playbook releases every app of
-the machine it runs on and refuses a commit that moves an app the machine does
-not run), with the head as its `revision` and
-`check` set (`automation_runs.queue_run`, which writes the playbook's record as
-adopted now).
+checks that are not passing, and an approval at that head that is merging,
+applying or merged. Otherwise it writes the `github.pull_request` record at
+that head and queues its merge as the person
+(`resource_operations.request_merge`), carrying the apply: the playbook on each
+machine the update's containers run on (`applied_on`, which approval and apply
+both read, since the playbook releases every app of the machine it runs on and
+refuses a commit that moves an app the machine does not run). The pull
+request's diff and its checks are the review; nothing runs on a host before
+the merge.
 
 Each step carries the next in its `input` under `then`, naming the workflow
 that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
 follow-on for the step's action once the step ends, however it ended
-(`_end`): the worker's report of a passing
-preview queues the merge once for that preview, as its requester and
-approver (`resource_operations.queue_carried`), so a replayed report
-queues nothing and a merge GitHub refused is asked again by the next approval
-at the same head. It is refused once they may no longer run the playbook, by
-what their role grants now (`security.held_now`), and the controller reads the
-pull request and refuses a merge into any branch but the default
-(`not_default_branch`). The controller's settle
-of the merge with its commit queues the apply, that commit as its `revision`
-(`automation_runs.queue_follow_up`), and an apply that ends, a held one once
+(`_end`). A merge GitHub refused is asked again by the next approval at the
+same head, and the controller reads the pull request and refuses a merge into
+any branch but the default (`not_default_branch`). The controller's settle of
+the merge with its commit queues the apply, that commit as its `revision`, as
+the merge's requester and approver (`automation_runs.queue_follow_up`),
+refused once they may no longer run the playbook, by what their role grants
+now (`security.held_now`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them.
@@ -1978,17 +1974,14 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-a step of (`sequences.ways_of_operation`), one per update an apply moves. Each
-step's result says what it queued, or why nothing was. A preview that fails
-queues nothing, so nothing merges. An agent's call waits for a person every
+a step of (`sequences.ways_of_operation`), one per pull request an apply
+merged (`UpdateState.way`), however many containers it moves. Each step's
+result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
 what the new pins fix and bring, and the apply, so a moved head, a changed pin
 or a new adoption stales it.
 
-The preview is a run with `check` ([Previewing a run](#previewing-a-run)),
-queued through `queue_run` as any preview is; a `check` that is not a boolean
-is refused before anything runs. `then` is HQ's alone and never reaches the
-worker's claim.
+`then` is HQ's alone and never reaches the worker's claim.
 
 Every update of a running image has one state, `app_updates.update_state`,
 which the finding and the container page both draw: its words ("<container>
@@ -2086,17 +2079,15 @@ Its security properties:
   changes lies under `compose/<app>/` of an app it names, and HQ read as many
   files as GitHub says it changes (`app_update_approval._unapprovable`).
   Anything else reads "Review it on GitHub".
-- Nothing merges before the host shows it can apply. Only a preview that
-  succeeded queues a merge, and only one carrying the approval's `then`, so no
-  run that acted, and no preview a person asks for by hand, merges anything.
-- A preview never acts beyond its `check_mode: false` tasks. `check` is kept
-  on a run put back after a lapsed lease, and Apply never carries it.
+- The review is the pull request's: its diff and its checks. Nothing runs on
+  a host before the merge, and only a merge carrying the approval's `then`
+  queues an apply.
 - No new merge rights. The merge goes through the same controller action,
-  token and `Consent.require` as before; the consent is the press's, held as
-  the preview's requester and the approval it is keyed to.
+  token and `Consent.require` as every queued operation; the consent is the
+  press's, and the approval it is keyed to.
 - The follow-ups were fixed at approval. The merge's pull request and head,
   and the apply's playbook, revision, machines and targets, are the
-  preview's `input`. The only value taken later is GitHub's merge commit,
+  merge's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
   the requester of the one before, keyed to its approval
@@ -2118,14 +2109,14 @@ A container's hardening finding offers Fix (`container.hardening.apply`,
 container: it proposes the Compose edit as a pull request from a branch of
 HQ's own, and is that update's approval. Once a stored reading of the
 repository, which a check's end on GitHub makes due, holds every check on the
-commit HQ made passed, the sweep queues the preview as the person who pressed
-Fix, and the merge and apply follow as above. A head that moved since stops
+commit HQ made passed, the sweep queues the merge as the person who pressed
+Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
 
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,
-so the band reads how the approval at that head stands (previewing, merging,
+so the band reads how the approval at that head stands (merging,
 applying, applied, or where it stopped and why), and the run's page names the pull request it
 applies. A playbook that `fixes` a finding but needs an input of its own (this
 one's `revision`) is never offered from the finding as a plain run

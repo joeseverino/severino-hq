@@ -30,7 +30,6 @@ from .labels import capfirst
 from .record_errors import PolicyError
 from .sequences import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .automation_runs import CHECK
 lazy from .derivations import written_with
 lazy from .github_estate import repositories
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
@@ -48,11 +47,11 @@ _STANDS = {"success": DONE, "inactive": DONE, "failure": FAILED, "error": FAILED
 
 def _applied(run: OperationRequest) -> tuple[str, str, tuple[str, ...]]:
     """The repository, the commit and the machines of an apply's run; the
-    repository is "" for a preview, or an apply of no app update."""
+    repository is "" for an apply of no app update."""
 
     asked = run.input or {}
     then = asked.get(THEN) or {}
-    if asked.get(CHECK) is True or not isinstance(then, dict):
+    if not isinstance(then, dict):
         return "", "", ()
     sha = str((asked.get("parameters") or {}).get(REVISION) or "")
     return str(then.get("repository") or ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
