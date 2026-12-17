@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from hq.platform.core.testing import declare
 
+from ...findings.steps import Do
 from ...tone import Tone
 from . import Ago, Example, Examples, Raised, Says, on, played
 
@@ -153,8 +154,27 @@ EXAMPLES = (
                     Raised(on("example-laptop", "Tailscale update available"), presses=played("tailnet-client-update")),
                 ),
             ),
+            # A phone's client is updated by its app store, which has no command.
+            devices(
+                {"name": "example-phone", "os": "iOS", "update_available": True, "client_version": "1.102.3"},
+                {"name": "example-host", "os": "linux", "client_version": "1.102.4"},
+                raises=(
+                    Raised(
+                        on("example-phone", "Tailscale update available"),
+                        presses=played("tailnet-client-update"),
+                        steps=(Do("Update Tailscale from its app store.", label="Update Tailscale"),),
+                    ),
+                ),
+            ),
         ),
-        quiet=(SOUND,),
+        quiet=(
+            SOUND,
+            # Offered an update on a release another device runs with none offered.
+            devices(
+                {"name": "example-host", "update_available": True, "client_version": "1.102.4-t0abc"},
+                {"name": "example-laptop", "client_version": "1.102.4-t0def"},
+            ),
+        ),
     ),
     Examples(
         "tailnet-routes-unapproved",
