@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from ...decisions import Doing
 from ...tone import Tone
 from . import Ago, Example, Examples, Raised, Says
 
@@ -41,8 +42,11 @@ EXAMPLES = (
     Examples(
         "certificate-expiring",
         fires=(
-            # Two weeks out.
-            edges(edge(14, "app.example.com"), raises=("Edge certificate example.com expires in 15\xa0days",)),
+            # Two weeks out. One HQ does not issue is renewed where it is held.
+            edges(
+                edge(14, "app.example.com"),
+                raises=(Raised("Edge certificate example.com expires in 15\xa0days", asks=Doing.YOURS),),
+            ),
             # Past expiry.
             edges(
                 edge(-3, "app.example.com"),

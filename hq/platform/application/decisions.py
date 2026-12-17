@@ -44,9 +44,12 @@ _APPROVES = "approve"
 
 
 def doing(item: Mapping[str, Any]) -> Doing:
-    """What ``item`` asks of its reader, from its own fields: a press its
-    rule's remedy declares elsewhere never decides it, and a refused press
-    asks nothing."""
+    """What ``item`` asks of its reader, from its own fields, never its
+    rule's remedy: what settles on its own (work under way, a set time)
+    waits, whatever it offers meanwhile; a request held for a decision, or
+    a press that approves a change, is approved; any other press HQ carries
+    out runs; and the rest (a link to where it is done, a step in words, a
+    refused press) is theirs."""
 
     if item.get("under_way") or item.get("until"):
         return Doing.WAITING
