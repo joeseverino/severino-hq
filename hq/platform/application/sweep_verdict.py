@@ -43,6 +43,10 @@ class SweepStep(StrEnum):
 
 # Each step's key among HQ's own readings, held when a pass is told to run it.
 _TRIED = "sweep-step."
+# Each kind on a clock of its own, held when a pass is told to read it in full:
+# its clock counts from then, since a read an event asked for reads only the
+# subjects it named and leaves the rest as they were.
+_WHOLE = "sweep-whole."
 
 
 def sweep_due(controller_id: str = "") -> dict[str, object]:
@@ -126,7 +130,32 @@ def begin(controller_id: str) -> dict[str, object]:
     if verdict["due"]:
         for step in cast(list[SweepStep], verdict["steps"]):
             readings.record(_TRIED + step, {})
+        for kind in _read_whole(cast(SweepRead, verdict["read"])):
+            readings.record(_WHOLE + kind, {})
     return verdict
+
+
+def _read_whole(read: SweepRead) -> list[str]:
+    """The kinds on a clock of their own that a pass reading ``read`` reads in full."""
+
+    kinds = STORED_KINDS if read["every_kind"] else read["kinds"]
+    return [
+        kind
+        for kind in kinds
+        if kind not in read["subjects"]
+        and kind not in read["carry_kinds"]
+        and cadence.swept(kind)
+        and cadence.own_clock(kind) is not None
+    ]
+
+
+def _clock_due(kind: str) -> bool:
+    """Whether ``kind``, on a clock of its own, is due by it: its clock has
+    run out since a pass was last told to read it in full, or none ever was."""
+
+    clock = cadence.own_clock(kind)
+    whole = readings.stored(_WHOLE + kind)
+    return clock is not None and (whole is None or reached(whole.observed_at + clock))
 
 
 def step_tried(step: SweepStep) -> datetime | None:
@@ -190,11 +219,7 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     near = {name for name, read_at in every if reached(read_at + interval / 2)}
     if len(near) == len(every):
         return None
-    return near | {
-        kind
-        for kind, read_at in held
-        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and reached(read_at + clock)
-    }
+    return near | {kind for kind, _read_at in held if cadence.swept(kind) and _clock_due(kind)}
 
 
 def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...]) -> list[str]:
@@ -207,11 +232,8 @@ def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...
     asked = _asked_kinds(forced)
     return sorted(
         kind
-        for kind, read_at in held
-        if kind not in asked
-        and covers(kind)
-        and (every := cadence.own_clock(kind)) is not None
-        and not reached(read_at + every)
+        for kind, _read_at in held
+        if kind not in asked and covers(kind) and cadence.own_clock(kind) is not None and not _clock_due(kind)
     )
 
 
