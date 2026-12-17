@@ -134,7 +134,7 @@ func TestAFailedRunTellsSystemdWhy(t *testing.T) {
 	if err := listener.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	buffer := make([]byte, 512)
+	buffer := make([]byte, 4096)
 	n, _, err := listener.ReadFromUnix(buffer)
 	if err != nil {
 		t.Fatal(err)

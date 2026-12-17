@@ -381,8 +381,8 @@ HQ's client proves itself at the identity provider's token endpoint with a key
 of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
 no client secret. On a host with a TPM, the TPM holds it: add `signer` to
 `host.json` (`deploy/host.example.json` shows it: HQ's address, the
-provider's issuer, and the sign-in and manager client IDs), install again,
-then make each key and print what to register:
+provider's issuer, and the sign-in and manager client IDs), install it
+(`hq-host install --config`, [Releases](#what-happens-next)), then make each key and print what to register:
 
 ```sh
 sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision web
@@ -394,8 +394,8 @@ sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision controller
 
 Each says what holds its key. Register each as below.
 
-On a host already running HQ, the order is: add `signer` to `host.json`,
-`hq-host install`, provision each key and register it, then restart the web,
+On a host already running HQ, the order is: add `signer` to a copy of
+`host.json`, `hq-host install --config` it, provision each key and register it, then restart the web,
 which reads what holds its key only as it starts, and check:
 
 ```sh
@@ -585,7 +585,8 @@ the install publishes `senders.json`: each sender's URLs, its key file and
 the CA file it trusts (`ca.pem`), which its own configuration reads.
 
 1. Name the address the senders' containers reach this host on, such as
-   the gateway of their Docker network, in `host.json`, then install again.
+   the gateway of their Docker network, in a copy of `host.json`, then
+   `hq-host install --config` it.
    Without it the Worker answers on `127.0.0.1:8788` alone:
 
    ```json
@@ -636,8 +637,10 @@ HQ is installed.
 - **Releases.** A merge to `main` reaches this host through
   Compose and Deploy, after you approve it on GitHub
   ([Releasing a deploy](Deployment.md#releasing-a-deploy)).
-  Each deploy sets the host up again from `host.json`; rerun `hq-host install`
-  when `host.json` changes between releases.
+  Each deploy sets the host up again from `host.json`. A change between
+  releases goes in a copy, installed with `sudo hq-host install --config
+  FILE`: the release on the host reads it first and refuses a field it does
+  not know, which is written once the release that adds it is deployed.
 - **Backup.** `hq-host install` enabled the nightly backup. It needs
   `/etc/severino-hq/backup.env` and `sqlite3` ([Backup](Backup.md)).
 
@@ -652,7 +655,7 @@ journalctl -u severino-hq-secrets.service -n 50
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| `class=config` or `class=host` naming the Connect port or `ip_unprivileged_port_start` | Connect is on a port 1024 or above, or any account can bind its port | publish Connect on `127.0.0.1` below 1024, set `connect.url` to match, rerun `hq-host install` |
+| `class=config` or `class=host` naming the Connect port or `ip_unprivileged_port_start` | Connect is on a port 1024 or above, or any account can bind its port | publish Connect on `127.0.0.1` below 1024, set `connect.url` to match, `hq-host install --config` it |
 | the renderer does not start: a dependency failed | the unit in `connect.unit` failed to start, or does not exist | fix Connect's unit; check its name in `host.json` |
 | `class=connect_denied` | Connect refused the token | encrypt the right token again (step 5); check it can read the vault |
 | `class=connect_unavailable` | Connect did not answer in 75 seconds, or the vault kept changing | check `curl -fsS http://127.0.0.1:880/health`; wait for edits to finish |

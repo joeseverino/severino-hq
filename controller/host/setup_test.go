@@ -129,6 +129,44 @@ func TestAnInstallSetsUpInTheVerifiedRunner(t *testing.T) {
 	f.before(t, apply[0], "systemctl start severino-hq-ring@controller.path")
 }
 
+// A configuration reaches host.json only through a release that reads it, so
+// one naming a field only a later release knows leaves the live file, and
+// every reader of it, as they were.
+func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
+	f := synced(t)
+	d, _ := newDeployer(f)
+	live, _ := os.ReadFile(f.machine.HostConfig)
+	candidate := filepath.Join(t.TempDir(), "host.json")
+	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
+	if err := os.WriteFile(candidate, []byte(later), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.Configure(context.Background(), candidate); err == nil || !strings.Contains(err.Error(), "a_later_release") {
+		t.Fatalf("a configuration this release cannot read was installed: %v", err)
+	}
+	if held, _ := os.ReadFile(f.machine.HostConfig); string(held) != string(live) {
+		t.Errorf("host.json changed to %s", held)
+	}
+	if slices.ContainsFunc(f.calls(), isSetup) {
+		t.Errorf("the setup ran: %q", f.calls())
+	}
+
+	read := strings.Replace(hostJSON, "Example Vault", "Another Vault", 1)
+	if err := os.WriteFile(candidate, []byte(read), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Configure(context.Background(), candidate); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	if held, _ := os.ReadFile(f.machine.HostConfig); string(held) != read {
+		t.Errorf("host.json is %s", held)
+	}
+	if !slices.ContainsFunc(f.calls(), isSetup) {
+		t.Error("the host was not set up on its configuration")
+	}
+}
+
 // An install waits on each signer's probe and fails with what a failed one
 // said, its units kept: the host is installed, and its signer is not right.
 func TestAnInstallFailsWithWhatAFailedSignerProbeSaid(t *testing.T) {

@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -543,11 +544,18 @@ func instanceOf(name string) string {
 // environment is "ok" when the live application environment sets every
 // variable the release cannot run without, as its own tree's registry
 // declares them (hq/config/settings.py REQUIRED_APP_VARIABLES), "unset-" and
-// each it lacks, or "unread". So a release that needs a variable nobody set
+// each it lacks, "unread", or "host-config" for a host.json this release
+// does not read (a field it no longer knows), which each of its readers would
+// fail on from the setup on. So a release that needs a variable nobody set
 // is refused with the command that sets it, before a web of it would not
 // start. The command, with the host's vault and item, goes to the private
 // log alone.
 func (r *rehearsing) environment() string {
+	config, err := LoadConfig(r.HostConfig)
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "host-config"
+	}
 	registry, err := os.ReadFile(filepath.Join(r.tree, filepath.FromSlash(project.RegistryFile)))
 	if err != nil {
 		fmt.Fprintln(r.log, err)
@@ -571,12 +579,7 @@ func (r *rehearsing) environment() string {
 	if r.unset = project.Unset(declared.RequiredAppVariables, set); len(r.unset) == 0 {
 		return "ok"
 	}
-	vault, item := "<vault>", "<env_item>"
-	if data, err := os.ReadFile(r.HostConfig); err == nil {
-		if config, err := ReadConfig(data); err == nil {
-			vault, item = config.Vault, config.EnvItem
-		}
-	}
+	vault, item := cmp.Or(config.Vault, "<vault>"), cmp.Or(config.EnvItem, "<env_item>")
 	for _, name := range r.unset {
 		fmt.Fprintf(r.log, "%s is not set: %s\n", name, supplying(name, vault, item))
 	}

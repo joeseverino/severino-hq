@@ -9,6 +9,7 @@
 //	hq-host renovate         run the dependency handoff a pass spooled
 //	hq-host automation       run the automation worker until no run is queued
 //	hq-host install          set the host up for the release in the root-owned tree;
+//	                         --config FILE to make FILE host.json first, once this release reads it;
 //	                         --check to print what that would change, changing nothing
 //	hq-host setup RUNNER     install the programs the units run, then apply the tree's setup
 //	                         in RUNNER, a digest this host holds, verified by nothing here:
@@ -58,7 +59,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | setup --tls | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--config FILE | --check] | setup RUNNER | setup --vars | setup --tls | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -147,6 +148,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		switch strings.Join(args[1:], " ") {
 		case "":
 			err = deployer(stdout).Install(ctx)
+		case "--config " + args[len(args)-1]:
+			err = deployer(stdout).Configure(ctx, args[len(args)-1])
 		case "--check":
 			var drift []string
 			if drift, err = machine(stdout).SetupDrift(ctx, host.Lib); err == nil {

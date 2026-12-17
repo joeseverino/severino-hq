@@ -150,11 +150,15 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		fail       string
 		// env is the live application environment, appEnv when empty.
 		env string
+		// config is the live host.json, hostJSON when empty.
+		config string
 	}{
 		{name: "the web process never answers ready", says: "ready=exited", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=timeout", host: rehearsal{starting: true}},
 		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY copy=ok",
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
+		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
+			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
 		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
@@ -181,6 +185,11 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			f.rehearses(&host)
 			if tc.fail != "" {
 				f.fail = []string{tc.fail}
+			}
+			if tc.config != "" {
+				if err := os.WriteFile(f.machine.HostConfig, []byte(tc.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.env != "" {
 				if err := os.WriteFile(filepath.Join(d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), []byte(tc.env), 0o600); err != nil {
