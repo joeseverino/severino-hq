@@ -74,8 +74,7 @@ def _answer(spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, A
     subject = spec.now()[key]
     instance = f"{spec.name}:{spec.instance(key, subject)}"
     row = rows.get(instance)
-    next_press = spec.press(subject) if spec.read(key).next is not None else None
-    pressed = next_press.capability if next_press is not None else ""
+    pressed = next_press.capability if (next_press := spec.press(subject)) and spec.read(key).next else ""
     link = next(
         (
             step["link"]

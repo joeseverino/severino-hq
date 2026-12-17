@@ -128,9 +128,7 @@ def held_back(finding: Finding) -> str:
     every other page that draws the finding says on its row. A note asks
     nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
-    # A workflow's step says its work, and its way raises it only while it
-    # stands there, whatever state its record is in, so the step that is the
-    # person's always has a row.
+    # A workflow's step (one that says its work) is raised only while it stands there.
     if not finding.asks or finding.says_its_work:
         return ""
     states = _record_states()
@@ -239,7 +237,6 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
         if rows:
             shown.append(_offering(item, rows, offered, askers))
         elif not (item.get("held") and item.get("asked")):
-            # A row that is a held request is the reader's only where they may read the request.
             shown.append(item)
     return shown
 
@@ -264,9 +261,8 @@ def _offering[Item: Mapping[str, Any]](
 ) -> Item:
     """``item`` with the decisions its reader may take on each held request
     it carries, and why any other is withheld; on a row the request is
-    evidence on, what was asked too, in place of the press it asked. A row
-    that is a held request (``held``) says what was asked itself: no press
-    is filed in a step that waits for a person on its page."""
+    evidence on, what was asked too, in place of the press it asked; a row
+    that is a held request (``held``) says that itself."""
 
     actions, facts = [*item.get("actions", ())], [*item.get("facts", ())]
     for row in rows:

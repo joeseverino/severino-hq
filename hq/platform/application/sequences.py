@@ -554,8 +554,7 @@ def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
 
 
 def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, Named]:
-    """The workflow and key ``instance`` names, and what its press of
-    ``capability`` names as ``reader`` sees it, refused where it offers none now."""
+    """The workflow, key and press of ``capability`` ``instance`` offers ``reader`` now, else refused."""
 
     name, _, key = instance.partition(":")
     spec = named(name)
@@ -585,9 +584,8 @@ class SequenceSpec[Subject]:
     # all. A workflow of records declares ``subject`` instead.
     subjects: Callable[[], Mapping[str, Subject]] | None = None
     examples: Mapping[str, Example] = field(default_factory=dict)
-    # The one press a subject offers, naming its subject's key where it
-    # names no target of its own, which only the step that takes it
-    # (``StepSpec.takes``) makes the person's; None for none.
+    # The one press a subject offers, on its key where it names no target,
+    # which only the step that takes it (``StepSpec.takes``) makes the person's.
     press: Callable[[Subject], Does | None] = field(default=lambda _subject: None)
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
@@ -614,12 +612,10 @@ class SequenceSpec[Subject]:
     # The key of the instance a finding another module raises is the row of,
     # "" for none; None for a workflow of records, whose own findings are its rows.
     row_of: Callable[[Raised], str] | None = None
-    # The row an instance is drawn as where its way's words would not say it
-    # (a held request's ask, while it waits); None for its way's.
+    # The row an instance is drawn as in place of its way's (a held request's ask).
     draws: Callable[[Subject], Raised | None] | None = None
     # The step the newest work filed in an instance stands as once its
-    # subject is gone (an update, once its container runs the release it
-    # moved to); None where an instance ends with its subject.
+    # subject is gone (an applied update); None where it ends with its subject.
     moved_on: StepSpec[Subject] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
@@ -703,9 +699,7 @@ class SequenceSpec[Subject]:
         return self.filed_as(subject) if self.filed_as is not None else key
 
     def subject_of(self, instance: str) -> tuple[str, Subject] | None:
-        """The subject whose work is filed under the key ``instance``, with its
-        own key; None where none is now. One read for every reader in a
-        projection scope."""
+        """The subject, and its key, whose work is filed under ``instance``; None for none now."""
 
         def filed() -> dict[str, tuple[str, Subject]]:
             return {self.instance(key, subject): (key, subject) for key, subject in self.now().items()}
@@ -713,26 +707,21 @@ class SequenceSpec[Subject]:
         return read_once(f"sequences.{self.name}.instances", filed).get(instance)
 
     def left(self, key: str) -> Sequence | None:
-        """The way of the instance ``key`` whose subject is gone: the newest
-        work filed in it, as every list of work says it stands (``moved_on``)."""
+        """The way of the instance ``key`` whose subject is gone (``moved_on``)."""
 
-        work = self.filed().get(key, ()) if self.moved_on is not None else ()
-        if self.moved_on is None or not work:
+        if self.moved_on is None or not (work := self.filed().get(key)):
             return None
         step = Step(self.moved_on.title, work_standing(work[0]), by=self.moved_on.by)
         return Sequence(f"{self.name}:{key}", operation_name(work[0]), (step,))
 
     def presses(self, capability: str) -> bool:
-        """Whether a press of ``capability`` may be a step of this workflow:
-        one its steps take, or any where it offers its own (``offering``)."""
+        """Whether a press of ``capability`` may be a step of this workflow."""
 
         return self.offering is not None or any(step.takes == capability for step in self.steps)
 
     def offers(self, capability: str, reader: Principal) -> Mapping[str, Named]:
         """Each instance offering a press of ``capability`` now, by its key,
-        with what that press names, as ``reader`` sees it: none of a subject
-        filed under no key (an update HQ moves none of), whose press no
-        instance takes."""
+        with what that press names, as ``reader`` sees it; a subject filed under no key offers none."""
 
         if self.offering is not None:
             return self.offering(capability, reader)
@@ -758,9 +747,8 @@ class SequenceSpec[Subject]:
 
     def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
         """The one link to the form of ``capability`` pressed for the instance
-        ``key``, on its target or with the fields it names: it names that
-        instance, which the form opens holding and files the work it starts
-        under (``filed_for``)."""
+        ``key``: it names that instance, which the form opens holding and
+        files the work it starts under (``filed_for``)."""
 
         named = dict(target) if isinstance(target, Mapping) else {}
         return command_url(capability, "" if named else str(target), **named, **query, **self.naming(key))

@@ -149,10 +149,8 @@ def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> Discovery
 
 
 def _offered(item: DiscoveryItem, principal: Principal) -> tuple[DiscoveryItem, ...]:
-    """``item``, or, for the press of a workflow's step, each of its
-    instances offering it to ``principal`` now, its press's form
-    (``SequenceSpec.press_url``) named by what the instance is of; ``item``
-    where none does."""
+    """Each instance offering ``principal`` the press of a workflow's step
+    ``item`` is, named by what it is of; else ``item``."""
 
     if (way := taken_by(item.name)) is None:
         return (item,)
@@ -335,8 +333,8 @@ def _command_center(query: str, *, principal: Principal, live: bool) -> dict:
     # MCP and contract checks. The web palette explicitly opts into cached live
     # instances because operator-entered names and current reachability are the
     # point of that surface; other adapters keep the cheap contract. The estate
-    # and each workflow instance offering a step's press are live state too:
-    # only the palette and the search page ask for them.
+    # and each workflow instance are live state too: only the palette and
+    # the search page ask for them.
     live_connections = _live_connection_items(principal) if live else ()
     estate = estate_search(query, principal=principal) if live else ()
     views, checks = _questions(principal)

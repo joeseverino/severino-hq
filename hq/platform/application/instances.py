@@ -129,10 +129,8 @@ def way(name: str) -> Sequence | None:
 @dataclass(frozen=True, slots=True)
 class Evidence:
     """What a row carries of the instance it is the row of: its name, ""
-    for none; each held request waiting in it, by id (a change's own while
-    it waits); how the work moving it stands while that is under way; and,
-    while the row waits on that work, the step it waits on, which it leads
-    with in place of its own page."""
+    for none; each held request waiting in it, by id; the work moving it
+    while under way, and the step that work stands at, which it leads with."""
 
     instance: str = ""
     asked: tuple[str, ...] = ()

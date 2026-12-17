@@ -788,7 +788,6 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             for index in range(_count(scale, 40))
         ]
     )
-    # Each is the press of no workflow, so each is a change of its own (``approvals.hold_for_approval``).
     for held in asked:
         file_in(held, (CHANGE.flow(str(held.pk)),))
 

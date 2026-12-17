@@ -1,8 +1,5 @@
-"""A change an agent asked for that no other workflow takes, declared as a
-sequence (``sequences.SequenceSpec``): its approval, then the work its call
-queued. ``approvals.hold_for_approval`` files such a request under its own id,
-and its approved replay is filed where it was, so each step is read from a
-record HQ already keeps: the request, and its work."""
+"""A change asked for that no other workflow takes, filed under its own id
+(``approvals.hold_for_approval``): its approval, then the work its call queued."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -77,7 +74,6 @@ CHANGE = SequenceSpec(
         asked(change.held, who=asked_by(ApprovalRequest, (change.held,)).get(str(change.held.pk)))
     ),
     subjects=_changes,
-    # While it waits, its row is the request's own: what was asked, and its decisions.
     draws=lambda change: asked_row(change.held, f"{NAME}:{change.held.pk}") if change.work is None else None,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),

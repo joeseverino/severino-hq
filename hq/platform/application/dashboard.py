@@ -247,9 +247,7 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
 def _queue_item(
     source_id: str, source: str, finding: Finding, findings_url: str, carried: Evidence | None = None
 ) -> QueueItem:
-    """``finding`` as a row, carrying on Needs you what it carries of the
-    workflow instance it is the row of (``instances.evidence``); a page's
-    problems are rows of their own."""
+    """``finding`` as a row, on Needs you with its instance's evidence (``instances.evidence``)."""
 
     rule = rule_for(finding.rule)
     primary = (carried.lead if carried else None) or finding.primary

@@ -2,10 +2,8 @@
 for a person belongs to its instance from the moment it is asked.
 
 The rows already filed each name an operation and no request, so the rule of
-one target holds for every one of them. Each request already held is filed as
-the change it was asked as, under its own id, with the work its approval
-queued where that work is filed nowhere, as a request held from now on in no
-workflow is (``approvals.hold_for_approval``).
+one target holds for every one of them. Each request already held, and work
+it queued that is filed nowhere, is filed as a change of its own.
 """
 
 import django.db.models.deletion
