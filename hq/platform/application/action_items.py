@@ -1,4 +1,4 @@
-"""Which action items a person has set aside, and the queue under its domains.
+"""Which action items a person has set aside, and the queue under what each asks.
 
 An action item is open until its owner stops raising it. A person who will not
 act on one now sets it aside: it leaves their queue and their counts and waits
@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from pydantic import Field
 
 from hq.platform.core.audit import record_event
@@ -24,9 +25,9 @@ from .command_fields import Describe, RequiredText
 from .moments import moment
 from .projection import projection_scope
 from .security import Principal, person
+from .tone import Tone
 lazy from . import dashboard
-lazy from .decisions import decision
-lazy from .domains import attention_urls
+lazy from .decisions import Doing, decision, doing
 lazy from .findings.model import Finding
 lazy from .workflow_contracts import ActionLink
 
@@ -175,21 +176,22 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
         ActionItemRead.objects.filter(user=user, read_at__lt=now - FORGET_AFTER).exclude(key__in=live).delete()
 
 
-def by_source(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The queue under the domain that raised each item, families folded.
+def by_doing(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The queue under what each item asks of its reader (``decisions.doing``),
+    the urgent first whatever they ask, families folded, the queue's order
+    kept within each."""
 
-    Derived from what every item carries, so a new domain gets its section
-    without anybody listing it. The queue's order is kept.
-    """
-
-    urls = attention_urls() if items else {}
-    groups: dict[str, dict[str, Any]] = {}
+    urgent = str(Tone.SERIOUS.urgency)
+    groups: dict[str, list[dict[str, Any]]] = {urgent: [], **{each.label: [] for each in Doing}}
     for item in items:
-        groups.setdefault(
-            item["source_id"],
-            {"id": item["source_id"], "label": item["source"], "url": urls.get(item["source_id"], ""), "items": []},
-        )["items"].append(item)
-    return [{**group, "entries": families(group["items"])} for group in groups.values()]
+        groups[urgent if item["status"] == Tone.SERIOUS else doing(item).label].append(item)
+    return [whole(found, label)[0] for label, found in groups.items() if found]
+
+
+def whole(items: list[dict[str, Any]], label: str = "") -> list[dict[str, Any]]:
+    """``items`` as the one group of a part of the queue, under ``label``, families folded."""
+
+    return [{"id": slugify(label), "label": label, "items": items, "entries": families(items)}] if items else []
 
 
 def families(items: list[dict[str, Any]], *, fold: bool = True) -> list[dict[str, Any]]:
@@ -242,7 +244,7 @@ def family_id(item: dict[str, Any]) -> str:
 
 
 def of_family(items: list[dict[str, Any]], named: str) -> list[dict[str, Any]]:
-    """The items of the family ``by_source`` gave that id."""
+    """The items of the family ``families`` gave that id."""
 
     return [item for item in items if item.get("family") and family_id(item) == named]
 

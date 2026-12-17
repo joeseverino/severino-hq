@@ -54,17 +54,12 @@ def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
     return DataTable("Queue", _COLUMNS, tuple(_entries(context, found, where)), **_QUEUE)
 
 
-def by_domain(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
-    """The queue under its domains (``action_items.by_source``), a group
-    each, headed by its domain unless the card around it is."""
+def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
+    """The queue under what each item asks (``action_items.by_doing``), a
+    group each, headed with its count unless the card around it is."""
 
     bodies = tuple(
-        Group(
-            group["label"] if titled else "",
-            tuple(_entries(context, group["entries"], where)),
-            counted=True,
-            href=group.get("url") or "",
-        )
+        Group(group["label"] if titled else "", tuple(_entries(context, group["entries"], where)), counted=True)
         for group in groups
     )
     return DataTable("Queue", _COLUMNS, groups=bodies, **_QUEUE)

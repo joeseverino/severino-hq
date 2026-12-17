@@ -312,16 +312,6 @@ def domain_attention_items() -> tuple[dict[str, Any], ...]:
     )
 
 
-def attention_urls() -> dict[str, str]:
-    """Each domain that declares one, by id: the page its queue items are decided on together."""
-
-    return {
-        domain.id: domain.integration.attention_url()
-        for domain in all_domains()
-        if domain.integration.attention_url is not None
-    }
-
-
 def resources_of(domain: str) -> tuple[str, ...]:
     """The resources a domain declares, by name: what a reader of its records reads."""
 

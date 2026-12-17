@@ -1,4 +1,4 @@
-"""Action items: the queue under its domains, and setting items aside."""
+"""Action items: the queue under what each asks, and setting items aside."""
 
 from typing import Any, override
 
@@ -63,11 +63,11 @@ class ActionItemsView(PageMixin, TemplateView):
             dismiss_all=self._dismiss_all("doing"),
             dismiss_notices=self._dismiss_all("told"),
             action_doing=doing,
-            action_groups=queue_state.by_source(doing),
+            action_groups=queue_state.by_doing(doing),
             action_told=told,
-            notice_groups=queue_state.by_source(told),
+            notice_groups=queue_state.whole(told),
             action_aside=aside,
-            aside_groups=queue_state.by_source(aside),
+            aside_groups=queue_state.whole(aside),
             profile_action_count=queue_state.count_waiting(all_items),
             show_action_count=True,
             action_sources=sources,

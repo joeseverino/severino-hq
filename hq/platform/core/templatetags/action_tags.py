@@ -110,7 +110,7 @@ def queue_table(
 ) -> DataTable:
     """``{% queue_table items ... as table %}``: the queue as its declared
     table (``queue_table.Where`` says each option), or with ``groups`` under
-    its domains, for ``{% data_table %}`` to draw."""
+    what each item asks, for ``{% data_table %}`` to draw."""
 
     where = queue_tables.Where(
         grouped=bool(grouped),
@@ -121,7 +121,7 @@ def queue_table(
         aside_url=aside_url or "",
     )
     if groups is not None:
-        return queue_tables.by_domain(context, groups, where, titled=titled not in (0, "0"))
+        return queue_tables.in_groups(context, groups, where, titled=titled not in (0, "0"))
     return queue_tables.table(context, items or (), where, fold=bool(fold))
 
 
