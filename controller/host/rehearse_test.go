@@ -178,7 +178,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
 		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
 			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
-		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --user 10001:10001"},
+		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --cpu-shares 2 --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
@@ -403,7 +403,16 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	var web, migrate, plan string
 	copied := false
 	for _, call := range f.calls() {
-		if !strings.HasPrefix(call, "docker run") || isSetup(call) {
+		if !strings.HasPrefix(call, "docker run") {
+			continue
+		}
+		// Each container the deploy runs beside the live app, the setup's
+		// among them, yields it the CPU at Docker's least share; a `docker
+		// exec` into one, the page walk's, runs in its cgroup.
+		if !strings.Contains(call, " --cpu-shares 2 ") {
+			t.Errorf("a container of the deploy competes with the live app at its weight: %s", call)
+		}
+		if isSetup(call) {
 			continue
 		}
 		if !strings.Contains(call, "--pull never") || !strings.Contains(call, " "+next) {
@@ -417,11 +426,15 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		case strings.HasPrefix(call, planCall):
 			plan = call
 		case strings.Contains(call, "source=severino-hq_severino_data,target=/src"):
-			copied = strings.Contains(call, Database+"?mode=ro")
+			copied = strings.Contains(call, Database+"?mode=ro") &&
+				strings.Contains(call, " --entrypoint ionice ") && strings.Contains(call, " "+next+" -c 3 python -c ")
 		}
 	}
+	if live := (Web{Image: next}).Args(); slices.Contains(live, "--cpu-shares") {
+		t.Errorf("the live web was given a CPU share of its own, not the default the deploy's yield to: %s", live)
+	}
 	if !copied {
-		t.Error("production's database was not copied, read-only")
+		t.Error("production's database was not copied, read-only and in the idle IO class")
 	}
 	for _, flag := range []string{"--network none", "--cap-drop ALL", "no-new-privileges:true"} {
 		if !strings.Contains(web, flag) {
@@ -531,8 +544,11 @@ func TestARehearsalStartsEachProgramInItsUnitsSandbox(t *testing.T) {
 	if !strings.HasSuffix(run, " -- "+program+" dry-run") {
 		t.Errorf("the dry run is not the image's program in its dry run: %s", run)
 	}
+	// Last, the lowest CPU weight and the idle IO class, so it yields to the
+	// live app whatever its unit sets.
 	order := []string{"--property=ReadWritePaths=/run/example", "--property=ProcSubset=pid", "--property=CapabilityBoundingSet=",
-		"--property=SystemCallFilter=~@privileged @resources", "--property=ProcSubset=all", "--property=CapabilityBoundingSet=CAP_CHOWN"}
+		"--property=SystemCallFilter=~@privileged @resources", "--property=ProcSubset=all", "--property=CapabilityBoundingSet=CAP_CHOWN",
+		"--property=CPUWeight=1", "--property=IOSchedulingClass=idle"}
 	at := 0
 	for _, property := range order {
 		i := strings.Index(run[at:], property)

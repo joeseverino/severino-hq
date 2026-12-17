@@ -462,6 +462,10 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 	for _, service := range services {
 		args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
 			"--unit=" + dryRunUnit(service.name), "--property=RuntimeMaxSec=1min"}, service.properties...)
+		// After the unit's own, so the dry run yields to the live app whatever it sets.
+		for _, setting := range background {
+			args = append(args, "--property="+setting)
+		}
 		args = append(args, "--", filepath.Join(r.tree, "deploy", "bin", service.program), hostcore.DryRun)
 		if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
 			return "refused-" + strings.TrimSuffix(service.name, ".service")
@@ -620,12 +624,16 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 	for _, step := range [][]string{
 		{"docker", "volume", "create", rehearsalData},
 		{"docker", "volume", "create", rehearsalBridge},
-		{"docker", "run", "--rm", "--pull", "never", "--user", "0:0", "--network", "none", "--entrypoint", "sh",
+		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
+			"--user", "0:0", "--network", "none", "--entrypoint", "sh",
 			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
-			"-c", "chown -R " + user + " /data"},
-		{"docker", "run", "--rm", "--pull", "never", "--user", user, "--network", "none", "--entrypoint", "python",
+			"-c", "chown -R " + user + " /data"}),
+		// Production's database is read in the idle IO class (background).
+		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
+			"--user", user, "--network", "none", "--entrypoint", "ionice",
 			"--mount", "type=volume,source=" + r.data + ",target=/src",
-			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image, "-c", backupScript},
+			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
+			"-c", "3", "python", "-c", backupScript}),
 		{"chown", user, filepath.Join(r.scratch, "bell")},
 	} {
 		if _, err := r.exec(ctx, step[0], step[1:]...); err != nil {
@@ -730,7 +738,7 @@ func (r *rehearsing) plan(ctx context.Context) string {
 			return "uncopied"
 		}
 	}
-	args := []string{"run", "--rm", "--pull", "never", "--network", "host",
+	args := slices.Concat([]string{"run", "--rm", "--pull", "never", "--network", "host"}, backgroundContainer, []string{
 		"--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges:true",
 		"--tmpfs", "/tmp:size=64m,noexec,nosuid,nodev", "--entrypoint", ControllerProgram,
@@ -738,7 +746,7 @@ func (r *rehearsing) plan(ctx context.Context) string {
 		"--mount", readOnly(filepath.Join(plan, "ssh"), controllerSSH),
 		"--mount", "type=bind,source=" + filepath.Join(plan, "acme") + ",target=" + controllerACME,
 		"--mount", "type=volume,source=" + rehearsalBridge + ",target=" + filepath.Dir(BridgeSocket) + ",readonly",
-	}
+	})
 	if op, err := r.Rehearsal.LookPath("op"); err == nil {
 		args = append(args, "--mount", readOnly(op, "/usr/bin/op"))
 	}
