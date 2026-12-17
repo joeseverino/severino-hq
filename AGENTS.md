@@ -42,6 +42,10 @@ What the listing does not say:
 - Before changing how the estate's findings are derived, or what their read
   sets declare, profile them with `mise run audit:findings`: the stress
   estate, or with `--path` a copy of a real database, which it never writes.
+- Before changing what a finding's press starts, or which workflow files the
+  work it starts, census them with `mise run audit:presses`: each press
+  pressed and rolled back, what it left and the workflow that files it, on
+  the stress estate, named data sets or `--every-seed`.
 
 A CI job is named for the task it runs (`lint`, `test`, `browser`, `build`,
 `scan`), so a gate goes in its job's file under `mise-tasks/`

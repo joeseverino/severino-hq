@@ -13,7 +13,7 @@ from uuid import uuid7
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
+from hq.platform.application.security import CLI_INTERFACE, CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
 from hq.platform.core import bindings, doorway
 from hq.platform.core.attribution import bound
 from hq.platform.core.middleware import request_operation
@@ -39,6 +39,13 @@ def mcp() -> AbstractContextManager[None]:
     """A request to the MCP server, as its mount binds one."""
 
     return doorway.opened(interface=MCP_INTERFACE, operation=MCP_OPERATION, operation_id=uuid7().hex)
+
+
+def seeding(command: str) -> AbstractContextManager[None]:
+    """A shell command that builds data sets, as a test process holds one:
+    binding nobody, so each write a set makes is bound by the door it names."""
+
+    return doorway.opened(interface=CLI_INTERFACE, operation=f"manage.{command}", operation_id="")
 
 
 @contextmanager
