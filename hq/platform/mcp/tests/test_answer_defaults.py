@@ -5,6 +5,7 @@ answered whole. MCP and the operator's shell (``hq_call``) answer each alike."""
 import io
 import json
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 from typing import Annotated, Any, TypedDict
 from unittest import mock
 
@@ -40,6 +41,11 @@ class ExampleItem(TypedDict):
     by_name: dict[str, str]
 
 
+class ExampleKey(StrEnum):
+    FIRST = "first"
+    LAST = "last"
+
+
 class ExampleAnswer(TypedDict):
     items: list[ExampleItem]
 
@@ -62,6 +68,10 @@ ITEM = {
 
 
 class AnswerDefaultTests(SimpleTestCase):
+    def test_the_names_of_a_map_are_self_contained_too(self):
+        schema = answer_schema(dict[ExampleKey, str])
+        self.assertEqual(schema["propertyNames"]["enum"], ["first", "last"])
+
     def answered(self, result: Any, *, refused: bool = False) -> Any:
         """``result``, returned by a tool answering ``ExampleAnswer``, as MCP
         and the operator's shell each answer it, held to be the same."""
