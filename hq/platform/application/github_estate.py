@@ -853,7 +853,7 @@ def _told_head(record: RepositoryRecord, told: _Said) -> dict[str, Any]:
     if not pushed:
         return record.head
     sha, push = pushed[-1]
-    said = {"message": push.message.partition("\n")[0].rstrip("\r"), "author": push.author or push.author_name}
+    said = {"message": push.message, "author": push.author or push.author_name}
     return {"sha": sha, **said, "date": push.date, "url": push.url}
 
 

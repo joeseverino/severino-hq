@@ -130,7 +130,12 @@ def routes() -> list[dict[str, object]]:
             **{field.name: _plain(getattr(spec, field.name)) for field in fields(spec) if field.name not in OFF_ROUTE},
             "events": list(spec.events),
             "facts": {
-                event: {"values": dict(fact.values), "about": fact.about, "said_at": list(fact.said_at)}
+                event: {
+                    # A free text's pointer as ``{"at": pointer}``, which the Worker cuts as it reads.
+                    "values": {name: _plain(at) for name, at in fact.values.items()},
+                    "about": fact.about,
+                    "said_at": list(fact.said_at),
+                }
                 for event, fact in spec.facts.items()
             },
         }

@@ -307,8 +307,8 @@ class PullRequest(ObservationRecord):
 
 class Push(ObservationRecord):
     """One push as its event says it: the ref it moved, when, and the commit
-    it moved it to, by its page, its message, its author's login and name,
-    and its time."""
+    it moved it to, by its page, its message's subject line, its author's
+    login and name, and its time."""
 
     ref: str = ""
     pushed_at: Stamp = None

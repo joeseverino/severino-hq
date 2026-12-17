@@ -2,13 +2,13 @@
 // (index.ts states the security properties).
 import routes from "./generated/routes.json";
 import type { InboundArrival } from "./generated/arrival";
-import { arrivalBound, withinContract } from "./hub";
+import { arrivalBound, FACT_TEXT, withinContract } from "./hub";
 import { verify } from "./verify";
 
 // Each route's provider is one the contract takes: both are derived from INBOUND.
 export type Route = (typeof routes.providers)[number] & Pick<InboundArrival, "provider">;
 
-/** What an event outside the contract is sent as, where its route's sender resends a refused request. */
+/** What an event whose names are outside the contract is sent as. */
 export const UNKNOWN = "unknown";
 
 /** The value at an RFC 6901 pointer, or undefined where the path ends. */
@@ -29,22 +29,28 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 const scalar = (value: unknown): string =>
   typeof value === "boolean" || Number.isInteger(value) ? String(value) : text(value);
 
+/** An author's free text as a fact carries it: its first line, cut to the contract's bound. */
+const line = (value: string): string =>
+  [...(value.split("\n", 1)[0] ?? "").replace(/\r$/, "")].slice(0, FACT_TEXT).join("");
+
 /**
  * What the body says of the event named `name`, the action after its dot, by
  * the fact its route declares for that event or its name: the scalar at each
- * pointer as text, a value the body leaves empty left out. Nothing for an
- * event with no fact.
+ * pointer as text, a free text's (`{at}`) as its line, a value the body leaves
+ * empty left out. Nothing for an event with no fact. As `EventFact.read` in
+ * inbound_spec.py reads it.
  */
 function told(route: Route, name: string, item: unknown): Pick<InboundArrival, "about" | "said_at" | "fact"> {
   const facts = new Map(Object.entries(route.facts));
   const fact = facts.get(name) ?? facts.get(name.split(".")[0] ?? "");
   if (!fact) return {};
   const at = (path: string) => scalar(pointer(item, path));
+  const value = (path: string | { at: string }) => (typeof path === "string" ? at(path) : line(at(path.at)));
   return {
     about: at(fact.about),
     said_at: fact.said_at.map(at).find(Boolean) ?? "",
     fact: Object.fromEntries(
-      Object.entries(fact.values).flatMap(([field, path]) => (at(path) ? [[field, at(path)]] : [])),
+      Object.entries(fact.values).flatMap(([field, path]) => (value(path) ? [[field, value(path)]] : [])),
     ),
   };
 }
@@ -98,11 +104,13 @@ export async function webhook(request: Request, env: Env, route: Route): Promise
       received_at,
       ...told(route, event, item),
     };
-    if (withinContract(arrival) || !route.resends_refused) return arrival;
-    // Its sender holds every later event behind a refusal, so an event
-    // outside the contract is sent by its names alone, as one HQ does not take.
+    // A verified event outside the contract is sent all the same: without its
+    // fact, so HQ asks the readings it makes due, else by its names alone, as
+    // one HQ does not take. A refusal reaches HQ only as a delivery its sender
+    // logs as failed, and a sender that resends holds every later event behind it.
+    const { about: _about, said_at: _said, fact: _fact, ...names } = arrival;
     const unknown = { provider: route.provider, event: UNKNOWN, delivery_id: arrival.delivery_id, received_at };
-    return withinContract(unknown) ? unknown : { ...unknown, delivery_id: placed };
+    return [arrival, names, unknown, { ...unknown, delivery_id: placed }].find(withinContract) ?? arrival;
   });
   const within = events.filter(withinContract);
   // Answered whether or not a listener is connected: the Hub logs each

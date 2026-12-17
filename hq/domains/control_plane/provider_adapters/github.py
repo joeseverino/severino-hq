@@ -20,7 +20,7 @@ from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
-from ..inbound_spec import EventFact, InboundSpec, SignatureScheme
+from ..inbound_spec import EventFact, InboundSpec, SignatureScheme, Text
 from ..observations import github as readings
 from ..observations.github import PROVIDER
 from ..permissions import GitHub, Permission
@@ -804,7 +804,7 @@ INBOUND = {
                 {
                     "action": "/action",
                     "number": "/pull_request/number",
-                    "title": "/pull_request/title",
+                    "title": Text("/pull_request/title"),
                     "url": "/pull_request/html_url",
                     "author": "/pull_request/user/login",
                     "draft": "/pull_request/draft",
@@ -844,9 +844,9 @@ INBOUND = {
                     "ref": "/ref",
                     "pushed_at": "/repository/pushed_at",
                     "url": "/head_commit/url",
-                    "message": "/head_commit/message",
+                    "message": Text("/head_commit/message"),
                     "author": "/head_commit/author/username",
-                    "author_name": "/head_commit/author/name",
+                    "author_name": Text("/head_commit/author/name"),
                     "date": "/head_commit/timestamp",
                 },
                 about="/after",

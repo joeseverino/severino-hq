@@ -1272,7 +1272,9 @@ from, and the drift gate holds each file.
 
 An event whose signed body already says what a page shows declares an
 `EventFact` (`hq/domains/control_plane/inbound_spec.py`): the Worker forwards
-the values at its pointers, never the body, and HQ draws them as told the
+the values at its pointers, never the body, an author's free text (`Text`,
+such as a commit's message) as its first line cut to the contract's bound,
+and HQ draws them as told the
 moment the event is stored, as a controller applies a watch event before its
 resync confirms it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that

@@ -1113,13 +1113,15 @@ Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
   fact's pointers into the signed body: what it is about, when the body says
   it was said, and each value. It never forwards the body. Each member is
   within the bound the contract's `InboundArrival` gives it
-  (`worker/src/generated/arrival.json`); one over its bound, or with no name
-  or delivery id, is refused alone, never sent. A sender that resends a
-  refused request until it is taken holds every later event behind a
-  refusal, so its route (`InboundSpec.resends_refused`) sends such an event
-  by its names alone, as one HQ does not take, and answers 202. GitHub,
-  Tailscale and Cloudflare send each delivery on its own, so theirs keep the
-  400. A valid sender can make HQ
+  (`worker/src/generated/arrival.json`). A value that is an author's free
+  text (`Text`) is forwarded as its first line, cut to its bound. An event
+  with a value over its bound is sent without its fact, so HQ asks the
+  readings it makes due; one whose name or subject is over its bound, or
+  with no name, is sent by its names alone, as one HQ does not take. Either
+  is answered 202, since a refusal holds every later event behind it for a
+  sender that resends and is a failed delivery for one that does not. Only
+  an event with no delivery id within its bound is refused, alone, never
+  sent. A valid sender can make HQ
   re-read a source with HQ's own credentials, and show what its fact says as
   told on a page until that subject's next read (`inbound_events.told`). A
   fact changes no reading, operation, approval or gate.

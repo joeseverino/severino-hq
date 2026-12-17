@@ -515,8 +515,6 @@ INBOUND = {
         # "events", each named by its own id, which a batch sent again keeps.
         batch_pointer="/events",
         delivery_pointer="/id",
-        # It sends a batch again until it is taken, a refused one included.
-        resends_refused=True,
         event_pointer="/eventType",
         subject_pointer="/metadata/clientName",
         secret_binding="POCKET_ID_WEBHOOK_SECRET",  # noqa: S106 - the Worker secret's name, never its value

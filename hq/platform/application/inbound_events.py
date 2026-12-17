@@ -16,7 +16,7 @@ from django.db.models import Q
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
-from hq.domains.control_plane.inbound_spec import FACT_VALUES
+from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
@@ -86,7 +86,7 @@ class InboundArrival(TypedDict):
     ]
     fact: NotRequired[
         Annotated[
-            dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=512)]],
+            dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=FACT_TEXT)]],
             Field(max_length=FACT_VALUES, description="Each value of the fact, by its field."),
         ]
     ]
