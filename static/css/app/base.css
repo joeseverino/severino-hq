@@ -31,9 +31,6 @@ body {
      not change how wide a table cell asks to be. */
   overflow-wrap: break-word;
 }
-/* Prose is broken into lines the way a typesetter would, so a paragraph does
-   not end on one stranded word. */
-p, li, dd, blockquote, figcaption { text-wrap: pretty; }
 /* A list drawn as a part (rows, chips, a strip, a ladder) draws no markers
    and sits flush, set once here; a part with an inset or a margin of its own
    sets it in its rule, which outranks this one. A list of prose

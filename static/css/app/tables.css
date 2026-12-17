@@ -240,8 +240,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
 /* What the row says under its title stands as close to it as a line's own leading. */
 .data-table .row-line ~ :is(p, .dot-list) { margin: var(--space-1) 0 0; }
-/* A row's words fill each line they are given, as its title does: WebKit's `pretty` evens the rag of a whole paragraph, which in a cell's measure ends every line short of the room beside it. */
-.data-table > tbody > tr > * :is(p, li, dd) { text-wrap: wrap; }
 
 /* A pill stands on its line's baseline, its words on the words' beside it, and its padding paints past its place in the line, as an inline box's does, so a row holding one is no taller than one without. */
 .data-table td .pill { margin-block: -1px; }

@@ -271,7 +271,6 @@ export default {
     // draws instead.
     "hq/browser-floor": {
       degrades: {
-        "css.properties.text-wrap.pretty": "the engine's own line breaks",
         "css.properties.baseline-source": "the last line's baseline, and a row-columns pair set by its top (tables.css)",
         "css.at-rules.view-transition": "a navigation with no cross-fade",
         "css.properties.break-after.avoid": "a printed heading that may end a page",
