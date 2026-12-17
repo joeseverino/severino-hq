@@ -361,6 +361,13 @@ class AskMixin:
     def back(self) -> str:
         return reverse(self.back_to)
 
+    def went_back(self, request: HttpRequest) -> str:
+        """The page it was pressed on, never the page that asked for it (a
+        confirmation drawn at its own address), which ``back`` stands for."""
+
+        went = safe_next(request, fallback=self.back())
+        return self.back() if urlsplit(went).path == request.path else went
+
     def payload(self) -> dict[str, Any]:
         return {}
 
@@ -376,19 +383,18 @@ class AskMixin:
         """What the page's script is answered with once the ask ran: the page
         it was pressed on, which draws the control from what is stored."""
 
-        return redirect(safe_next(request, fallback=self.back()))
+        return redirect(self.went_back(request))
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         """The ask run as the person who pressed it. To the page's script: the
         page again (``answered``), or a refusal's sentence. To a plain form
         post: back there, and the ask's sentence."""
 
-        back = self.back()
         if said := self.cannot():
             if scripted(request):
                 return refusal_response(refuse(Code.FORBIDDEN, said))
             messages.error(request, said)
-            return redirect(safe_next(request, fallback=back))
+            return redirect(self.went_back(request))
         # A script's ask is answered with the control drawn again, so its
         # answer's sentence is said only to a plain post, and work that failed
         # as it was asked, which nothing stores, is said as a refusal.
@@ -406,7 +412,7 @@ class AskMixin:
         failed = asked.standing.state == FAILED
         if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
             (messages.error if failed else messages.success)(request, note)
-        return redirect(safe_next(request, fallback=back))
+        return redirect(self.went_back(request))
 
 
 # ----- Reads the controller takes ---------------------------------------------

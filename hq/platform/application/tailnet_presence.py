@@ -57,6 +57,8 @@ class Presence:
     lock_key: str = ""
     update_available: bool = False
     client_version: str = ""
+    # Whether its client is set to update itself; None where Tailscale did not say.
+    auto_update: bool | None = None
     # Tailscale SSH turns a device into something the policy can hand shells
     # out on. Shields-up means it accepts no inbound connection at all, which
     # from outside looks exactly like being broken. An external device belongs
@@ -219,6 +221,7 @@ def tailnet_presence() -> dict[str, Presence]:
                 lock_key=str(record.get("lock_key", "")),
                 update_available=bool(record.get("update_available")),
                 client_version=str(record.get("client_version", "")),
+                auto_update=auto_update if isinstance(auto_update := record.get("auto_update"), bool) else None,
                 ssh_enabled=bool(record.get("ssh_enabled")),
                 blocks_incoming=bool(record.get("blocks_incoming")),
                 external=bool(record.get("external")),

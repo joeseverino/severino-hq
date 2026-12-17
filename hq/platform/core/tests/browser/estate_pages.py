@@ -1,15 +1,16 @@
 """The example estate's pages, asked of HQ as production asks them: every
 page the navigation reaches, a record's page of each kind, one of each route
 those lead to, and each part and picture a page fetches, answered as the
-browser is handed them."""
+browser is handed them; and each press a page draws, pressed (``press_each``)."""
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from functools import cache
 from html import unescape
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urljoin, urlsplit
 
 from django.conf import settings
@@ -17,6 +18,8 @@ from django.test import Client
 from django.urls import Resolver404, resolve, reverse
 lazy from django.db import transaction
 
+from hq.platform.application.markup_testing import Element, all_elements, select, within
+from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.tests.browser.answers import answered
 lazy from hq.platform.application import fragments
 lazy from hq.platform.application.domains import domain_navigation
@@ -246,6 +249,130 @@ def render_estate():
         paths += [path for path in each_route(paths, lambda address: links.get(address, ())) if drawn(path)]
         answers |= embedded_of(list(answers.values()), lambda url: ask(client, url))
     return paths, answers
+
+
+# What a form sends beside a press's own values that is drawn anew on every
+# page, so one press drawn on two pages is the same press.
+_DRAWN_ANEW = frozenset({"csrfmiddlewaretoken", RETRY_KEY_FIELD, "next"})
+
+
+@dataclass(frozen=True, slots=True)
+class Press:
+    """One press a page draws enabled: the page, its words, where it posts and
+    what it sends there, the page's shared form included."""
+
+    page: str
+    label: str
+    url: str
+    sends: tuple[tuple[str, str], ...]
+
+    @property
+    def same(self) -> tuple[str, tuple[tuple[str, str], ...]]:
+        """What it asks wherever it is drawn: where it posts and what it sends of its own."""
+
+        return self.url, tuple(each for each in self.sends if each[0] not in _DRAWN_ANEW)
+
+
+def _sent(fields: Iterable[Element]) -> tuple[tuple[str, str], ...]:
+    return tuple((field.attrs["name"], field.attrs.get("value", "")) for field in fields if field.attrs.get("name"))
+
+
+def presses_on(address: str, body: str, parts: Iterable[str] = ()) -> list[Press]:
+    """Every press the page at ``address`` draws enabled, in its own body or
+    a part it fetches: a button that posts the page's shared form
+    (``{% button %}``), or one in a form of its own that sends only what it
+    holds (``post-form``)."""
+
+    shared = _sent(field for field in within(body, "id", "hq-post") if field.tag == "input")
+    return [press for each in (body, *parts) for press in _drawn_presses(address, each, shared)]
+
+
+def _drawn_presses(address: str, body: str, shared: tuple[tuple[str, str], ...]) -> list[Press]:
+    drawn = all_elements(body)
+    found = []
+    for button in drawn:
+        if button.tag != "button" or "disabled" in button.attrs:
+            continue
+        if button.attrs.get("form") == "hq-post" and "formaction" in button.attrs:
+            found.append(Press(address, button.words, button.attrs["formaction"], (*shared, *_sent((button,)))))
+            continue
+        form = next((each for each in reversed(button.ancestors) if each.tag == "form"), None)
+        if form is None or "post-form" not in form.classes:
+            continue
+        held = (field for field in drawn if field.tag == "input" and any(each is form for each in field.ancestors))
+        found.append(Press(address, button.words, form.attrs["action"], (*_sent(held), *_sent((button,)))))
+    return [replace(press, url=urljoin(address, unescape(press.url))) for press in found]
+
+
+@dataclass(frozen=True, slots=True)
+class Rest:
+    """Where a press rests once the browser has followed every answer: the
+    page and its status, or the refusal a page's script is told in its place,
+    and whether that page asks for the same press again with no result."""
+
+    address: str
+    status: int
+    refusal: str = ""
+    asks_again: bool = False
+
+    @property
+    def wrong(self) -> str:
+        """What a person would meet there that no press may leave them on, "" for nothing."""
+
+        if self.status >= 500 or (self.status >= 400 and not self.refusal):
+            return f"{self.address} answered {self.status}"
+        if self.status in (301, 302, 303, 307, 308) and not urlsplit(self.address).netloc:
+            return f"{self.address} redirects without landing"
+        return f"{self.address} asks for it again" if self.asks_again else ""
+
+
+def pressed(client: Client, press: Press) -> Rest:
+    """``press`` sent as a page's script sends it, and its answer followed as
+    the browser follows it (``fragment.js``): a redirect to the page it lands
+    on, else the answer said on the page it was pressed on."""
+
+    sent: dict[str, list[str]] = {}
+    for name, value in press.sends:
+        sent.setdefault(name, []).append(value)
+    answer = client.post(press.url, sent, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+    if not answer.get("Location"):
+        said = " ".join(answer.content.decode().split()) if answer.status_code >= 400 else ""
+        return Rest(press.page, answer.status_code, said)
+    address, page, out = redirects.follow(client.get, urljoin(press.url, answer["Location"]))
+    # A file it streams stays open until read to its end.
+    body = page.getvalue()
+    if out:
+        return Rest(out, page.status_code)
+    # The page the press posts to, drawn again with no result, is the form or
+    # the confirmation that asked for it.
+    again = urlsplit(address).path == urlsplit(press.url).path and not select(body, "id", "command-result")
+    return Rest(address, page.status_code, asks_again=again)
+
+
+class Pressed(NamedTuple):
+    """How many presses a walk pressed, and what is wrong where each that
+    rests wrong rests (``Rest.wrong``), by its page and words."""
+
+    pressed: int
+    wrong: dict[str, str]
+
+
+def press_each(pages: Mapping[str, Sequence[str]], fresh: Callable[[], Client]) -> Pressed:
+    """Each press ``pages`` draw (by address, the body drawn there, then each
+    part it fetches) pressed once, from the first page that draws it, by a
+    client ``fresh`` signs in, everything it changed rolled back before the next."""
+
+    found: dict[Any, Press] = {}
+    for address, (body, *parts) in pages.items():
+        for press in presses_on(address, body, parts):
+            found.setdefault(press.same, press)
+    wrong = {}
+    for press in found.values():
+        with transaction.atomic():
+            if said := pressed(fresh(), press).wrong:
+                wrong[f"{press.page} {press.label}"] = said
+            transaction.set_rollback(True)
+    return Pressed(len(found), wrong)
 
 
 @cache

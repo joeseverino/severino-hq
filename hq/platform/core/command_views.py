@@ -126,16 +126,14 @@ def _column_kind(field: dict[str, Any]) -> str:
 
 
 # What a command that queues work answers: how it stands and whether this
-# call queued it, which the work's own row says as its state.
+# call queued it, which the work's own page says as its state.
 _QUEUED_WORK = OperationAsked.__required_keys__ | OperationAsked.__optional_keys__
 
 
-def _only_queues(payload: dict) -> bool:
-    """Whether a result says only that work was queued, with no sentence of
-    its own, so the page draws no result: the work stands in its own row,
-    among its runs or on Runs."""
+def _started(payload: dict) -> str:
+    """The page of the work a result says was queued, "" for any other result."""
 
-    return "operation" in payload and set(payload) <= _QUEUED_WORK and not payload.get("message")
+    return payload["operation"].get("url", "") if "operation" in payload and set(payload) <= _QUEUED_WORK else ""
 
 
 def _is_flat_records(value: object) -> bool:
@@ -279,13 +277,12 @@ class CommandView(View):
         return saved
 
     def _context(self, form, *, result=None):
-        if result and _only_queues(result["payload"]):
-            result = None
         resource = held_graph().resources.get(self.spec.subject_resource)
         schema = capability_schema(self.spec)
         facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
         trail = self._trail()
+        start = starting_page(self.spec)
         return {
             # The summary under the title, as search shows it beside the command.
             **page_context(self.spec.title, self.spec.summary, trail=trail),
@@ -308,7 +305,8 @@ class CommandView(View):
             "hydrates_target": bool(self.spec.target_initial_fields),
             "switch": self._switch(form),
             # A command that needs what one page hands it says to start there.
-            "starting_page": starting_page(self.spec),
+            "starting_page": start,
+            "start_open": f"Open {start[0]}" if start else "",
             "starts_on_its_page": self.spec.reached_from == ON_ITS_PAGE,
             "saves_blanks": self._saves_blanks(schema),
             # What the command says of itself beside its form, if it says anything.
@@ -433,6 +431,23 @@ class CommandView(View):
             return {}
         return capability_target_initial(self.spec, target, principal=self.principal)
 
+    def _landing(self, result: dict, target: str) -> str:
+        """The page a press that ran rests on, "" for this one, showing its result.
+
+        A change made to one record goes back where it was pressed, else to
+        that record's page; work started on no record lands on its own page;
+        any other change that says only its sentence goes back where it was
+        pressed. A read, or a change whose answer holds facts, answers here,
+        and so does one sent from this page alone, with nowhere else to go.
+        """
+
+        back = safe_next(self.request)
+        if self.spec.effect.changes and target:
+            return back or target_page(self.spec, target) or self._trail()[-1][1]
+        if started := _started(result):
+            return started
+        return back if self.spec.effect.changes and set(result) <= {"ok", "message"} else ""
+
     def post(self, request, name: str):
         start = self._finding_run()
         initial = self._held(request.POST.get("__target", ""))
@@ -464,17 +479,13 @@ class CommandView(View):
             return TemplateResponse(request, self.template_name, self._context(form), status=refusal.status)
 
         target = "" if target is None else str(target)
-        # A change made to one record goes back where it was pressed, else to
-        # that record's page, saying what it did there; a read, or a run on
-        # no record, answers here.
-        back = self.spec.effect.changes and target
-        if _only_queues(result):
-            # The work stands in its own row, so the page says only that it was asked for, as the button said it.
-            messages.success(request, requested(form.verb, again=replayed))
-        elif back:
-            said(request, result)
-        if back:
-            return redirect(safe_next(request) or target_page(self.spec, target) or self._trail()[-1][1])
+        if landing := self._landing(result, target):
+            if _started(result) and not result.get("message"):
+                # The work stands on its own page, so the toast says only that it was asked for, as the button said it.
+                messages.success(request, requested(form.verb, again=replayed))
+            else:
+                said(request, result)
+            return redirect(landing)
         token = secrets.token_urlsafe(18)
         request.session["command_center_result"] = {
             "token": token,

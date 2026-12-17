@@ -84,7 +84,7 @@ last done to it is read before its parts.
     {% endcomment %}
     {% with arrival=machine.presence.reached_hq %}{% if arrival and not machine.presence.observer %}{% fact "Last reached HQ" %}{{ arrival.last_seen|when_text|capfirst }}, {{ arrival.how }}{% endfact %}{% endif %}{% endwith %}
     {% fact "Node key" %}{% if machine.presence.key_expires %}{{ machine.presence.key_expires|when_text:"expiry"|capfirst }}{% else %}Does not expire{% endif %}{% endfact %}
-    {% fact "Runs" %}{{ machine.presence.os|or_empty }}{% if tailscale_version %}{% dot %}<span title="{{ machine.presence.client_version }}">Tailscale {{ tailscale_version }}</span>{% if machine.presence.update_available %} <strong>(update available)</strong>{% endif %}{% endif %}{% endfact %}
+    {% fact "Runs" %}{{ machine.presence.os|or_empty }}{% if tailscale_version %}{% dot %}<span title="{{ machine.presence.client_version }}">Tailscale {{ tailscale_version }}</span>{% if machine.presence.auto_update %}{% dot %}Updates itself{% elif machine.presence.update_available %} <strong>(update available)</strong>{% endif %}{% endif %}{% endfact %}
     {% comment %}
     Each shown only when true. A device that runs no Tailscale SSH, accepts
     inbound connections and belongs to this tailnet is every device: three

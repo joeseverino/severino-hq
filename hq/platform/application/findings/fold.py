@@ -171,11 +171,20 @@ def _kind(finding: Finding) -> str:
 def _cause(finding: Finding) -> tuple[object, ...] | None:
     """What ``finding`` is alike with others in, None where it stands alone:
     about one part of its subject, a request a person decides, work under
-    way, or the cause of others already."""
+    way, or the cause of others already. Two settled different ways (one a
+    playbook's, one its operator's) are two items, each asking its own."""
 
     if not _kind(finding) or finding.part or finding.held or finding.under_way or finding.consequences:
         return None
-    return (finding.rule, finding.claim, finding.tone, finding.notice, finding.read_capabilities, _kind(finding))
+    return (
+        finding.rule,
+        finding.claim,
+        finding.tone,
+        finding.notice,
+        finding.read_capabilities,
+        _kind(finding),
+        type(finding.remedy),
+    )
 
 
 def _one(members: list[Finding]) -> Finding:

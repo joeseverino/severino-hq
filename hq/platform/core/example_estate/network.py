@@ -25,6 +25,7 @@ from .docker import BY_TAG
 from .names import (
     ADGUARD,
     CLOUDFLARE,
+    DESKTOP_NAME,
     GITHUB_LOGIN,
     HQ,
     LAN,
@@ -44,6 +45,7 @@ from .names import (
     TAILNET_V6,
     TAILSCALE,
     TV_NAME,
+    WORKSTATION_NAME,
     ZONE,
     hexed,
     iso,
@@ -650,31 +652,47 @@ def lock_key(name):
     return f"tlpub:{hexed('lock', name)}"
 
 
+def device(name, os, **extra):
+    """A device as the controller writes one: its stable id, both addresses,
+    the MagicDNS name without its trailing dot, the node key and the client's
+    full version."""
+
+    return {
+        "name": name,
+        "node_id": node_id(name),
+        "addresses": [tailnet_v4(name), tailnet_v6(name)],
+        "dns_name": magic_dns(name),
+        "os": os,
+        "online": True,
+        "public_key": hexed("node", name),
+        "lock_key": lock_key(name),
+        "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
+        # A Tailscale release out for every device, which the queue says once.
+        "update_available": True,
+        "last_handshake": (now() - timedelta(minutes=1)).isoformat(),
+        **extra,
+    }
+
+
+def clients_updating():
+    """Beside the machine, its client set not to update itself, a Linux
+    workstation whose client updates itself and a Windows desktop whose does
+    not: the machine's update is a playbook's, the workstation's nobody's, and
+    the desktop's its owner's."""
+
+    amend("tailscale.device", change={"auto_update": False}, name=MACHINE)
+    amend(
+        "tailscale.device",
+        device(WORKSTATION_NAME, "linux", user=OWNER, auto_update=True),
+        device(DESKTOP_NAME, "windows", user=OWNER, auto_update=False),
+    )
+
+
 def tailnet():
     """The host, the laptop the demo is read from, and a phone that is away;
     the policy and lock, which the phone and the laptop sign for."""
 
     at = now()
-
-    # As the controller writes a device: its stable id, both addresses, the
-    # MagicDNS name without its trailing dot, the node key and the client's
-    # full version.
-    def device(name, os, **extra):
-        return {
-            "name": name,
-            "node_id": node_id(name),
-            "addresses": [tailnet_v4(name), tailnet_v6(name)],
-            "dns_name": magic_dns(name),
-            "os": os,
-            "online": True,
-            "public_key": hexed("node", name),
-            "lock_key": lock_key(name),
-            "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
-            # A Tailscale release out for every device, which the queue says once.
-            "update_available": True,
-            "last_handshake": (at - timedelta(minutes=1)).isoformat(),
-            **extra,
-        }
 
     reach = [{"port": 443, "who": [OWNER], "rules": [{"who": [OWNER], "to": ["tag:server:443"], "line": 1}]}]
     store(

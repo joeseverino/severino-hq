@@ -74,6 +74,15 @@ def ever_reached(machine: str) -> bool:
     return system.casefold() not in _TAKES_NO_LOGIN
 
 
+def logged_in(machine: str) -> bool:
+    """Whether the worker has a login to ``machine``, by any name it is known
+    by, as any profile: a machine HQ runs playbooks on, as a person's own
+    laptop or phone never is."""
+
+    names = _machines().get(machine, (machine,))
+    return any(name in names for name, _profile in runner_reaches())
+
+
 def logins(terms: ProcedureTerms) -> tuple[str, ...]:
     """Each machine a run of it logs in to, by the name the worker's login
     names it, A to Z: those it is written for and those it delegates tasks

@@ -1,9 +1,12 @@
+from contextlib import AbstractContextManager
 from datetime import timedelta
+from types import SimpleNamespace
+from unittest import mock
 
 from hq.platform.core.testing import declare
 
 from ...decisions import Doing
-from ...findings.steps import Do
+from ...findings.steps import ByHand, Do, Why
 from ...tone import Tone
 from . import Ago, Example, Examples, Raised, Says, on, played
 
@@ -33,6 +36,21 @@ def a_ready_laptop() -> None:
         conditions=[{"type": "Ready", "status": True}],
         observed_generation=1,
     )
+
+
+def logged_in(machine: str):
+    """The playbook worker's login to ``machine``, as its newest scan says."""
+
+    def given() -> AbstractContextManager:
+        scan = SimpleNamespace(reaches=[{"machine": machine, "profile": "read"}])
+        return mock.patch("hq.platform.application.playbook_reach.scan_result", return_value=scan)
+
+    return given
+
+
+def a_ready_laptop_logged_in() -> AbstractContextManager:
+    a_ready_laptop()
+    return logged_in("example-laptop")()
 
 
 def a_declared_container() -> None:
@@ -140,9 +158,19 @@ EXAMPLES = (
     Examples(
         "tailnet-client-update",
         fires=(
+            # On a machine HQ runs playbooks on, a playbook's to settle.
             devices(
                 {"name": "example-host", "update_available": True, "client_version": "1.102.3-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
+                given=logged_in("example-host"),
+                raises=(
+                    Raised(on("example-host", "Tailscale update available"), presses=played("tailnet-client-update")),
+                ),
+            ),
+            # A client that did not say whether it updates itself is raised as one that does not.
+            devices(
+                {"name": "example-host", "os": "linux", "update_available": True, "auto_update": None},
+                given=logged_in("example-host"),
                 raises=(
                     Raised(on("example-host", "Tailscale update available"), presses=played("tailnet-client-update")),
                 ),
@@ -150,9 +178,51 @@ EXAMPLES = (
             # A device the tailnet calls by its owner's label is the machine HQ lists under its own name.
             devices(
                 {"name": "Someone’s Laptop", "addresses": ["100.64.0.5"], "update_available": True},
-                given=a_ready_laptop,
+                given=a_ready_laptop_logged_in,
                 raises=(
                     Raised(on("example-laptop", "Tailscale update available"), presses=played("tailnet-client-update")),
+                ),
+            ),
+            # A workstation HQ has no login to, set not to update itself: no
+            # press, and the commands that update it and keep it updated.
+            devices(
+                {"name": "example-workstation", "os": "linux", "update_available": True, "auto_update": False},
+                raises=(
+                    Raised(
+                        on("example-workstation", "Tailscale update available"),
+                        steps=(
+                            ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),
+                            ByHand("Update automatically", "tailscale set --auto-update", Why.OTHER_MACHINE),
+                        ),
+                        asks=Doing.YOURS,
+                    ),
+                ),
+            ),
+            # A Windows machine HQ has no login to updates from its own CLI.
+            devices(
+                {"name": "example-desktop", "os": "windows", "update_available": True},
+                raises=(
+                    Raised(
+                        on("example-desktop", "Tailscale update available"),
+                        steps=(ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),),
+                        asks=Doing.YOURS,
+                    ),
+                ),
+            ),
+            # A Mac's client is updated by its own app.
+            devices(
+                {"name": "example-mac", "os": "macOS", "update_available": True},
+                raises=(
+                    Raised(
+                        on("example-mac", "Tailscale update available"),
+                        steps=(
+                            Do(
+                                "Update Tailscale from its menu bar app, or from the App Store.",
+                                label="Update Tailscale",
+                            ),
+                        ),
+                        asks=Doing.YOURS,
+                    ),
                 ),
             ),
             # A phone's client is updated by its app store, which has no
@@ -176,6 +246,12 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "update_available": True, "client_version": "1.102.4-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
+            ),
+            # A client set to update itself settles its own offer, whether or not HQ could.
+            devices(
+                {"name": "example-workstation", "os": "linux", "update_available": True, "auto_update": True},
+                {"name": "example-host", "os": "linux", "update_available": True, "auto_update": True},
+                given=logged_in("example-host"),
             ),
         ),
     ),

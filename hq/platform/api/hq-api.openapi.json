@@ -1448,6 +1448,7 @@
               "presence.os",
               "presence.client_version",
               "presence.update_available",
+              "presence.auto_update",
               "presence.key_expires",
               "presence.authorized",
               "presence.tags",
@@ -24878,6 +24879,17 @@
             "description": "Whether the tailnet has authorized it; one it has not reaches nothing.",
             "type": "boolean"
           },
+          "auto_update": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its client updates itself; null where Tailscale did not say."
+          },
           "blocks_incoming": {
             "description": "Whether it accepts no inbound connection at all.",
             "type": "boolean"
@@ -25037,6 +25049,7 @@
           "os",
           "client_version",
           "update_available",
+          "auto_update",
           "key_expires",
           "authorized",
           "tags",
@@ -25066,6 +25079,9 @@
           },
           "authorized": {
             "$ref": "#/components/schemas/PresencePart/properties/authorized"
+          },
+          "auto_update": {
+            "$ref": "#/components/schemas/PresencePart/properties/auto_update"
           },
           "blocks_incoming": {
             "$ref": "#/components/schemas/PresencePart/properties/blocks_incoming"

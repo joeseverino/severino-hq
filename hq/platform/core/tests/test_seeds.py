@@ -12,7 +12,7 @@ from django.apps import apps
 from django.conf import settings
 from django.db import transaction
 from django.db.models import UUIDField
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -131,8 +131,10 @@ class BuiltTests(TestCase):
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
         shape, and each workflow example's subject stands at its step, offering
-        the person the press it says. A set that scales is planted at a tenth,
-        where every variant it cycles through is still stored."""
+        the person the press it says, which rests where it did what it asked on
+        every page a step names (``estate_pages.press_each``). A set that
+        scales is planted at a tenth, where every variant it cycles through is
+        still stored."""
 
         examples: dict[str, list] = {}
         for spec in declared():
@@ -141,12 +143,20 @@ class BuiltTests(TestCase):
         # A seed no set is named for would leave its examples unwalked.
         self.assertEqual(examples.keys() - seeds.SEEDS.keys(), set())
 
-        def holds(seed):
+        def holds(seed, owner):
             with self.subTest(seed=seed):
                 self.assertEqual([str(refused) for refused in refusals()], [])
+            pages = {}
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():
                     sequence = spec.read(example.key)
+                    # HQ's own pages, a provider's (a pull request on GitHub) being no press of HQ's.
+                    pages |= dict.fromkeys(
+                        step.standing.url
+                        for each in sequence.steps
+                        for step in (each, *each.parts)
+                        if step.standing.url.startswith("/")
+                    )
                     at, yours = sequence.at, sequence.yours
                     self.assertEqual(
                         ((at.title, at.standing.state) if at else ("", ""), yours.title if yours else ""),
@@ -156,16 +166,38 @@ class BuiltTests(TestCase):
                         ),
                         f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
                     )
+            if pages:
+                pressed.append(self.presses_rest_where_they_did_what_they_asked(seed, owner, pages))
 
+        pressed: list[int] = []
         with throwaway_media():
             scaled = {name for name, seed in seeds.SEEDS.items() if seed.at_scale is not None}
-            for seed, _owner in seeds.each_built(sorted(set(seeds.SEEDS) - scaled)):
-                holds(seed)
+            for seed, owner in seeds.each_built(sorted(set(seeds.SEEDS) - scaled)):
+                holds(seed, owner)
             for seed in sorted(scaled):
                 with transaction.atomic():
-                    seeds.plant(seed, example_owner(), 0.1)
-                    holds(seed)
+                    seeds.plant(seed, owner := example_owner(), 0.1)
+                    holds(seed, owner)
                     transaction.set_rollback(True)
+        self.assertTrue(sum(pressed), "no page a step names drew a press")
+
+    def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:
+        def signed_in():
+            client = Client()
+            client.force_login(owner)
+            return client
+
+        reader = signed_in()
+        drawn = {}
+        for address in pages:
+            page = reader.get(address)
+            with self.subTest(seed=seed, page=address):
+                self.assertEqual(page.status_code, 200)
+            drawn[address] = (page.content.decode(),)
+        walk = estate_pages.press_each(drawn, signed_in)
+        with self.subTest(seed=seed):
+            self.assertEqual(walk.wrong, {})
+        return walk.pressed
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

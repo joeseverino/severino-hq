@@ -13,6 +13,7 @@ from typing import Any
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.consoles import tailscale_machine
+from hq.domains.control_plane.names import normalized_hostname
 
 from .expiry import days_until
 from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
@@ -25,6 +26,7 @@ from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import counted, ended
+lazy from . import playbook_reach
 lazy from .tailnet import policy
 lazy from .tailnet_presence import Presence, tailnet_presence
 lazy from .tailnet_signers import signers
@@ -49,6 +51,8 @@ class TailnetDevice:
     unauthorized: bool = False
     lock_error: str = ""
     update: bool = False
+    # Whether its client is set to update itself; None where Tailscale did not say.
+    updates_itself: bool | None = None
     # The release it runs, and the newest any device reports, each numeric.
     running: str = ""
     newest: str = ""
@@ -82,7 +86,9 @@ def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDev
         lock_error=presence.lock_error,
         # Tailscale offers an update to a device whose release another
         # device runs with none offered, so that offer is no evidence.
-        update=presence.update_available and running not in settled,
+        # A client set to update itself settles its own offer.
+        update=presence.update_available and running not in settled and presence.auto_update is not True,
+        updates_itself=presence.auto_update,
         running=running,
         newest=newest,
         os=presence.os,
@@ -293,11 +299,6 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-# Where Tailscale's CLI updates its own client (https://tailscale.com/kb/1080/cli#update);
-# a phone's or a TV's client is updated by its app store.
-_UPDATES_ITSELF = frozenset(("linux", "macos", "windows"))
-
-
 def _update_said(row: TailnetDevice) -> str:
     if not row.running:
         return "Current version not reported."
@@ -306,20 +307,46 @@ def _update_said(row: TailnetDevice) -> str:
     return ended(f"Runs {row.running}")
 
 
-def _update_step(row: TailnetDevice) -> ByHand | Do:
-    if row.os.casefold() in _UPDATES_ITSELF:
-        return ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE)
-    return Do("Update Tailscale from its app store.", label="Update Tailscale")
+def _update_steps(row: TailnetDevice) -> tuple[ByHand | Do, ...]:
+    """How the device's own kind updates its client
+    (https://tailscale.com/docs/features/client/update): the CLI on Linux and
+    Windows, the app itself on a Mac, the app store on a phone or a TV; and on
+    Linux, the setting that has it update itself."""
+
+    system = row.os.casefold()
+    if system in ("linux", "windows"):
+        update = ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE)
+        if system == "linux" and row.updates_itself is False:
+            return (update, ByHand("Update automatically", "tailscale set --auto-update", Why.OTHER_MACHINE))
+        return (update,)
+    if system == "macos":
+        return (Do("Update Tailscale from its menu bar app, or from the App Store.", label="Update Tailscale"),)
+    return (Do("Update Tailscale from its app store.", label="Update Tailscale"),)
 
 
-# A client left behind, which is how a fleet acquires versions nobody chose.
-_client_update = _flagged(
-    "tailnet-client-update",
-    Tone.ATTENTION,
-    "Tailscale update available",
-    lambda row: row.update,
-    lambda _node, row: {"gist": _update_said(row), "fixes": (_update_step(row),)},
-)
+_UPDATED_BY_HAND = Yours(Do("Update Tailscale on the machine.", label="Update Tailscale"), "HQ has no login there.")
+
+
+def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A client left behind, which is how a fleet acquires versions nobody
+    chose: a playbook's to settle on a machine HQ runs playbooks on, else its
+    operator's, by the way its kind updates."""
+
+    def says(node: TopologyNode, row: TailnetDevice) -> Finding | None:
+        if not row.update:
+            return None
+        reached = playbook_reach.logged_in(normalized_hostname(node.label))
+        return Finding(
+            rule="tailnet-client-update",
+            subject=node.id,
+            severity=Tone.ATTENTION,
+            claim="Tailscale update available",
+            gist=_update_said(row),
+            fixes=_update_steps(row),
+            remedy=None if reached else _UPDATED_BY_HAND,
+        )
+
+    return _each(estate, says)
 
 
 def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:

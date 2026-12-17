@@ -19,6 +19,8 @@ LAPTOP_NAME = "macbook-pro-16"
 PHONE_NAME = "iphone-16-pro"
 TABLET_NAME = "ipad-air"
 TV_NAME = "apple-tv"
+WORKSTATION_NAME = "studio-workstation"
+DESKTOP_NAME = "gaming-pc"
 # A machine at the edge, an exit node whose Caddy serves two names.
 EDGE = "edge-01"
 # The home's public address, from a documentation range.
@@ -87,7 +89,16 @@ TAILNET_V4, TAILNET_V6 = reach.TAILNET
 MAGIC_DNS = "tailc0ffee.ts.net"
 # Each device's place in the tailnet. Its addresses are patterned, so plainly
 # made up, and as long as real ones run.
-DEVICES = {MACHINE: 103, LAPTOP_NAME: 104, PHONE_NAME: 105, EDGE: 106, TABLET_NAME: 107, TV_NAME: 108}
+DEVICES = {
+    MACHINE: 103,
+    LAPTOP_NAME: 104,
+    PHONE_NAME: 105,
+    EDGE: 106,
+    TABLET_NAME: 107,
+    TV_NAME: 108,
+    WORKSTATION_NAME: 109,
+    DESKTOP_NAME: 110,
+}
 
 
 def node_id(device):

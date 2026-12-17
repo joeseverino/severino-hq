@@ -448,17 +448,6 @@ class CommandResultProjectionTests(SignedInTestCase):
         self.assertNotIn("open", raw.attrs)
         self.assertIn('"resolver": "Example"', raw.words)
 
-    def test_a_result_that_only_queued_work_draws_nothing(self):
-        """The work stands in its own row, so the page draws no Done
-        section for a result that says only it was queued."""
-
-        payload = {"ok": True, "queued": True, "operation": {"id": "example", "state": "queued"}}
-
-        response = self._run("lookup.name.read", payload, {"name": "example.test"})
-
-        self.assertIsNone(result_title(response))
-        self.assertFalse(select(response, "id", "command-result-json"))
-
     def test_a_shape_the_rules_do_not_fit_shows_the_json_open(self):
         payload = {"ok": True, "nested": {"deep": [1, 2]}, "mixed": [{"a": 1}, {"b": {"c": 2}}]}
 

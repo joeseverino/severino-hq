@@ -593,6 +593,42 @@ func TestDeviceInventoryFromTheAPI(t *testing.T) {
 	}
 }
 
+func TestDeviceInventoryCarriesWhetherTheClientUpdatesItself(t *testing.T) {
+	carried := func(answer tailnetAnswer) string {
+		t.Helper()
+		api := newTailnetAPI(t, map[string]tailnetAnswer{
+			"GET /tailnet/-/devices?fields=all":  {body: apiDevices},
+			"GET /device/nEDGE1CNTRL/attributes": answer,
+		})
+		records, err := tailnetRegistry(t, api).tailscaleDeviceInventory(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As the bridge carries it to HQ.
+		sent, _ := runtime.EncodePayload(records[0])
+		var record struct {
+			AutoUpdate json.RawMessage `json:"auto_update"`
+		}
+		if err := json.Unmarshal(sent, &record); err != nil {
+			t.Fatal(err)
+		}
+		return string(record.AutoUpdate)
+	}
+	for _, want := range []string{"true", "false"} {
+		if got := carried(tailnetAnswer{body: `{"attributes": {"node:os": "linux", "node:tsAutoUpdate": ` + want + `}}`}); got != want {
+			t.Fatalf("auto-update %s is carried as %s", want, got)
+		}
+	}
+	for _, unread := range []tailnetAnswer{
+		{status: http.StatusForbidden, body: `{"message":"forbidden"}`},
+		{body: `{"attributes": {"node:os": "linux"}}`},
+	} {
+		if got := carried(unread); got != "null" {
+			t.Fatalf("an auto-update setting the API did not say is unread, never off: %s", got)
+		}
+	}
+}
+
 func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/devices?fields=all": {body: apiDevices}})
 	r := tailnetRegistry(t, api)

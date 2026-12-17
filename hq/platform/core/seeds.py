@@ -414,6 +414,15 @@ def _token_short(*, unread: bool) -> Callable[[AbstractBaseUser], None]:
     return lambda _owner: example_estate.network.token_short(unread=unread)
 
 
+def _tailnet_clients(owner: AbstractBaseUser) -> None:
+    """The example estate with a client that updates itself, one only its
+    owner updates and one the adopted playbook that updates Tailscale does,
+    so who a Tailscale update is asked of is drawn."""
+
+    example_estate.network.clients_updating()
+    example_estate.automation.updates_tailscale(web_principal(owner))
+
+
 def _loopback_granted(owner: AbstractBaseUser) -> None:
     """The example estate with the tailnet grant opening the proxy's admin
     port, which the proxy binds only to loopback, so the machine's page, the
@@ -698,6 +707,7 @@ SEEDS: dict[str, Seed] = {
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
+    "tailnet-clients": _on_estate(_tailnet_clients),
     "token-short": _on_estate(_token_short(unread=False)),
     "token-unread": _on_estate(_token_short(unread=True)),
     "retired": _on_estate(_retired),
