@@ -49,18 +49,18 @@
   /* The column that names the rows is `auto`, the one track the room left past every column's values goes to; every other is `fit-content(100%)`, which grows as `auto` does and takes none of that room. A row's tick-box leads (`--lead`), and what stands beneath a row's name starts at `name`. Sixteen tracks hold any table's columns (`table_layout.TRACKS`), and a track no cell stands in is no width. */
   display: grid; grid-template-columns: var(--lead,) [name] auto repeat(15, fit-content(100%));
   inline-size: 100%;
-  & > :is(thead, tbody, tfoot) { display: contents; }
-  & > * > tr { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
-  & > * > tr[hidden] { display: none; }
-  /* Every span is a row of one cell across the table, or its open line, as wide as the columns make it and adding no width to them, so a long one wraps rather than spread itself over the tracks no column stands in. */
-  & > * > tr > [colspan] { grid-column: 1 / -1; contain: inline-size; }
 }
+.data-table > :is(thead, tbody, tfoot) { display: contents; }
+.data-table > * > tr { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+.data-table > * > tr[hidden] { display: none; }
+/* Every span is a row of one cell across the table, or its open line, as wide as the columns make it and adding no width to them, so a long one wraps rather than spread itself over the tracks no column stands in. */
+.data-table > * > tr > [colspan] { grid-column: 1 / -1; contain: inline-size; }
 .data-table[data-selectable-table] { --lead: fit-content(100%); }
 /* A packed table (`DataTable.packed`) gives the column that names its rows no more than its values, as every other: the room left past them goes to a last track, where each row's last cell stands, so its rule and fill reach the row's end. */
 .data-table[data-packed] {
   grid-template-columns: var(--lead,) [name] repeat(16, fit-content(100%)) auto;
-  & > * > tr > :last-child { grid-column-end: -1; }
 }
+.data-table[data-packed] > * > tr > :last-child { grid-column-end: -1; }
 /* A key/value table's labels are as wide as the longest, and its values take the room. */
 .data-table:not(:has(> thead)):has(> tbody > tr > th[scope=row]:first-child) { --lead: fit-content(100%); }
 /* Every cell stands at the top of its row, where the row's toggle stands, as tall as the row, and draws the row's rule beneath it. */
@@ -208,25 +208,22 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > tbody > tr { --control-rise: max(0px, (var(--control-compact) - 1lh) / 2); }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) {
   white-space: nowrap; text-align: end;
-  & .btn { vertical-align: top; }
-  /* A control stands apart from the one before it, its own box or the one in
-     what holds it (its form, its ask), which draws none. */
-  & > * + *, & > * + * > .btn { margin-inline-start: var(--space-4); }
-  /* What a control cell says beside its controls wraps as words do, on a line of its own: a note, or the sentence linked to the setup a change needs (`_write_gap.html`), which is a link and no control's label. */
-  & > :is(.muted, p, [data-write-gap]) { display: block; margin: 0; white-space: normal; }
-  /* That sentence is long, so its cell keeps the measure a long value keeps. */
-  &:has(> [data-write-gap]) { box-sizing: content-box; min-inline-size: min(var(--row-words), var(--share)); }
-  &:has(.btn) { padding-block: calc(var(--row-pad) - var(--control-rise)); }
 }
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) .btn { vertical-align: top; }
+/* A control stands apart from the one before it, its own box or the one in
+   what holds it (its form, its ask), which draws none. */
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + *,
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + * > .btn { margin-inline-start: var(--space-4); }
+/* What a control cell says beside its controls wraps as words do, on a line of its own: a note, or the sentence linked to the setup a change needs (`_write_gap.html`), which is a link and no control's label. */
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p, [data-write-gap]) { display: block; margin: 0; white-space: normal; }
+/* That sentence is long, so its cell keeps the measure a long value keeps. */
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(> [data-write-gap]) { box-sizing: content-box; min-inline-size: min(var(--row-words), var(--share)); }
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(.btn) { padding-block: calc(var(--row-pad) - var(--control-rise)); }
 /* A control never stands on its frame's edge: the first row of a table with no headings keeps its whole pad above it, and a table's last row shown keeps its whole pad below. The row's words move off that edge by the control's rise too, so they stay level with it and the frame's edges hold the same space. */
-.data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="control"] .btn) {
-  & > [data-kind="control"]:has(.btn) { padding-block-start: var(--row-pad); }
-  & > :not([data-kind="control"]) { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
-}
-.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)):has(> [data-kind="control"] .btn) {
-  & > [data-kind="control"]:has(.btn) { padding-block-end: var(--row-pad); }
-  & > :not([data-kind="control"]) { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
-}
+.data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="control"] .btn) > [data-kind="control"]:has(.btn) { padding-block-start: var(--row-pad); }
+.data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="control"] .btn) > :not([data-kind="control"]) { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
+.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)):has(> [data-kind="control"] .btn) > [data-kind="control"]:has(.btn) { padding-block-end: var(--row-pad); }
+.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)):has(> [data-kind="control"] .btn) > :not([data-kind="control"]) { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
 /* The tick-boxes' column is their box and the room beside it, no row control, so each box stands centered under the heading's; its width the table's `--row-lead`, in every engine, whose own margins around a checkbox differ. */
 .data-table:has(> * > tr > .select-column) { --row-lead: calc(var(--tick-box) + 2 * var(--space-4)); }
 .data-table > * > tr > .select-column { inline-size: var(--row-lead); text-align: center; padding-inline: 0; }
@@ -385,25 +382,25 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > thead > tr > :is([data-field], [data-lined]) { display: none; }
   /* A packed table's name takes the room its columns on their own lines leave, as an unpacked one's does. */
   .data-table[data-packed] > * > tr:has(> [data-lined]) > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { grid-column-end: -1; }
-  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) {
-    & > * { border-bottom-width: 0; }
-    & > :not([data-field], [data-lined]) { grid-row: 1; }
-    & > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
-    /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
-    & > [data-lined] { display: flow-root; contain: inline-size; text-align: start; white-space: normal; &::before { float: inline-start; margin-inline-end: var(--space-4); } }
-    & > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
-    /* A state on its own line has the line's width, so its box claims no track a note under it would wrap in. */
-    & > td[data-lined] > .cell-state { display: contents; }
-    /* Its column's name wraps at the seams `line_breaks.seamed` puts in it, as a name drawn in markup does. */
-    & > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
-    & > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
-    /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
-    & > [data-lined][data-blank] { display: none; }
-    @container table-region (width < 20rem) { & > [data-lined][data-drop="5"] { display: none; } }
-  }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > * { border-bottom-width: 0; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :not([data-field], [data-lined]) { grid-row: 1; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
+  /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined] { display: flow-root; contain: inline-size; text-align: start; white-space: normal; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
+  /* A state on its own line has the line's width, so its box claims no track a note under it would wrap in. */
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > td[data-lined] > .cell-state { display: contents; }
+  /* Its column's name wraps at the seams `line_breaks.seamed` puts in it, as a name drawn in markup does. */
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
+  /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined][data-blank] { display: none; }
+  @container table-region (width < 20rem) { .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined][data-drop="5"] { display: none; } }
   .data-table > tbody > tr:has(> [data-kind] .narrow-more) .row-expand { display: grid; }
   /* Asking its column for nothing, it wraps between its words, a whole part's (`cell-part`) too. */
-  .data-table > tbody > tr.is-expanded [data-kind] .narrow-more { display: block; contain: inline-size; white-space: normal; & .cell-part { white-space: normal; } }
+  .data-table > tbody > tr.is-expanded [data-kind] .narrow-more { display: block; contain: inline-size; white-space: normal; }
+  .data-table > tbody > tr.is-expanded [data-kind] .narrow-more .cell-part { white-space: normal; }
   /* A value its clamp holds here (`cell-clamp`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
   .data-table > tbody > tr:has(.cell-clamp) .row-expand { display: grid; }
   .data-table[data-marks] > * > tr > * { padding: var(--space-3) var(--space-1); }
@@ -414,24 +411,22 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row of three controls, of any look and kind (each child of its cell but a note), asks a line of their own sooner, as a table of more columns lets them leave sooner (above). */
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] > :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap])) { --controls: crowded; }
 @container table-region ((width < 36rem) and style(--controls: labeled)) or ((width < 48rem) and style(--controls: crowded)) or ((width < 20rem) and style(--controls: icons)) {
-  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
-    grid-template-columns: var(--lead,) [name] minmax(auto, 1fr) repeat(var(--columns), auto);
-    & > thead > tr > [data-kind="control"] { padding-inline: 0; }
-    & > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
-      --control-rise: 0px; grid-template-rows: repeat(4, auto);
-      & > * { grid-row: 1 / -2; border-bottom-width: 0; }
-      & > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
-      & > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; gap: var(--space-3) var(--space-4); & > :nth-child(n + 2), & > :nth-child(n + 2) > .btn { margin-inline-start: 0; } }
-      /* Where a row's fields stand apart (above), they stand between its words and its controls. */
-      @container table-region (width < 36rem) {
-        &:has(> :is([data-field], [data-lined])) {
-          grid-template-rows: none;
-          & > :not([data-field], [data-lined]) { grid-row: 1; }
-          & > :is([data-field], [data-lined]) { grid-row: auto; border-bottom-width: 0; }
-          & > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-row: auto; order: 1; }
-        }
-      }
-    }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { grid-template-columns: var(--lead,) [name] minmax(auto, 1fr) repeat(var(--columns), auto); }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > thead > tr > [data-kind="control"] { padding-inline: 0; }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
+    --control-rise: 0px; grid-template-rows: repeat(4, auto);
+  }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > * { grid-row: 1 / -2; border-bottom-width: 0; }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; gap: var(--space-3) var(--space-4); }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) > :nth-child(n + 2),
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) > :nth-child(n + 2) > .btn { margin-inline-start: 0; }
+  /* Where a row's fields stand apart (above), they stand between its words and its controls. */
+  @container table-region (width < 36rem) {
+    .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])):has(> :is([data-field], [data-lined])) { grid-template-rows: none; }
+    .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])):has(> :is([data-field], [data-lined])) > :not([data-field], [data-lined]) { grid-row: 1; }
+    .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])):has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]) { grid-row: auto; border-bottom-width: 0; }
+    .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])):has(> :is([data-field], [data-lined])) > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-row: auto; order: 1; }
   }
 }
 
@@ -489,9 +484,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 @container table-region (width >= 48rem) {
   .data-table[data-controls-per-row] {
     grid-template-columns: minmax(0, 1fr);
-    & > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
-    & > tbody > tr > [data-kind="control"] { align-content: center; }
   }
+  .data-table[data-controls-per-row] > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .data-table[data-controls-per-row] > tbody > tr > [data-kind="control"] { align-content: center; }
 }
 /* A flat line (`data-line="flat"` on the table): what a row keeps beneath it, in one column on no panel. */
 .data-table[data-line="flat"] .row-detail .row-columns { padding: var(--panel-rise) 0 0; background: none; }
