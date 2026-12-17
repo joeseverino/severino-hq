@@ -48,7 +48,18 @@ from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, seri
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import FOLLOWED, REPLACES, Prepared, answering, enqueue, follow, serialize_operation
+from .resource_operations import (
+    FOLLOWED,
+    RELEASED,
+    REPLACES,
+    WHILE_OFF,
+    Prepared,
+    answering,
+    enqueue,
+    follow,
+    requeue,
+    serialize_operation,
+)
 from .run_outcome import (
     LEFT_OUT,
     OUTCOME,
@@ -177,20 +188,15 @@ def release_lapsed(now) -> None:
 
     _fail_lapsed_runs(now)
 
-    switched_off = Q(resource__in=ManagedResource.objects.filter(enabled=False).values("pk")) & ~Q(
-        action=OperationRequest.Action.DELETE
-    )
+    called_off = Q(resource__in=ManagedResource.objects.filter(enabled=False).values("pk")) & ~Q(action__in=WHILE_OFF)
     OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).update(
         state=Case(
-            When(switched_off, then=Value(OperationRequest.State.CANCELLED)),
+            When(called_off, then=Value(OperationRequest.State.CANCELLED)),
             default=Value(OperationRequest.State.QUEUED),
         ),
-        completed_at=Case(When(switched_off, then=Value(now)), default=None),
-        result=Case(When(switched_off, then=Value(CALLED_OFF, output_field=JSONField())), default=F("result")),
-        claimed_by="",
-        claimed_at=None,
-        lease_expires_at=None,
-        claim_attempt="",
+        completed_at=Case(When(called_off, then=Value(now)), default=None),
+        result=Case(When(called_off, then=Value(CALLED_OFF, output_field=JSONField())), default=F("result")),
+        **RELEASED,
     )
 
 
@@ -931,17 +937,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
 
 
 def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
-    """Queue ``operation`` again, as its refusal for a spent allowance leaves
-    it, held until the next round of reads (``_holds``). Its once-a-day key
-    stays its own, so the schedule asks for nothing new, and its record keeps
-    its last reading."""
+    """Give back a rate-limited claim. Only work still allowed may wait for another round."""
 
-    operation.state = OperationRequest.State.QUEUED
-    operation.claimed_by, operation.claimed_at, operation.lease_expires_at, operation.claim_attempt = "", None, None, ""
-    operation.result = {"message": report.message, "detail": report.detail, LIMITED: True}
-    operation.save(
-        update_fields=("state", "claimed_by", "claimed_at", "lease_expires_at", "claim_attempt", "result", "updated_at")
-    )
+    requeue(operation, {"message": report.message, "detail": report.detail, LIMITED: True})
     return {"ok": True, "operation": serialize_operation(operation)}
 
 

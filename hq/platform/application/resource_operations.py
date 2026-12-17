@@ -8,7 +8,7 @@ before the controller runs it.
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
@@ -40,6 +40,7 @@ from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
 from .expiry import days_until
 from .infrastructure import (
+    CALLED_OFF,
     ManagedResourceCommand,
     delivery_targets,
     save_adopted,
@@ -334,6 +335,48 @@ def enqueue(
     return operation, created
 
 
+# A paused declaration can still be removed. The same actions survive
+# switch-off in the queue and when a worker gives back its claim.
+WHILE_OFF = (OperationRequest.Action.DELETE,)
+
+
+def _switched_off(resource: ManagedResource, action: str) -> bool:
+    return not resource.enabled and action not in WHILE_OFF
+
+
+# Every route back to the queue relinquishes the entire claim, including
+# the attempt id under which its worker can ask for the same lease again.
+RELEASED = {"claimed_by": "", "claimed_at": None, "lease_expires_at": None, "claim_attempt": ""}
+
+
+def _save_unclaimed(operation: OperationRequest) -> None:
+    """Save work queued again or called off without acting, under its caller's audit binding."""
+
+    for name, value in RELEASED.items():
+        setattr(operation, name, value)
+    operation.save(update_fields=(*RELEASED, "state", "completed_at", "result", "updated_at"))
+
+
+def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: datetime) -> None:
+    """End work still waiting or returned unperformed by its worker."""
+
+    operation.state = OperationRequest.State.CANCELLED
+    operation.completed_at = now
+    operation.result = dict(result)
+    _save_unclaimed(operation)
+
+
+def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
+    """Return work its worker could not perform, respecting a switch-off during the claim."""
+
+    if _switched_off(operation.resource, operation.action):
+        cancel_waiting(operation, CALLED_OFF, now=timezone.now())
+        return
+    operation.state = OperationRequest.State.QUEUED
+    operation.result = result
+    _save_unclaimed(operation)
+
+
 # What queued work an ask for its record as it stands replaced says it ended as.
 SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
 
@@ -345,10 +388,7 @@ def _supersede(resource: ManagedResource, action: str) -> None:
 
     now = timezone.now()
     for operation in resource.operations.select_for_update().filter(action=action, state=OperationRequest.State.QUEUED):
-        operation.state = OperationRequest.State.CANCELLED
-        operation.completed_at = now
-        operation.result = dict(SUPERSEDED)
-        operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
+        cancel_waiting(operation, SUPERSEDED, now=now)
 
 
 def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str, Any]:
@@ -377,7 +417,6 @@ def _queue_operation(
     *,
     consented: Consented,
     action: str,
-    require_enabled: bool = True,
     carries: dict[str, Any] | None = None,
     once: str = "",
     flow: Flow | None = None,
@@ -394,7 +433,6 @@ def _queue_operation(
             consent(consented),
             action,
             reason=command.reason,
-            require_enabled=require_enabled,
             carries=carries,
         ),
         once=once,
@@ -416,10 +454,9 @@ def _prepared(
     action: str,
     *,
     reason: str,
-    require_enabled: bool = True,
     carries: dict[str, Any] | None = None,
 ) -> Prepared:
-    if require_enabled and not resource.enabled:
+    if _switched_off(resource, action):
         raise PolicyError("This record is switched off in HQ.")
     require_writable(resource.kind, resource.spec)
     # Nothing enters the queue for a gated kind without a person behind
@@ -788,17 +825,7 @@ def request_removal(
     allowed, explanation = controller_action_policy(resource.kind, OperationRequest.Action.DELETE)
     if not allowed:
         raise PolicyError(explanation)
-    # Bypasses the enabled check in _queue_operation on purpose: that guard
-    # exists to stop HQ converging a paused declaration, and removal is the
-    # opposite of converging it. A switched-off record is exactly what is
-    # left just before an operator decides to be rid of it.
-    return _queue_operation(
-        resource,
-        command,
-        consented=consented,
-        action=OperationRequest.Action.DELETE,
-        require_enabled=False,
-    )
+    return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.DELETE)
 
 
 def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Sentence]:

@@ -54,7 +54,7 @@ lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
-lazy from .resource_operations import ResourceSaved, queue_reconcile
+lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
 lazy from .run_reads import OperationItem
 lazy from .sequences import record_way
 lazy from .ui import ended
@@ -665,11 +665,8 @@ def _call_off_waiting(resource: ManagedResource) -> None:
 
     now = timezone.now()
     waiting = resource.operations.select_for_update().filter(state=OperationRequest.State.QUEUED)
-    for operation in waiting.exclude(action=OperationRequest.Action.DELETE):
-        operation.state = OperationRequest.State.CANCELLED
-        operation.completed_at = now
-        operation.result = dict(CALLED_OFF)
-        operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
+    for operation in waiting.exclude(action__in=WHILE_OFF):
+        cancel_waiting(operation, CALLED_OFF, now=now)
 
 
 SAVED_REASON = "HQ's copy of it changed."

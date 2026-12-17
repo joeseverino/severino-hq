@@ -21,7 +21,7 @@ from .security import Capability, Principal
 lazy from . import approvals
 lazy from .automation_sources import PLAYBOOKS
 lazy from .controller import release_lapsed
-lazy from .resource_operations import RunAsked, operation_asked, serialize_operation
+lazy from .resource_operations import RunAsked, cancel_waiting, operation_asked, serialize_operation
 lazy from .work_runs import CANCEL, cancel_authority
 
 
@@ -85,10 +85,7 @@ def cancel_run(command: CancelRunCommand, *, principal: Principal) -> RunAsked:
             f"This run already ended: {operation.get_state_display().lower()}.",
             details={"operation": serialize_operation(operation)},
         )
-    operation.state = OperationRequest.State.CANCELLED
-    operation.completed_at = timezone.now()
-    operation.result = {OUTCOME: ended_as(Ending.CANCELLED)}
-    operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
+    cancel_waiting(operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
     return operation_asked(operation, queued=False)
 
 
