@@ -376,6 +376,7 @@ def _resolved(
         fixes=(),
         offers=(*finding.offers, *diagnostics, *subject_reads),
         investigations=investigations,
+        subject_reads=subject_reads,
         steps=steps,
         remedy=remedy,
         primary=outside.page(finding, subject) if isinstance(outside, Outside) else finding.primary,

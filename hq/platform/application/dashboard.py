@@ -275,7 +275,8 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
         "facts": [written_fact(*fact) for fact in finding.evidence],
-        "links": [as_written(link) for link in finding.pages],
+        # A title that opens its subject's page leaves that page's links to it.
+        "links": [as_written(link) for link in (finding.own_pages if finding.subject_link else finding.pages)],
         "read_capabilities": list(finding.read_capabilities),
         "consequences": [
             {

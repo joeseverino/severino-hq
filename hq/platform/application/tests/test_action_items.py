@@ -1,5 +1,6 @@
 """Which action items a person has set aside, and the queue under its domains."""
 
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +28,7 @@ from ..action_items import (
     waiting_count,
     with_aside_state,
 )
+from ..action_links import read_link
 from ..dashboard import finding_rows, readable_queue
 from ..decisions import decision
 from ..findings.derived import finding_key
@@ -284,6 +286,49 @@ class RowTests(TestCase):
         self.assertEqual(
             [(each["label"], [value["text"] for value in each["values"]]) for each in said],
             [("Checks", ["compose.yaml: no such image"]), ("Failing", ["1"])],
+        )
+
+    def test_a_fact_of_measures_its_line_gives_is_left_to_the_line(self):
+        def fact(label, value):
+            return {"label": label, "value": value, "code": False, "url": ""}
+
+        item = {
+            **ITEM,
+            "label": "example-host: The filesystem at / is nearly full",
+            "detail": "56 MB free of 29.0 GB.",
+            "facts": [
+                # The share in parentheses says the same two measures again.
+                fact("Free on /", "56 MB of 29.0 GB (0.2%)"),
+                fact("Free on /data", "3 GB of 29.0 GB (10%)"),
+            ],
+        }
+
+        said = decision(item)["facts"]
+
+        self.assertEqual([each["label"] for each in said], ["Free on /data"])
+
+    def test_a_row_whose_title_opens_its_subject_leaves_that_pages_links_to_it(self):
+        own = read_link("open", "Open run", "/runs/1/")
+        host = read_link("open", "Open example-host", "/machines/example-host/")
+        finding = Finding(
+            rule="",
+            subject="",
+            severity="attention",
+            claim="Restart pending",
+            gist="Since Monday.",
+            offers=(own, read_link("its-kind", "Open machines", "/machines/"), host),
+            investigations=(read_link("topology", "Map neighborhood", "/topology/?focus=machine:example-host"),),
+            subject_reads=(host,),
+        )
+
+        subject = read_link("subject", "example-host", "/machines/example-host/")
+        (linked,) = finding_rows("example", "Example", (replace(finding, subject_link=subject),))
+        (alone,) = finding_rows("example", "Example", (finding,))
+
+        self.assertEqual([link["label"] for link in linked["links"]], ["Open run"])
+        self.assertEqual(
+            [link["label"] for link in alone["links"]],
+            ["Map neighborhood", "Open run", "Open machines", "Open example-host"],
         )
 
     def test_a_row_with_a_press_opens_its_pages_below_it(self):

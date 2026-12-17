@@ -7,6 +7,7 @@ sentence for why it cannot be done from here. Each action renders once.
 """
 
 import hashlib
+import re
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any
@@ -38,6 +39,10 @@ class Doing(StrEnum):
     def label(self) -> str:
         return self.value.capitalize()
 
+
+# A measure: a number and the word of its unit or count ("56 MB", "8,641 times").
+_FIGURE = re.compile(r"\d[\d,.]*\s+[^\W\d_]+")
+_ASIDE = re.compile(r"\([^)]*\)")
 
 # The verb of a command that says yes to a change someone else proposed.
 _APPROVES = "approve"
@@ -111,11 +116,16 @@ def _one_primary(actions: list[ActionLink], named: list[ActionLink]) -> list[Act
 
 def _said(said: str, value: str) -> bool:
     """Whether ``said`` already says ``value``: each of its listed parts in a
-    run of its words. A figure alone is never taken as said, since a count
-    in a title counts something else as often as the same."""
+    run of its words, or each measure it gives outside its parentheses, which
+    only say those measures another way (a share of them). A figure alone is
+    never taken as said, since a count in a title counts something else as
+    often as the same."""
 
     parts = value.split(", ")
-    return all(restates(said, part, inside=True) and not part.strip().isdigit() for part in parts)
+    if all(restates(said, part, inside=True) and not part.strip().isdigit() for part in parts):
+        return True
+    figures = _FIGURE.findall(_ASIDE.sub("", value))
+    return bool(figures) and all(restates(said, figure, inside=True) for figure in figures)
 
 
 def _facts(facts: Iterable[Mapping[str, Any]], said: str) -> list[dict[str, Any]]:
@@ -209,9 +219,11 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
     anchor = item_anchor(str(item.get("key", "")))
     said = {action.label for action in actions + links} | {item.get("action", "")}
     # A row offers one thing to do: the owner's named page leads it only
-    # where no press would run, and otherwise is a read among its links.
+    # where no press would run, and otherwise is a read among its links,
+    # but for the list of its kind, which the subject's page its title opens links.
     pressable = any(not action.refusal for action in actions)
     named = [] if pressable else links
+    below = links if pressable and not (subject.get("url") and item.get("lists_its_kind")) else []
     title = " ".join(str(item.get(field) or "") for field in ("label", "claim", "detail"))
     return {
         **item,
@@ -220,7 +232,7 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
         "page": _own_page(item, subject, anchor),
         "urgency": Urgency.of(item["status"], notice=bool(item.get("notice"))),
         "actions": _one_primary(actions + named, named),
-        "links": [*(links if pressable else ()), *map(_link, item.get("links", ()))],
+        "links": [*below, *map(_link, item.get("links", ()))],
         "doing": doing(item),
         "late": _late(item),
         "facts": _facts(item.get("facts", ()), title),
