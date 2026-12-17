@@ -10,6 +10,8 @@ lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, RENDER_STATUS_KIND, UNIT_KIND, SystemdName
 lazy from hq.domains.jobs.models import Job as JobRow
+lazy from hq.domains.jobs.runner import RETRY
+lazy from hq.platform.core.models import AuditLog
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
 from ..drawings import Dot, Dots
@@ -25,7 +27,7 @@ lazy from ..facts import stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
-lazy from ..routes import reverse
+lazy from ..history import chain_url
 lazy from ..work_runs import job_run
 
 
@@ -344,17 +346,20 @@ def _every(span: timedelta) -> str:
 RECENT = 6
 
 
-def _run_dot(job: Any) -> Dot:
+def _run_dot(job: Any, chains: dict[str, str]) -> Dot:
+    """A job, opening its own record: the audit log's chain it ran in, which a
+    job has in place of a page."""
+
     return Dot(
         filled=job.state == JobRow.State.SUCCEEDED,
         tip=f"{job_run(job).word.label}, {when_at(job.created_at)}",
-        url=reverse("jobs:list"),
+        url=chain_url(chains.get(str(job.pk), "")),
     )
 
 
 def _on_a_cadence() -> tuple[Scheduled, ...]:
     """Every piece of work done on a cadence, with its recent runs and when it
-    is next due. Three queries, however many jobs there are."""
+    is next due. Four queries, however many jobs there are."""
 
     declared = [
         (work.name, work.label, work.every) for work in outbound_work.declared_work().values() if work.every is not None
@@ -369,6 +374,8 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     recent: dict[str, list[Any]] = {}
     for job in JobRow.objects.filter(window).order_by("-created_at"):
         recent.setdefault(job.kind, []).append(job)
+    shown = [str(job.pk) for jobs in recent.values() for job in jobs[:RECENT]]
+    chains = dict(AuditLog.objects.filter(operation_id__in=shown).values_list("operation_id", "trace").distinct())
     names = [name for name, _label, _every in declared]
     last_seen = dict(
         JobRow.objects.filter(kind__in=names).values("kind").annotate(at=Max("created_at")).values_list("kind", "at")
@@ -388,6 +395,10 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
         else:
             result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
         last = succeeded.get(name)
+        due = last + every if last is not None else None
+        if runs and runs[0].state != JobRow.State.SUCCEEDED and runs[0].finished_at is not None:
+            # A try that ended badly is tried again after RETRY (``runner.due_at``).
+            due = max(filter(None, (due, runs[0].finished_at + RETRY)))
         found.append(
             Scheduled(
                 name=name,
@@ -396,8 +407,8 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
                 last_run=(runs[0].started_at or runs[0].created_at) if runs else last_seen.get(name),
                 result=result,
                 tone=tone,
-                next_due=last + every if last is not None else None,
-                runs=Dots(tuple(_run_dot(job) for job in reversed(runs)), ordered=True) if runs else None,
+                next_due=due,
+                runs=Dots(tuple(_run_dot(job, chains) for job in reversed(runs)), ordered=True) if runs else None,
             )
         )
     return tuple(sorted(found, key=lambda item: item.label))
