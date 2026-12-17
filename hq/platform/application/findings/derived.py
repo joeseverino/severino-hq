@@ -70,6 +70,7 @@ from .model import (
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
 lazy from .. import automation_runs, cadence, capabilities, playbook_reach, references
 lazy from ..domains import composition, resources_of
+lazy from ..finding_flow import FINDING_RUN
 lazy from ..records.saves import row
 lazy from .gathered import gather_findings
 
@@ -177,7 +178,7 @@ def _playbooks(
         return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
-        if not (url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding))):
+        if not (url := FINDING_RUN.press_url(finding_key(finding), name, hosts=(machine,))):
             continue
         if finding.rule not in manifest.investigates:
             # A fix is run as it stands, so one whose run needs an input of
