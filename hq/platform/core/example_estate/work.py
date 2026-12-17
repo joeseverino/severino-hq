@@ -253,6 +253,7 @@ def repositories():
             },
             "variables": [],
             "pins": [],
+            "called_workflows": [],
         }
         if name == "hq":
             # Production's releases, as many as the reading keeps (``rehearsals``),

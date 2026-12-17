@@ -112,7 +112,8 @@ _OWN = (Updater.RENOVATE, Updater.DEPENDABOT)
 def updated_by(opted_in: bool, repository: Repository | None) -> Updater | None:
     """What updates the repository's dependencies: HQ's run where its project
     opts in, else the Renovate or Dependabot its own workflows run, else
-    nothing. None where the GitHub App does not read it, so nothing can tell."""
+    nothing. None where the GitHub App does not read it or its workflows, so
+    nothing can tell."""
 
     if opted_in:
         return Updater.HQ
@@ -130,7 +131,8 @@ def updated_by(opted_in: bool, repository: Repository | None) -> Updater | None:
             branch.startswith(f"{updater}/") for branch in branches
         ):
             return updater
-    return Updater.NONE
+    # Nothing updates it only once its workflows were read.
+    return Updater.NONE if record.pins is not None and record.called_workflows is not None else None
 
 
 def _snapshot() -> ProviderInventory | None:

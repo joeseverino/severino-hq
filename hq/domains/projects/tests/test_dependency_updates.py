@@ -26,6 +26,8 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
 URL = "https://github.com/example/alpha"
+# A repository whose workflows the App read, with nothing in them that updates it.
+WORKFLOWS = {"pins": [], "called_workflows": []}
 
 
 def switch(slug: str, payload: dict, *, principal: Principal | None = None) -> dict:
@@ -37,7 +39,7 @@ class DependencyUpdatesTests(TestCase):
         self.project = Project.objects.create(name="Alpha", slug="alpha", repository_url=URL)
 
     def test_a_repository_with_alerts_on_is_opted_in_and_the_switch_is_audited(self):
-        store(access=kept())
+        store(access=kept(), **WORKFLOWS)
         edits = AuditLog.objects.filter(object_id=str(self.project.pk), action=AuditLog.Action.UPDATED)
         before = edits.count()
 
@@ -54,7 +56,7 @@ class DependencyUpdatesTests(TestCase):
         self.assertFalse(self.project.dependency_updates)
 
     def test_alerts_off_refuses_and_names_the_check(self):
-        store(access=kept(vulnerability_alerts=False))
+        store(access=kept(vulnerability_alerts=False), **WORKFLOWS)
 
         result = switch("alpha", {"dependency_updates": True})
 
@@ -68,6 +70,16 @@ class DependencyUpdatesTests(TestCase):
 
         self.assertEqual(result["error"]["code"], "precondition")
 
+    def test_a_repository_whose_workflows_were_not_read_is_not_said_to_have_no_updater_nor_opted_in(self):
+        store(access=kept())
+
+        result = switch("alpha", {"dependency_updates": True})
+
+        self.assertEqual(result["error"]["code"], "precondition")
+        self.assertIsNone(get_project("alpha")["updates"]["updated_by"])
+        self.project.refresh_from_db()
+        self.assertFalse(self.project.dependency_updates)
+
     def test_a_project_with_no_repository_is_refused(self):
         Project.objects.create(name="Notes", slug="notes")
 
@@ -78,7 +90,7 @@ class DependencyUpdatesTests(TestCase):
         self.assertEqual(switch("example-missing", {"dependency_updates": True})["error"]["code"], "not_found")
 
     def test_a_stale_read_is_a_conflict(self):
-        store(access=kept())
+        store(access=kept(), **WORKFLOWS)
 
         result = execute_capability(
             DEPENDENCY_UPDATES,
@@ -117,7 +129,7 @@ class DependencyUpdatesTests(TestCase):
             # Renovate's app runs no workflow here: its pull requests say it.
             (False, {"pull_requests": [estate.UPDATE]}, "Renovate", None),
             (False, {"pull_requests": [dependabot]}, "Dependabot", None),
-            (False, {"pull_requests": [estate.BUMP]}, "Off", "on"),
+            (False, {"pull_requests": [estate.BUMP], **WORKFLOWS}, "Off", "on"),
         ):
             with self.subTest(said=said, read=read):
                 Project.objects.filter(pk=self.project.pk).update(dependency_updates=opted_in)
