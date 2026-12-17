@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.content.models import ContentItem
-from hq.platform.application.markup_testing import select
+from hq.platform.application.markup_testing import elements, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.testing import operator
@@ -368,6 +368,12 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(reverse("action_item_count")).context["profile_action_count"], 1)
         # A dismissed item is not one the filters hid, so nothing is counted as hidden.
         self.assertNotContains(page, "data-filter-bar-shown")
+
+    def test_a_filter_with_one_choice_is_not_offered(self):
+        # Both items come from one area, so narrowing to it would narrow nothing.
+        page = self.client.get(reverse("action_items"))
+
+        self.assertEqual([element.attrs["name"] for element in elements(page, "select")], ["status"])
 
     def test_the_dashboard_counts_what_waits_and_items_not_the_numbers_they_carry(self):
         # ITEM stands for two widgets and still waits: one thing needs you.
