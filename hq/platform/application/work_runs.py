@@ -41,7 +41,7 @@ from .run_outcome import OUTCOME, Ending
 from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
 lazy from . import approvals, automation_adoption, pages
-lazy from .automation_runs import run_authority, run_profile
+lazy from .automation_runs import claimant, run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
@@ -247,8 +247,10 @@ def _job_title() -> Case:
     )
 
 
-# Work on a record HQ keeps of its own (a source, its logins), named by its action alone, as its page is.
+# Work on a record HQ keeps of its own (a source, its logins), named by its
+# action alone, as its page is; a try of logins by the profile that plays them too.
 _ITS_OWN = (OperationRequest.Action.SCAN, OperationRequest.Action.TRY_LOGINS)
+_TRIES = OperationRequest.Action.TRY_LOGINS
 _BETWEEN = ": "
 
 
@@ -271,6 +273,8 @@ def operation_name(operation: OperationRequest) -> str:
         return run_title(
             str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
         )
+    if operation.action == _TRIES and operation.resource is not None:
+        return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:
         return operation.get_action_display()
     return f"{operation.get_action_display()}{_BETWEEN}{record_words(operation.resource)}"
@@ -285,11 +289,14 @@ def verbs() -> Case:
 
 
 @projected
-def _records() -> dict[object, str]:
-    """``record_words`` of each record any operation was asked of, read once for a page."""
+def _records() -> dict[object, tuple[str, str]]:
+    """``record_words`` of each record any operation was asked of, and the
+    profile a try of its logins plays as, read once for a page."""
 
     asked = ManagedResource.objects.filter(pk__in=OperationRequest.objects.values("resource"))
-    return {resource.pk: record_words(resource) for resource in asked}
+    return {
+        resource.pk: (record_words(resource), claimant((resource.spec or {}).get("privilege"))) for resource in asked
+    }
 
 
 def operation_titles() -> Collate:
@@ -307,12 +314,20 @@ def operation_titles() -> Collate:
 
     run = Case(When(Q(**{f"input__{CHECK}": True}), then=runs(True)), default=runs(False), output_field=CharField())
     # A record no longer there, or asked of after the page's read, leaves the verb alone.
-    record = Case(
-        *(When(resource=pk, then=Value(f"{_BETWEEN}{words}")) for pk, words in _records().items()),
-        default=Value(""),
+    record, profile = (
+        Case(
+            *(When(resource=pk, then=Value(f"{_BETWEEN}{said[which]}")) for pk, said in _records().items()),
+            default=Value(""),
+            output_field=CharField(),
+        )
+        for which in (0, 1)
+    )
+    done = Case(
+        When(action=_TRIES, then=Concat(verbs(), profile)),
+        When(action__in=_ITS_OWN, then=verbs()),
+        default=Concat(verbs(), record),
         output_field=CharField(),
     )
-    done = Case(When(action__in=_ITS_OWN, then=verbs()), default=Concat(verbs(), record), output_field=CharField())
     return Collate(
         Case(When(action=OperationRequest.Action.RUN, then=run), default=done, output_field=CharField()), "NOCASE"
     )
