@@ -24,9 +24,12 @@ from hq.platform.core.models import ActionItemRead, AuditLog
 from .command_fields import Describe, RequiredText
 from .moments import moment
 from .projection import projection_scope
+from .routes import reverse
 from .security import Principal, person
 from .tone import Tone
+from .url_query import with_query
 lazy from . import dashboard
+lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
 lazy from .findings.model import Finding
 lazy from .workflow_contracts import ActionLink
@@ -37,6 +40,8 @@ FORGET_AFTER = timedelta(days=30)
 
 # The capabilities a person sets items aside, and brings them back, through.
 SET_ASIDE = "action_item.set_aside"
+# The route a family's one press posts to, which runs each item's own press as drawn.
+PRESS_EACH = "action_items_press_each"
 RESTORE = "action_item.restore"
 # Set-aside's mode that takes every row a part of the queue shows.
 ALL = "all"
@@ -230,11 +235,33 @@ def _entry(entry: dict[str, Any]) -> dict[str, Any]:
 
 def _offered(items: list[dict[str, Any]]) -> list[ActionLink]:
     """What a family's row offers: the recommended action every item shares,
-    which acts on them all, or nothing beside the fold that opens them."""
+    which acts on them all; else, where two or more items each offer a press
+    of one command at an address of its own, one press that runs each at the
+    address drawn (``PRESS_EACH``), counting them; else nothing beside the
+    fold that opens them. An item whose press is refused is not counted and
+    keeps its own row's."""
 
     decided = [decision(item)["actions"] for item in items]
     common = set.intersection(*({(action.method, action.url) for action in actions} for actions in decided))
-    return [action for action in decided[0] if action.recommended and (action.method, action.url) in common][:1]
+    shared = [action for action in decided[0] if action.recommended and (action.method, action.url) in common][:1]
+    presses = [press for actions in decided if (press := _press(actions)) is not None]
+    if shared or len(presses) < 2 or len({press.capability for press in presses}) > 1:
+        return shared
+    named = reverse(PRESS_EACH, kwargs={"name": presses[0].capability})
+    return [pressing_each(presses, with_query(named, {"press": [press.url for press in presses]}))]
+
+
+def _press(actions: list[ActionLink]) -> ActionLink | None:
+    """An item's recommended press, where it posts a command that would run now."""
+
+    return next(
+        (
+            each
+            for each in actions
+            if each.recommended and each.method == "POST" and each.capability and not each.refusal
+        ),
+        None,
+    )
 
 
 def family_id(item: dict[str, Any]) -> str:

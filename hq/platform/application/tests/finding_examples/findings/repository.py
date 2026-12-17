@@ -2,6 +2,7 @@ from dataclasses import replace
 from typing import Any
 
 from .... import deploy_outcomes
+from ....decisions import Doing
 from ....findings.steps import Do
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
@@ -178,7 +179,8 @@ EXAMPLES = (
         # Held for hours, it is serious.
         fires=(
             alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
-            alpha(waiting=waiting(ago(minutes=5)), raises=(WAITS,)),
+            # A run held for its reviewer is a change to approve, though its approval is GitHub's.
+            alpha(waiting=waiting(ago(minutes=5)), raises=(Raised(WAITS, asks=Doing.APPROVE),)),
         ),
         # Approved: the event that says its deploy began clears it before the next read.
         quiet=(QUIET, approved_since_read()),

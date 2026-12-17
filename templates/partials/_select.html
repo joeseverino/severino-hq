@@ -4,7 +4,8 @@ A choice of one, drawn by
 an option for each (value, words), the chosen one selected, label the name a
 reader hears, or with an id the control label drawn before it for that id,
 submit_on_change its form sent as it changes, and with a tone the choice said
-in that tone (forms.css).
-{% endcomment %}{% if id and label %}{% control_label label control=id %}{% endif %}<select name="{{ name }}"{% if id %} id="{{ id }}"{% elif label %} aria-label="{{ label }}"{% endif %}{% if classes %} class="{{ classes }}"{% endif %}{% if submit_on_change %} data-submit-on-change{% endif %}>
+in that tone (forms.css). One that narrows to a single choice, none chosen,
+has no choices and draws nothing.
+{% endcomment %}{% if choices %}{% if id and label %}{% control_label label control=id %}{% endif %}<select name="{{ name }}"{% if id %} id="{{ id }}"{% elif label %} aria-label="{{ label }}"{% endif %}{% if classes %} class="{{ classes }}"{% endif %}{% if submit_on_change %} data-submit-on-change{% endif %}>
   {% for value, words, selected in choices %}<option value="{{ value }}"{% if selected %} selected{% endif %}>{{ words }}</option>{% endfor %}
-</select>
+</select>{% endif %}

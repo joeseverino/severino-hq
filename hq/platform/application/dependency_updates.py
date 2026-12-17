@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from pydantic import Field
@@ -48,6 +49,8 @@ lazy from .public_registry import listed_tags
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
 
+    from .github_estate import Repository
+
 RUN_NOW = "project.dependency_updates.run"
 # Each outcome a run reports, as the job state every page words and tones.
 SEEN = {"ok": JobState.SUCCEEDED, "handed_off": JobState.RUNNING, "timeout": JobState.LOST}
@@ -73,6 +76,63 @@ def owners() -> dict[str, list[str]]:
         if matched := _REPOSITORY.match(repository_key(url)):
             found.setdefault(matched[1], set()).add(matched[0])
     return {owner: sorted(found[owner]) for owner in sorted(found)}
+
+
+class Updater(StrEnum):
+    """What keeps a repository's dependencies up to date."""
+
+    HQ = "hq"
+    RENOVATE = "renovate"
+    DEPENDABOT = "dependabot"
+    # Nothing does: the one state HQ's run is offered for.
+    NONE = "none"
+
+    @property
+    def label(self) -> str:
+        return _UPDATER_WORDS[self]
+
+    @property
+    def tone(self) -> Tone:
+        return Tone.NEUTRAL if self is Updater.NONE else Tone.GOOD
+
+
+_UPDATER_WORDS = {
+    Updater.HQ: "HQ's run",
+    Updater.RENOVATE: "Renovate",
+    Updater.DEPENDABOT: "Dependabot",
+    Updater.NONE: "Off",
+}
+# The tools a repository can run itself, each known by its own name in what
+# GitHub lists of the repository: a workflow it ran (Dependabot's runs are
+# GitHub's "Dependabot Updates"), a workflow or action it uses, and the branch
+# prefix of the pull requests it opens.
+_OWN = (Updater.RENOVATE, Updater.DEPENDABOT)
+
+
+def updated_by(opted_in: bool, repository: Repository | None) -> Updater | None:
+    """What updates the repository's dependencies: HQ's run where its project
+    opts in, else the Renovate or Dependabot its own workflows run, else
+    nothing. None where the GitHub App does not read it or its workflows, so
+    nothing can tell."""
+
+    if opted_in:
+        return Updater.HQ
+    if repository is None:
+        return None
+    record = repository.record
+    names = [
+        *(run.name for run in repository.runs),
+        *(record.called_workflows or ()),
+        *(str(pin.get("action", "")) for pin in record.pins or ()),
+    ]
+    branches = [pull.branch for pull in repository.pull_requests]
+    for updater in _OWN:
+        if any(updater in name.casefold() for name in names) or any(
+            branch.startswith(f"{updater}/") for branch in branches
+        ):
+            return updater
+    # Nothing updates it only once its workflows were read.
+    return Updater.NONE if record.pins is not None and record.called_workflows is not None else None
 
 
 def _snapshot() -> ProviderInventory | None:

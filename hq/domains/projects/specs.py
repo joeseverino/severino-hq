@@ -152,7 +152,7 @@ NEEDS_OUTPUT = ListToggle(
 )
 UPDATES_ON = ListToggle(
     "updates_on",
-    "Updates on",
+    "Updated by HQ's run",
     "True for only the projects HQ's dependency update run covers.",
     Q(dependency_updates=True),
     _updating,

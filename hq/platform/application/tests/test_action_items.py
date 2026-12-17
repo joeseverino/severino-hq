@@ -1,5 +1,6 @@
 """Which action items a person has set aside, and the queue under its domains."""
 
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -9,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.content.models import ContentItem
-from hq.platform.application.markup_testing import select
+from hq.platform.application.markup_testing import elements, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.testing import operator
@@ -27,6 +28,7 @@ from ..action_items import (
     waiting_count,
     with_aside_state,
 )
+from ..action_links import read_link
 from ..dashboard import finding_rows, readable_queue
 from ..decisions import decision
 from ..findings.derived import finding_key
@@ -232,6 +234,31 @@ class AsideStateTests(TestCase):
             [(False, "", 1), (False, "", 1), (True, "Widgets", 2)],
         )
 
+    def test_a_family_whose_items_each_press_one_command_offers_one_press_counting_those_it_runs(self):
+        from ..action_items import whole
+
+        def item(name, refusal=""):
+            link = {
+                "name": "remedy",
+                "label": "Approve",
+                "effect": "remote_write",
+                "url": f"/updates/{name}/approve/",
+                "method": "POST",
+                "capability": "example.update.approve",
+                "refusal": refusal,
+                "recommended": True,
+            }
+            return {**ITEM, "key": f"example:{name}", "family": "Updates", "steps": [{"kind": "press", "link": link}]}
+
+        # A refused press is its own row's, and not one the family's runs.
+        (group,) = whole([item("a"), item("b"), item("c", refusal="Its checks are not passing.")])
+        (entry,) = group["entries"]
+        (press,) = entry["lead"]
+
+        self.assertEqual(press.label, "Approve 2")
+        self.assertEqual(press.method, "POST")
+        self.assertEqual(parse_qs(urlsplit(press.url).query), {"press": ["/updates/a/approve/", "/updates/b/approve/"]})
+
     def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
         from ..action_items import whole
 
@@ -286,6 +313,64 @@ class RowTests(TestCase):
             [("Checks", ["compose.yaml: no such image"]), ("Failing", ["1"])],
         )
 
+    def test_a_fact_of_measures_its_line_gives_is_left_to_the_line(self):
+        def fact(label, value):
+            return {"label": label, "value": value, "code": False, "url": ""}
+
+        item = {
+            **ITEM,
+            "label": "example-host: The filesystem at / is nearly full",
+            "detail": "56 MB free of 29.0 GB.",
+            "facts": [
+                # The share in parentheses says the same two measures again.
+                fact("Free on /", "56 MB of 29.0 GB (0.2%)"),
+                fact("Free on /data", "3 GB of 29.0 GB (10%)"),
+            ],
+        }
+
+        said = decision(item)["facts"]
+
+        self.assertEqual([each["label"] for each in said], ["Free on /data"])
+
+    def test_a_row_whose_title_opens_its_subject_leaves_that_pages_links_to_it(self):
+        own = read_link("open", "Open run", "/runs/1/")
+        host = read_link("open", "Open example-host", "/machines/example-host/")
+        finding = Finding(
+            rule="",
+            subject="",
+            severity="attention",
+            claim="Restart pending",
+            gist="Since Monday.",
+            offers=(own, read_link("its-kind", "Open machines", "/machines/"), host),
+            investigations=(read_link("topology", "Map neighborhood", "/topology/?focus=machine:example-host"),),
+            subject_reads=(host,),
+        )
+
+        subject = read_link("subject", "example-host", "/machines/example-host/")
+        (linked,) = finding_rows("example", "Example", (replace(finding, subject_link=subject),))
+        (alone,) = finding_rows("example", "Example", (finding,))
+
+        self.assertEqual([link["label"] for link in linked["links"]], ["Open run"])
+        self.assertEqual(
+            [link["label"] for link in alone["links"]],
+            ["Map neighborhood", "Open run", "Open machines", "Open example-host"],
+        )
+
+    def test_a_step_done_elsewhere_is_never_the_words_of_a_link(self):
+        # No page of its own: its rule's list of findings is not where it is done.
+        finding = Finding(
+            rule="certificate-expiring",
+            subject="",
+            severity="attention",
+            claim="Expires soon",
+            steps=(Do("Renew it at its provider.", label="Renew certificate"),),
+        )
+
+        (item,) = finding_rows("example", "Example", (finding,))
+
+        self.assertEqual(decision(item)["actions"], [])
+        self.assertEqual([step["text"] for step in decision(item)["steps"]], ["Renew it at its provider."])
+
     def test_a_row_with_a_press_opens_its_pages_below_it(self):
         press = {"name": "remedy", "label": "Restart", "effect": "remote_write", "url": "/restart/", "method": "POST"}
         item = {
@@ -323,6 +408,34 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(reverse("action_item_count")).context["profile_action_count"], 1)
         # A dismissed item is not one the filters hid, so nothing is counted as hidden.
         self.assertNotContains(page, "data-filter-bar-shown")
+
+    def test_a_command_run_by_hand_is_copied_by_its_rows_one_control_never_pressed_in_its_words(self):
+        from ..findings.steps import ByHand, Why
+
+        finding = Finding(
+            rule="",
+            subject="",
+            severity="serious",
+            claim="example.service failed",
+            fixes=ByHand.on("example-host", "Restart", "systemctl restart example.service", Why.NOT_GRANTED),
+        )
+        with mock.patch(
+            "hq.platform.application.dashboard.work_queue", return_value=finding_rows("x", "X", (finding,))
+        ):
+            page = self.client.get(reverse("action_items"))
+
+        (copy,) = [button for button in elements(page, "button") if button.attrs.get("data-copy")]
+        (box,) = select(page, "id", copy.attrs["data-copy"])
+        self.assertEqual(copy.text.strip(), "Copy command")
+        self.assertIn("systemctl restart example.service", box.text)
+        # No control says the step's words: it would press what it only copies.
+        self.assertNotIn("Restart", [each.text.strip() for each in (*elements(page, "button"), *elements(page, "a"))])
+
+    def test_a_filter_with_one_choice_is_not_offered(self):
+        # Both items come from one area, so narrowing to it would narrow nothing.
+        page = self.client.get(reverse("action_items"))
+
+        self.assertEqual([element.attrs["name"] for element in elements(page, "select")], ["status"])
 
     def test_the_dashboard_counts_what_waits_and_items_not_the_numbers_they_carry(self):
         # ITEM stands for two widgets and still waits: one thing needs you.

@@ -21,7 +21,8 @@ from .. import hq_self
 from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why
-from ..dashboard import estate_rows, work_queue
+from ..dashboard import estate_rows, finding_rows, work_queue
+from ..decisions import doing
 from ..derivation_testing import frozen, uncached
 from ..findings import derived, rules, rules_testing
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
@@ -167,6 +168,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
         finding.notice.written if finding.notice else None,
+        doing(finding_rows("example", "Example", (finding,))[0]) if raised and raised.asks else None,
     )
 
 
@@ -186,6 +188,7 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
         raised.opens,
         raised.look_into,
         raised.notice,
+        raised.asks,
     )
 
 

@@ -1424,9 +1424,15 @@ as every table does. It reads, in order:
 - buttons: its presses, each running its command, and a second only where it has two (a held
   request's Approve and Reject); the owner's named page is its button only where no press would
   run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
-  never a button beside a press. A step you take is read in the open row. A family's row offers
-  the press its items share, else none. A press its command would refuse now stays a dimmed
-  button and says why on the row, beneath the title. At most one is primary. Where the reader sorts their own
+  never a button beside a press. A step you take is read in the open row, never as the words of
+  a link to somewhere it is not done (`dashboard._queue_item`). Where its only step is a command run by hand, its
+  one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
+  its items share; else, where two or more items each press one command at an address of its
+  own, one press in that command's words and how many it runs ("Approve 4"), which runs each
+  at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
+  would refuse now stays a dimmed button and says why on the row, beneath the title, and is
+  not counted in its family's. A press no adoption or grant could ever unblock (a playbook on a
+  machine whose system takes no login, `playbook_reach.ever_reached`) is not offered. At most one is primary. Where the reader sorts their own
   queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
 **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
@@ -1441,13 +1447,16 @@ opening it shows something more, or releases a cut meaning, and with no script e
 of it. The line beneath holds, in order:
 
 - what was read that shows it (`Insight(facts=...)`), each label once with its values beside it,
-  a record linked to its page, and no value its line already says (`decisions._facts`); a fact
-  that only says nothing is wrong ("Nothing serious") is never emitted;
+  a record linked to its page, and no value its line already says (`decisions._facts`), nor a
+  value of measures its line gives each of; a fact that only says nothing is wrong ("Nothing
+  serious") is never emitted;
 - what to do, where a command or an instruction is a step, one standing alone and several
   numbered, without the words a button beside it says. A command is `{% command text=... %}`;
 - the reason it cannot be done from here, as a sentence and never as a step;
 - the pages that help look into it (`Insight(links=...)`), each in words, the map's opening
-  with its icon;
+  with its icon; under a title that opens its subject's page, only those that page does not
+  draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
+  of its kind are that page's;
 
 The survey holds "words swapped for a glyph".
 
@@ -1504,9 +1513,10 @@ each item says of itself.
 the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
 whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
 approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
-a time it settles by itself), each headed by its short noun and count
+a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
 (`action_items.by_doing`), the queue's order kept within each. A refused press asks nothing, so
-its row is Yours. Notices, then Dismissed, follow as one list each. The machine reads carry the
+its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
+Approve. Notices, then Dismissed, follow as one list each. The machine reads carry the
 same class as `doing`. Filters that match nothing offer a way back; they never imply a
 healthy estate.
 
@@ -1921,7 +1931,8 @@ own words (a year, a port), and `submit_on_change=True` sends the form as the ch
 for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
 status part's ink, edged in it unless neutral, as an agent's rule reads "On" in the good tone and
 "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
-and the part leads it with "Any type", which claims no total, so no summary contradicts it. A
+and the part leads it with "Any type", which claims no total, so no summary contradicts it; with
+one choice of its own and none chosen it would narrow to what Any shows, so it is not drawn. A
 select that picks a view or an order (the map's View, a table's Sort) offers only named choices.
 Its default is named for what it shows ("Main lanes"), never Any or All. The empty option comes
 only from `every=`.

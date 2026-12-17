@@ -12,7 +12,7 @@ from mozilla_django_oidc.views import OIDCLogoutView
 lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
 from hq.domains.projects.views import PostureView, WatchingRefreshView, WatchingView
-from hq.platform.application.action_items import RESTORE, SET_ASIDE
+from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.plugins import installed_plugins
@@ -57,6 +57,7 @@ from hq.platform.core.views import (
     ThrottledLoginView,
 )
 from hq.platform.core.write_bounds import NOTHING, Bound, writes
+from hq.platform.core.writes import PressEach
 
 
 def public(urlconf: str, first: Bound, *rest: Bound):
@@ -113,6 +114,7 @@ urlpatterns = [
         ActionItemAsideView.as_view(submits=SET_ASIDE),
         name="action_items_set_aside",
     ),
+    path("action-items/press-each/<str:name>/", PressEach.as_view(), name=PRESS_EACH),
     path(
         "action-items/bring-back/",
         ActionItemAsideView.as_view(submits=RESTORE),

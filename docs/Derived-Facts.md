@@ -664,7 +664,9 @@ never share one.
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
-"View on map" (`?focus=<node>`), one "Not readable" line linking to the
+the node's investigations ("Map neighborhood" and "Impact",
+`action_links.topology_investigation_links`), which a queue row whose title
+opens the page leaves to it, one "Not readable" line linking to the
 connections page, and each source's raw records under a disclosure.
 
 ## Links

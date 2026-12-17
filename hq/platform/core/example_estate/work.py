@@ -253,6 +253,7 @@ def repositories():
             },
             "variables": [],
             "pins": [],
+            "called_workflows": [],
         }
         if name == "hq":
             # Production's releases, as many as the reading keeps (``rehearsals``),
@@ -279,6 +280,19 @@ def repositories():
             record["rules"] = {"pull_request": True, "required_checks": required, "blocks_force_push": True}
             record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
+            # Its own Renovate workflow updates it, so HQ's run is not offered.
+            record["runs"] = [
+                {
+                    "name": "Renovate",
+                    "url": f"https://github.com/example/{name}/actions/runs/4090",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "event": "schedule",
+                    "branch": "main",
+                    "sha": head,
+                    "created_at": iso(timedelta(minutes=55)),
+                }
+            ]
         if name == "backups":
             # It runs HQ's own workflow at HQ's main, so it leaves pinning
             # optional by design.
@@ -604,9 +618,15 @@ def readings_aged():
         detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
     )
     ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
-    health_late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
-    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - health_late)
+    health_late()
     outbound_work.run_for_host(automation_runs.READS)
+
+
+def health_late():
+    """The host health reading past its tolerance."""
+
+    late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
+    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - late)
 
 
 def _store_repositories(records: list[dict]) -> None:

@@ -448,7 +448,10 @@ class CssUsage(Look):
         session = self.cdp._impl_obj
 
         async def sent():
-            return await asyncio.gather(*(session.send(method, params) for params in each), return_exceptions=True)
+            # None is the sync session's default: no limit of its own.
+            return await asyncio.gather(
+                *(session.send(method, params, None) for params in each), return_exceptions=True
+            )
 
         # On the sync session's own loop, as each of its calls runs.
         self.cdp._sync(sent())

@@ -7,7 +7,7 @@ or a value, is copied rather than read. HQ never runs what it hands out, which
 is built from references, so it carries no secret. `#said` is what the step says, wherever a list draws it.
 {% endcomment %}
 {% partialdef said %}
-{% if step.kind == "press" %}{% include "partials/_page_action.html" with action=step.link|workflow_action place=place only %}{% else %}{% if step.kind == "run" %}{% if step.label %}<strong>{{ step.label }}</strong>{% endif %}{% command text=step.command %}{% elif step.value %}{% if step.text %}<strong>{{ step.text }}</strong>{% endif %}{% command text=step.value %}{% elif step.text %}<span>{{ step.text }}</span>{% endif %}
+{% if step.kind == "press" %}{% include "partials/_page_action.html" with action=step.link|workflow_action place=place only %}{% else %}{% if step.kind == "run" %}{% if step.label %}<strong>{{ step.label }}</strong>{% endif %}{% command text=step.command id=step.copied %}{% elif step.value %}{% if step.text %}<strong>{{ step.text }}</strong>{% endif %}{% command text=step.value %}{% elif step.text %}<span>{{ step.text }}</span>{% endif %}
 {% for note in step.notes %}{% muted %}{{ note }}{% endmuted %}{% endfor %}{% endif %}
 {% endpartialdef %}
 {% step %}{% partial said %}{% endstep %}

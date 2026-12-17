@@ -19,11 +19,13 @@ from ..references import Reference
 from ..tone import Phrase
 from ..topology_model import TopologyNode
 from ..ui import counted, unended
-from .model import Fact, Finding, FindingRule, matter_key
+from .model import Fact, Finding, FindingRule, matter_key, opens
 from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action
 lazy from ..command_routes import command_url
 lazy from ..display_words import Code
+lazy from ..routes import reverse
+lazy from ..url_query import with_query
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -209,7 +211,16 @@ def _one(members: list[Finding]) -> Finding:
         notice=first.notice,
         read_capabilities=first.read_capabilities,
     )
-    return _with(replace(cause, steps=_steps(members, named.noun, finding_key(cause))), members)
+    steps = _steps(members, named.noun, finding_key(cause))
+    # Where each says its own step, it leads with the list of them, which says each.
+    each = cause.primary is None and steps == _own(named.noun)
+    url = with_query(reverse("control_plane:findings"), {"rule": first.rule}) if each else ""
+    primary = opens(f"Open each {named.noun}", url) if url else cause.primary
+    return _with(replace(cause, steps=steps, primary=primary), members)
+
+
+def _own(noun: str) -> tuple[Do]:
+    return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)
 
 
 def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
@@ -231,4 +242,4 @@ def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
         if hosts:
             url = command_url(capability, hosts=hosts, finding=key)
             return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
-    return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)
+    return _own(noun)

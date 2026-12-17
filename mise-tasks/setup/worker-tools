@@ -5,4 +5,5 @@
 #MISE outputs=["worker/node_modules/.package-lock.json"]
 set -eu
 
-npm --prefix worker ci
+# From npm's cache, as setup:lint-tools installs its own.
+npm --prefix worker ci --no-audit

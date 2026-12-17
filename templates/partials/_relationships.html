@@ -45,7 +45,7 @@
     {% endfor %}
   {% endfacts %}
   {% partial rest %}
-{% aside %}{% if relationships.focus_url and not topology_url %}{% button "View on map" relationships.focus_url look="ghost compact" %}{% endif %}
+{% aside %}{% for link in relationships.investigations %}{% if link.name != "topology" or not topology_url %}{% button link.label link.url look="ghost compact" %}{% endif %}{% endfor %}
 {% endsection %}
 {% elif relationships %}
 {% card element="div" %}{% partial rest %}{% endcard %}

@@ -238,6 +238,10 @@ class Finding:
     # told only to a reader the record is named to (``rules.ran``,
     # ``derived.read_gate``).
     about: Reference | None = field(default=None, kw_only=True)
+    # Those of its offers that are its subject node's own reads (its page
+    # among them), derived beside them: what that page draws, so a row whose
+    # title opens it leaves them, and the investigations, to it (``own_pages``).
+    subject_reads: tuple[ActionLink, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         as_members(self)
@@ -340,10 +344,15 @@ class Finding:
     def pages(self) -> tuple[ActionLink, ...]:
         """The pages that help look into it, each once by its label: its investigations, then its offers."""
 
-        seen: dict[str, ActionLink] = {}
-        for link in (*self.investigations, *self.offers):
-            seen.setdefault(link.label, link)
-        return tuple(seen.values())
+        return _once(*self.investigations, *self.offers)
+
+    @property
+    def own_pages(self) -> tuple[ActionLink, ...]:
+        """The pages only it names, each once: its offers but its subject's
+        own reads and the list of its subject's kind, beside a title that
+        opens its subject's page, which draws those and its investigations."""
+
+        return _once(*(link for link in self.offers if link not in self.subject_reads and link.name != ITS_KIND))
 
 
 @dataclass(frozen=True, slots=True)
@@ -571,6 +580,13 @@ def per_connection(
         for node, values in connections_carrying(estate, key)
     )
     return tuple(sorted(found, key=lambda finding: finding.said))
+
+
+def _once(*links: ActionLink) -> tuple[ActionLink, ...]:
+    seen: dict[str, ActionLink] = {}
+    for link in links:
+        seen.setdefault(link.label, link)
+    return tuple(seen.values())
 
 
 def opens(label: str, url: str) -> ActionLink:

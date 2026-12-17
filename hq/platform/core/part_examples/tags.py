@@ -29,7 +29,7 @@ lazy from hq.platform.application.approval_review import (
     settled,
 )
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
-lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Ask, Standing
+lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
@@ -487,12 +487,6 @@ def _approved(work: Standing, *, runs: bool = False) -> dict[str, Any]:
     )
 
 
-def _ran(state: str, note: str = "", *, word: str = "") -> dict[str, Any]:
-    """An approved request for a run, its run standing as given, on the run's page."""
-
-    return _approved(Standing(state, note, word=word, url="/jobs/runs/example/"), runs=True)
-
-
 # A held request: one waiting, its reason below its change and its
 # decision's two buttons, and one decided, with the note its decider wrote.
 APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING))
@@ -509,7 +503,7 @@ APPROVAL_CARD_STATES = {
         '{% include "partials/_approval_card.html" %}',
         lambda: _approval(ApprovalRequest.State.PENDING, ends="The waiting playbook changes are adopted"),
     ),
-    # Approved, and the run its call queued under way, then ended well or failed, each opening the run's page.
+    # Approved, and the run its call queued under way, then done, when its rows say what it did.
     "applying": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(RUNNING, "Flush the cache on example-host-01", url="/jobs/runs/example/")),
@@ -518,21 +512,10 @@ APPROVAL_CARD_STATES = {
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
     ),
-    "failed": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(Standing(FAILED, "At “Empty the cache” on example-host-01", url="/jobs/runs/example/")),
-    ),
     # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
-    "run-waiting": Example('{% include "partials/_approval_card.html" %}', lambda: _ran(QUEUED)),
     "run-running": Example(
-        '{% include "partials/_approval_card.html" %}', lambda: _ran(RUNNING, "Emptying apt on example-host-01")
-    ),
-    "run-failed": Example(
-        '{% include "partials/_approval_card.html" %}', lambda: _ran(FAILED, "At “Empty a cache” on example-host-01")
-    ),
-    "run-cancelled": Example(
         '{% include "partials/_approval_card.html" %}',
-        lambda: _ran(FAILED, word=Phrase("Cancelled", Tone.NEUTRAL)),
+        lambda: _approved(Standing(RUNNING, "Emptying apt on example-host-01", url="/jobs/runs/example/"), runs=True),
     ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',

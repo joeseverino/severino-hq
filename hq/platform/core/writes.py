@@ -14,15 +14,18 @@ from enum import Enum
 from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, override
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
-from django.urls import NoReverseMatch
+from django.urls import NoReverseMatch, Resolver404, resolve
+from django.views import View
 from django.views.generic.detail import SingleObjectMixin
 from django.views.generic.edit import BaseCreateView, FormMixin, FormView, ModelFormMixin
 lazy from django.forms import BaseForm
 
+from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.contracts import route_url
 from hq.platform.application.host_sections import load
 from hq.platform.application.labels import SAVE_CHANGES
@@ -588,12 +591,59 @@ def attachment(body: str, filename: str) -> HttpResponse:
     return response
 
 
+def press_at(url: str) -> tuple[str, dict[str, Any], str | int | None] | None:
+    """What a press posting nothing to ``url`` runs: the command its route
+    ``submits``, the fields its address fixes, and the record it names;
+    None for an address no ``CommandPress`` answers."""
+
+    try:
+        match = resolve(urlsplit(url).path)
+    except Resolver404:
+        return None
+    view = getattr(match.func, "view_class", None)
+    if view is None or not issubclass(view, CommandPress):
+        return None
+    given: dict[str, Any] = getattr(match.func, "view_initkwargs", {})
+    submits = given.get("submits") or view.submits
+    named = {each.name for each in fields(command_spec(submits).command_type)}
+    sent = {**match.kwargs, **(given.get("fixed") or view.fixed)}
+    argument = given.get("target_argument") or view.target_argument
+    target = match.kwargs.get(argument) if argument else None
+    return submits, {name: value for name, value in sent.items() if name in named}, target
+
+
+class PressEach(View):
+    """One press of a command at several addresses, each a press a control
+    was drawn with (a family's items on Needs you, ``action_items.PRESS_EACH``),
+    run as that press alone would run: through the capability runner as the
+    signed-in person, so each is authorized, audited and refused on its own
+    (an update whose head moved since it was drawn says so), under the
+    post's retry key in its place, so a resend acts once. An address that
+    runs another command than the one its route names is passed over."""
+
+    http_method_names: ClassVar[list[str]] = ["post"]
+    runs = RouteNamed()
+    success_url_name = "action_items"
+
+    def post(self, request: HttpRequest, name: str) -> HttpResponse:
+        for url in dict.fromkeys(request.GET.getlist("press")):
+            pressed = press_at(url)
+            if pressed is None or pressed[0] != name:
+                continue
+            name, payload, target = pressed
+            ran = run_posted(request, name, payload, target=target)
+            if refused(request, ran.answer) is None:
+                said(request, ran.answer)
+        return redirect(safe_next(request, fallback=reverse(self.success_url_name)))
+
+
 __all__ = [
     "Answer",
     "CapabilityCommandMixin",
     "CapabilityDeleteMixin",
     "CapabilityFormMixin",
     "CommandPress",
+    "PressEach",
     "RecordDeleteMixin",
     "RecordFormMixin",
     "attachment",

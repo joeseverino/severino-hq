@@ -3,6 +3,7 @@ from datetime import timedelta
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.core.testing import declare
 
+from ...decisions import Doing
 from ...tone import Tone
 from . import AT, Example, Examples, Raised, managed, on
 
@@ -35,8 +36,9 @@ EXAMPLES = (
     Examples(
         "certificate-renewal",
         fires=(
-            # Inside its window, the renewal is the person's to ask for.
-            raising(expiring(20), "Renewal due"),
+            # Inside its window HQ renews it on its own, so it waits; the
+            # person may ask for it sooner.
+            raising(expiring(20), "Renewal due", asks=Doing.WAITING),
             # Inside a week of expiry, it has not run.
             raising(expiring(5), "Renewal not run", severity=Tone.SERIOUS),
         ),

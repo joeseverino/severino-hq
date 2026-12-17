@@ -84,7 +84,7 @@ def _as_read(repo: Repository, found: Said) -> Finding:
     if not repo.reading.stale:
         return finding
     # It tells of the reading it is drawn from; one with no time is the same unread reading until one arrives.
-    return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"))
+    return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"), held=False)
 
 
 def _each(
@@ -116,6 +116,8 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
                 ("Waiting", length(started) if started else Span(timedelta(0))),
             ),
             primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
+            # A run held for a required reviewer is a request its reader decides, on GitHub.
+            held=True,
         )
         yield finding, f"Deploy to {where} was waiting for your approval"
 

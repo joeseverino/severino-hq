@@ -44,7 +44,9 @@ def select(
         # default, named for what it shows, which "Any" would contradict.
         if any(not value for value, _ in pairs):
             raise template.TemplateSyntaxError(f"select every= narrows; {name} names its own default, so it picks")
-        pairs = (("", f"Any {every}"), *pairs)
+        # With one choice of its own, none chosen, it narrows to what "Any"
+        # shows already, so nothing is drawn.
+        pairs = (("", f"Any {every}"), *pairs) if len(pairs) > 1 or picked else ()
     return {
         "name": name,
         "id": id,
@@ -70,7 +72,8 @@ slotted(
         for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
         status part's ink, edged in it unless neutral, as an agent's rule reads "On" in the good tone and
         "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
-        and the part leads it with "Any type", which claims no total, so no summary contradicts it. A
+        and the part leads it with "Any type", which claims no total, so no summary contradicts it; with
+        one choice of its own and none chosen it would narrow to what Any shows, so it is not drawn. A
         select that picks a view or an order (the map's View, a table's Sort) offers only named choices.
         Its default is named for what it shows ("Main lanes"), never Any or All. The empty option comes
         only from `every=`.

@@ -1979,6 +1979,7 @@
               "notes",
               "updated_at",
               "updates",
+              "updates.updated_by",
               "updates.open_pulls",
               "updates.oldest_pull_days",
               "updates.unmatched_alerts",
@@ -2025,6 +2026,7 @@
               "notes",
               "updated_at",
               "updates",
+              "updates.updated_by",
               "updates.open_pulls",
               "updates.oldest_pull_days",
               "updates.unmatched_alerts",
@@ -34833,9 +34835,19 @@
         "format": "date-time",
         "type": "string"
       },
+      "Updater": {
+        "description": "What keeps a repository's dependencies up to date.",
+        "enum": [
+          "hq",
+          "renovate",
+          "dependabot",
+          "none"
+        ],
+        "type": "string"
+      },
       "Updates": {
         "additionalProperties": false,
-        "description": "What HQ's update run has open in the repository, and its latest run, null before any; a count it\ncould not read is null.",
+        "description": "What updates the repository's dependencies, what is open there, and HQ's latest run of it, null\nbefore any; a value it could not read is null.",
         "properties": {
           "last_run": {
             "anyOf": [
@@ -34868,7 +34880,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many pull requests the update run has open in the repository."
+            "description": "How many dependency update pull requests are open in the repository."
           },
           "unmatched_alerts": {
             "anyOf": [
@@ -34880,9 +34892,21 @@
               }
             ],
             "description": "Open Dependabot alerts with no open update pull request."
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Updater"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What keeps its dependencies up to date: `hq` for HQ's update run, `renovate` or `dependabot` for one its own workflows run, `none` for nothing; null where the GitHub App does not read it."
           }
         },
         "required": [
+          "updated_by",
           "open_pulls",
           "oldest_pull_days",
           "unmatched_alerts",
@@ -34892,7 +34916,7 @@
       },
       "UpdatesPartial": {
         "additionalProperties": false,
-        "description": "What HQ's update run has open in the repository, and its latest run, null before any; a count it\ncould not read is null.",
+        "description": "What updates the repository's dependencies, what is open there, and HQ's latest run of it, null\nbefore any; a value it could not read is null.",
         "properties": {
           "last_run": {
             "anyOf": [
@@ -34913,6 +34937,9 @@
           },
           "unmatched_alerts": {
             "$ref": "#/components/schemas/Updates/properties/unmatched_alerts"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/Updates/properties/updated_by"
           }
         },
         "type": "object"
@@ -47313,7 +47340,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Updates on",
+              "title": "Updated by HQ's run",
               "type": "boolean"
             },
             "style": "form"

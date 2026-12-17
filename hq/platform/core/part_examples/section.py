@@ -127,14 +127,6 @@ SECTION_STATES = {
         "{% for renewal in renewals %}<p>{{ renewal }}</p>{% endfor %}{% endsection %}",
         {"renewals": ("An example renewal.",)},
     ),
-    # A card's head whose line about it is a run longer than the room its
-    # link leaves: the run takes the head's width, its empty piece leaving no
-    # dot, and the link the line after.
-    "more-beside": Example(
-        '{% section "Example projects" more_label="All example projects" more_url="/example/" %}'
-        "<p>An example line of prose in the frame.</p>{% aside %}{% listed meta %}{% endsection %}",
-        {"meta": ("31 example projects active", "", "an example window of the latest four weeks")},
-    ),
     # A sentence beside a link too long to share its line, as a held
     # request's card draws one on a phone: the words take the head's width
     # and the link the line after.

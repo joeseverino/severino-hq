@@ -21,7 +21,8 @@ from .security import Principal
 from .tone import Tone
 from .topology import relation_graph
 from .topology_model import RELATIONS, RelationGroup, Relationship, TopologyEdge, relation_rank
-lazy from .action_links import topology_url
+lazy from .action_links import topology_investigation_links, topology_url
+lazy from .workflow_contracts import ActionLink
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,13 @@ class Relationships:
     # The real thing the record asked for is a record of, whose
     # relationships these are; None where they are the node's own.
     of: EntityLink | None = None
+
+    @property
+    def investigations(self) -> tuple[ActionLink, ...]:
+        """The map around it and what stops working if it does, which a queue
+        row whose title opens its page leaves to that page."""
+
+        return topology_investigation_links(self.node_id) if self.focus_url else ()
 
     def __bool__(self) -> bool:
         return bool(self.groups or self.unreadable)

@@ -460,7 +460,8 @@ jobs:
         if: >-
           steps.toolchain.outputs.uv-hit != 'true' ||
           steps.toolchain.outputs.go-hit != 'true' ||
-          steps.toolchain.outputs.npm-hit != 'true'
+          steps.toolchain.outputs.npm-hit != 'true' ||
+          steps.toolchain.outputs.grammars-hit != 'true'
         run: mise run ci:caches
       - if: steps.toolchain.outputs.uv-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -477,6 +478,11 @@ jobs:
         with:
           path: ${{ steps.toolchain.outputs.npm-path }}
           key: ${{ steps.toolchain.outputs.npm-key }}
+      - if: steps.toolchain.outputs.grammars-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.toolchain.outputs.grammars-path }}
+          key: ${{ steps.toolchain.outputs.grammars-key }}
 
   # The one writer of the registry layer caches Build reads (the host image's
   # and, at the same ref with -runner, the worker's), on every push to

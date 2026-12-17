@@ -119,10 +119,12 @@ class AppUpdate:
     # Whether it merges into the repository's default branch, which the host
     # applies from.
     onto_default: bool
-    # Whether every file it changes lies in the directory of an app it names.
-    within_apps: bool
-    # Each file it changes, as HQ read them.
-    files: tuple[str, ...]
+    # Whether every file it changes lies in the directory of an app it names,
+    # None until HQ read its files: an approval may merge only an update that
+    # touches its apps' files, so what HQ has not read never passes as in them.
+    within_apps: bool | None
+    # Each file it changes, as HQ read them, or None where HQ read none.
+    files: tuple[str, ...] | None
     # Whether HQ read every file GitHub says it changes.
     whole: bool
     # Each check on its head as its last run stands, or as GitHub told HQ
@@ -376,7 +378,7 @@ def _update(
             fixes.setdefault(str(each.get("id", "")), each)
         for each in brought:
             brings.setdefault((str(each.get("id", "")), str(each.get("package", ""))), each)
-    changed = pull.files or ()
+    changed = pull.files
     named = {str(each.get("app") or "") for each in pull.apps or ()}
     return AppUpdate(
         repository=repository.name,
@@ -398,9 +400,9 @@ def _update(
         and pull.author == repository.updater
         and pull.head_repository.casefold() == repository.name.casefold(),
         onto_default=bool(repository.default_branch) and pull.base_branch == repository.default_branch,
-        within_apps=all(each.app in named for each in changed),
-        files=tuple(each.path for each in changed),
-        whole=len(changed) == pull.changed_files,
+        within_apps=None if changed is None else all(each.app in named for each in changed),
+        files=None if changed is None else tuple(each.path for each in changed),
+        whole=changed is not None and len(changed) == pull.changed_files,
     )
 
 

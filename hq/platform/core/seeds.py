@@ -307,6 +307,15 @@ def _readings_aged(owner: AbstractBaseUser) -> None:
     example_estate.work.readings_aged()
 
 
+def _reading_awaits_adoption(owner: AbstractBaseUser) -> None:
+    """The example estate with host health out of date and stated by no
+    playbook adopted now, while the scan that waits states it, so its row
+    points at that scan."""
+
+    example_estate.work.health_late()
+    example_estate.automation.health_unread_until_adopted(web_principal(owner))
+
+
 def _events_unread(owner: AbstractBaseUser) -> None:
     """The example estate with an event whose read is still to come and one
     whose read never came, so each way an event stands in is drawn."""
@@ -655,6 +664,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "readings-aged": _on_estate(_readings_aged),
+    "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
     "connections-unused": _on_estate(_connections_unused),

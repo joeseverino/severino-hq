@@ -59,6 +59,21 @@ def _unreached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> list[str]:
     ]
 
 
+# The systems that take no login, as Tailscale names them, casefolded: a
+# phone, a tablet or a television runs no playbook whatever is adopted.
+_TAKES_NO_LOGIN = frozenset(("android", "ios", "ipados", "tvos"))
+
+
+def ever_reached(machine: str) -> bool:
+    """Whether any playbook could ever run on ``machine``: false only where
+    the system its tailnet client reports takes no login, so no adoption
+    and no grant would let one through."""
+
+    found = next((each for each in machine_catalog() if normalized_hostname(each.name) == machine), None)
+    system = found.presence.os if found is not None and found.presence is not None else ""
+    return system.casefold() not in _TAKES_NO_LOGIN
+
+
 def logins(terms: ProcedureTerms) -> tuple[str, ...]:
     """Each machine a run of it logs in to, by the name the worker's login
     names it, A to Z: those it is written for and those it delegates tasks
