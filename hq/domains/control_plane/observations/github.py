@@ -10,7 +10,7 @@ are (``JobFailure``).
 """
 
 from collections.abc import Iterable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from django.utils.text import get_text_list
@@ -21,6 +21,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application import dependency_updates, inbound_events
+lazy from hq.platform.application.deploy_outcomes import AWAITING, DEPLOYING, ENDED_STATES, outcome, standing
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
 
@@ -398,6 +399,70 @@ class WorkflowRunRecord(ObservationRecord):
     carried: bool = False
 
 
+class ReleasePull(ObservationRecord):
+    """The merged pull request a release's commit came from."""
+
+    number: int = 0
+    title: str = ""
+    url: str = ""
+
+
+class Deployment(ObservationRecord):
+    """One deployment GitHub records, with its newest status; a release, one
+    to production, also with who approved its run and its commit's subject
+    and pull request. Where it stands is read from its status as the Deploy
+    workflow wrote it, deploy/outcomes.json's standings and outcomes."""
+
+    environment: str = ""
+    sha: str = ""
+    created_at: Stamp = None
+    # Its newest status: GitHub's state, when it was posted, what it says, the
+    # log it links and the workflow run that log names.
+    state: str = ""
+    state_at: Stamp = None
+    description: str = ""
+    url: str = ""
+    run_id: int = 0
+    check_failed: bool = False
+    # The digest-pinned image its payload names.
+    image: str = ""
+    # The outcome deploy/outcomes.json names that its deploy reported, and
+    # when; "" and None while it reported none.
+    outcome: str = ""
+    ended_at: Stamp = None
+    approved_by: str = ""
+    subject: str = ""
+    pull_request: ReleasePull | None = None
+    # The HQ run its payload names, as an app update's apply makes one.
+    run: str = ""
+    # Whether an event since the read said its newest status (``github_estate.Repository.deployments``).
+    told: bool = False
+
+    @property
+    def ended(self) -> bool:
+        """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
+
+        return outcome(self) is not None or self.state in ENDED_STATES
+
+    @property
+    def awaiting(self) -> bool:
+        """Whether its status says it waits for production's reviewer."""
+
+        return standing(self.state, self.description) == AWAITING
+
+    @property
+    def deploying(self) -> bool:
+        """Whether its status says it was approved and its deploy is under way."""
+
+        return standing(self.state, self.description) == DEPLOYING
+
+    @property
+    def began(self) -> datetime | None:
+        """When its deploy began, as the status that said so was posted; None while it has not."""
+
+        return self.state_at if self.deploying else None
+
+
 class RepositoryRecord(ObservationRecord):
     connection_ref: str
     repository: str
@@ -413,7 +478,7 @@ class RepositoryRecord(ObservationRecord):
     pull_request_checks: list[str] = []
     waiting: list[dict[str, Any]] = []
     release: dict[str, Any] | None = None
-    deployments: list[dict[str, Any]] = []
+    deployments: list[Deployment] = []
     # Open alerts counted by part and severity: ``{"dependabot": {"high": 2}}``.
     # A part that was refused is absent, never zero.
     alerts: dict[AlertPart, AlertCounts] = {}

@@ -15,12 +15,13 @@ from datetime import datetime
 from functools import cached_property
 from typing import Annotated, Any, TypedDict
 
+from hq.domains.control_plane.observations.github import Deployment
 from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
 from . import deploy_outcomes, release_pages, release_timeline
 from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
-from .describe import Describe
+from .describe import Describe, listed
 from .entity_links import web_url
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .labels import short_commit
@@ -33,6 +34,8 @@ from .release_verdicts import Verdict, VerdictRecord, verdict
 from .resources import EmptyQuery
 from .routes import reverse
 from .security import Capability
+from .tone import Tone
+from .ui import ended
 lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 
@@ -59,6 +62,7 @@ class ReleaseItem(TypedDict):
         str, Describe("The outcome its deploy reported, as deploy/outcomes.json names it; empty for none.")
     ]
     outcome_said: Annotated[str, Describe("How it ended, in a few words: Live, Replaced, Not deployed.")]
+    outcome_tone: Annotated[str, Describe(ended(f"How `outcome_said` is colored: {listed(Tone)}"))]
     check_failed: Annotated[bool, Describe("Whether a check its deploy ran failed.")]
     state: Annotated[str, Describe("Its deployment's latest state on GitHub: success, inactive once replaced.")]
     created_at: Annotated[str, DateTime(), Describe("When its deploy began, an ISO 8601 date-time.")]
@@ -143,66 +147,67 @@ class ReleaseRecord(ReleaseItem):
 
 @dataclass(frozen=True)
 class Timeline:
-    """Production's deployments of HQ's own repository, newest first, and the
-    repository's address on GitHub, read through ``release_timeline``."""
+    """Production's deployments of HQ's own repository, newest first, the
+    repository's address on GitHub, and whether production's environment
+    names a reviewer, read through ``release_timeline``."""
 
-    deployments: tuple[Mapping[str, Any], ...] = ()
+    deployments: tuple[Deployment, ...] = ()
     source: str = ""
+    reviewed: bool = False
 
     @cached_property
     def line(self) -> tuple[release_timeline.Deployed, ...]:
         return tuple(_deployed(item) for item in self.deployments)
 
-    def of(self, found: release_timeline.Deployed | None) -> Mapping[str, Any] | None:
+    def of(self, found: release_timeline.Deployed | None) -> Deployment | None:
         return self.deployments[self.line.index(found)] if found is not None else None
 
-    def live_at(self, at: datetime) -> Mapping[str, Any] | None:
+    def live_at(self, at: datetime) -> Deployment | None:
         """The release production ran at ``at``."""
 
         return self.of(release_timeline.live_at(self.line, at))
 
-    def window(self, deployment: Mapping[str, Any]) -> tuple[datetime, datetime | None] | None:
+    def window(self, deployment: Deployment) -> tuple[datetime, datetime | None] | None:
         """When ``deployment`` was live: every instant ``live_at`` gives it."""
 
         return release_timeline.window(self.line, self.deployments.index(deployment))
 
-    def before(self, deployment: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    def before(self, deployment: Deployment) -> Deployment | None:
         """The release production ran before ``deployment``, never its own commit."""
 
         return self.of(release_timeline.before_at(self.line, self.deployments.index(deployment)))
 
-    def redeploys(self, deployment: Mapping[str, Any]) -> bool:
+    def redeploys(self, deployment: Deployment) -> bool:
         """Whether ``deployment`` ran again the release production already ran."""
 
         return release_timeline.redeploys(self.line, self.deployments.index(deployment))
 
-    def retries(self, deployment: Mapping[str, Any]) -> bool:
+    def retries(self, deployment: Deployment) -> bool:
         """Whether ``deployment`` tried again a commit an earlier deploy never put live."""
 
         return release_timeline.retries(self.line, self.deployments.index(deployment))
 
-    def find(self, commit: str) -> Mapping[str, Any] | None:
+    def find(self, commit: str) -> Deployment | None:
         """The newest deployment whose commit is ``commit``, or starts with it."""
 
-        return next((item for item in self.deployments if commit and _sha(item).startswith(commit)), None)
+        return next((item for item in self.deployments if commit and item.sha.startswith(commit)), None)
 
 
-def _sha(deployment: Mapping[str, Any] | None) -> str:
-    return str((deployment or {}).get("sha") or "")
+def _sha(deployment: Deployment | None) -> str:
+    return deployment.sha if deployment is not None else ""
 
 
-def _deployed(deployment: Mapping[str, Any]) -> release_timeline.Deployed:
+def _deployed(deployment: Deployment) -> release_timeline.Deployed:
     """A deployment on the timeline, with when its deploy said what production ran."""
 
-    at = moment(deployment.get("ended_at")) or moment(deployment.get("created_at"))
-    return deploy_outcomes.deployed(deployment, at)
+    return deploy_outcomes.deployed(deployment, deployment.ended_at or deployment.created_at)
 
 
 def held() -> Timeline:
     """Production's deployments, as the GitHub reading last held them."""
 
     found = repository(hq_self.own_container())
-    return Timeline(tuple(found.releases), web_url(found.url)) if found is not None else Timeline()
+    return Timeline(tuple(found.releases), web_url(found.url), found.reviewed) if found is not None else Timeline()
 
 
 def timeline() -> Timeline:
@@ -210,10 +215,10 @@ def timeline() -> Timeline:
     each release older than those that HQ kept a snapshot of."""
 
     line = held()
-    return Timeline(line.deployments + _kept_before(line.deployments), line.source)
+    return Timeline(line.deployments + _kept_before(line.deployments), line.source, line.reviewed)
 
 
-def _kept_before(held: tuple[Mapping[str, Any], ...]) -> tuple[Mapping[str, Any], ...]:
+def _kept_before(held: tuple[Deployment, ...]) -> tuple[Deployment, ...]:
     """Each release kept before the oldest ``held``, as a deployment its
     snapshot says: when it went live, its subject, and whether it was deployed."""
 
@@ -222,22 +227,29 @@ def _kept_before(held: tuple[Mapping[str, Any], ...]) -> tuple[Mapping[str, Any]
     kept = ReleaseSnapshot.objects.values_list(
         "commit", "readings__went_live_at", "readings__subject", "readings__deployed"
     )
-    found = [
-        {
-            "sha": commit,
-            "subject": subject or "",
-            "state": "inactive",
-            "outcome": "not-deployed" if deployed is False else "live",
-            "created_at": at,
-            "ended_at": at,
-        }
-        for commit, at, subject, deployed in kept
-        if commit not in commits and (went := moment(at)) is not None and (oldest is None or went < oldest)
-    ]
-    return tuple(sorted(found, key=lambda item: moment(item["ended_at"]), reverse=True))
+    found = sorted(
+        (
+            (went, commit, subject, deployed)
+            for commit, at, subject, deployed in kept
+            if commit not in commits and (went := moment(at)) is not None and (oldest is None or went < oldest)
+        ),
+        key=lambda each: each[0],
+        reverse=True,
+    )
+    return tuple(
+        Deployment(
+            sha=commit,
+            subject=subject or "",
+            state="inactive",
+            outcome="not-deployed" if deployed is False else "live",
+            created_at=went,
+            ended_at=went,
+        )
+        for went, commit, subject, deployed in found
+    )
 
 
-def live() -> Mapping[str, Any] | None:
+def live() -> Deployment | None:
     """The release production runs: the newest of its deployments that went
     live, None before one has or while a deploy since left it unknown."""
 
@@ -245,40 +257,42 @@ def live() -> Mapping[str, Any] | None:
     return found.running if found is not None else None
 
 
-def link(deployment: Mapping[str, Any]) -> ReleaseLink:
+def link(deployment: Deployment) -> ReleaseLink:
     """A release as a link to its page: its commit, short, and its address."""
 
     commit = _sha(deployment)
     return ReleaseLink(commit=commit, short=short_commit(commit), url=reverse("releases:detail", args=[commit]))
 
 
-def _pull(deployment: Mapping[str, Any]) -> dict[str, Any] | None:
-    pull = deployment.get("pull_request") or {}
-    if not pull.get("number"):
+def _pull(deployment: Deployment) -> dict[str, Any] | None:
+    pull = deployment.pull_request
+    if pull is None or not pull.number:
         return None
-    return {"number": int(pull["number"]), "title": str(pull.get("title") or ""), "url": web_url(pull.get("url"))}
+    return {"number": pull.number, "title": pull.title, "url": web_url(pull.url)}
 
 
-def _item(line: Timeline, deployment: Mapping[str, Any], found: Verdict, kept: Collection[str]) -> dict[str, Any]:
+def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collection[str]) -> dict[str, Any]:
     commit = _sha(deployment)
     source = line.source
     began, until = line.window(deployment) or (None, None)
     replaced = until is not None
+    said, tone = deploy_outcomes.said(deployment, reviewed=line.reviewed, replaced=replaced)
     return {
         "commit": commit,
         "url": reverse("releases:detail", args=[commit]),
         "commit_url": f"{source}/commit/{commit}" if source else "",
-        "subject": str(deployment.get("subject") or ""),
+        "subject": deployment.subject,
         "pull_request": _pull(deployment),
-        "outcome": str(deployment.get("outcome") or ""),
-        "outcome_said": deploy_outcomes.said({**deployment, "replaced": replaced})[0],
-        "check_failed": bool(deployment.get("check_failed")),
-        "state": str(deployment.get("state") or ""),
-        "created_at": str(deployment.get("created_at") or ""),
-        "ended_at": deployment.get("ended_at") or None,
-        "run_url": web_url(deployment.get("url")),
-        "approved_by": str(deployment.get("approved_by") or ""),
-        "image": str(deployment.get("image") or ""),
+        "outcome": deployment.outcome,
+        "outcome_said": said,
+        "outcome_tone": str(tone),
+        "check_failed": deployment.check_failed,
+        "state": deployment.state,
+        "created_at": iso(deployment.created_at) or "",
+        "ended_at": iso(deployment.ended_at),
+        "run_url": web_url(deployment.url),
+        "approved_by": deployment.approved_by,
+        "image": deployment.image,
         "readings_kept": commit in kept,
         "replaced": replaced,
         "live_from": iso(began),
@@ -303,7 +317,7 @@ def _errors(line: Timeline) -> Counter[str]:
 
 
 def _verdict(
-    line: Timeline, deployment: Mapping[str, Any], snapshots: Mapping[str, KeptRelease], errors: Counter[str]
+    line: Timeline, deployment: Deployment, snapshots: Mapping[str, KeptRelease], errors: Counter[str]
 ) -> Verdict:
     before = _sha(line.before(deployment))
     commit = _sha(deployment)

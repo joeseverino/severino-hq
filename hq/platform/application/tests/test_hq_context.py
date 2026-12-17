@@ -370,7 +370,7 @@ class ResourceTests(TestCase):
         estate(deployments=[{**deployment(HEAD), "url": log}, deployment(older, PREVIOUS)])
 
         def listed():
-            return [item["sha"] for item in repositories()["example/hq"].releases]
+            return [item.sha for item in repositories()["example/hq"].releases]
 
         tell(HEAD)
         self.assertEqual(listed(), [HEAD, older], "a status of the deploy the read holds counts it once")

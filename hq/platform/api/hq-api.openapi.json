@@ -2363,6 +2363,7 @@
               "pull_request.url",
               "outcome",
               "outcome_said",
+              "outcome_tone",
               "check_failed",
               "state",
               "created_at",
@@ -2412,6 +2413,7 @@
               "pull_request.url",
               "outcome",
               "outcome_said",
+              "outcome_tone",
               "check_failed",
               "state",
               "created_at",
@@ -28765,6 +28767,10 @@
             "description": "How it ended, in a few words: Live, Replaced, Not deployed.",
             "type": "string"
           },
+          "outcome_tone": {
+            "description": "How `outcome_said` is colored: `serious`, `attention`, `neutral` or `good`.",
+            "type": "string"
+          },
           "pull_request": {
             "anyOf": [
               {
@@ -28816,6 +28822,7 @@
           "pull_request",
           "outcome",
           "outcome_said",
+          "outcome_tone",
           "check_failed",
           "state",
           "created_at",
@@ -28898,6 +28905,9 @@
           },
           "outcome_said": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome_said"
+          },
+          "outcome_tone": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/outcome_tone"
           },
           "pull_request": {
             "anyOf": [
@@ -29087,6 +29097,9 @@
           "outcome_said": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome_said"
           },
+          "outcome_tone": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/outcome_tone"
+          },
           "pages": {
             "description": "Each page its rehearsal drew, by path; empty where none was kept.",
             "items": {
@@ -29146,6 +29159,7 @@
           "pull_request",
           "outcome",
           "outcome_said",
+          "outcome_tone",
           "check_failed",
           "state",
           "created_at",
@@ -29229,6 +29243,9 @@
           },
           "outcome_said": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/outcome_said"
+          },
+          "outcome_tone": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/outcome_tone"
           },
           "pages": {
             "description": "Each page its rehearsal drew, by path; empty where none was kept.",

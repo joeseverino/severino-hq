@@ -2925,6 +2925,30 @@ type GitHubRepositoryDeployKey struct {
 	Title     string `json:"title,omitempty"`
 }
 
+// GitHubRepositoryDeployment One deployment GitHub records, with its newest status; a release, one
+// to production, also with who approved its run and its commit's subject
+// and pull request. Where it stands is read from its status as the Deploy
+// workflow wrote it, deploy/outcomes.json's standings and outcomes.
+type GitHubRepositoryDeployment struct {
+	ApprovedBy  string                      `json:"approved_by,omitempty"`
+	CheckFailed bool                        `json:"check_failed,omitempty"`
+	CreatedAt   string                      `json:"created_at,omitempty"`
+	Description string                      `json:"description,omitempty"`
+	EndedAt     string                      `json:"ended_at,omitempty"`
+	Environment string                      `json:"environment,omitempty"`
+	Image       string                      `json:"image,omitempty"`
+	Outcome     string                      `json:"outcome,omitempty"`
+	PullRequest GitHubRepositoryReleasePull `json:"pull_request,omitempty"`
+	Run         string                      `json:"run,omitempty"`
+	RunID       int                         `json:"run_id,omitempty"`
+	Sha         string                      `json:"sha,omitempty"`
+	State       string                      `json:"state,omitempty"`
+	StateAt     string                      `json:"state_at,omitempty"`
+	Subject     string                      `json:"subject,omitempty"`
+	Told        bool                        `json:"told,omitempty"`
+	URL         string                      `json:"url,omitempty"`
+}
+
 // GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.
 type GitHubRepositoryHeld struct {
 	Apps        GitHubAppsHeld                    `json:"apps"`
@@ -2967,30 +2991,37 @@ type GitHubRepositoryRecord struct {
 
 	// Checks A commit's checks, each standing as its last run did, and why each
 	// failing job of a workflow run failed, by the job's name.
-	Checks            GitHubRepositoryChecks `json:"checks,omitempty"`
-	Compose           []string               `json:"compose,omitempty"`
-	ComposeImages     []map[string]any       `json:"compose_images,omitempty"`
-	ConnectionRef     string                 `json:"connection_ref"`
-	DefaultBranch     string                 `json:"default_branch,omitempty"`
-	DependabotAlerts  []map[string]any       `json:"dependabot_alerts,omitempty"`
-	Deployments       []map[string]any       `json:"deployments,omitempty"`
-	Environments      []map[string]any       `json:"environments,omitempty"`
-	Fingerprint       string                 `json:"fingerprint,omitempty"`
-	Head              map[string]any         `json:"head,omitempty"`
-	Images            []map[string]any       `json:"images,omitempty"`
-	Pins              []map[string]any       `json:"pins,omitempty"`
-	Private           bool                   `json:"private,omitempty"`
-	PullRequestChecks []string               `json:"pull_request_checks,omitempty"`
-	PushedAt          string                 `json:"pushed_at,omitempty"`
-	ReadAt            string                 `json:"read_at,omitempty"`
-	Release           map[string]any         `json:"release,omitempty"`
-	Repository        string                 `json:"repository"`
-	Rules             map[string]any         `json:"rules,omitempty"`
-	Runners           []map[string]any       `json:"runners,omitempty"`
-	Updater           string                 `json:"updater,omitempty"`
-	URL               string                 `json:"url,omitempty"`
-	Variables         []string               `json:"variables,omitempty"`
-	Waiting           []map[string]any       `json:"waiting,omitempty"`
+	Checks            GitHubRepositoryChecks       `json:"checks,omitempty"`
+	Compose           []string                     `json:"compose,omitempty"`
+	ComposeImages     []map[string]any             `json:"compose_images,omitempty"`
+	ConnectionRef     string                       `json:"connection_ref"`
+	DefaultBranch     string                       `json:"default_branch,omitempty"`
+	DependabotAlerts  []map[string]any             `json:"dependabot_alerts,omitempty"`
+	Deployments       []GitHubRepositoryDeployment `json:"deployments,omitempty"`
+	Environments      []map[string]any             `json:"environments,omitempty"`
+	Fingerprint       string                       `json:"fingerprint,omitempty"`
+	Head              map[string]any               `json:"head,omitempty"`
+	Images            []map[string]any             `json:"images,omitempty"`
+	Pins              []map[string]any             `json:"pins,omitempty"`
+	Private           bool                         `json:"private,omitempty"`
+	PullRequestChecks []string                     `json:"pull_request_checks,omitempty"`
+	PushedAt          string                       `json:"pushed_at,omitempty"`
+	ReadAt            string                       `json:"read_at,omitempty"`
+	Release           map[string]any               `json:"release,omitempty"`
+	Repository        string                       `json:"repository"`
+	Rules             map[string]any               `json:"rules,omitempty"`
+	Runners           []map[string]any             `json:"runners,omitempty"`
+	Updater           string                       `json:"updater,omitempty"`
+	URL               string                       `json:"url,omitempty"`
+	Variables         []string                     `json:"variables,omitempty"`
+	Waiting           []map[string]any             `json:"waiting,omitempty"`
+}
+
+// GitHubRepositoryReleasePull The merged pull request a release's commit came from.
+type GitHubRepositoryReleasePull struct {
+	Number int    `json:"number,omitempty"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 // GitHubRepositoryRepositoryAccess Who and what can reach a repository, and how its Actions may run.

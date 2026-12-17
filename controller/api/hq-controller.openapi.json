@@ -4438,6 +4438,96 @@
         },
         "type": "object"
       },
+      "GitHubRepositoryDeployment": {
+        "description": "One deployment GitHub records, with its newest status; a release, one\nto production, also with who approved its run and its commit's subject\nand pull request. Where it stands is read from its status as the Deploy\nworkflow wrote it, deploy/outcomes.json's standings and outcomes.",
+        "properties": {
+          "environment": {
+            "default": "",
+            "type": "string"
+          },
+          "sha": {
+            "default": "",
+            "type": "string"
+          },
+          "created_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "default": "",
+            "type": "string"
+          },
+          "state_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "run_id": {
+            "default": 0,
+            "type": "integer"
+          },
+          "check_failed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "image": {
+            "default": "",
+            "type": "string"
+          },
+          "outcome": {
+            "default": "",
+            "type": "string"
+          },
+          "ended_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "default": "",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "type": "string"
+          },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubRepositoryReleasePull"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "run": {
+            "default": "",
+            "type": "string"
+          },
+          "told": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "GitHubRepositoryHeld": {
         "additionalProperties": false,
         "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.",
@@ -4610,7 +4700,7 @@
           "deployments": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/GitHubRepositoryDeployment"
             },
             "type": "array"
           },
@@ -4766,6 +4856,24 @@
         ],
         "type": "object",
         "description": "One github.repository record: GitHub repository."
+      },
+      "GitHubRepositoryReleasePull": {
+        "description": "The merged pull request a release's commit came from.",
+        "properties": {
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
       },
       "GitHubRepositoryRepositoryAccess": {
         "description": "Who and what can reach a repository, and how its Actions may run.",

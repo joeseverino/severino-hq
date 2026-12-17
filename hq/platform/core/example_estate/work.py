@@ -37,7 +37,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import inbound_testing, outbound_work, release_snapshots, unit_timers
+from hq.platform.application import deploy_outcomes, inbound_testing, outbound_work, release_snapshots, unit_timers
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
@@ -769,6 +769,7 @@ def _deployment(release: rehearsals.Release) -> dict:
         "state_at": iso(ended),
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
+        "run_id": run,
         "approved_by": GITHUB_LOGIN,
         "subject": release.subject,
         **(
@@ -787,18 +788,20 @@ def _deployment(release: rehearsals.Release) -> dict:
 
 def _queued() -> dict:
     """The next release (``rehearsals.APPROVED``) as Deploy records it before
-    its reviewer approves: queued, no one's approval, no outcome."""
+    its reviewer approves: waiting for approval, no one's approval, no outcome."""
 
     recorded = iso(timedelta(minutes=19))
     unended = {"outcome", "ended_at", "approved_by"}
     held = {key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in unended}
-    return {**held, "state": "queued", "check_failed": False, "created_at": recorded, "state_at": recorded}
+    awaiting = deploy_outcomes.standings()[deploy_outcomes.AWAITING]
+    return {**held, **awaiting, "check_failed": False, "created_at": recorded, "state_at": recorded}
 
 
 def unheld(record: dict) -> dict:
     """A repository's record with nothing waiting on its reviewer: no run held, no release queued."""
 
-    deployments = [each for each in record.get("deployments", ()) if each.get("state") != "queued"]
+    awaiting = deploy_outcomes.standings()[deploy_outcomes.AWAITING]
+    deployments = [each for each in record.get("deployments", ()) if each.get("description") != awaiting["description"]]
     return {**record, "waiting": [], "deployments": deployments}
 
 
@@ -891,7 +894,8 @@ def deploying_next() -> None:
     ReleaseSnapshot.objects.filter(commit=rehearsals.RUNNING.sha).delete()
     releases()
     # Its deploy under way: no outcome reported, so no end.
-    approved = {"approved_by": GITHUB_LOGIN, "state": "in_progress", "state_at": iso(timedelta(minutes=1))}
+    began = deploy_outcomes.standings()[deploy_outcomes.DEPLOYING]
+    approved = {"approved_by": GITHUB_LOGIN, **began, "state_at": iso(timedelta(minutes=1))}
     deploying = {**_queued(), **approved, "created_at": iso(timedelta(minutes=8))}
     amend(
         REPOSITORY_KIND,
@@ -916,7 +920,7 @@ def approved_late() -> None:
 
     amend(REPOSITORY_KIND, change=waited, repository="example/hq")
     rehearsals.passed_next()
-    began = {"state": "in_progress", "description": "Approved: deploying", "url": _queued()["url"]}
+    began = {**deploy_outcomes.standings()[deploy_outcomes.DEPLOYING], "url": _queued()["url"]}
     inbound_testing.told(
         "example/hq",
         "deployment_status.created",

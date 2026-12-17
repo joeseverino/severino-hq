@@ -180,7 +180,7 @@ def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         UNVERIFIED,
         claim="Its last deploy refused an unsigned image",
         severity=Tone.SERIOUS,
-        primary=opens("Open deploy", web_url(repo.production.get("url")) or repo.url),
+        primary=opens("Open deploy", web_url(repo.production.url) or repo.url),
     )
     yield finding, "Its last deploy had refused an unsigned image"
 

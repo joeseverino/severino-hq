@@ -1,6 +1,7 @@
 from dataclasses import replace
 from typing import Any
 
+from .... import deploy_outcomes
 from ....findings.steps import Do
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
@@ -52,8 +53,16 @@ def approved_since_read() -> Example:
     """A run the read holds waiting, its release queued, whose
     deployment_status event since says its deploy began."""
 
-    began = {"environment": "production", "state": "in_progress", "url": RUN, "image": "", "run": ""}
-    queued = {"environment": "production", "sha": "abc", "state": "queued", "created_at": ago(hours=3), "url": RUN}
+    standings = deploy_outcomes.standings()
+    began = {"environment": "production", **standings[deploy_outcomes.DEPLOYING], "url": RUN, "image": "", "run": ""}
+    queued = {
+        "environment": "production",
+        "sha": "abc",
+        **standings[deploy_outcomes.AWAITING],
+        "created_at": ago(hours=3),
+        "url": RUN,
+        "run_id": 9,
+    }
     return told_since_read(
         alpha(waiting=waiting(ago(hours=3)), deployments=[queued]), ("deployment_status.created", "abc", began)
     )

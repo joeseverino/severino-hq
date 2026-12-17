@@ -117,14 +117,10 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
     parts = []
     for host in hosts:
         found = next(
-            (
-                item
-                for item in held.deployments
-                if (item.get("environment"), item.get("sha"), item.get("run")) == (host, sha, str(run.pk))
-            ),
-            {},
+            (item for item in held.deployments if (item.environment, item.sha, item.run) == (host, sha, str(run.pk))),
+            None,
         )
-        state, told_it = str(found.get("state") or ""), bool(found.get("told"))
+        state, told_it = (found.state, found.told) if found is not None else ("", False)
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)

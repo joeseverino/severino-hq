@@ -15,12 +15,14 @@ from typing import Any
 from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.observations.github import Deployment
+
 from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import Do, Yours
 from .labels import short_commit
-from .moments import moment, when
+from .moments import when
 from .routes import reverse
 from .tone import Tone
 from .ui import counted, ended
@@ -33,30 +35,30 @@ HEAVIER = "release-pages-heavier"
 MOST_NAMED = 4
 
 
-def _page(release: Mapping[str, Any]) -> str:
-    return reverse("releases:detail", args=[str(release.get("sha") or "")])
+def _page(release: Deployment) -> str:
+    return reverse("releases:detail", args=[release.sha])
 
 
-def _subject(release: Mapping[str, Any]) -> ActionLink:
+def _subject(release: Deployment) -> ActionLink:
     """The release a finding is about, which is no node of the topology."""
 
-    return read_link("subject", f"Release {short_commit(release.get('sha'))}", _page(release))
+    return read_link("subject", f"Release {short_commit(release.sha)}", _page(release))
 
 
 def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
-    if release is None or not release.get("check_failed"):
+    if release is None or not release.check_failed:
         return ()
     return (
         Finding(
             rule=CHECK_FAILED,
             subject="",
-            part=str(release.get("sha") or ""),
+            part=release.sha,
             claim="Went live with a check failed",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            evidence=(("Went live", when(release.get("ended_at"))),),
-            since=moment(release.get("ended_at")),
+            evidence=(("Went live", when(release.ended_at)),),
+            since=release.ended_at,
         ),
     )
 
@@ -65,7 +67,7 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None:
         return ()
-    found = releases.get_release(str(release.get("sha") or ""))
+    found = releases.get_release(release.sha)
     pages = list(
         releases.errors_while_live(found)
         .values("path")
@@ -81,7 +83,7 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule=SERVER_ERRORS,
             subject="",
-            part=str(release.get("sha") or ""),
+            part=release.sha,
             claim=f"{counted(total, 'server error', 'server errors')} since it went live",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
@@ -113,7 +115,7 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None:
         return ()
-    commit = str(release.get("sha") or "")
+    commit = release.sha
     heavier = [(page["page"], grew) for page in releases.get_release(commit)["pages"] if (grew := _heavier(page))]
     if not heavier:
         return ()
@@ -131,7 +133,7 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             if len(heavier) == 1
             else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
-            since=moment(release.get("ended_at")),
+            since=release.ended_at,
             count=len(heavier),
         ),
     )

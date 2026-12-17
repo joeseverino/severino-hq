@@ -922,18 +922,18 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
     found = []
     for name, repository in repositories().items():
         for deployment in repository.deployments:
-            at = _between(deployment.get("created_at"), since, until)
+            at = _between(deployment.created_at, since, until)
             if at is None:
                 continue
-            sha = short_commit(deployment.get("sha"))
-            environment = deployment.get("environment") or "an environment"
+            sha = short_commit(deployment.sha)
+            environment = deployment.environment or "an environment"
             found.append(
                 Moment(
                     at,
                     "Deploy",
                     f"Deployed {sha} to {environment}".replace("  ", " "),
                     detail=name,
-                    url=web_url(deployment.get("url")),
+                    url=web_url(deployment.url),
                     actor="GitHub",
                     like=("deploy", "deploys", f"of {name} to {environment}"),
                 )

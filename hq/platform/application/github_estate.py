@@ -32,6 +32,7 @@ from hq.domains.control_plane.observations.github import (
     CheckRun,
     Checks,
     CheckSuite,
+    Deployment,
     DeploymentStatus,
     JobFailure,
     PullRequest,
@@ -55,7 +56,7 @@ from .github_public import repository_key
 from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
-from .projection import iso, read_once
+from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
@@ -355,7 +356,7 @@ class Repository:
         return read_once("github_estate.told", _told).get(self.name, {})
 
     @property
-    def deployments(self) -> list[dict[str, Any]]:
+    def deployments(self) -> list[Deployment]:
         """Its deployments as read, with what its events told since laid over them (``_told_deployments``)."""
 
         return self._told_over("deployments", self.record.deployments, _told_deployments)
@@ -367,12 +368,8 @@ class Repository:
 
         if not self.told:
             return self.record.waiting
-        decided = {
-            _run_of(item.get("url"))
-            for item in self.deployments
-            if item.get("told") and not deploy_outcomes.awaiting_approval(item)
-        }
-        return [run for run in self.record.waiting if _run_of(run.get("url")) not in decided - {""}]
+        decided = {item.run_id for item in self.deployments if item.told and item.run_id and not item.awaiting}
+        return [run for run in self.record.waiting if run.get("id") not in decided]
 
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
@@ -614,6 +611,13 @@ class Repository:
         return next((item for item in self.record.environments if item.get("name") == PRODUCTION), None)
 
     @property
+    def reviewed(self) -> bool:
+        """Whether production's environment names a required reviewer."""
+
+        environment = self.production_environment
+        return bool(environment and environment.get("reviewers"))
+
+    @property
     def production_verified(self) -> bool | None:
         """Whether production's last deploy found its image signed before
         deploying it, or refused it: None where its outcome does not say."""
@@ -621,20 +625,20 @@ class Repository:
         return deploy_outcomes.signature_verified(self.production) if self.production else None
 
     @property
-    def releases(self) -> tuple[Mapping[str, Any], ...]:
+    def releases(self) -> tuple[Deployment, ...]:
         """Production's deployments the reading keeps, newest first."""
 
-        return tuple(item for item in self.deployments if item.get("environment") == PRODUCTION)
+        return tuple(item for item in self.deployments if item.environment == PRODUCTION)
 
     @property
-    def production(self) -> Mapping[str, Any] | None:
+    def production(self) -> Deployment | None:
         """Production's last deploy: its newest deployment a deploy began on,
         never a release still waiting for its reviewer."""
 
-        return next((item for item in self.releases if not deploy_outcomes.awaiting_approval(item)), None)
+        return next((item for item in self.releases if not item.awaiting), None)
 
     @property
-    def running(self) -> Mapping[str, Any] | None:
+    def running(self) -> Deployment | None:
         """Production's deployment the host runs (``release_timeline.running``).
         A deploy that fails is rolled back without a deployment of its own, so
         this is the newest that went live, not the newest deployment; None
@@ -648,7 +652,7 @@ class Repository:
     def deployed_sha(self) -> str:
         """The commit production runs, which every page and answer about a release names."""
 
-        return str((self.running or {}).get("sha", ""))
+        return self.running.sha if self.running is not None else ""
 
     def commit_of(self, digest: str, built: str) -> str:
         """The commit an image of this repository is released as: the one the
@@ -657,7 +661,7 @@ class Repository:
         deployment records it, since an image promoted from its pull request
         names that head, a commit no branch holds."""
 
-        pinned = {deploy_outcomes.digest(item): str(item.get("sha", "")) for item in self.releases}
+        pinned = {deploy_outcomes.digest(item): item.sha for item in self.releases}
         pinned.pop("", None)
         if digest in pinned:
             return pinned[digest]
@@ -669,7 +673,9 @@ class Repository:
     def production_said(self) -> Phrase:
         """How production's last deploy ended, in a few words and their tone: "" where there is none."""
 
-        return Phrase(*deploy_outcomes.said(self.production)) if self.production else Phrase("")
+        if self.production is None:
+            return Phrase("")
+        return Phrase(*deploy_outcomes.said(self.production, reviewed=self.reviewed))
 
     @property
     def deploy_said(self) -> Phrase:
@@ -792,13 +798,6 @@ def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
     return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
 
 
-def _run_of(url: object) -> str:
-    """The workflow run a run's or a deployment's log address names; "" for none."""
-
-    _, found, path = str(url or "").partition("/actions/runs/")
-    return path.split("/")[0].split("?")[0] if found else ""
-
-
 # What GitHub's events told of a repository since its read, laid over what was
 # read: each fact stands as told until that repository's next read
 # (``inbound_events.told``), which holds what an event's body cannot carry.
@@ -915,7 +914,7 @@ def _told_pulls(
     )
 
 
-def _told_deployments(read: Sequence[Mapping[str, Any]], told: _Said) -> list[dict[str, Any]]:
+def _told_deployments(read: Sequence[Deployment], told: _Said) -> list[Deployment]:
     """The deployments ``read`` with what events told since: each
     deployment's status laid over the deployment it is of, or, where the read
     holds none, as a deployment of its own, newest first as GitHub lists them,
@@ -923,13 +922,13 @@ def _told_deployments(read: Sequence[Mapping[str, Any]], told: _Said) -> list[di
     laid in the order they were said, whatever commit each is of, so a commit
     deployed again stands over one deployed between."""
 
-    found = [dict(item) for item in read]
+    found = list(read)
     for at, sha, fact in _said(told, DeploymentStatus):
         _tell_deployment(found, sha, fact, at)
     return found
 
 
-def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: DeploymentStatus, at: datetime) -> None:
+def _tell_deployment(deployments: list[Deployment], sha: str, fact: DeploymentStatus, at: datetime) -> None:
     """Lay ``fact``, said at ``at``, over the deployment of ``sha`` it is of.
     One the read holds as ended takes only GitHub's marking it inactive: a
     status of its own deploy (its run, else the job its log names) is one
@@ -937,22 +936,28 @@ def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: Deployme
     commit, a deployment of its own. GitHub's own inactive mark, which
     reports no outcome, marks only a deployment the read holds."""
 
-    status: dict[str, Any] = {"state": fact.state, "state_at": iso(at), "url": fact.url, "told": True}
+    status: dict[str, Any] = {
+        "state": fact.state,
+        "state_at": at,
+        "description": fact.description,
+        "url": fact.url,
+        "told": True,
+    }
     if outcome := deploy_outcomes.reported(fact.state, fact.description):
-        status |= {"outcome": outcome, "ended_at": iso(at)}
+        status |= {"outcome": outcome, "ended_at": at}
     named = {"environment": fact.environment, "sha": sha, "run": fact.run, "image": fact.image}
-    for item in deployments:
-        if any(value and item.get(key) != value for key, value in named.items()):
+    for index, item in enumerate(deployments):
+        if any(value and getattr(item, key) != value for key, value in named.items()):
             continue
-        if fact.state == "inactive" or not deploy_outcomes.ended(item):
-            item.update(status)
+        if fact.state == "inactive" or not item.ended:
+            deployments[index] = item.model_copy(update=status)
             return
-        if fact.run or (fact.url and item.get("url") == fact.url):
+        if fact.run or (fact.url and item.url == fact.url):
             return
         break
     if fact.state == "inactive" and not outcome:
         return
-    deployments.insert(0, {**named, "created_at": iso(at), **status})
+    deployments.insert(0, Deployment(**named, created_at=at, **status))
 
 
 def repository_for(url: str) -> Repository | None:
