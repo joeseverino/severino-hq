@@ -324,9 +324,7 @@ def _update_steps(row: TailnetDevice) -> tuple[ByHand | Do, ...]:
     return (Do("Update Tailscale from its app store.", label="Update Tailscale"),)
 
 
-_UPDATED_BY_HAND = Yours(
-    Do("Update Tailscale on the machine.", label="Update Tailscale"), "HQ has no login to this machine."
-)
+_UPDATED_BY_HAND = Yours(Do("Update Tailscale on the machine.", label="Update Tailscale"), "HQ has no login there.")
 
 
 def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:

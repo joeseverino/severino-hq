@@ -112,7 +112,9 @@ class PresencePart(TypedDict):
     os: Annotated[str, Describe("The operating system its client reports.")]
     client_version: Annotated[str, Describe("The version of the tailnet client it runs.")]
     update_available: Annotated[bool, Describe("Whether a newer client is published for it.")]
-    auto_update: Annotated[bool | None, Describe("Whether its client updates itself; null where Tailscale did not say.")]
+    auto_update: Annotated[
+        bool | None, Describe("Whether its client updates itself; null where Tailscale did not say.")
+    ]
     key_expires: Annotated[str | None, Describe("When its node key runs out, as reported; null when it does not.")]
     authorized: Annotated[bool, Describe("Whether the tailnet has authorized it; one it has not reaches nothing.")]
     tags: Annotated[list[str], Describe("The tags it carries.")]

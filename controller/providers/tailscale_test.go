@@ -597,7 +597,7 @@ func TestDeviceInventoryCarriesWhetherTheClientUpdatesItself(t *testing.T) {
 	carried := func(answer tailnetAnswer) string {
 		t.Helper()
 		api := newTailnetAPI(t, map[string]tailnetAnswer{
-			"GET /tailnet/-/devices?fields=all": {body: apiDevices},
+			"GET /tailnet/-/devices?fields=all":  {body: apiDevices},
 			"GET /device/nEDGE1CNTRL/attributes": answer,
 		})
 		records, err := tailnetRegistry(t, api).tailscaleDeviceInventory(t.Context())

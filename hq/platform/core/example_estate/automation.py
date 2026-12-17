@@ -449,6 +449,33 @@ def restarts(person: Principal) -> None:
     _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
+TAILSCALE_REVISION = _commit("Update the Tailscale client.")
+_UPDATE_TAILSCALE = _procedure(
+    "tailscale_update",
+    "tailscale",
+    {
+        "id": "homelab.tailscale_update",
+        "effect": "infrastructure_change",
+        "timeout_seconds": 600,
+        "retry": "observe_first",
+        "recovery": ["Sign in to the machine over its LAN address if it leaves the tailnet."],
+        "fixes": ["tailnet-client-update"],
+    },
+    title="Update the Tailscale client",
+    preconditions=["The machine's packages come from Tailscale's repository."],
+    verification=["The machine is back on the tailnet, running the newest client."],
+    argument_spec={"short_description": "Update the Tailscale client", "options": {}},
+)
+
+
+def updates_tailscale(person: Principal) -> None:
+    """A later commit of the example repository that adds the playbook
+    updating a machine's Tailscale client, scanned and adopted by ``person``."""
+
+    found = catalog((*PROCEDURES, _UPDATE_TAILSCALE), TAILSCALE_REVISION)
+    _adopt(_scanned("example-scan-tailscale", found, "Read the playbooks.", timedelta(days=2)), person)
+
+
 def _applying(person: Principal, host: str) -> None:
     """The applier's run on ``host``, asked by ``person`` once the estate's
     working and waiting runs there ended, which applied its commit; nothing

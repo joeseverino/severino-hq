@@ -216,7 +216,10 @@ EXAMPLES = (
                     Raised(
                         on("example-mac", "Tailscale update available"),
                         steps=(
-                            Do("Update Tailscale from its menu bar app, or from the App Store.", label="Update Tailscale"),
+                            Do(
+                                "Update Tailscale from its menu bar app, or from the App Store.",
+                                label="Update Tailscale",
+                            ),
                         ),
                         asks=Doing.YOURS,
                     ),
