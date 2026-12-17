@@ -23,7 +23,7 @@ from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
 from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
-from .findings.steps import Do, Yours
+from .findings.steps import Do, Does, Yours
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import projected
@@ -165,7 +165,7 @@ RENEWALS = SequenceSpec(
     record=CERTIFICATE_KIND,
     finds=DUE,
     explains=frozenset({"ExpiringSoon"}),
-    press=lambda _certificate: RENEW,
+    press=lambda _certificate: Does(RENEW),
     examples={
         "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),

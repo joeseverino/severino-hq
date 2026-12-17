@@ -32,6 +32,7 @@ from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
+lazy from .findings.steps import Does
 lazy from .containers.findings import UPDATE as IMAGE_UPDATE
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .topology_estate import machine_nodes
@@ -409,8 +410,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
     about=_about,
     subjects=_subjects,
-    press=lambda state: state.action.capability if state.action else "",
-    aims=lambda state: state.action.target if state.action else {},
+    press=lambda state: Does(state.action.capability, state.action.target) if state.action else None,
     follow_ons={
         OperationRequest.Action.RUN: run_ended,
         OperationRequest.Action.MERGE: apply_merged,

@@ -515,7 +515,9 @@ def _aimed(aim: Named, call: Named) -> bool:
         return one == other
 
     if isinstance(aim, Mapping):
-        return isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in aim.items())
+        # A dotted name fills a field of a nested object, which a call never names (``capabilities.named_by``).
+        named = ((name, value) for name, value in aim.items() if "." not in name)
+        return isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in named)
     return aim == call
 
 
@@ -528,10 +530,8 @@ def filed_for(capability: str, call: Named, reader: Principal, instance: str = "
     asker sends is never read, so no asker files work where HQ offered none."""
 
     if instance:
-        name, _, key = instance.partition(":")
-        spec = named(name)
-        aim = spec.offers(capability, reader).get(key) if spec is not None and spec.presses(capability) else None
-        if spec is None or aim is None or not _aimed(aim, call):
+        spec, key, aim = _offer(instance, capability, reader)
+        if not _aimed(aim, call):
             raise PolicyError(STALE_INSTANCE)
         return (spec.flow(key),)
     found: list[Flow] = []
@@ -548,16 +548,20 @@ def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
     field is empty that the press already knew. Refused where it no longer
     offers that press to ``reader``."""
 
+    _spec, _key, aim = _offer(instance, capability, reader)
+    return dict(aim) if isinstance(aim, Mapping) else {}
+
+
+def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, Named]:
+    """The workflow and key ``instance`` names, and what its press of
+    ``capability`` names as ``reader`` sees it, refused where it offers none now."""
+
     name, _, key = instance.partition(":")
     spec = named(name)
-    if spec is None or not spec.presses(capability):
+    aim = spec.offers(capability, reader).get(key) if spec is not None and spec.presses(capability) else None
+    if spec is None or aim is None:
         raise PolicyError(STALE_INSTANCE)
-    if spec.opens is not None:
-        return spec.opens(capability, key, reader)
-    aim = spec.offers(capability, reader).get(key)
-    if aim is None:
-        raise PolicyError(STALE_INSTANCE)
-    return dict(aim) if isinstance(aim, Mapping) else {}
+    return spec, key, aim
 
 
 def taken_by(capability: str) -> SequenceSpec[Any] | None:
@@ -580,9 +584,10 @@ class SequenceSpec[Subject]:
     # all. A workflow of records declares ``subject`` instead.
     subjects: Callable[[], Mapping[str, Subject]] | None = None
     examples: Mapping[str, Example] = field(default_factory=dict)
-    # The one press a subject offers, by its capability's name, which only
-    # the step that takes it (``StepSpec.takes``) makes the person's.
-    press: Callable[[Subject], str] = field(default=lambda _subject: "")
+    # The one press a subject offers, naming its subject's key where it
+    # names no target of its own, which only the step that takes it
+    # (``StepSpec.takes``) makes the person's; None for none.
+    press: Callable[[Subject], Does | None] = field(default=lambda _subject: None)
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
@@ -600,20 +605,11 @@ class SequenceSpec[Subject]:
     subject: Callable[[ManagedResource], Subject] | None = None
     # The key a subject's operations are filed under (``flow``), where its steps are operations.
     filed_as: Callable[[Subject], str] | None = None
-    # What a subject's press names (``capabilities.named_by``): its fields,
-    # where it names no record; None for the subject's own key.
-    aims: Callable[[Subject], Named] | None = None
     # Each instance offering a press of a capability now, by its key, with
-    # what that press names, as a reader sees it, where its instances are not
-    # its subjects (a finding a run is started from); None to read it from
-    # each subject's ``press``.
+    # what its form opens holding, as a reader sees it, where its instances
+    # are not its subjects (a finding a run is started from); None to read it
+    # from each subject's ``press``.
     offering: Callable[[str, Principal], Mapping[str, Named]] | None = None
-    # Whether it takes a press of a capability, where no step names it
-    # (``StepSpec.takes``); None for the presses its steps take.
-    pressed_by: Callable[[str], bool] | None = None
-    # What a press's form opened on an instance holds, refused where it no
-    # longer offers that press; None for what the press names.
-    opens: Callable[[str, str, Principal], dict[str, Any]] | None = None
     # The key of the instance a finding another module raises is the row of,
     # "" for none; None for a workflow of records, whose own findings are its rows.
     row_of: Callable[[Raised], str] | None = None
@@ -643,7 +639,8 @@ class SequenceSpec[Subject]:
 
         with projection_scope():
             press = self.press(subject)
-            steps = tuple(step for step in (step.of(subject, press) for step in self.steps) if step is not None)
+            pressed = press.capability if press is not None else ""
+            steps = tuple(step for step in (step.of(subject, pressed) for step in self.steps) if step is not None)
         live = any(step.live for step in steps)
         return Sequence(f"{self.name}:{key}", self.about(subject), steps, self.follows if live else "")
 
@@ -698,11 +695,10 @@ class SequenceSpec[Subject]:
         return self.filed_as(subject) if self.filed_as is not None else key
 
     def presses(self, capability: str) -> bool:
-        """Whether a press of ``capability`` is a step of this workflow."""
+        """Whether a press of ``capability`` may be a step of this workflow:
+        one its steps take, or any where it offers its own (``offering``)."""
 
-        if self.pressed_by is not None:
-            return self.pressed_by(capability)
-        return any(step.takes == capability for step in self.steps)
+        return self.offering is not None or any(step.takes == capability for step in self.steps)
 
     def offers(self, capability: str, reader: Principal) -> Mapping[str, Named]:
         """Each instance offering a press of ``capability`` now, by its key,
@@ -711,9 +707,9 @@ class SequenceSpec[Subject]:
         if self.offering is not None:
             return self.offering(capability, reader)
         return {
-            self.instance(key, subject): self.aims(subject) if self.aims is not None else key
+            self.instance(key, subject): press.target or key
             for key, subject in self.now().items()
-            if self.press(subject) == capability
+            if (press := self.press(subject)) is not None and press.capability == capability
         }
 
     def row_key(self, finding: Finding) -> str:
@@ -805,11 +801,11 @@ class SequenceSpec[Subject]:
             return None
         at = lines.step
         since = at.standing.since
-        press = self.press(subject) if at.by == PERSON else ""
+        press = self.press(subject) if at.by == PERSON else None
         # A person's step no press here takes is decided on its page (a
         # preview's apply): it waits for that person as a held request does,
         # its lead the control its remedy names for that page.
-        waits = at.by == PERSON and not press
+        waits = at.by == PERSON and press is None
         lead = self.leads(key, lines.sequence)
         if waits and isinstance(finds.remedy, Yours):
             lead = opens(finds.remedy.step.label, lead.url)
@@ -821,7 +817,7 @@ class SequenceSpec[Subject]:
             gist=lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            fixes=(self.pressing(self.instance(key, subject), press, key),) if press else (),
+            fixes=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
             held=waits,
             since=since,
             under_way=lines.under_way,

@@ -17,17 +17,15 @@ from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRe
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
-from .automation_runs import capability_name, operation_registry, runs_procedure
+from .automation_runs import capability_name, operation_registry
 from .freshness import FIRST_SEEN
 from .projection import projected
 from .readings import stored
-from .record_errors import PolicyError, RecordNotFound
 from .routes import reverse
 from .security import Principal
 from .sequences import INSTANCE, Example, Read, SequenceSpec, StepSpec
 lazy from .findings.derived import estate_findings, finding_key, rule_of
 lazy from .findings.rules import rule_for
-lazy from .findings.steps import Press
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -80,32 +78,17 @@ RUN = StepSpec("Run", _run, HOST)
 SETTLED = StepSpec("Settled", _settled, HOST)
 
 
-def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any]:
-    """The values a finding's fix or investigation fills its playbook's form
-    with, only while this reader's finding offers that command: a key that
-    names no finding the reader sees is a missing record, and a finding that
-    does not offer the run refuses it as it stands."""
-
-    rule = rule_of(key)
-    raised = estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ()
-    finding = next((each for each in raised if finding_key(each) == key), None)
-    if finding is None:
-        raise RecordNotFound("No finding you can see has that key.")
-    if (hosts := _offered_on(finding, capability)) is not None:
-        return _investigation_fields(capability, list(hosts), finding.look_into)
-    raise PolicyError("That finding does not offer this run now, so nothing ran.")
-
-
-def finding_offers(capability: str, principal: Principal) -> dict[str, dict[str, tuple[str, ...]]]:
+def finding_offers(capability: str, principal: Principal) -> dict[str, dict[str, Any]]:
     """Each finding ``principal`` sees that offers a run of ``capability`` now,
-    by its key, with the machines its press names: a finding of a rule the
-    playbook fixes or investigates."""
+    by its key, with what its press's form opens holding: the machines it
+    names, and the inputs a finding of a rule the playbook investigates names."""
 
     manifest = _playbook(capability)
-    rules = (*manifest.fixes, *manifest.investigates) if manifest is not None else ()
+    if manifest is None:
+        return {}
     return {
-        finding_key(finding): {"hosts": hosts}
-        for rule in dict.fromkeys(rules)
+        finding_key(finding): _investigation_fields(manifest, list(hosts), finding.look_into)
+        for rule in dict.fromkeys((*manifest.fixes, *manifest.investigates))
         if rule_for(rule) is not None
         for finding in estate_findings(principal=principal, rule=rule)
         if (hosts := _offered_on(finding, capability)) is not None
@@ -114,10 +97,12 @@ def finding_offers(capability: str, principal: Principal) -> dict[str, dict[str,
 
 def _offered_on(finding: Finding, capability: str) -> tuple[str, ...] | None:
     """The machines ``finding``'s press of a run of ``capability`` names,
-    where it offers one built for it (``SequenceSpec.press_url``); None where it offers none."""
+    read from the one press it offers for its instance (``SequenceSpec.press_url``),
+    which a cause folding several findings builds over every member's
+    machine (``fold._steps``); None where it offers none."""
 
     instance = f"{NAME}:{finding_key(finding)}"
-    for link in (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press))):
+    for link in (*finding.offers, *finding.presses):
         query = parse_qs(urlsplit(link.url).query)
         if link.capability == capability and not link.refusal and query.get(INSTANCE) == [instance]:
             return tuple(query.get("hosts", ()))
@@ -130,10 +115,9 @@ def _playbook(capability: str) -> OperationManifest | None:
     return next((each for each in operation_registry().values() if capability_name(each.id) == capability), None)
 
 
-def _investigation_fields(capability: str, hosts: list[str], look_into: LookInto) -> dict[str, Any]:
+def _investigation_fields(manifest: OperationManifest, hosts: list[str], look_into: LookInto) -> dict[str, Any]:
     initial: dict[str, Any] = {"hosts": hosts}
-    manifest = _playbook(capability)
-    declared = manifest.input_type.model_fields if manifest else {}
+    declared = manifest.input_type.model_fields
     for name, value in look_into.inputs.items():
         if field := declared.get(name):
             with suppress(ValidationError):
@@ -153,14 +137,9 @@ def _subjects() -> dict[str, FindingRun]:
 
 
 def _row_of(finding: Finding) -> str:
-    """The key of ``finding`` from the first offer of a run started from it
-    (``press_url``), for as long as anything is filed under it."""
+    """The key of ``finding`` while anything is filed under it, an ask or a run."""
 
-    key = finding_key(finding)
-    instance = f"{NAME}:{key}"
-    links = (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press)))
-    offered = any(parse_qs(urlsplit(link.url).query).get(INSTANCE) == [instance] for link in links)
-    return key if offered or key in _filed_keys() else ""
+    return key if (key := finding_key(finding)) in _filed_keys() else ""
 
 
 @projected
@@ -183,8 +162,6 @@ FINDING_RUN = SequenceSpec(
     filed_as=lambda way: way.key,
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
-    pressed_by=runs_procedure,
-    opens=finding_run,
     # A finding is the row of the runs started from it.
     row_of=_row_of,
     examples={

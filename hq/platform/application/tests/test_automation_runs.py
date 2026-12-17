@@ -654,14 +654,13 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
-        from ..finding_flow import finding_run
         from ..record_errors import HostRefusal
+        from ..sequences import opened
 
         (url,) = self.offered()
         (instance,) = parse_qs(urlsplit(url).query)["flow"]
-        key = instance.removeprefix("finding_run:")
         with self.assertRaises(HostRefusal):
-            finding_run(self.COMMAND, key, NOBODY)
+            opened(instance, self.COMMAND, NOBODY)
 
     def test_a_fix_whose_run_needs_an_input_of_its_own_is_never_offered_as_it_stands(self):
         self.supply(manifest(id=self.PLAYBOOK, input_type=self.input, fixes=("unit-restarting",)))
