@@ -1,5 +1,5 @@
 """A change asked for that no other workflow takes, filed under its own id
-(``approvals.hold_for_approval``): its approval, then the work its call queued."""
+(``sequences.file_in``): its approval, then the work its call queued."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -74,6 +74,7 @@ CHANGE = SequenceSpec(
         asked(change.held, who=asked_by(ApprovalRequest, (change.held,)).get(str(change.held.pk)))
     ),
     subjects=_changes,
+    asks=True,
     draws=lambda change: asked_row(change.held, f"{NAME}:{change.held.pk}") if change.work is None else None,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),

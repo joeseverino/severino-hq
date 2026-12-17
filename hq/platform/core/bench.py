@@ -46,7 +46,6 @@ from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application import history
-lazy from hq.platform.application.change_flow import CHANGE
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
@@ -789,7 +788,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         ]
     )
     for held in asked:
-        file_in(held, (CHANGE.flow(str(held.pk)),))
+        file_in(held, ())
 
 
 def _runs(scale: float, user) -> None:

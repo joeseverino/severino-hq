@@ -24,7 +24,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
 from .conditions import DEGRADED, holding
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
-from .findings.steps import Do, Remedy, Yours
+from .findings.steps import Do, Does, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
 from .tone import Tone
 from .ui import ended
@@ -32,7 +32,6 @@ lazy from .command_routes import command_reach, command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
-lazy from .findings.steps import Does
 lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
@@ -492,9 +491,13 @@ class Flow:
 
 
 def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
-    """File ``work``, an operation or a held request, under each key of each of ``flows``, once each."""
+    """File ``work``, an operation or a held request, under each key of each
+    of ``flows``, once each; a held request in none, under its own id in the
+    workflow that takes those (``SequenceSpec.asks``)."""
 
     filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
+    if not filed and isinstance(work, ApprovalRequest):
+        filed = dict.fromkeys((spec.name, str(work.pk)) for spec in declared() if spec.asks)
     target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
     Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)
 
@@ -617,6 +620,8 @@ class SequenceSpec[Subject]:
     # The step the newest work filed in an instance stands as once its
     # subject is gone (an applied update); None where it ends with its subject.
     moved_on: StepSpec[Subject] | None = None
+    # Whether each held request no other workflow takes is an instance of it (``file_in``).
+    asks: bool = False
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None

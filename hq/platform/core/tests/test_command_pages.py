@@ -21,7 +21,6 @@ from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
-from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.effects import Effect
@@ -172,7 +171,7 @@ class EveryHeldRequestTests(TestCase):
                     content_fingerprint="0" * 64,
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
-                file_in(held, (CHANGE.flow(str(held.pk)),))
+                file_in(held, ())
             with self.subTest(command=spec.name):
                 for said in self.said(held):
                     words = said.split()
