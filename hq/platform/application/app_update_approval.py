@@ -69,7 +69,7 @@ lazy from .automation_runs import (
     queue_follow_up,
     queue_run,
 )
-lazy from .automation_verdict import run_in_way
+lazy from .automation_verdict import outdated, run_in_way
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
@@ -360,9 +360,9 @@ def _approved_playbook(then: Mapping[str, Any]) -> tuple[OperationManifest, tupl
     """The playbook a step carries, refused unless it is still at the revision
     approved, and the machines it runs on, refused where it may not reach them."""
 
-    manifest = operation_registry().get(str(then.get("operation", "")))
-    if manifest is None or manifest.revision != then.get("revision"):
+    if outdated(then):
         raise PolicyError("The playbook changed after it was approved, so nothing ran.")
+    manifest = operation_registry()[str(then["operation"])]
     hosts = tuple(str(host) for host in then.get("hosts") or ())
     reached(manifest, hosts)
     return manifest, hosts
