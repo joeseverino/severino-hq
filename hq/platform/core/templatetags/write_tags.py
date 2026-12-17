@@ -20,7 +20,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.url_query import with_query
 from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, answers, slotted
+from hq.platform.core.template_parts import Part, Purpose, answers, slotted
 from hq.platform.core.templatetags.part_tags import drawn_ids
 from hq.platform.core.templatetags.value_tags import _request
 lazy from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
@@ -155,6 +155,7 @@ def row_editor(
 
 slotted(
     Part(
+        purpose=Purpose.FORMS,
         name="write_token",
         about="What every write form carries in place of `{% csrf_token %}`, so the form sent twice acts once.",
         function=write_token,
@@ -165,6 +166,7 @@ slotted(
 )
 slotted(
     Part(
+        purpose=Purpose.RECORDS,
         name="row_editor",
         rules="""
         **A row's editor opens under it.** A row edited on the page holds `{% row_editor form key

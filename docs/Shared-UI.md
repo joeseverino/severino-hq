@@ -3,8 +3,8 @@
 What an extension's templates may use of the host's: the frames and their
 blocks, the public partials and what each reads, the host tags and filters,
 and the classes and `data-` hooks. Then each part's rules, the host's own
-parts' too, as its `Part` declares them (`rules`). Written by `manage.py
-shared_ui_reference` from the host's templates
+parts' too, as its `Part` declares them (`rules`), grouped by its
+`purpose`. Written by `manage.py shared_ui_reference` from the host's templates
 (`hq.platform.core.template_contract`); a test fails when this file falls
 behind. The rules around it are in [Plugins](Plugins.md#shared-ui-contract),
 and those that hold across parts in [Design](Design.md).
@@ -296,57 +296,9 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. 
 
 ## Each part's rules
 
-### ask_button (host only)
+### Page frame
 
-An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
-is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
-shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
-
-### button
-
-Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
-sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
-confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
-square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
-row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
-for one among words in their muted voice, a section head's link onward or an inline edit, a page
-action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
-for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link`,
-`quiet` and `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
-destructive row keeps only its red.
-
-Every control that looks like a button is `{% button label url look="primary compact" %}`, the
-one writer of `.btn` (`ui.button_classes` for Python's parts): a link, with `outside=True` one out
-of HQ drawn as `{% outside_link %}` draws it, with an `offer` one that posts, with `submit=True`
-its form's own, and with neither and no url one a script acts on (`data_*`, `popovertarget`,
-`command`). Its words may open with an `icon`, close with a `count` or end with an `arrow`; one with
-a glyph or no words is named aloud by its `heard`, else its title. A `<button>` may be a toggle
-(`pressed`), a switch drawn with its track (`checked`) or a disclosure (`expanded`). A post
-is only ever an offer's: a `PageAction` from `PageAction.command`, which is None for a reader who
-may not run the command, or a `RowOrder`'s or `RowMark`'s press, so a page has no way to draw a
-press its reader would be refused. `_page_action.html` draws one; a confirmation's is
-`PageAction.post(..., confirms=True)`, loud where it destroys. A toggle that posts is a button
-with `post` and `pressed`; the calendar's sources are a list of them, each in its series color
-(`partials/_calendar_sources.html`). What holds a button (a post's own form, an ask) draws no
-box, so every kind of control is the same box in any container, and a container's rule reaches
-the `.btn` through it, never the element a kind is drawn as.
-
-The push button is `.btn`, and a `<button>` with no class of its own; a button with a class (a
-menu row, a toggle, a close mark) starts from nothing painted (`base.css`) and draws itself, so no
-rule takes the push button's look back off. A label keeps its line, from the button rule alone
-(`page.css`); only a tight table lets one wrap. A label too long for a phone is shortened where it
-is declared. A control drawn smaller than a target asks for its area with `hit=True`. *Gate:*
-`test_a_controls_label_keeps_its_line_from_the_button_rule_alone`, and the
-`action-intent-names-no-value` ast-grep rule.
-
-### button_row
-
-A row of buttons that stands on its own (a confirmation's, a card's decisions, a page's way on) is
-`{% button_row %}`, which a form's closing row draws through too. A sentence beside its buttons
-is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
-items while closed, opening onto a line of its own the row's whole width.
-
-### card
+#### card
 
 `{% card css="example" heading="example-heading" %}...{% endcard %}` frames what it encloses. It
 draws a section unless `element=` names an article, figure, details or div. `heading` is its
@@ -367,7 +319,284 @@ holding the band alone is its frame and nothing more: its facts keep their own p
 their edges as every band does. A card holding nothing but a line of facts is a strip of counts,
 with a narrower inset and its words a size under its values.
 
-### cell_line
+#### headed (host only)
+
+A part that draws its own title (a dialog's, an insight's) wraps what it holds in `{% headed %}`, so
+a section in it heads itself a level under the one a section where the part stands would take.
+`{% headed top %}` is a body under a title at the top level wherever the part stands (a dialog's),
+so a dialog opened from inside a section still heads its own sections a level under its title.
+
+#### layout
+
+A run of sibling sections or cards (the sections that close a thing's page, the connection panel's
+identity, link and route, a page's run of cards) is one `{% layout %}`, the flow. It lays as many
+to a row as keep each at least `--flow-basis` wide (22rem), and one to a row where that is the whole
+width. Four to six of the sections that share rows (every one but the wide ones, below) are counted
+into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
+two over two or one to a row, five three over two or one to a row. A row's last ones share what it
+leaves, and each stands on a row as tall as the tallest, a
+section's foot at its frame's bottom. While a member holds an open fold (a chart's data) or a table of
+nine rows or more, its row stops sharing its height and each member stands at its own, so a partner
+is never stretched into an empty box. Every member grows into what its row leaves and none caps its
+width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
+sections pair in a dialog and on a page. A part that needs more room before it shares a row sets a
+wider basis on itself (the connection panel's route), which stays its least width in a counted
+row, and a flow holding a route counts its rows on the route's room; a run of charts is
+`kind="charts"`, the flow
+at the width a chart keeps its scale. A wide one (a table of four columns or more, a fold, anything
+that is not a section or card) goes across the row.
+
+The flow paints its members in the order the markup holds them, so what is read aloud and where the
+keyboard goes is what is drawn (WCAG 1.3.2, 2.4.3): nothing reorders them. A page therefore writes
+its wide ones ahead of its short ones, which collect after them to share rows rather than one
+standing beside the gap a wide one leaves. Registry sections say which they are
+(`ServiceSection.spans_row`), and `partials/_page_sections.html` draws one kind per pass,
+`spans_row=True` ahead of a page's short sections and `False` among them. *Gate:* `flows in reading
+order` in the layout survey.
+
+Content with a narrower companion is `kind="split"`: the two share a row while both keep a readable
+width and wrap to a column when they cannot. A month as the main takes the room, its companion
+keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
+under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
+a table beside a table, a chart beside a chart, so each row ends together.
+
+Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
+member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
+the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
+the parts that lay out something else inside themselves. A layout with nothing in it draws nothing.
+
+#### live_region (host only)
+
+The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
+`data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
+`until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
+to hear, when the page asks for it again (an ask's `Standing.left`).
+
+#### page_main (host only)
+
+base.html draws every page's content in it, and the component catalog draws each of its entries
+in the same part, so an entry stands where a page's content does. It is the host's frame; an
+extension's page is drawn in it and never writes it.
+
+#### partials/_error_page.html (host only)
+
+`{% include "partials/_error_page.html" with code="404" title="Page not found" body="..."
+search=user.is_authenticated only %}` is the whole of what 403, 404 and 500 show. It stands
+outside the page frame and so titles itself: the status over the title, what happened and what to
+do, and the one way back to the dashboard. `request_id` names the id the log line for the failure
+carries, linked to `error_url`, the page of the error HQ kept under it, for a reader who may open
+it, and `search` offers the search field.
+
+#### partials/_example_connection.html (host only)
+
+**A saved copy never says "you" about another reader.** Anything that describes the reader's own
+connection includes this part. On a live HQ it renders nothing; on a saved copy
+(`SEVERINO_RENDERED_COPY`, set only in code by whatever renders the copy, as the demo does) it
+marks the line as an example connection, not the reader's. *Gate:*
+`tools/demo_check.py` on the built demo.
+
+#### partials/_modal.html (host only)
+
+**About text opens in a dialog.** Long reference text a page explains itself with (a server's
+instructions to its clients, a reading's method) sits behind `partials/_about.html`. That is an
+info button that opens it in the shared dialog through the platform's `command="show-modal"`
+invoker, with no script. It is never content the page's job depends on, which stays on the page.
+It goes in a section's body or a head's aside, never in a fold's summary: a button inside the
+summary is a control nested in the toggle, whose role a screen reader loses. Host-only, as the
+dialog it opens is. A panel a status opens in place (an urgency's origin) is this part with
+`popover=True`: it opens as a popover, and its close button hides it. The dialog is a form's
+width. `size="wide"` makes it a page in a dialog (the connection panel): two panels side by side,
+the window showing around it by a gap that grows with the window. It scrolls under a title that
+stays put, and takes the whole screen on a phone.
+
+#### partials/_page_head.html (host only)
+
+**One head.** Trail, title, controls, lede, laid out the same at every width. The trail has a
+line of its own; the controls end the title's line, and where the title and they don't fit side
+by side they wrap to a line of their own under it, so neither squeezes the other. Every line
+after the title has the head's whole width: what the page says about its thing and the lede
+never share a line with the controls. Two controls stand there at every
+width, the lead and the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
+the head) folds the second in too. The lead is chosen by what each control is for, never by where
+it stands: not a destructive one while another is offered, then one that can be pressed, then the
+page's primary (`head_actions`). A destructive verb (a stop) is a link to its confirmation, which
+names what it stops.
+
+**A lede earns its line.** Most pages have none. A lede says what the page cannot show: a fact
+that changes how you read it ("Lookups run from outside this network"), or the record's own
+details. Never a table of contents of the page, a pointer to another page (link to it instead), or
+how HQ works inside (a file path, a background mechanism). Never "What X may run: ...", which says
+the heading again.
+
+A thing's state is the line under its title (`page_aside`), as words, each of its parts (a
+machine's addresses) moving to the next line whole. A page about a day (the
+dashboard) names it with `page_dateline`, drawn over the title where a trail stands. A head with
+an aside and a line of facts (`page_facts`) stacks its words in a column of their own: the trail
+or day, the title, the facts. The aside stands beside the whole column, as the dashboard's
+readings stand beside its greeting and what needs you. The facts about it at a glance are a band
+under the head, as a service, a machine and HQ's own page open.
+
+#### partials/_page_sections.html (host only)
+
+A band on a detail page (`ServiceSection`) is drawn by this part, never by a page's own markup, so a
+page grows a band because a resolver produced one: a function and a registry entry, not an edit to
+a template. Its table is `{% data_table %}`; a band of audit events (`history`) is
+`{% history_table %}`; each readout a fold under it. A band whose rows are the latest of more links
+to the rest from its heading (`more_url`), and a folded one's heading is its toggle, its count
+saying what is behind it. A page draws the bands that take a flow's whole row (`spans_row=True`)
+ahead of its short ones (`spans_row=False`), so its flow paints in the order it reads. A band
+that `follows` a read set is a live region of its page, drawn again as a change to that set
+commits; a band of runs follows `run` while one it shows has yet to end, so a run started from
+the page moves from Waiting to its end in place.
+
+#### partials/_site_header.html (host only)
+
+**The header is one row.** When room runs out, the search field collapses to a button that opens
+over the navigation, then the sections move behind the toggle. The navigation never shrinks below
+its own content, and the bar's controls all take their size from `--control-size`. The
+person's control shows their name beside the mark at any width whose bar has room for it, cut
+past four controls, and only the mark where there is none.
+
+**A section opens in place.** A section is a disclosure, and opening one closes any other. On
+the bar, its links hang beneath its button. In the toggle's menu, its links run on beneath its
+row, a step in, and every other row stays where it was, as an accordion's do.
+
+**The user menu says whose session it is first.** It shows the person's picture, kept by HQ from
+sign-on and never loaded from the provider by a page. Then come their name, what the account may
+do, and how long ago they signed in, in hours or days. Then what can be set: the two switches
+share a line, names over tracks, and the theme has its row. Then where the menu leads.
+
+#### partials/_visit_refresh.html (host only)
+
+**A page about one thing asks for that thing's readings.** A machine's page, a service's page and
+a record's page name which page they are as `page_visit` (`visit_refresh.page_visit`). They do so
+only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
+whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
+ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
+its note ends the head's first line, in room of its own; a line whose longest word or date leaves
+it none hides it. Nobody pressed the ask, so its note says nothing while the readings are under
+way or once they land, which the page drawn again shows: it says only a failure, and the offer of
+a newer reading it could not draw in place. An unseen strut of that offer, word for word, sizes
+its slot (`asks.NEWER_READING` and `SHOW_NEWER`, which the script writes from the page), so the
+trail beside it never moves whatever the note says. Only a failure's sentence is cut, whole in its
+title. The dashboard names itself only when a reading its queue is drawn from is due
+(`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
+readings it shows are due. The panel asks once its dialog is open, and names itself as the part
+to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
+panel fills in place on whatever page the dialog opened over.
+
+Until the reading lands, a value from an older reading is said as last seen, as of when it was
+read, never as how things stand now: its age is no fault. Only a read that fails says so, in the
+ask's note, with why.
+
+Once the page is showing, it posts that. HQ works out which kinds the page is assembled from and
+asks the controller for those whose last attempt is older than their cadence
+(`hq/platform/application/freshness.py`).
+
+- Opening a page never logs in to a machine: a kind whose reader opens a shell is left to the
+  scheduled read.
+- A page in a background tab asks for nothing, a GET never does, and the request cannot name a
+  connection or a kind.
+- When the reading lands, the page's content is fetched again and swapped in place, the ask's own
+  line kept. Only if that fails does the page load again, once; if the operator has touched it or it
+  reloaded a moment ago, it says a newer reading is in and leaves showing it to them.
+
+#### section
+
+`{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
+agent has connected yet.{% foot %}How to read the body.{% endsection %}` is a titled part of a
+page: a `<section>` labeled by its heading. Its head stands on the page: the heading with its count
+standing in it, the lede under it and the aside beside it. Its body follows in the frame. After
+the body comes its foot, drawn only with one: the line that says how to read it (what a figure
+means, where the numbers come from), quieter than the body. The heading's line is one control
+tall, so a control beside it adds no height and heads in one row are one height. The aside is one
+box at the row's end, its words and then its controls, so its parts (a count, a dot, a link) wrap
+as one line of text, and it keeps to one line while the row has room for it. A long heading shares
+its row with the aside while it keeps 20rem there, its words wrapping beside it, so the aside takes
+a line of its own only when the two cannot share one. On a screen 640px wide or narrower, a
+phone's, the head is laid out as Primer's PageHeader lays out a narrow one: the heading at the
+row's start, a control in the aside (a button, a form's, an ask, a calendar's arrows) at that row's
+end, and the aside's words after the controls, on that row while they fit there and otherwise on
+the next from its start, filling it; words with no control are one box, from the row's start when
+they take a row of their own. A fold's head is the same head. The aside draws its words in the
+count's quiet voice,
+a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
+with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
+table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
+their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
+draws its empty part as the empty state's line, followed by the link that fills it when
+`remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
+remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+When it counts nothing, its heading stands without a 0 over the line that says none, so that line
+is read under the name of what is missing; a closed fold keeps its 0.
+
+Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
+their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
+where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
+`nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
+
+`more_label` and `more_url` end the aside with the quiet link to the whole of what the section
+shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
+foot under the list. With no address the link is left out, so a page passes the one it has. A
+line that dates or sources a section goes beside its heading, not loose under it. A section whose
+rows are the latest of more names the rest as its `more_label` and `more_url`.
+
+`figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
+chart, a calendar) whose title, line under it and legend are a section's head like any other. A
+section inside a section heads itself a level down inside the outer frame, and so does one inside
+any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
+head draws no rule and its body adds no frame or inset of its own, and its heading is a quiet
+subheading as tall as its words, close over what it heads. A part that draws its own title
+(a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
+inside heads itself a level under that title. A dialog is the frame of everything its body
+holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
+apart. A `<pre>` in a
+section's body wraps and scrolls only
+in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
+region refreshed in place).
+
+`fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
+errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
+a fold inside another part's line (a step's checks): its heading and aside the one summary line,
+the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
+a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
+folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
+landmark that never pads itself, whatever `css` names: the frame holds the padding.
+
+A section draws its head inside its frame, over a rule, unless its body is one table region and
+nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
+surfaces.css decides; a page picks nothing). `head="above"` or `head="inside"` overrides it for a
+page that needs the other look. Frames that share a row start together, so in a pair (`{% layout kind="pair" %}`)
+a table section beside a section whose body is anything else takes its head inside its frame;
+alone, or beside another table, it keeps its head above. A section's heading that follows a form,
+a table or a list in the same box starts a section of its own: `.section-head` clears what is
+above it by the stack gap, so it is never closer to what came before than to what it heads.
+
+`edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
+out from those beside it while it is in a state, such as a request waiting for a decision. The
+tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
+
+`tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
+across them and its body's members in them, so sections one over another (the map's lanes) line
+their members up through one declaration of tracks, the grid's, and none declares its own.
+
+`fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
+short fields and facts read beside their names, the room past them left to the page. Its facts keep
+one pair to a row, and its title, a table's first column and its facts start on one line: the frame
+is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
+
+A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
+it, and a template meets that only as it renders. A heading that names a moment gives it as
+`moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
+words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
+heading when it has none (`{% section moment=month when="month" %}`). A page built in code builds
+the same part as `page_parts.SectionPart`, its body drawn from `template` and `context`, and writes
+`{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
+content and never the spacing, the frame or the count's look.
+
+### Values and words
+
+#### cell_line
 
 A fact in a cell with a quiet line under it (a name over its kind, a change over its risk) is `{%
 cell_line %}`. Its words alone are `{% cell_line text=... url=... %}`. Markup is its block, its
@@ -375,7 +604,335 @@ second line after `{% detail %}`: `{% cell_line %}{% entity link %}{% detail %}D
 endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
 of its own. No template writes a `<br>`: the `line-break` shape refuses one, in an extension too.
 
-### change_table (host only)
+#### dot
+
+A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
+written after its part. A no-break space joins the mark to that part, the loader takes out any
+space written before the tag and the drawn template moves a dot into the box its part ends on
+(`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
+(`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
+tag does; markup built in Python joins with `dotted_html(...)`.
+
+#### fact
+
+Every label and its value is a fact: `{% fact "Label" value=n url=... detail=... %}` inside `{%
+facts %}`, or the block form `{% fact "Label" %}markup{% detail %}lines{% endfact %}` for a value
+that is markup. A zero and a linked count stand alike. A `Kpi` or a card that counts things
+takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
+A fact is drawn as a figure is: its label
+with its mark before it, its value large under it, its detail under that. What a figure counts may
+follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
+link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
+tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
+pressed as its value is; one holding another target keeps each its own. A value that sets a link
+among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
+is that link alone. Given `{% heading %}`,
+`{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
+in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
+band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
+
+**A value is the short answer.** A state, a count, a version: never a sentence, never its label's
+or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
+and a tone other than neutral or good says why there. A value a domain object words is an
+`Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's one
+line (words, a run of parts, a link, or `Code`). So a sentence has nowhere to go but the detail:
+an `Answer` whose short is a sentence, or whose attention or serious tone has no reason, is
+refused where it is built, and a reason that opens with the short answer again is dropped.
+
+**What a figure counts is a click deeper.** A list that grows with what it counts (a Worker's
+bindings, the mounts a container keeps, the advisories a move fixes) never stands under the
+figure: an `Answer`'s `because` holds one line at most, by its type, and the things its short
+answer counts are its `each`, which the fact draws as the value's button opening its panel, the
+list whole in it under the fact's label. So a cell is never taller than its neighbors for how
+many things it counts.
+
+**A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
+drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
+an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
+severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
+("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
+warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
+`Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
+A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
+
+A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
+or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`) or a record's list of them, is a run of whole
+parts, wrapping only between them, each part as written; the run's text is refused. What a fact holds past its lines (its record list, a disclosure
+of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
+never a grid of its own. A line naming something longer than its cell (an image's path) is its
+`cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than
+its neighbors, and its tip reads it whole (`cut_whole`, where that is more than the line). A fact drawn by hand (a page's own band) writes the part's classes, which
+no page may, and a figure set bold apart from the words that count it is refused by the
+`split-count` shape of `hand_drawn.SHAPES`.
+
+**A figure may be drawn as well as said.** `Kpi` (and `{% fact %}`) takes one `drawing`, or none,
+drawn beside its value or under its detail:
+
+- `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
+  count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
+  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
+  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+  keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
+  value they take the line under it, so a figure's dots never reach the figure beside it (the
+  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
+  piece of scheduled work's recent runs.
+- `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
+  narrowing toward its least width before it takes the line under it, each reading saying what it
+  is when pointed at.
+- `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
+  legend set one under another (`partials/_allocation.html`), each part linking where it has a
+  page. In a card the line and the parts share the line's row, so the figures beside it keep their
+  lines level.
+
+and an `icon`, a mark from `partials/_icon.html` before the label, on figures only: headings
+carry none. A drawing repeats what the value and its note already say, so the words stay, and one
+that is only decoration is not announced. Nothing is drawn against a measure the domain does not
+have: a date that runs out shows the date, not a bar across an invented span.
+
+A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
+size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
+line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
+page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
+
+#### facts
+
+A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
+its headline figures, a forecast's hours, the dashboard's glance. It is the few facts that sum up
+a page or a part, each a cell with its label and mark over its value over its detail. Its cells
+are counted into whole even rows on columns every row shares: four stand four across, two over
+two or one to a row, never three over one, and N stand in a row once the band holds N of its
+floor and the gaps between them. A band holding an
+identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
+to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
+on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
+stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
+across cells is better than a gap inside one.
+
+A band draws no box of its own: a box is the card around it, so a band outside a card draws none.
+Anywhere but a card holding it alone (a section's body, a card holding more, the page's ground)
+the facts stand apart by a gap (`--band-gap`) with no edges (`--band-rules`), their words at the
+content's edge.
+
+`size` sets the values: `small`, an even grid of small centered figures read across, as a
+forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
+figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
+a row of its own where the band has no room for it beside them. Given `items` (each a `Kpi`), the
+band draws each as its fact. Under 24rem a band reads as a list, each fact a row of its own, its
+value beside its label; a value holding an identifier stays there only while it fits whole, and
+takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
+row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
+needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
+needs, so each label, value, legend entry and line of parts stands whole: a legend's entry or a
+line of parts as wide as an identifier, anything else a short figure's. That floor widens only
+the cell that needs it: where the band would hold one cell to a row on it, a cell that cannot
+share (a legend, a value wider than half the row) keeps a row of its own, and
+the others share rows two to a row on a short figure's floor, one left over taking its row
+whole, so no row is left half empty. Of three or four led by the first, all
+stand on one line where the band holds the lead at two such floors and each other at one: the
+lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
+the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
+bar across it, and the others share the rows under it in even shares: two share a row where
+each holds a short figure's floor, a detail wrapping at its words, and take a row each where
+not; three stand three across. Beside
+the lead each of the others is never narrower than its longest word and wraps its words in
+its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
+readings, stands beside its value as any figure's does, a run of dots in two rows at most where
+one does not hold it, and takes the line under it only where the line does not hold even one dot.
+Every `large` value is one size, and a figure alone on
+a row narrower than it wraps at its words.
+
+**A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
+figure the same size, in its contributor's order. Values, context and links render once from the
+`Kpi` collection. Overview cards fit their available width, placing three domains side by side
+when space permits; empty contributors take no space.
+
+A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
+the title while its facts fit there, and on a line of its own under it, from the page's edge,
+where not. Fewer than four readings take a column each as wide as four would, so two stand
+together rather than at the far ends of the head. *Gate:* `readings apart` in the survey.
+
+A list, the default, is the facts about one thing, each label beside its value. It lays as many
+pairs to a row as keep each a short label and a short value wide, so a few short facts fill a
+wide frame rather than stacking down its start. The pairs stand in columns every row shares, so
+each label stands under the label above it, and a list of fewer pairs than its columns spreads
+them over the row; a column's label is as wide as its longest label and its value takes the
+rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
+list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
+label with several values holds them as a list inside one fact. Code a value or its detail holds
+is drawn as `|breakable` draws it, by the part, so it wraps only at a separator. An identifier
+moves to the next line whole where it fits there; one that opens the value or the label runs
+inline, a chip on each line it wraps to, so a value's first line stands on its label's line and
+a label longer than its column wraps inside its own row, in every engine; the value keeps a chip's end padding free at its end,
+so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
+popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
+ends with what holds it. A table row's small print, and an approval card's facts, which set its width
+with its change, keep one pair to a row too. Where it stands
+decides this, never an option, so the same summary drawn on a page and in a dialog takes each
+one's spacing.
+
+**Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
+declares that is a tailnet device too, a certificate and each place it is installed), what they
+agree on is said once for the thing, and what each says apart is a list of its own under its
+name, the `{% heading %}` after its facts: a line in the list's voice, set closer to its facts
+than to the group before it, with no box or inset of its own. A group with nothing apart is its
+heading alone.
+
+A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
+each fact one phrase, its bold value then its words ("3 rules"), agreeing with it, then a dot
+and its detail ("1 Draft · 22 published"), a fixed gap apart, wrapping fact by fact, so a wide
+card holds them on one line. Under the card's head it takes a rule above.
+
+**A frame is filled.** A list of facts lays its pairs across its frame. A card of only a pair or
+two shares a row with the sections beside it, so its values never end a third of the way across
+the page. A record page's facts are a `{% card %}` that opens its `{% layout %}`, beside its
+notes and related records. In a flow, a frame of facts grows into its row as every member does.
+
+#### line_list (host only)
+
+A run of short parts in a cell (a project's technologies, what a connection reads or reaches) is
+`{% line_list values as value %}…{% endline_list %}`, with `kind=` one of the list's kinds where
+the body draws each `li`. No count decides how many show. Its first three size the column and
+wrap with it. The rest ask the column for nothing and show as many as the line they end has room
+for, each whole, and the row opens only when one is cut. No list is folded at a fixed number
+behind `row-more`.
+
+#### list
+
+Each item is an `<li>` and nothing stands between them. A list with no class, or a kind's class
+written by hand, is refused by the `list` shape. A list with no item draws nothing, so a page
+writes each `<li>` under its own test.
+
+A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
+Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
+among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
+are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
+holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
+under that label.
+
+A run of whole parts read across one line (a fact's links, a row's context line, a band's
+details) is `{% list kind="dots" %}`, each part an `<li>`, with `muted=True` for one said quietly.
+The stylesheet draws the dot in the gap before each part, so no template writes a separator and no
+line opens on one. The facts a page states under its title (a record's state, a machine's
+addresses) are `{% list kind="dots" muted=True %}`, written by the template its view names as
+`page_aside`, where the stylesheet sets it small.
+
+A row of places to go (the dashboard's links, a saved copy's own pages) is `{% list kind="chips"
+%}`, each item an `<li>` holding one link, `{% entity url|outside label=... %}` for a page outside
+HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
+arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
+
+#### listed
+
+A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
+a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
+them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
+"a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
+name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
+its tone, as written. Items each drawn with markup of their
+own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
+`|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
+A sentence of names that grows with what HQ reads (connections it could not read, records left
+unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
+are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
+panel opens over the page, so nothing on the line moves. Each link in a sentence is held whole on
+its line, so one never wraps over another's press.
+
+#### muted
+
+Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
+are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
+`css` adds the classes of where it stands (`narrow-more`, `row-more`, `cell-part`). What names a
+value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
+
+#### partials/_change.html (host only)
+
+**A change is one primitive.** A value and the one it changes into (a running version and the
+newer release, an installed package and the version that fixes it) is `{% include
+"partials/_change.html" with from=… to=… %}`, with `code=True` for identifiers and `url` to link
+the new value. Old value, arrow and new value share one baseline. A narrow line breaks only between
+the two values, with the arrow kept beside the new one, or on the line before it where the two do
+not fit together, so a value breaks only where it is wider than its line alone. A reader hears
+"1.2.3 to 1.3.0" rather than an arrow.
+
+#### partials/_empty_state.html
+
+**Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
+than carrying a card that says "nothing here". An empty list says whether its own search or
+filters emptied it, and offers the way back. A page with nothing yet says what is missing and,
+where it can, what would fill it and where (`message`, `why`, an action); controls that only make
+sense over data wait for the data. An absence where a value would stand (a fact, a cell, a row) is
+the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
+
+The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
+it: the action and the page's controls say what to do. An absence that has a reason (nothing
+read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
+view hands over, drawn as every absent value is.
+
+#### partials/_identity.html
+
+**An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
+another host's address) and its name, with a state beside it drawn by `{% status %}`. Its handle
+leads to it, then a line in its own words. In a card followed by a band of counts (`{% facts
+layout="band" %}`), the two share one line once the card holds the identity beside four counts
+across, as the Starred page heads with your GitHub profile, and the band takes the line below when
+narrower.
+
+#### partials/_linked_text.html (host only)
+
+Every free text written by hand (a record's notes, a message sent through the contact form) is this
+part, over the text's runs that `application.where_it_runs.named_links` finds: each name a link as
+every mention is, and its line breaks kept.
+
+#### partials/_reading_age.html
+
+**A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
+its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
+nothing; past the line `application.freshness` draws for its kind it leads with what is wrong, "Out
+of date", or "Could not be read" where a try failed (`tried`), in the attention tone, and the
+moment follows in none: "Last read 3 days ago", with when it was tried. A kind whose
+moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
+(`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
+a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
+said only there, on the reading's own row.
+
+#### status
+
+**A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`
+from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
+Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
+`Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
+`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
+`Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
+a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
+value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
+holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
+expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
+whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
+a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
+tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
+its tone, as a headline or a line of text says a state. The sentence that says what a state means
+takes the same tone beside it. A drifted record's title line is its state and what changed, both
+in its tone, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
+wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
+leads those words in their tone. So a table cell says its state by its mark as well as its
+color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
+mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
+to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
+that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
+wraps between its words and never inside one. *Catalog:*
+`status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
+the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
+written as a class.
+
+### Lists and tables
+
+#### change_table (host only)
 
 A change's before and after is `{% change_table preview %}`: a section named by its label. Each
 value that moves stands under Field, Before and After, how each row stands under Status (its
@@ -394,72 +951,7 @@ Drawn with `section=False`, its rows stand in the section around them with no he
 its more link in its foot. An approval card and an audit event draw it
 (*Gate:* the `change-table` shape of `hand_drawn.SHAPES`).
 
-### check_ladder (host only)
-
-**Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
-check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
-tick and tone are the result's, its summary says the check and the evidence it was read from, a
-few words, and it opens to why it stands so, what each count names, the rules behind it and what
-would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
-it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
-part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
-as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
-draws its checks as rows of it.
-
-**A route reads in one direction.** A route is one surface, each stop on one line with its mark
-on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
-tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
-and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
-to the last one's, with any stop opened. A check names what it was read from right after its
-statement, or under it where the line is full, and that evidence is shown at every width.
-*Gates:* the survey's `evidence apart` and `summaries hiding`.
-
-### command (host only)
-
-Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
-is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
-is `{% command id=... %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
-detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
-The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
-alone.
-
-### control_label (host only)
-
-A control's visible name is `{% control_label "From" control="id" %}`, the `<label>` of the
-control with that id; with no `control` it names what follows.
-
-### control_plane/_connection_ability.html (host only)
-
-A part of a connection's row, given the `state` and its `connection`: the ability's name, and its
-permission note in its tone where it differs from its neighbors or cannot be used.
-
-### control_plane/_connection_read.html (host only)
-
-A part of a connection's Reads, given the `read` and its `connection`: its name, quiet where its
-credential cannot use it, then on the row's open line its state word in its tone where it was not
-read cleanly, its record count where it was, and why it was not read. A reading whose records join
-no subject (`ObservationSpec.joins`) is shown on no other page, so its `newest` record follows the
-count: its title, what it says and when (`newest_at`).
-
-### control_plane/_credential_fix.html (host only)
-
-**A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
-`application.connections.credential_mint` approves, a warning notice a connection's row opens
-to; the row's own line says what is missing.
-
-### core/_policy_setting.html (host only)
-
-A rule is read and changed where it sits, in its agent's column of the rules table
-(`capability_policy.table`): a select in the rule's tone for whoever may save the rules, else the
-chosen words in that tone, and past the agent's grant the reason, muted, on one line.
-
-### core/_response_check.html (host only)
-
-A response header or policy directive is read from a real response once the Headers fold opens
-(connection.js), never from the settings meant to produce it. Until then its state says it is
-being read; the script shows the state drawn beside it, Sent or Enforced, or Absent.
-
-### data_table
+#### data_table
 
 **A table fits its box, at every width.** No screen width is asked anywhere in the table
 primitive, and nothing is measured: a table is a grid of its columns' tracks, each row a subgrid
@@ -712,211 +1204,7 @@ cell the same one word or pill) is said once above the rows, as true of every ro
 "All 6" before the value), its column gone (`DataTable.shared`), so no column repeats one
 word down the table and the line never reads as a state of the table itself.
 
-### django/forms/field.html (host only)
-
-A field is the view's Django form field, drawn by this template, so its label, help, errors and
-required mark come with it; one posted with a button outside the form names that form in its
-widget's `form` attribute.
-
-### django/forms/widgets/choice_cards.html (host only)
-
-**A choice that has a consequence says it.** A field whose few answers each change something
-different declares `ChoiceCards(described=...)` (`hq/platform/application/forms.py`). Each answer
-is a card of its radio, with its few words as the radio's name and what choosing it does as its
-description. The whole card is pressable. It draws through the form's own loop, so no page writes
-its markup. *Catalog:* `form/choice-cards`.
-
-### django/forms/widgets/suffixed.html (host only)
-
-A number with a unit declares `SuffixedInput(suffix=...)`, the unit beside the box. It draws
-through the form's own loop, so no page writes its markup.
-
-### dot
-
-A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
-written after its part. A no-break space joins the mark to that part, the loader takes out any
-space written before the tag and the drawn template moves a dot into the box its part ends on
-(`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
-the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
-(`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
-tag does; markup built in Python joins with `dotted_html(...)`.
-
-### fact
-
-Every label and its value is a fact: `{% fact "Label" value=n url=... detail=... %}` inside `{%
-facts %}`, or the block form `{% fact "Label" %}markup{% detail %}lines{% endfact %}` for a value
-that is markup. A zero and a linked count stand alike. A `Kpi` or a card that counts things
-takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
-A fact is drawn as a figure is: its label
-with its mark before it, its value large under it, its detail under that. What a figure counts may
-follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
-link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
-tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
-pressed as its value is; one holding another target keeps each its own. A value that sets a link
-among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
-is that link alone. Given `{% heading %}`,
-`{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
-in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
-band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
-
-**A value is the short answer.** A state, a count, a version: never a sentence, never its label's
-or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
-and a tone other than neutral or good says why there. A value a domain object words is an
-`Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's one
-line (words, a run of parts, a link, or `Code`). So a sentence has nowhere to go but the detail:
-an `Answer` whose short is a sentence, or whose attention or serious tone has no reason, is
-refused where it is built, and a reason that opens with the short answer again is dropped.
-
-**What a figure counts is a click deeper.** A list that grows with what it counts (a Worker's
-bindings, the mounts a container keeps, the advisories a move fixes) never stands under the
-figure: an `Answer`'s `because` holds one line at most, by its type, and the things its short
-answer counts are its `each`, which the fact draws as the value's button opening its panel, the
-list whole in it under the fact's label. So a cell is never taller than its neighbors for how
-many things it counts.
-
-**A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
-drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
-an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
-severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
-("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
-warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
-`Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
-A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
-
-A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`) or a record's list of them, is a run of whole
-parts, wrapping only between them, each part as written; the run's text is refused. What a fact holds past its lines (its record list, a disclosure
-of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
-never a grid of its own. A line naming something longer than its cell (an image's path) is its
-`cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than
-its neighbors, and its tip reads it whole (`cut_whole`, where that is more than the line). A fact drawn by hand (a page's own band) writes the part's classes, which
-no page may, and a figure set bold apart from the words that count it is refused by the
-`split-count` shape of `hand_drawn.SHAPES`.
-
-**A figure may be drawn as well as said.** `Kpi` (and `{% fact %}`) takes one `drawing`, or none,
-drawn beside its value or under its detail:
-
-- `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
-  count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
-  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
-  keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
-  value they take the line under it, so a figure's dots never reach the figure beside it (the
-  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
-  piece of scheduled work's recent runs.
-- `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
-  narrowing toward its least width before it takes the line under it, each reading saying what it
-  is when pointed at.
-- `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
-  legend set one under another (`partials/_allocation.html`), each part linking where it has a
-  page. In a card the line and the parts share the line's row, so the figures beside it keep their
-  lines level.
-
-and an `icon`, a mark from `partials/_icon.html` before the label, on figures only: headings
-carry none. A drawing repeats what the value and its note already say, so the words stay, and one
-that is only decoration is not announced. Nothing is drawn against a measure the domain does not
-have: a date that runs out shows the date, not a bar across an invented span.
-
-A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
-size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
-line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
-page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
-
-### facts
-
-A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
-its headline figures, a forecast's hours, the dashboard's glance. It is the few facts that sum up
-a page or a part, each a cell with its label and mark over its value over its detail. Its cells
-are counted into whole even rows on columns every row shares: four stand four across, two over
-two or one to a row, never three over one, and N stand in a row once the band holds N of its
-floor and the gaps between them. A band holding an
-identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
-to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
-on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
-stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
-across cells is better than a gap inside one.
-
-A band draws no box of its own: a box is the card around it, so a band outside a card draws none.
-Anywhere but a card holding it alone (a section's body, a card holding more, the page's ground)
-the facts stand apart by a gap (`--band-gap`) with no edges (`--band-rules`), their words at the
-content's edge.
-
-`size` sets the values: `small`, an even grid of small centered figures read across, as a
-forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
-figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-a row of its own where the band has no room for it beside them. Given `items` (each a `Kpi`), the
-band draws each as its fact. Under 24rem a band reads as a list, each fact a row of its own, its
-value beside its label; a value holding an identifier stays there only while it fits whole, and
-takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
-row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
-needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
-needs, so each label, value, legend entry and line of parts stands whole: a legend's entry or a
-line of parts as wide as an identifier, anything else a short figure's. That floor widens only
-the cell that needs it: where the band would hold one cell to a row on it, a cell that cannot
-share (a legend, a value wider than half the row) keeps a row of its own, and
-the others share rows two to a row on a short figure's floor, one left over taking its row
-whole, so no row is left half empty. Of three or four led by the first, all
-stand on one line where the band holds the lead at two such floors and each other at one: the
-lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
-the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
-bar across it, and the others share the rows under it in even shares: two share a row where
-each holds a short figure's floor, a detail wrapping at its words, and take a row each where
-not; three stand three across. Beside
-the lead each of the others is never narrower than its longest word and wraps its words in
-its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
-readings, stands beside its value as any figure's does, a run of dots in two rows at most where
-one does not hold it, and takes the line under it only where the line does not hold even one dot.
-Every `large` value is one size, and a figure alone on
-a row narrower than it wraps at its words.
-
-**A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
-figure the same size, in its contributor's order. Values, context and links render once from the
-`Kpi` collection. Overview cards fit their available width, placing three domains side by side
-when space permits; empty contributors take no space.
-
-A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
-the title while its facts fit there, and on a line of its own under it, from the page's edge,
-where not. Fewer than four readings take a column each as wide as four would, so two stand
-together rather than at the far ends of the head. *Gate:* `readings apart` in the survey.
-
-A list, the default, is the facts about one thing, each label beside its value. It lays as many
-pairs to a row as keep each a short label and a short value wide, so a few short facts fill a
-wide frame rather than stacking down its start. The pairs stand in columns every row shares, so
-each label stands under the label above it, and a list of fewer pairs than its columns spreads
-them over the row; a column's label is as wide as its longest label and its value takes the
-rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
-list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
-label with several values holds them as a list inside one fact. Code a value or its detail holds
-is drawn as `|breakable` draws it, by the part, so it wraps only at a separator. An identifier
-moves to the next line whole where it fits there; one that opens the value or the label runs
-inline, a chip on each line it wraps to, so a value's first line stands on its label's line and
-a label longer than its column wraps inside its own row, in every engine; the value keeps a chip's end padding free at its end,
-so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
-popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
-ends with what holds it. A table row's small print, and an approval card's facts, which set its width
-with its change, keep one pair to a row too. Where it stands
-decides this, never an option, so the same summary drawn on a page and in a dialog takes each
-one's spacing.
-
-**Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
-declares that is a tailnet device too, a certificate and each place it is installed), what they
-agree on is said once for the thing, and what each says apart is a list of its own under its
-name, the `{% heading %}` after its facts: a line in the list's voice, set closer to its facts
-than to the group before it, with no box or inset of its own. A group with nothing apart is its
-heading alone.
-
-A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
-each fact one phrase, its bold value then its words ("3 rules"), agreeing with it, then a dot
-and its detail ("1 Draft · 22 published"), a fixed gap apart, wrapping fact by fact, so a wide
-card holds them on one line. Under the card's head it takes a rule above.
-
-**A frame is filled.** A list of facts lays its pairs across its frame. A card of only a pair or
-two shares a row with the sections beside it, so its values never end a third of the way across
-the page. A record page's facts are a `{% card %}` that opens its `{% layout %}`, beside its
-notes and related records. In a flow, a frame of facts grows into its row as every member does.
-
-### filter_bar
+#### filter_bar
 
 **One filter bar.** `{% filter_bar filtered=... clear=... shown=... total=... %}` draws the page's
 controls in one order: the search, then its selects, then its toggles. The search is the bar's
@@ -957,14 +1245,7 @@ drawn `hidden` in the bar and stays so. *Gate:* the `filter-bar` shape refuses
 The `filter-bar-summary` and `filter-bar-count` file rules read every `{% filter_bar %}` in the
 templates. They refuse a count written in the summary and a narrowing bar with no count.
 
-### headed (host only)
-
-A part that draws its own title (a dialog's, an insight's) wraps what it holds in `{% headed %}`, so
-a section in it heads itself a level under the one a section where the part stands would take.
-`{% headed top %}` is a body under a title at the top level wherever the part stands (a dialog's),
-so a dialog opened from inside a section still heads its own sections a level under its title.
-
-### history_table (host only)
+#### history_table (host only)
 
 Every table of audit events is this part, its rows the ones the audit log draws (`history.table`,
 drawn by `{% data_table %}`): the audit log, an event's other events, a record's recent
@@ -982,528 +1263,13 @@ the rows beneath it open the one page that holds the whole step (a run's, an app
 else its record's), and a title opening the page the table is drawn on is no link. Its headings
 are `history.COLUMNS`, without who did each where `hide_who` is set.
 
-### layout
-
-A run of sibling sections or cards (the sections that close a thing's page, the connection panel's
-identity, link and route, a page's run of cards) is one `{% layout %}`, the flow. It lays as many
-to a row as keep each at least `--flow-basis` wide (22rem), and one to a row where that is the whole
-width. Four to six of the sections that share rows (every one but the wide ones, below) are counted
-into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
-two over two or one to a row, five three over two or one to a row. A row's last ones share what it
-leaves, and each stands on a row as tall as the tallest, a
-section's foot at its frame's bottom. While a member holds an open fold (a chart's data) or a table of
-nine rows or more, its row stops sharing its height and each member stands at its own, so a partner
-is never stretched into an empty box. Every member grows into what its row leaves and none caps its
-width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
-sections pair in a dialog and on a page. A part that needs more room before it shares a row sets a
-wider basis on itself (the connection panel's route), which stays its least width in a counted
-row, and a flow holding a route counts its rows on the route's room; a run of charts is
-`kind="charts"`, the flow
-at the width a chart keeps its scale. A wide one (a table of four columns or more, a fold, anything
-that is not a section or card) goes across the row.
-
-The flow paints its members in the order the markup holds them, so what is read aloud and where the
-keyboard goes is what is drawn (WCAG 1.3.2, 2.4.3): nothing reorders them. A page therefore writes
-its wide ones ahead of its short ones, which collect after them to share rows rather than one
-standing beside the gap a wide one leaves. Registry sections say which they are
-(`ServiceSection.spans_row`), and `partials/_page_sections.html` draws one kind per pass,
-`spans_row=True` ahead of a page's short sections and `False` among them. *Gate:* `flows in reading
-order` in the layout survey.
-
-Content with a narrower companion is `kind="split"`: the two share a row while both keep a readable
-width and wrap to a column when they cannot. A month as the main takes the room, its companion
-keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
-under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
-a table beside a table, a chart beside a chart, so each row ends together.
-
-Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
-member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
-the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
-the parts that lay out something else inside themselves. A layout with nothing in it draws nothing.
-
-### line_list (host only)
-
-A run of short parts in a cell (a project's technologies, what a connection reads or reaches) is
-`{% line_list values as value %}…{% endline_list %}`, with `kind=` one of the list's kinds where
-the body draws each `li`. No count decides how many show. Its first three size the column and
-wrap with it. The rest ask the column for nothing and show as many as the line they end has room
-for, each whole, and the row opens only when one is cut. No list is folded at a fixed number
-behind `row-more`.
-
-### list
-
-Each item is an `<li>` and nothing stands between them. A list with no class, or a kind's class
-written by hand, is refused by the `list` shape. A list with no item draws nothing, so a page
-writes each `<li>` under its own test.
-
-A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
-among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
-are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
-holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
-under that label.
-
-A run of whole parts read across one line (a fact's links, a row's context line, a band's
-details) is `{% list kind="dots" %}`, each part an `<li>`, with `muted=True` for one said quietly.
-The stylesheet draws the dot in the gap before each part, so no template writes a separator and no
-line opens on one. The facts a page states under its title (a record's state, a machine's
-addresses) are `{% list kind="dots" muted=True %}`, written by the template its view names as
-`page_aside`, where the stylesheet sets it small.
-
-A row of places to go (the dashboard's links, a saved copy's own pages) is `{% list kind="chips"
-%}`, each item an `<li>` holding one link, `{% entity url|outside label=... %}` for a page outside
-HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
-arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
-
-### listed
-
-A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
-a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
-them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
-"a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
-name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
-its tone, as written. Items each drawn with markup of their
-own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
-`|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
-
-A sentence of names that grows with what HQ reads (connections it could not read, records left
-unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
-are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
-panel opens over the page, so nothing on the line moves. Each link in a sentence is held whole on
-its line, so one never wraps over another's press.
-
-### live_region (host only)
-
-The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
-`data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
-`until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
-to hear, when the page asks for it again (an ask's `Standing.left`).
-
-### muted
-
-Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
-are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
-`css` adds the classes of where it stands (`narrow-more`, `row-more`, `cell-part`). What names a
-value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
-
-### notice
-
-`{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` is every
-banner and message a page shows: a callout in its tone, for what needs saying before the content
-it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
-it stands; with none it is neutral. An error is an `alert`, which a screen reader says at once,
-and any other a `status`. `title` is its first line, in bold; a title the page composes (words
-around a value, a loop) is the `{% title %}` part, written after the body (`{% notice
-tone="warning" %}<p>Pick another.</p>{% title %}{{ name }} cannot be used{% endnotice %}`). `css`
-and `data_*` are the page's, as a section's are. Among the page's messages (`<ul
-class="messages">`, base.html) the same part is a toast, set closer; it is never a second part.
-Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
-`<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
-server draws, and no script writes a notice's class. An error page is a page of its own, never
-this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
-nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
-
-### open_line (host only)
+#### open_line (host only)
 
 The line a row opens to that a script adds is `{% open_line %}value{% endopen_line %}`, the line
 the region draws, so it is the same part: a frame the script clones for a row that comes to hold
 something beneath it once drawn (ask.js), setting the label and width.
 
-### open_problems
-
-A thing's page, a host record's or an extension's, draws what is open about it with
-`{% open_problems %}`: each queue item whose subject is the page's own address, read for its
-viewer, as `partials/_problems.html` draws them. A finding about a record (`Finding.about`)
-has that record's page as its subject, so the record's page draws it.
-
-### page_main (host only)
-
-base.html draws every page's content in it, and the component catalog draws each of its entries
-in the same part, so an entry stands where a page's content does. It is the host's frame; an
-extension's page is drawn in it and never writes it.
-
-### partials/_approval_card.html (host only)
-
-Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
-of the change carries stands above the change, whose rows stand in the card with no head of their
-own (`{% change_table section=False %}`). A change that compares says its state once, under its
-Status: what approving would do while it waits; once approved, how the work its call queued stands
-(`approval_review.work`), its kind of change once that work is done; else how the request ended
-(`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
-it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
-waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
-what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
-run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
-while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
-table of many values wraps inside the frame.
-
-### partials/_ask.html
-
-**Asked-for work is an ask.** A button that starts work which outlives the request is this part,
-from an `Ask` (`hq/platform/application/asks.py`). It stands where a `PageAction` does, in a page
-or panel head. In a body or panel its note takes a line of its own under the row its button stands
-in, reserved before anything is said. In a page's head it takes no room: the head's reading line
-("Last read …", `partials/_reading_age.html`) says it, over the words the server drew there, which
-keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
-line, whole in its title. The note is then heard and not seen, and once the work lands the head is
-drawn again, its line saying the new reading's age. A head with no reading line says it on one
-line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
-one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
-head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
-the head's menu says nothing until there is something to say, then says it at the menu's inset. The
-head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
-section's heading (a queue's Refresh) it says it on its button's line, before the button.
-
-**A wait ends.** A read asked of the controller waits as long as a read request lives
-(`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
-itself again then (`data-fragment-until`), and a read nobody answered by it stands failed, saying
-who did not answer, until it is asked again or the controller's next read settles it. A failure whose
-work has a page of its own (`Standing.url`) links its sentence there. Nothing counts up for good.
-
-Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
-the work's capability, stores the ask and answers at once with the page it was pressed on, which
-draws the control from what is stored. Work refused, or failed as it was asked, which nothing
-stores, is answered with its sentence, and the control says it as failed work. Every capability an
-ask runs answers `asks.Asked` (its standing and what asking did), so the view reads the answer and
-words nothing of its own.
-
-While its work is live the control is a region of its page, found by its id and asked for again
-when the live stream says the set it is drawn from changed (`Ask.follows`, `core.live`). No script
-keeps a timer for it: while no stream is open, fragment.js's one loop asks every live region again
-each time it tries the stream.
-
-- The note beside the button is a live region (`role="status"`) that changes only when the state
-  does. The elapsed time ticks next to it outside the region, so nothing is read out every second.
-- While its own work is live the button is `aria-disabled`, not disabled: it keeps the focus the
-  operator just gave it and ignores a second press.
-- When the work ends, the part of the page named by the ask's `refresh` selector is fetched again
-  and swapped in place; without one, the page's content (`#content`, a region of its own). Only if
-  that cannot be had does the page load again, though never while the operator is using it and
-  never twice running; then it offers the reading as a link.
-- A failure is said in the note, where it was asked.
-- A refused control is described by what says why (`aria-describedby`): its note, which takes
-  the id a refused ask, following no work, has no use for, or the words of the part drawing it
-  (`said_by`, a step's sentence, a notice), where it draws no note.
-
-In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
-"Failed"), and the button says the state in its own box, busy while the work is live and, once it
-failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
-The sentence is the button's title, and the line the row opens to says the word and the sentence
-under the button's label, so a reader with no title to hover still reads why. A refused one's note
-never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
-press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
-the survey's `refused presses saying why`, on every page and catalog entry it reads.
-
-Each thing is said once. A sentence that only says the state's word again ("Waiting" and
-"Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
-in a cell and beside a head's button alike, and the row opens no line for it. A sentence earns its
-place by saying what the word cannot: what the work waits on, or why it failed.
-
-Without script the same button is a form post back to the page, which draws the control from what
-is stored. So a page loaded while the work is live says so and follows it.
-
-A job's panel (`_job_progress.html`) and the readings a page asks for when it opens
-(`_visit_refresh.html`, answered alone by `control_plane:visit`) are the same ask drawn
-differently; one behavior in `ask.js` lands all three. *Gates:*
-`FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`; `PressedRefreshBrowserTests`;
-`ComponentLayoutTests.test_a_rows_ask_says_its_sentence_on_the_line_its_row_opens_to`;
-`hq/platform/core/tests/test_action_budgets.py`.
-
-### partials/_calendar_sources.html (host only)
-
-A `{% list %}` of the sources, each a menu row's `{% button %}` with `post` and `pressed`, its box
-in its series color, or its swatch beside its name for a reader who may not choose.
-
-### partials/_change.html (host only)
-
-**A change is one primitive.** A value and the one it changes into (a running version and the
-newer release, an installed package and the version that fixes it) is `{% include
-"partials/_change.html" with from=… to=… %}`, with `code=True` for identifiers and `url` to link
-the new value. Old value, arrow and new value share one baseline. A narrow line breaks only between
-the two values, with the arrow kept beside the new one, or on the line before it where the two do
-not fit together, so a value breaks only where it is wider than its line alone. A reader hears
-"1.2.3 to 1.3.0" rather than an arrow.
-
-### partials/_chart.html
-
-Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
-(`legend_keys`, each a `drawings.LegendKey`): a chart's series, a path's ordered bands, a
-calendar's kinds and its missed mark, a whole's parts with each figure, share and link.
-
-Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
-optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
-
-A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
-tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
-
-A bar's category label wraps in its bar's column, between its words and never at a no-break
-space (a day as `when_day` writes it). An axis too crowded for its card thins to every other
-label, then to its first and last, at the frame width its labels need (`Chart.half_at`,
-`Chart.ends_at`, reading the longest run a line keeps whole, `labels.longest_run`); the
-table under the chart names every one.
-
-### partials/_connection_peering.html (host only)
-
-**A connection is its two ends and the link between them.** It draws You, the link and HQ side by
-side, the link in its network's color and the verdict's. It stacks the three in one column when
-its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a fact's value: which
-network the link rides over, with a lookup of the address a link across the internet comes from.
-The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
-own box.
-
-### partials/_dots.html (host only)
-
-**Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
-dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
-container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
-count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
-past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
-`Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
-ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
-the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
-the line under the value only where not one fits beside it. In a table's cell a run is drawn
-whole. The figure beside the dots says the whole.
-`partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
-cell.
-
-### partials/_empty_state.html
-
-**Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
-than carrying a card that says "nothing here". An empty list says whether its own search or
-filters emptied it, and offers the way back. A page with nothing yet says what is missing and,
-where it can, what would fill it and where (`message`, `why`, an action); controls that only make
-sense over data wait for the data. An absence where a value would stand (a fact, a cell, a row) is
-the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
-
-The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
-it: the action and the page's controls say what to do. An absence that has a reason (nothing
-read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
-view hands over, drawn as every absent value is.
-
-### partials/_error_page.html (host only)
-
-`{% include "partials/_error_page.html" with code="404" title="Page not found" body="..."
-search=user.is_authenticated only %}` is the whole of what 403, 404 and 500 show. It stands
-outside the page frame and so titles itself: the status over the title, what happened and what to
-do, and the one way back to the dashboard. `request_id` names the id the log line for the failure
-carries, linked to `error_url`, the page of the error HQ kept under it, for a reader who may open
-it, and `search` offers the search field.
-
-### partials/_example_connection.html (host only)
-
-**A saved copy never says "you" about another reader.** Anything that describes the reader's own
-connection includes this part. On a live HQ it renders nothing; on a saved copy
-(`SEVERINO_RENDERED_COPY`, set only in code by whatever renders the copy, as the demo does) it
-marks the line as an example connection, not the reader's. *Gate:*
-`tools/demo_check.py` on the built demo.
-
-### partials/_form.html
-
-**A form's fields take as many columns as fit.** Fields flow in reading order across as many
-columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
-and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
-confirmation and the actions take the row. A group of checkboxes reads across. A field marked
-`starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-two read across together and a third column never splits them. A command's form is this grid too:
-`.form` is the one form layout. *Catalog:* `form/page-pairs`.
-
-**Every form a page is about is drawn one way.** A page that is a record's form or a command's is
-the frame `form_page.html`: one card spanning its column holding this one partial. It draws the
-form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
-with its help under it (`templates/django/forms/field.html`). It ends with one closing row
-(`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
-page's other values out of the form. A custom fields template that reads the page's context
-needs that context too. `fields` names a template for fields beyond the form's own loop,
-and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
-screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
-A field's help is its command's meaning (`records.described`), so the form and the command page
-say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-the way back, never the template, and a record's form page is the frame with nothing of its own
-(`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
-connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
-needs beside it. A form a script or test finds names its `data-` attributes as `hooks`. A form
-answered in another region's place gives that region's id as `in_place`. *Catalog:*
-`form/write-gap`. *Gate:* the `form` shape of `hand_drawn.SHAPES`, which holds every form that
-writes to the form part.
-
-A form that asks one question is one visible field of a line (words, a number, a date, one
-choice) closed by its verb alone. It draws its button on the field's line where the field keeps
-18rem beside it, and under it where it cannot, as a search or lookup form does. The partial
-derives it (`asks_one_question`, then `.form.is-question`), so no page flags it. *Catalog:*
-`form/lookup`, and `form/lookup-help` with its help and an error.
-
-A form whose fields stand one to a row of a table (a group chosen for each record, a verdict for
-each request) is the same partial with `table_body` naming the template that draws the table, its
-`{% data_table %}`. The form lays out no fields of its own, so it adds no box: the table reaches
-its section's sides as a table section's does, and the closing row stands under it. The page draws
-it inside the one section that heads what it saves, never with sections of its body standing
-alone, so the closing row is framed with every field it sends. The form
-declares one field for each row, named by the row (`group-<id>`), so each control's name and id
-are its own. A row moved between two drawings still posts its own value, where a formset's names
-follow each row's place. Each row's cell draws its field with `partials/_row_field.html`: the
-control, its label for a screen reader alone (the column's heading names it on the page), and its
-errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
-so they sit in this one.
-
-### partials/_form_actions.html
-
-**A press leaves the closing row in place.** Whether the answer replaces the page or
-a region, the pressed button shows its busy band and keeps its words. A screen reader
-hears the progress through the page's one announcer (fragment.js), which takes no room.
-A repeat press sends nothing while the first is out. A refusal in place has its own
-visible line, which the announcer says too, and a press after it sends again.
-*Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
-
-**A pinned row's verb is primary once there is something to save.** A form with `bar=True`
-stands among a page's other sections, so until its first edit marks it (`data-changed`) its
-verb is drawn as any other button. A form that is the page keeps its verb primary from the
-first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
-`part/form-actions-bar-changed`.
-
-### partials/_icon_links.html (host only)
-
-A run of links on one line (`{% list kind="dots" %}`), each a link of words that says what it
-opens: a thing's page is "Open" and its name (`action_links.open_link`). An icon never stands in
-for the words, so every link is read and pressed alike and each stands on the line's one
-baseline, the dot between any two.
-
-### partials/_identity.html
-
-**An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
-another host's address) and its name, with a state beside it drawn by `{% status %}`. Its handle
-leads to it, then a line in its own words. In a card followed by a band of counts (`{% facts
-layout="band" %}`), the two share one line once the card holds the identity beside four counts
-across, as the Starred page heads with your GitHub profile, and the band takes the line below when
-narrower.
-
-### partials/_insight_facts.html (host only)
-
-A value that names a record is its link: its owner hands the record as the link builder answers
-for it (`("Machine", entity_link("machine", name))`, a `Fact`), never its name alone, and it is
-drawn as every entity is, a page outside HQ with its arrow, its address held to `link_url`. Text
-is never a link, a web address included.
-
-### partials/_linked_text.html (host only)
-
-Every free text written by hand (a record's notes, a message sent through the contact form) is this
-part, over the text's runs that `application.where_it_runs.named_links` finds: each name a link as
-every mention is, and its line breaks kept.
-
-### partials/_meter.html
-
-**A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
-`value` against its `max`, which the browser draws from its value, so no template writes a width; a
-share too small to round up still shows. Given `marks` (each with a `tone`, and a `group`), it is a
-segment for each in its tone instead, a gap where the group changes, every segment one width, so a
-column of meters lines each mark up under the same mark above. The segments are one control, its
-`label` both what it says aloud and its tip.
-
-### partials/_modal.html (host only)
-
-**About text opens in a dialog.** Long reference text a page explains itself with (a server's
-instructions to its clients, a reading's method) sits behind `partials/_about.html`. That is an
-info button that opens it in the shared dialog through the platform's `command="show-modal"`
-invoker, with no script. It is never content the page's job depends on, which stays on the page.
-It goes in a section's body or a head's aside, never in a fold's summary: a button inside the
-summary is a control nested in the toggle, whose role a screen reader loses. Host-only, as the
-dialog it opens is. A panel a status opens in place (an urgency's origin) is this part with
-`popover=True`: it opens as a popover, and its close button hides it. The dialog is a form's
-width. `size="wide"` makes it a page in a dialog (the connection panel): two panels side by side,
-the window showing around it by a gap that grows with the window. It scrolls under a title that
-stays put, and takes the whole screen on a phone.
-
-### partials/_origin_panel.html (host only)
-
-Given the item's decision (`application.decisions`), it is drawn after the line its urgency
-stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens it (app.js).
-
-### partials/_page_action.html (host only)
-
-A page's action is `{% include "partials/_page_action.html" with action=... %}`, and a run of an
-item's actions (`ActionLink`s) is `partials/_action_links.html` with
-`actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
-around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
-control twice, beside its title and in its menu, and both are the same control. `heard` marks the
-copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
-passes where the head draws it to the ask (`head`, `menu`).
-
-A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
-back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
-and the line its row opens to, or, `said_by`, the
-step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
-in a title alone. One that names the view it is
-drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
-unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
-which sends what it carries.
-
-### partials/_page_head.html (host only)
-
-**One head.** Trail, title, controls, lede, laid out the same at every width. The trail has a
-line of its own; the controls end the title's line, and where the title and they don't fit side
-by side they wrap to a line of their own under it, so neither squeezes the other. Every line
-after the title has the head's whole width: what the page says about its thing and the lede
-never share a line with the controls. Two controls stand there at every
-width, the lead and the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
-the head) folds the second in too. The lead is chosen by what each control is for, never by where
-it stands: not a destructive one while another is offered, then one that can be pressed, then the
-page's primary (`head_actions`). A destructive verb (a stop) is a link to its confirmation, which
-names what it stops.
-
-**A lede earns its line.** Most pages have none. A lede says what the page cannot show: a fact
-that changes how you read it ("Lookups run from outside this network"), or the record's own
-details. Never a table of contents of the page, a pointer to another page (link to it instead), or
-how HQ works inside (a file path, a background mechanism). Never "What X may run: ...", which says
-the heading again.
-
-A thing's state is the line under its title (`page_aside`), as words, each of its parts (a
-machine's addresses) moving to the next line whole. A page about a day (the
-dashboard) names it with `page_dateline`, drawn over the title where a trail stands. A head with
-an aside and a line of facts (`page_facts`) stacks its words in a column of their own: the trail
-or day, the title, the facts. The aside stands beside the whole column, as the dashboard's
-readings stand beside its greeting and what needs you. The facts about it at a glance are a band
-under the head, as a service, a machine and HQ's own page open.
-
-### partials/_page_sections.html (host only)
-
-A band on a detail page (`ServiceSection`) is drawn by this part, never by a page's own markup, so a
-page grows a band because a resolver produced one: a function and a registry entry, not an edit to
-a template. Its table is `{% data_table %}`; a band of audit events (`history`) is
-`{% history_table %}`; each readout a fold under it. A band whose rows are the latest of more links
-to the rest from its heading (`more_url`), and a folded one's heading is its toggle, its count
-saying what is behind it. A page draws the bands that take a flow's whole row (`spans_row=True`)
-ahead of its short ones (`spans_row=False`), so its flow paints in the order it reads. A band
-that `follows` a read set is a live region of its page, drawn again as a change to that set
-commits; a band of runs follows `run` while one it shows has yet to end, so a run started from
-the page moves from Waiting to its end in place.
-
-### partials/_problems.html (host only)
-
-**Only what is urgent is framed.** A thing's page draws the problems about it from this part. An
-urgent one is the queue's row in a box above the page. Anything less is one unframed line (how
-urgent, what is wrong, what it means, its button). On a page made of parts it sits in the card of
-the part it is about (`partials/_problems.html#lines`); one whose part the page does not draw
-stays in the problems' place above the page. The status at the top counts them by urgency ("1
-urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
-tone of its part's problems.
-
-### partials/_reading_age.html
-
-**A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
-its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
-nothing; past the line `application.freshness` draws for its kind it leads with what is wrong, "Out
-of date", or "Could not be read" where a try failed (`tried`), in the attention tone, and the
-moment follows in none: "Last read 3 days ago", with when it was tried. A kind whose
-moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
-(`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
-a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
-said only there, on the reading's own row.
-
-### partials/_record_list.html
+#### partials/_record_list.html
 
 A row of a record list (`.list-rows`) reads as one line: its meta follows its name a gap after,
 never at the row's far side across an empty middle. What can be done to the record ends its line:
@@ -1523,7 +1289,7 @@ chip (`{% status chip=True %}`) after its line. A list of places to go, as searc
 machines, pages and commands it found, is included `with whole_rows=True`. Each row is its title's
 link, stretched over the row, so the row is one target and its markup stays a link around a name.
 
-### partials/_row_actions.html (host only)
+#### partials/_row_actions.html (host only)
 
 A row reads from its first line: the toggle stands there, so every cell is set at the top, and no
 page sets its table's cells otherwise. What can be done to a row's record ends the row as
@@ -1549,7 +1315,7 @@ names the row: `Row(mark=)` and `Row(order=)` draw it first in the row's control
 the two, a `RowMark` and a `RowOrder` (`application.pages`), so the table sizes and counts it and
 the name keeps its column's whole line.
 
-### partials/_row_group.html (host only)
+#### partials/_row_group.html (host only)
 
 Rows that belong to sections share one table as a `tbody` per group, headed by
 its `Group`'s label and count, which spans every column the headings declare. They are never
@@ -1560,11 +1326,11 @@ Rows that belong under one row name it (`data-folded`) and show while it is open
 (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.
 A group folded away is `Group(folds=<id>)`, its rows naming that id.
 
-### partials/_row_select.html (host only)
+#### partials/_row_select.html (host only)
 
 A cell of fixed width, so selecting moves nothing. A row with no key keeps the cell empty.
 
-### partials/_row_toggle.html (host only)
+#### partials/_row_toggle.html (host only)
 
 Every row that can open has its toggle drawn by the server. A table with headings whose rows can
 hold anything back (a column that leaves, by its rank or the region's, a long value a narrow box
@@ -1580,30 +1346,7 @@ The toggle stands in a gutter every table keeps before its first column, whether
 it opens, so the names of every table in a region share one edge. The gutter follows from the
 server's markup and the box's width alone.
 
-### partials/_share_list.html
-
-A ranked list of shares, as the pages and sources of a site's traffic are: each row its label and
-figure on one line over a bar of its size against the largest row's, so a long tail still reads
-apart. The bar is `partials/_meter.html`'s, and a label past its line is cut, whole on hover.
-
-### partials/_site_header.html (host only)
-
-**The header is one row.** When room runs out, the search field collapses to a button that opens
-over the navigation, then the sections move behind the toggle. The navigation never shrinks below
-its own content, and the bar's controls all take their size from `--control-size`. The
-person's control shows their name beside the mark at any width whose bar has room for it, cut
-past four controls, and only the mark where there is none.
-
-**A section opens in place.** A section is a disclosure, and opening one closes any other. On
-the bar, its links hang beneath its button. In the toggle's menu, its links run on beneath its
-row, a step in, and every other row stays where it was, as an accordion's do.
-
-**The user menu says whose session it is first.** It shows the person's picture, kept by HQ from
-sign-on and never loaded from the provider by a page. Then come their name, what the account may
-do, and how long ago they signed in, in hours or days. Then what can be set: the two switches
-share a line, names over tracks, and the theme has its row. Then where the menu leads.
-
-### partials/_table_heading.html (host only)
+#### partials/_table_heading.html (host only)
 
 Each column that may leave has a rank, 1 first (`TableColumn(drop=N)`). A table that declares none
 has its order derived by the region (`table_layout.leaving_order`): `optional-col` first, then
@@ -1629,7 +1372,7 @@ that selects the rows on this page, then each row's, keyed by `Row(key=)` (`Data
 On a list, selection follows those keys across searches, page turns and live reads. Even an
 empty result keeps the count and the controls to copy or clear the selection.
 
-### partials/_table_toolbar.html (host only)
+#### partials/_table_toolbar.html (host only)
 
 **A table's filter is a popover.** Its button names its panel with `popovertarget`. The panel
 (`popover`, its id `table-filter-<name>`) opens in the top layer, placed against the button by
@@ -1650,61 +1393,13 @@ both search fields: the search is the one sent as `q`, a typed filter's is sent 
 name. A script or check that means one finds it by that name, never by its type or whether it
 shows.
 
-### partials/_toggle_set.html
+#### partials/_toggle_set.html
 
 No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
 under one hidden legend, named (`name=`) when Filter sends them and unnamed when the page's script
 narrows what it already holds.
 
-### partials/_topology_map.html (host only)
-
-**One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
-that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
-and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
-its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks, which each lane and its cards
-take as their own (a subgrid), so a card lines up with the cards of every lane and no lane
-declares tracks of its own: a lane spans the row, its heading over its cards, so a heading always
-stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
-`partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
-the other end. A page's own list of what a record relates to, grouped by what each says, is
-`partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
-
-### partials/_visit_refresh.html (host only)
-
-**A page about one thing asks for that thing's readings.** A machine's page, a service's page and
-a record's page name which page they are as `page_visit` (`visit_refresh.page_visit`). They do so
-only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
-whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
-ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-its note ends the head's first line, in room of its own; a line whose longest word or date leaves
-it none hides it. Nobody pressed the ask, so its note says nothing while the readings are under
-way or once they land, which the page drawn again shows: it says only a failure, and the offer of
-a newer reading it could not draw in place. An unseen strut of that offer, word for word, sizes
-its slot (`asks.NEWER_READING` and `SHOW_NEWER`, which the script writes from the page), so the
-trail beside it never moves whatever the note says. Only a failure's sentence is cut, whole in its
-title. The dashboard names itself only when a reading its queue is drawn from is due
-(`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
-readings it shows are due. The panel asks once its dialog is open, and names itself as the part
-to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
-panel fills in place on whatever page the dialog opened over.
-
-Until the reading lands, a value from an older reading is said as last seen, as of when it was
-read, never as how things stand now: its age is no fault. Only a read that fails says so, in the
-ask's note, with why.
-
-Once the page is showing, it posts that. HQ works out which kinds the page is assembled from and
-asks the controller for those whose last attempt is older than their cadence
-(`hq/platform/application/freshness.py`).
-
-- Opening a page never logs in to a machine: a kind whose reader opens a shell is left to the
-  scheduled read.
-- A page in a background tab asks for nothing, a GET never does, and the request cannot name a
-  connection or a kind.
-- When the reading lands, the page's content is fetched again and swapped in place, the ask's own
-  line kept. Only if that fails does the page load again, once; if the operator has touched it or it
-  reloaded a moment ago, it says a newer reading is in and leaves showing it to them.
-
-### partials/_work_queue.html
+#### partials/_work_queue.html
 
 **A queue row says what is wrong and holds what fixes it.** The queue is named "Needs you"
 wherever it appears. Every list of problems is drawn by it, so every row's urgency, words and
@@ -1812,14 +1507,7 @@ The queue page is sections by the domain that raised each item, derived from wha
 without being listed anywhere. Filters that match nothing offer a way back; they never imply a
 healthy estate.
 
-### partials/_write_gap.html (host only)
-
-Every page that would offer a change its connection cannot make offers this instead: what the change
-needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
-after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-to, and a form through its `gap`, in its verb's place.
-
-### record_history
+#### record_history
 
 A record's page, a host record's or an extension's, says what last changed on it with
 `{% record_history row %}`: the newest audit events about the row, its own and each whose
@@ -1828,7 +1516,7 @@ subject names it, as the band of Recent changes a service's and a machine's page
 left out for a reader who may not read the audit log. Nothing is drawn for a record with no
 event.
 
-### row_editor
+#### row_editor
 
 **A row's editor opens under it.** A row edited on the page holds `{% row_editor form key
 label=... action=... verb=... field=value %}` in a cell: a link to the page with that row's
@@ -1842,7 +1530,269 @@ script the link, the form and its Cancel are answered there through `fragment.js
 The form posts `next`, the page with the editor closed. *Gate:* `part/row-editor-open`, and
 `test_part_refusals.py` for a value its form lacks.
 
-### run_evidence (host only)
+#### switch (host only)
+
+`{% switch label=... %}{% choice url=... current=... %}...{% endchoice %}{% summary %}...{%
+endswitch %}`: a row of links to the same view (a window, a status, a tab, a sibling), each a
+`scope-chip`, the current one `aria-current="page"`, a choice's `count` beside its chip and its
+`note` and `mark` inside it. A choice of the view's state is a `.scope-chip`, never a chip of
+places to go.
+
+### Figures and calendars
+
+#### partials/_calendar_sources.html (host only)
+
+A `{% list %}` of the sources, each a menu row's `{% button %}` with `post` and `pressed`, its box
+in its series color, or its swatch beside its name for a reader who may not choose.
+
+#### partials/_chart.html
+
+Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
+(`legend_keys`, each a `drawings.LegendKey`): a chart's series, a path's ordered bands, a
+calendar's kinds and its missed mark, a whole's parts with each figure, share and link.
+
+Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
+optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
+
+A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
+tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
+
+A bar's category label wraps in its bar's column, between its words and never at a no-break
+space (a day as `when_day` writes it). An axis too crowded for its card thins to every other
+label, then to its first and last, at the frame width its labels need (`Chart.half_at`,
+`Chart.ends_at`, reading the longest run a line keeps whole, `labels.longest_run`); the
+table under the chart names every one.
+
+#### partials/_connection_peering.html (host only)
+
+**A connection is its two ends and the link between them.** It draws You, the link and HQ side by
+side, the link in its network's color and the verdict's. It stacks the three in one column when
+its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a fact's value: which
+network the link rides over, with a lookup of the address a link across the internet comes from.
+The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
+own box.
+
+#### partials/_dots.html (host only)
+
+**Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
+dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
+container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
+count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
+past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
+`Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
+ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
+the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+the line under the value only where not one fits beside it. In a table's cell a run is drawn
+whole. The figure beside the dots says the whole.
+`partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
+cell.
+
+#### partials/_meter.html
+
+**A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
+`value` against its `max`, which the browser draws from its value, so no template writes a width; a
+share too small to round up still shows. Given `marks` (each with a `tone`, and a `group`), it is a
+segment for each in its tone instead, a gap where the group changes, every segment one width, so a
+column of meters lines each mark up under the same mark above. The segments are one control, its
+`label` both what it says aloud and its tip.
+
+#### partials/_share_list.html
+
+A ranked list of shares, as the pages and sources of a site's traffic are: each row its label and
+figure on one line over a bar of its size against the largest row's, so a long tail still reads
+apart. The bar is `partials/_meter.html`'s, and a label past its line is cut, whole on hover.
+
+#### partials/_topology_map.html (host only)
+
+**One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
+that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
+and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
+its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks, which each lane and its cards
+take as their own (a subgrid), so a card lines up with the cards of every lane and no lane
+declares tracks of its own: a lane spans the row, its heading over its cards, so a heading always
+stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
+`partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
+the other end. A page's own list of what a record relates to, grouped by what each says, is
+`partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
+
+### Controls and asks
+
+#### ask_button (host only)
+
+An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
+is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
+shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
+
+#### button
+
+Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
+sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
+confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
+square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
+row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
+for one among words in their muted voice, a section head's link onward or an inline edit, a page
+action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
+for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link`,
+`quiet` and `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
+destructive row keeps only its red.
+
+Every control that looks like a button is `{% button label url look="primary compact" %}`, the
+one writer of `.btn` (`ui.button_classes` for Python's parts): a link, with `outside=True` one out
+of HQ drawn as `{% outside_link %}` draws it, with an `offer` one that posts, with `submit=True`
+its form's own, and with neither and no url one a script acts on (`data_*`, `popovertarget`,
+`command`). Its words may open with an `icon`, close with a `count` or end with an `arrow`; one with
+a glyph or no words is named aloud by its `heard`, else its title. A `<button>` may be a toggle
+(`pressed`), a switch drawn with its track (`checked`) or a disclosure (`expanded`). A post
+is only ever an offer's: a `PageAction` from `PageAction.command`, which is None for a reader who
+may not run the command, or a `RowOrder`'s or `RowMark`'s press, so a page has no way to draw a
+press its reader would be refused. `_page_action.html` draws one; a confirmation's is
+`PageAction.post(..., confirms=True)`, loud where it destroys. A toggle that posts is a button
+with `post` and `pressed`; the calendar's sources are a list of them, each in its series color
+(`partials/_calendar_sources.html`). What holds a button (a post's own form, an ask) draws no
+box, so every kind of control is the same box in any container, and a container's rule reaches
+the `.btn` through it, never the element a kind is drawn as.
+
+The push button is `.btn`, and a `<button>` with no class of its own; a button with a class (a
+menu row, a toggle, a close mark) starts from nothing painted (`base.css`) and draws itself, so no
+rule takes the push button's look back off. A label keeps its line, from the button rule alone
+(`page.css`); only a tight table lets one wrap. A label too long for a phone is shortened where it
+is declared. A control drawn smaller than a target asks for its area with `hit=True`. *Gate:*
+`test_a_controls_label_keeps_its_line_from_the_button_rule_alone`, and the
+`action-intent-names-no-value` ast-grep rule.
+
+#### button_row
+
+A row of buttons that stands on its own (a confirmation's, a card's decisions, a page's way on) is
+`{% button_row %}`, which a form's closing row draws through too. A sentence beside its buttons
+is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
+items while closed, opening onto a line of its own the row's whole width.
+
+#### command (host only)
+
+Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
+is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
+is `{% command id=... %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
+detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
+The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
+alone.
+
+#### partials/_approval_card.html (host only)
+
+Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+of the change carries stands above the change, whose rows stand in the card with no head of their
+own (`{% change_table section=False %}`). A change that compares says its state once, under its
+Status: what approving would do while it waits; once approved, how the work its call queued stands
+(`approval_review.work`), its kind of change once that work is done; else how the request ended
+(`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
+what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
+run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
+take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
+ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
+table of many values wraps inside the frame.
+
+#### partials/_ask.html
+
+**Asked-for work is an ask.** A button that starts work which outlives the request is this part,
+from an `Ask` (`hq/platform/application/asks.py`). It stands where a `PageAction` does, in a page
+or panel head. In a body or panel its note takes a line of its own under the row its button stands
+in, reserved before anything is said. In a page's head it takes no room: the head's reading line
+("Last read …", `partials/_reading_age.html`) says it, over the words the server drew there, which
+keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
+line, whole in its title. The note is then heard and not seen, and once the work lands the head is
+drawn again, its line saying the new reading's age. A head with no reading line says it on one
+line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
+one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
+head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
+the head's menu says nothing until there is something to say, then says it at the menu's inset. The
+head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
+section's heading (a queue's Refresh) it says it on its button's line, before the button.
+
+**A wait ends.** A read asked of the controller waits as long as a read request lives
+(`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
+itself again then (`data-fragment-until`), and a read nobody answered by it stands failed, saying
+who did not answer, until it is asked again or the controller's next read settles it. A failure whose
+work has a page of its own (`Standing.url`) links its sentence there. Nothing counts up for good.
+
+Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
+the work's capability, stores the ask and answers at once with the page it was pressed on, which
+draws the control from what is stored. Work refused, or failed as it was asked, which nothing
+stores, is answered with its sentence, and the control says it as failed work. Every capability an
+ask runs answers `asks.Asked` (its standing and what asking did), so the view reads the answer and
+words nothing of its own.
+
+While its work is live the control is a region of its page, found by its id and asked for again
+when the live stream says the set it is drawn from changed (`Ask.follows`, `core.live`). No script
+keeps a timer for it: while no stream is open, fragment.js's one loop asks every live region again
+each time it tries the stream.
+
+- The note beside the button is a live region (`role="status"`) that changes only when the state
+  does. The elapsed time ticks next to it outside the region, so nothing is read out every second.
+- While its own work is live the button is `aria-disabled`, not disabled: it keeps the focus the
+  operator just gave it and ignores a second press.
+- When the work ends, the part of the page named by the ask's `refresh` selector is fetched again
+  and swapped in place; without one, the page's content (`#content`, a region of its own). Only if
+  that cannot be had does the page load again, though never while the operator is using it and
+  never twice running; then it offers the reading as a link.
+- A failure is said in the note, where it was asked.
+- A refused control is described by what says why (`aria-describedby`): its note, which takes
+  the id a refused ask, following no work, has no use for, or the words of the part drawing it
+  (`said_by`, a step's sentence, a notice), where it draws no note.
+
+In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
+"Failed"), and the button says the state in its own box, busy while the work is live and, once it
+failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
+The sentence is the button's title, and the line the row opens to says the word and the sentence
+under the button's label, so a reader with no title to hover still reads why. A refused one's note
+never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
+press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
+the survey's `refused presses saying why`, on every page and catalog entry it reads.
+
+Each thing is said once. A sentence that only says the state's word again ("Waiting" and
+"Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
+in a cell and beside a head's button alike, and the row opens no line for it. A sentence earns its
+place by saying what the word cannot: what the work waits on, or why it failed.
+
+Without script the same button is a form post back to the page, which draws the control from what
+is stored. So a page loaded while the work is live says so and follows it.
+
+A job's panel (`_job_progress.html`) and the readings a page asks for when it opens
+(`_visit_refresh.html`, answered alone by `control_plane:visit`) are the same ask drawn
+differently; one behavior in `ask.js` lands all three. *Gates:*
+`FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`; `PressedRefreshBrowserTests`;
+`ComponentLayoutTests.test_a_rows_ask_says_its_sentence_on_the_line_its_row_opens_to`;
+`hq/platform/core/tests/test_action_budgets.py`.
+
+#### partials/_page_action.html (host only)
+
+A page's action is `{% include "partials/_page_action.html" with action=... %}`, and a run of an
+item's actions (`ActionLink`s) is `partials/_action_links.html` with
+`actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
+around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
+control twice, beside its title and in its menu, and both are the same control. `heard` marks the
+copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
+passes where the head draws it to the ask (`head`, `menu`).
+
+A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
+back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
+stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
+and the line its row opens to, or, `said_by`, the
+step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
+in a title alone. One that names the view it is
+drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
+unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
+which sends what it carries.
+
+#### partials/_write_gap.html (host only)
+
+Every page that would offer a change its connection cannot make offers this instead: what the change
+needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
+after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
+to, and a form through its `gap`, in its verb's place.
+
+#### run_evidence (host only)
 
 What a run of automation shows for itself is `{% run_evidence evidence %}` in a declared row's
 open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
@@ -1855,100 +1805,109 @@ through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's
 button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.
 
-### section
+### Forms
 
-`{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
-agent has connected yet.{% foot %}How to read the body.{% endsection %}` is a titled part of a
-page: a `<section>` labeled by its heading. Its head stands on the page: the heading with its count
-standing in it, the lede under it and the aside beside it. Its body follows in the frame. After
-the body comes its foot, drawn only with one: the line that says how to read it (what a figure
-means, where the numbers come from), quieter than the body. The heading's line is one control
-tall, so a control beside it adds no height and heads in one row are one height. The aside is one
-box at the row's end, its words and then its controls, so its parts (a count, a dot, a link) wrap
-as one line of text, and it keeps to one line while the row has room for it. A long heading shares
-its row with the aside while it keeps 20rem there, its words wrapping beside it, so the aside takes
-a line of its own only when the two cannot share one. On a screen 640px wide or narrower, a
-phone's, the head is laid out as Primer's PageHeader lays out a narrow one: the heading at the
-row's start, a control in the aside (a button, a form's, an ask, a calendar's arrows) at that row's
-end, and the aside's words after the controls, on that row while they fit there and otherwise on
-the next from its start, filling it; words with no control are one box, from the row's start when
-they take a row of their own. A fold's head is the same head. The aside draws its words in the
-count's quiet voice,
-a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
-with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
-table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
-their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
-draws its empty part as the empty state's line, followed by the link that fills it when
-`remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
-remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
-When it counts nothing, its heading stands without a 0 over the line that says none, so that line
-is read under the name of what is missing; a closed fold keeps its 0.
+#### control_label (host only)
 
-Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
-their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
-where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
-`nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
+A control's visible name is `{% control_label "From" control="id" %}`, the `<label>` of the
+control with that id; with no `control` it names what follows.
 
-`more_label` and `more_url` end the aside with the quiet link to the whole of what the section
-shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
-foot under the list. With no address the link is left out, so a page passes the one it has. A
-line that dates or sources a section goes beside its heading, not loose under it. A section whose
-rows are the latest of more names the rest as its `more_label` and `more_url`.
+#### core/_policy_setting.html (host only)
 
-`figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
-chart, a calendar) whose title, line under it and legend are a section's head like any other. A
-section inside a section heads itself a level down inside the outer frame, and so does one inside
-any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
-head draws no rule and its body adds no frame or inset of its own, and its heading is a quiet
-subheading as tall as its words, close over what it heads. A part that draws its own title
-(a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
-inside heads itself a level under that title. A dialog is the frame of everything its body
-holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
-apart. A `<pre>` in a
-section's body wraps and scrolls only
-in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
-region refreshed in place).
+A rule is read and changed where it sits, in its agent's column of the rules table
+(`capability_policy.table`): a select in the rule's tone for whoever may save the rules, else the
+chosen words in that tone, and past the agent's grant the reason, muted, on one line.
 
-`fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
-errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
-a fold inside another part's line (a step's checks): its heading and aside the one summary line,
-the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
-a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
-folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
-landmark that never pads itself, whatever `css` names: the frame holds the padding.
+#### core/_response_check.html (host only)
 
-A section draws its head inside its frame, over a rule, unless its body is one table region and
-nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
-surfaces.css decides; a page picks nothing). `head="above"` or `head="inside"` overrides it for a
-page that needs the other look. Frames that share a row start together, so in a pair (`{% layout kind="pair" %}`)
-a table section beside a section whose body is anything else takes its head inside its frame;
-alone, or beside another table, it keeps its head above. A section's heading that follows a form,
-a table or a list in the same box starts a section of its own: `.section-head` clears what is
-above it by the stack gap, so it is never closer to what came before than to what it heads.
+A response header or policy directive is read from a real response once the Headers fold opens
+(connection.js), never from the settings meant to produce it. Until then its state says it is
+being read; the script shows the state drawn beside it, Sent or Enforced, or Absent.
 
-`edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
-out from those beside it while it is in a state, such as a request waiting for a decision. The
-tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
+#### django/forms/field.html (host only)
 
-`tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
-across them and its body's members in them, so sections one over another (the map's lanes) line
-their members up through one declaration of tracks, the grid's, and none declares its own.
+A field is the view's Django form field, drawn by this template, so its label, help, errors and
+required mark come with it; one posted with a button outside the form names that form in its
+widget's `form` attribute.
 
-`fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
-short fields and facts read beside their names, the room past them left to the page. Its facts keep
-one pair to a row, and its title, a table's first column and its facts start on one line: the frame
-is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
+#### django/forms/widgets/choice_cards.html (host only)
 
-A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
-it, and a template meets that only as it renders. A heading that names a moment gives it as
-`moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
-words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
-heading when it has none (`{% section moment=month when="month" %}`). A page built in code builds
-the same part as `page_parts.SectionPart`, its body drawn from `template` and `context`, and writes
-`{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
-content and never the spacing, the frame or the count's look.
+**A choice that has a consequence says it.** A field whose few answers each change something
+different declares `ChoiceCards(described=...)` (`hq/platform/application/forms.py`). Each answer
+is a card of its radio, with its few words as the radio's name and what choosing it does as its
+description. The whole card is pressable. It draws through the form's own loop, so no page writes
+its markup. *Catalog:* `form/choice-cards`.
 
-### select (host only)
+#### django/forms/widgets/suffixed.html (host only)
+
+A number with a unit declares `SuffixedInput(suffix=...)`, the unit beside the box. It draws
+through the form's own loop, so no page writes its markup.
+
+#### partials/_form.html
+
+**A form's fields take as many columns as fit.** Fields flow in reading order across as many
+columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
+and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
+confirmation and the actions take the row. A group of checkboxes reads across. A field marked
+`starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
+two read across together and a third column never splits them. A command's form is this grid too:
+`.form` is the one form layout. *Catalog:* `form/page-pairs`.
+
+**Every form a page is about is drawn one way.** A page that is a record's form or a command's is
+the frame `form_page.html`: one card spanning its column holding this one partial. It draws the
+form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
+with its help under it (`templates/django/forms/field.html`). It ends with one closing row
+(`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
+the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
+page's other values out of the form. A custom fields template that reads the page's context
+needs that context too. `fields` names a template for fields beyond the form's own loop,
+and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
+screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
+A field's help is its command's meaning (`records.described`), so the form and the command page
+say the same; a form writes its own only for what it alone asks. The view supplies the verb and
+the way back, never the template, and a record's form page is the frame with nothing of its own
+(`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
+connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
+needs beside it. A form a script or test finds names its `data-` attributes as `hooks`. A form
+answered in another region's place gives that region's id as `in_place`. *Catalog:*
+`form/write-gap`. *Gate:* the `form` shape of `hand_drawn.SHAPES`, which holds every form that
+writes to the form part.
+
+A form that asks one question is one visible field of a line (words, a number, a date, one
+choice) closed by its verb alone. It draws its button on the field's line where the field keeps
+18rem beside it, and under it where it cannot, as a search or lookup form does. The partial
+derives it (`asks_one_question`, then `.form.is-question`), so no page flags it. *Catalog:*
+`form/lookup`, and `form/lookup-help` with its help and an error.
+
+A form whose fields stand one to a row of a table (a group chosen for each record, a verdict for
+each request) is the same partial with `table_body` naming the template that draws the table, its
+`{% data_table %}`. The form lays out no fields of its own, so it adds no box: the table reaches
+its section's sides as a table section's does, and the closing row stands under it. The page draws
+it inside the one section that heads what it saves, never with sections of its body standing
+alone, so the closing row is framed with every field it sends. The form
+declares one field for each row, named by the row (`group-<id>`), so each control's name and id
+are its own. A row moved between two drawings still posts its own value, where a formset's names
+follow each row's place. Each row's cell draws its field with `partials/_row_field.html`: the
+control, its label for a screen reader alone (the column's heading names it on the page), and its
+errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
+so they sit in this one.
+
+#### partials/_form_actions.html
+
+**A press leaves the closing row in place.** Whether the answer replaces the page or
+a region, the pressed button shows its busy band and keeps its words. A screen reader
+hears the progress through the page's one announcer (fragment.js), which takes no room.
+A repeat press sends nothing while the first is out. A refusal in place has its own
+visible line, which the announcer says too, and a press after it sends again.
+*Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
+
+**A pinned row's verb is primary once there is something to save.** A form with `bar=True`
+stands among a page's other sections, so until its first edit marks it (`data-changed`) its
+verb is drawn as any other button. A form that is the page keeps its verb primary from the
+first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
+`part/form-actions-bar-changed`.
+
+#### select (host only)
 
 A choice of one drawn from data is `{% select "rule" choices chosen=rule label="What it sets"
 tone=tone %}`: a `<select>` named by its first argument, an option for each `(value, words)` of
@@ -1964,38 +1923,101 @@ select that picks a view or an order (the map's View, a table's Sort) offers onl
 Its default is named for what it shows ("Main lanes"), never Any or All. The empty option comes
 only from `every=`.
 
-### status
+### Problems and steps
 
-**A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`
-from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
-Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
-`Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
-`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
-is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
-`Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
-a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
-value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
-holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
-expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
-line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
-whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
-a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
-tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
-its tone, as a headline or a line of text says a state. The sentence that says what a state means
-takes the same tone beside it. A drifted record's title line is its state and what changed, both
-in its tone, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
-wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
-leads those words in their tone. So a table cell says its state by its mark as well as its
-color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
-mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
-to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
-that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
-wraps between its words and never inside one. *Catalog:*
-`status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
-the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
-written as a class.
+#### check_ladder (host only)
 
-### steps (host only)
+**Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
+check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
+tick and tone are the result's, its summary says the check and the evidence it was read from, a
+few words, and it opens to why it stands so, what each count names, the rules behind it and what
+would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
+it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
+part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
+as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
+draws its checks as rows of it.
+
+**A route reads in one direction.** A route is one surface, each stop on one line with its mark
+on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
+tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
+and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
+to the last one's, with any stop opened. A check names what it was read from right after its
+statement, or under it where the line is full, and that evidence is shown at every width.
+*Gates:* the survey's `evidence apart` and `summaries hiding`.
+
+#### control_plane/_connection_ability.html (host only)
+
+A part of a connection's row, given the `state` and its `connection`: the ability's name, and its
+permission note in its tone where it differs from its neighbors or cannot be used.
+
+#### control_plane/_connection_read.html (host only)
+
+A part of a connection's Reads, given the `read` and its `connection`: its name, quiet where its
+credential cannot use it, then on the row's open line its state word in its tone where it was not
+read cleanly, its record count where it was, and why it was not read. A reading whose records join
+no subject (`ObservationSpec.joins`) is shown on no other page, so its `newest` record follows the
+count: its title, what it says and when (`newest_at`).
+
+#### control_plane/_credential_fix.html (host only)
+
+**A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
+`application.connections.credential_mint` approves, a warning notice a connection's row opens
+to; the row's own line says what is missing.
+
+#### notice
+
+`{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` is every
+banner and message a page shows: a callout in its tone, for what needs saying before the content
+it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
+it stands; with none it is neutral. An error is an `alert`, which a screen reader says at once,
+and any other a `status`. `title` is its first line, in bold; a title the page composes (words
+around a value, a loop) is the `{% title %}` part, written after the body (`{% notice
+tone="warning" %}<p>Pick another.</p>{% title %}{{ name }} cannot be used{% endnotice %}`). `css`
+and `data_*` are the page's, as a section's are. Among the page's messages (`<ul
+class="messages">`, base.html) the same part is a toast, set closer; it is never a second part.
+Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
+`<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
+server draws, and no script writes a notice's class. An error page is a page of its own, never
+this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
+nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
+
+#### open_problems
+
+A thing's page, a host record's or an extension's, draws what is open about it with
+`{% open_problems %}`: each queue item whose subject is the page's own address, read for its
+viewer, as `partials/_problems.html` draws them. A finding about a record (`Finding.about`)
+has that record's page as its subject, so the record's page draws it.
+
+#### partials/_icon_links.html (host only)
+
+A run of links on one line (`{% list kind="dots" %}`), each a link of words that says what it
+opens: a thing's page is "Open" and its name (`action_links.open_link`). An icon never stands in
+for the words, so every link is read and pressed alike and each stands on the line's one
+baseline, the dot between any two.
+
+#### partials/_insight_facts.html (host only)
+
+A value that names a record is its link: its owner hands the record as the link builder answers
+for it (`("Machine", entity_link("machine", name))`, a `Fact`), never its name alone, and it is
+drawn as every entity is, a page outside HQ with its arrow, its address held to `link_url`. Text
+is never a link, a web address included.
+
+#### partials/_origin_panel.html (host only)
+
+Given the item's decision (`application.decisions`), it is drawn after the line its urgency
+stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens it (app.js).
+
+#### partials/_problems.html (host only)
+
+**Only what is urgent is framed.** A thing's page draws the problems about it from this part. An
+urgent one is the queue's row in a box above the page. Anything less is one unframed line (how
+urgent, what is wrong, what it means, its button). On a page made of parts it sits in the card of
+the part it is about (`partials/_problems.html#lines`); one whose part the page does not draw
+stays in the problems' place above the page. The status at the top counts them by urgency ("1
+urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
+tone of its part's problems.
+
+#### steps (host only)
 
 A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
 no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
@@ -2029,11 +2051,3 @@ that holds it, where one does, since the line is the fold's toggle and holds no 
 press stands under that fold for the same reason, drawn whether the fold is open or closed. A failed
 part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
 told it, until the next read replaces it.
-
-### switch (host only)
-
-`{% switch label=... %}{% choice url=... current=... %}...{% endchoice %}{% summary %}...{%
-endswitch %}`: a row of links to the same view (a window, a status, a tab, a sibling), each a
-`scope-chip`, the current one `aria-current="page"`, a choice's `count` beside its chip and its
-`note` and `mark` inside it. A choice of the view's state is a `.scope-chip`, never a chip of
-places to go.

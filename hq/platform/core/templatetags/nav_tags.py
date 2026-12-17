@@ -6,7 +6,7 @@ from django import template
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.url_query import with_query
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Part, Purpose, slotted
 
 register = template.Library()
 
@@ -24,6 +24,7 @@ def query_added(
 # asks for one value or several, read from the page, which the tag encodes.
 slotted(
     Part(
+        purpose=Purpose.VALUES,
         name="with_query",
         about=(
             "An address with a query added to its own, each value encoded: written where it stands, or kept "

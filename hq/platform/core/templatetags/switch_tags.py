@@ -5,7 +5,7 @@ from typing import Any
 
 from django import template
 
-from hq.platform.core.template_parts import Example, Option, Part, slotted
+from hq.platform.core.template_parts import Example, Option, Part, Purpose, slotted
 
 register = template.Library()
 
@@ -36,6 +36,7 @@ def choice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 slotted(
     Part(
+        purpose=Purpose.RECORDS,
         name="switch",
         rules="""
         `{% switch label=... %}{% choice url=... current=... %}...{% endchoice %}{% summary %}...{%
@@ -77,6 +78,7 @@ slotted(
 )
 slotted(
     Part(
+        purpose=Purpose.RECORDS,
         name="choice",
         example='{% switch label="Example views" %}{% choice url="/example/" current=True count=3 %}Example{% endchoice %}{% choice url="/example/all/" note="all" %}Every example{% endchoice %}{% endswitch %}',
         partial=CHOICE_PARTIAL,

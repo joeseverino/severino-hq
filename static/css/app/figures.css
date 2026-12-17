@@ -148,10 +148,10 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .meter-mark { display: inline-block; vertical-align: middle; inline-size: 0.875rem; block-size: 0.6rem; margin-inline-end: var(--space-1); border-radius: var(--radius-sm); background: var(--line); }
 .meter-mark:not(.tone-neutral) { background: var(--tone-mark); }
 .meter-break { display: inline-block; inline-size: var(--space-3); }
-/* The Design page (core/design.html): its entries stand a stack gap apart,
+/* The Design page (core/design.html): its groups, and the entries in each, stand a stack gap apart,
    each part drawn in a tree of its own (catalog._specimen) in the column
    the page's content takes, which already holds its gutters. */
-.design-gallery > * + * { margin-block-start: var(--stack-gap); }
+.design-gallery > * + *, .design-gallery > div:not([role]) > * + * { margin-block-start: var(--stack-gap); }
 :host(.specimen) > .content { max-inline-size: none; padding: 0; }
 /* Block margins only: in a head's aside the legend sits at the row's end, by the aside's own inline margin, where the drawing under it ends. */
 .chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-block: 0; color: var(--muted); font-size: var(--text-xs); }

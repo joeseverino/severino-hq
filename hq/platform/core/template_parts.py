@@ -4,6 +4,7 @@ and the one call that registers it (``slotted``)."""
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from functools import wraps
 from types import ModuleType
 from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints, override
@@ -111,6 +112,19 @@ type Shape = Callable[[str, dict[str, Any]], dict[str, Any]]
 type Compiler = Callable[[Parser, Token], Any]
 
 
+class Purpose(StrEnum):
+    """What a part does for a reader: the Design page and docs/Shared-UI.md
+    group the parts by it, in this order."""
+
+    FRAME = "Page frame"
+    VALUES = "Values and words"
+    RECORDS = "Lists and tables"
+    FIGURES = "Figures and calendars"
+    CONTROLS = "Controls and asks"
+    FORMS = "Forms"
+    PROBLEMS = "Problems and steps"
+
+
 @dataclass(frozen=True)
 class Example:
     """A part as a template writes it, with what it is given: one state the component catalog draws.
@@ -149,6 +163,7 @@ class Part:
 
     name: str
     about: str
+    purpose: Purpose
     rules: str = ""
     partial: str = ""
     function: Callable[..., object] | None = None

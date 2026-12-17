@@ -3,13 +3,14 @@ can do: an ask, a page's action, the gap where a change cannot be offered,
 and a held request's card with its decisions."""
 
 from hq.platform.core.part_examples import pages, tags
-from hq.platform.core.template_parts import included as _part
+from hq.platform.core.template_parts import Purpose, included as _part
 
 ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
     *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
     *("ask-sentence", "ask-why", "ask-word", "is-refused"),
+    purpose=Purpose.CONTROLS,
     public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
@@ -88,6 +89,7 @@ ASK = _part(
 PAGE_ACTION = _part(
     "page_action",
     "One control of a page or a row, from a `PageAction`, drawn by `{% button %}`; an ask, from an `Ask`.",
+    purpose=Purpose.CONTROLS,
     pieces=("partials/_action_links.html",),
     rules="""
     A page's action is `{% include "partials/_page_action.html" with action=... %}`, and a run of an
@@ -114,6 +116,7 @@ PAGE_ACTION = _part(
 WRITE_GAP = _part(
     "write_gap",
     "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
+    purpose=Purpose.CONTROLS,
     rules="""
     Every page that would offer a change its connection cannot make offers this instead: what the change
     needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
@@ -126,6 +129,7 @@ WRITE_GAP = _part(
 APPROVAL_CARD = _part(
     "approval_card",
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
+    purpose=Purpose.CONTROLS,
     rules="""
     Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
     of the change carries stands above the change, whose rows stand in the card with no head of their

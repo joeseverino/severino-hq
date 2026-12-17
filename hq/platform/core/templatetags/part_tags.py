@@ -21,7 +21,7 @@ from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_
 from hq.platform.application.ui import counted_forms
 from hq.platform.core.part_examples import section
 from hq.platform.core.template_literals import choices_of
-from hq.platform.core.template_parts import Option, Part
+from hq.platform.core.template_parts import Option, Part, Purpose
 
 register = template.Library()
 
@@ -53,6 +53,7 @@ def _section() -> Part:
     named = {field.name: field for field in fields(SectionPart)}
     parts = ("content", "aside", "empty", "foot")
     return Part(
+        purpose=Purpose.FRAME,
         name="section",
         rules="""
         `{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
@@ -312,6 +313,7 @@ def compile_headed(parser: Parser, token: Token) -> HeadedNode:
 
 # The template contract reads a tag's declaration from what it wraps.
 compile_headed.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
+    purpose=Purpose.FRAME,
     name="headed",
     about="A body under a heading its part draws itself, so a section in it heads itself a level below.",
     rules="""

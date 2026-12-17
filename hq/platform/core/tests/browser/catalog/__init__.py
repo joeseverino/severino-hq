@@ -14,15 +14,16 @@ from dataclasses import dataclass
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import escape
+from django.utils.text import slugify
 
 from hq.domains.control_plane import inbound_worker
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.labels import capfirst
 from hq.platform.application.line_breaks import code_spans
-from hq.platform.application.ui import counted
+from hq.platform.application.ui import PageNavigation, PageSection, counted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_contract import parts
-from hq.platform.core.template_parts import Example, Part
+from hq.platform.core.template_parts import Example, Part, Purpose
 from hq.platform.core.templatetags.stylesheet_tags import sheet_links
 from hq.platform.core.tests.browser.catalog.common import alone, page as entry_page
 from hq.platform.core.tests.browser.catalog.families import chart, form, graph, status, table, value
@@ -104,6 +105,8 @@ DESIGN_LEAVES_OUT = {
 }
 # An entry's name over it, as a section heads itself.
 NAME = "partials/_section_head.html"
+# The map of the Design page's groups, as a page draws its own.
+NAVIGATION = "partials/_page_navigation.html"
 # The families, as a page lists places to go.
 LISTED = "partials/_record_list.html"
 # The column an entry is drawn in on a page of its own.
@@ -171,24 +174,42 @@ def shelf_body(address) -> str:
 
 
 def index_body() -> str:
-    """The Design page: each part's default entry under the part's name,
-    which opens the page of its states, and what the part is; then each
-    family, which draws several parts together, as a place to go."""
+    """The Design page: the parts grouped by what each does for a reader
+    (``Part.purpose``), a map of the groups over them; each part's default
+    entry under the part's name, which opens the page of its states, and what
+    the part is; then each family, which draws several parts together, as a
+    place to go."""
 
     def at(address):
         return reverse("design", args=[address])
 
-    drawn = []
-    for address, shelf in SHELVES.items():
-        if shelf.part is None:
-            continue
-        states = len(shelf.entries) - 1
-        drawn.append(
-            _specimen(
-                shelf.entries[0],
-                format_html('<a href="{}">{}</a>', at(address), shelf.title),
-                lede=code_spans(shelf.part.about),
-                aside=format_html('<a href="{}">{}</a>', at(address), counted(states, "state")) if states else "",
+    # A group heads its parts at their own level: a part an entry draws may
+    # head a page (h1), and the next part's heading follows it one level on.
+    def group(heading, count, body):
+        anchor = f"design-{slugify(heading)}"
+        sections.append(PageSection(anchor, heading))
+        return render_to_string(NAME, {"heading": heading, "id": anchor, "count": count}) + "".join(body)
+
+    sections: list[PageSection] = []
+    groups = []
+    for purpose in Purpose:
+        shelves = {address: shelf for address, shelf in SHELVES.items() if shelf.part and shelf.part.purpose == purpose}
+        groups.append(
+            group(
+                purpose,
+                len(shelves),
+                (
+                    _specimen(
+                        shelf.entries[0],
+                        format_html('<a href="{}">{}</a>', at(address), shelf.title),
+                        lede=code_spans(shelf.part.about),
+                        aside=format_html('<a href="{}">{}</a>', at(address), counted(states, "state"))
+                        if (states := len(shelf.entries) - 1)
+                        else "",
+                    )
+                    for address, shelf in shelves.items()
+                    if shelf.part
+                ),
             )
         )
     families = [
@@ -196,10 +217,9 @@ def index_body() -> str:
         for address, shelf in SHELVES.items()
         if shelf.part is None
     ]
-    listed = render_to_string(NAME, {"heading": "Families"}) + render_to_string(
-        LISTED, {"rows": families, "whole_rows": True}
-    )
-    return _drawn([*drawn, f"<div>{listed}</div>"])
+    groups.append(group("Families", len(families), [render_to_string(LISTED, {"rows": families, "whole_rows": True})]))
+    navigation = render_to_string(NAVIGATION, {"navigation": PageNavigation(tuple(sections), label="Groups")})
+    return _drawn([navigation, *(f"<div>{each}</div>" for each in groups)])
 
 
 def _drawn(regions) -> str:

@@ -4,13 +4,14 @@ to know about it."""
 from django import template
 
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Option, Part, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 
 register = template.Library()
 
 
 slotted(
     Part(
+        purpose=Purpose.CONTROLS,
         name="command",
         rules="""
         Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command

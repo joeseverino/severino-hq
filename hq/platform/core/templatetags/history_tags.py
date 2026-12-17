@@ -9,7 +9,7 @@ from django import template
 
 from hq.platform.application.describe import Describe
 from hq.platform.core.part_examples import DRAWN_AT, tags
-from hq.platform.core.template_parts import Example, Part, slotted
+from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 lazy from hq.platform.application import history, security
 lazy from hq.platform.application.records.timeline import row_timeline
 lazy from hq.platform.application.routes import reverse
@@ -102,6 +102,7 @@ def history_table(
 
 
 HISTORY_TABLE = Part(
+    purpose=Purpose.RECORDS,
     name="history_table",
     about="A table of history: audit events and dated moments, each line with what it changed folded beneath it.",
     rules="""
@@ -147,6 +148,7 @@ def record_history(
 
 
 RECORD_HISTORY = Part(
+    purpose=Purpose.RECORDS,
     name="record_history",
     about="A record's latest changes, from the audit log, on the record's own page.",
     rules="""

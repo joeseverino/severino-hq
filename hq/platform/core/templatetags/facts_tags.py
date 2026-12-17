@@ -18,7 +18,7 @@ from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
 from hq.platform.core.link_words import among_words
 from hq.platform.core.part_examples import facts
-from hq.platform.core.template_parts import Option, Part, SlotsNode
+from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode
 from hq.platform.core.templatetags.icon_tags import drawn
 
 register = template.Library()
@@ -175,6 +175,7 @@ def _lines(given: Iterable[object]) -> tuple[Line, ...]:
 
 
 FACTS = Part(
+    purpose=Purpose.VALUES,
     name="facts",
     rules="""
     A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
@@ -312,6 +313,7 @@ FACTS = Part(
     states=facts.FACTS_STATES,
 )
 FACT = FactTakes(
+    purpose=Purpose.VALUES,
     name="fact",
     rules="""
     Every label and its value is a fact: `{% fact "Label" value=n url=... detail=... %}` inside `{%

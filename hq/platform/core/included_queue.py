@@ -4,12 +4,13 @@ a table's cell can draw as a ``Piece``."""
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core.part_examples import records
-from hq.platform.core.template_parts import Part, included as _part
+from hq.platform.core.template_parts import Part, Purpose, included as _part
 
 WORK_QUEUE = _part(
     "work_queue",
     "What waits on the operator, each row what wants doing and why, or that nothing does.",
     *("attention-clear", "is-mark"),
+    purpose=Purpose.RECORDS,
     pieces=("partials/_urgency_pill.html",),
     public=True,
     rules="""
@@ -123,6 +124,7 @@ WORK_QUEUE = _part(
     states=records.WORK_QUEUE_STATES,
 )
 ORIGIN_PANEL = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.ORIGIN_PANEL,
     about="What raised a queue item, in the popover its urgency opens: why, what raised it, and how old its reading is.",
@@ -133,6 +135,7 @@ ORIGIN_PANEL = Part(
     """,
 )
 INSIGHT_FACTS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.INSIGHT_FACTS,
     about="What was read that shows a problem, `facts`: each label once, with every value it was given.",
@@ -145,12 +148,14 @@ INSIGHT_FACTS = Part(
     """,
 )
 OPERATOR_STEPS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.OPERATOR_STEPS,
     about="What an operator does about a problem, `steps`: numbered, each a command or words with its notes.",
     example=records.OPERATOR_STEPS,
 )
 ICON_LINKS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.ICON_LINKS,
     about="The pages that help look into a problem, `links`: each its words, one HQ draws an icon for opening with it.",

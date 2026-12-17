@@ -5,7 +5,7 @@ from typing import Any
 from django import template
 
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.core.template_parts import Example, Option, Part, slotted
+from hq.platform.core.template_parts import Example, Option, Part, Purpose, slotted
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.pages import PageAction
 
@@ -48,6 +48,7 @@ def notice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 slotted(
     Part(
+        purpose=Purpose.PROBLEMS,
         name="notice",
         rules="""
         `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` is every

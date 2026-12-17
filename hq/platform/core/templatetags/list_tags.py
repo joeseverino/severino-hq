@@ -20,7 +20,7 @@ from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
 from hq.platform.core.link_words import items_as_words
-from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
+from hq.platform.core.template_parts import Example, Option, Part, Purpose, enclosed, slotted
 from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
 from hq.platform.core.templatetags.value_tags import entity
@@ -151,6 +151,7 @@ def _runs(
 
 
 LIST = Part(
+    purpose=Purpose.VALUES,
     name="list",
     rules="""
     Each item is an `<li>` and nothing stands between them. A list with no class, or a kind's class
@@ -375,6 +376,7 @@ def _item(context: Context, link: Any, *, code: bool, mark: str = "") -> str:
 
 
 LISTED = Part(
+    purpose=Purpose.VALUES,
     name="listed",
     about="A run of items given as values, each a thing's link or a name, drawn as its kind says.",
     function=listed,
@@ -477,6 +479,7 @@ def line_list(parser: Any, token: Any) -> LineListNode:
 
 # The template contract reads a tag's declaration from what it wraps.
 LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
+    purpose=Purpose.VALUES,
     name="line_list",
     about="A run of short parts in a table's cell, each drawn by its body, as many on the row as its line holds.",
     rules="""

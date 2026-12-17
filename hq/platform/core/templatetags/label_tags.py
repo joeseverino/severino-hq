@@ -9,7 +9,7 @@ same words naming what follows them.
 from django import template
 
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Part, Purpose, slotted
 
 register = template.Library()
 
@@ -22,6 +22,7 @@ def control_label(words: str, control: str = "") -> dict[str, str]:
 
 slotted(
     Part(
+        purpose=Purpose.FORMS,
         name="control_label",
         rules="""
         A control's visible name is `{% control_label "From" control="id" %}`, the `<label>` of the

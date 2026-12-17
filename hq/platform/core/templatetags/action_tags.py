@@ -22,7 +22,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.core.held_values import format_html, format_html_join
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
-from hq.platform.core.template_parts import Example, Part, answers, slotted
+from hq.platform.core.template_parts import Example, Part, Purpose, answers, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
@@ -661,6 +661,7 @@ def link_icon(link: object) -> str:
 
 slotted(
     Part(
+        purpose=Purpose.CONTROLS,
         name="button",
         rules="""
         Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
@@ -712,6 +713,7 @@ slotted(
 )
 slotted(
     Part(
+        purpose=Purpose.VALUES,
         name="words",
         about="What a button for a command says, from its declaration, for prose that names the one to press.",
         function=words,
@@ -722,6 +724,7 @@ slotted(
 )
 slotted(
     Part(
+        purpose=Purpose.FRAME,
         name="live_region",
         about="The hooks of a part of a page that is drawn again as what it is drawn from commits.",
         rules="""
@@ -737,6 +740,7 @@ slotted(
 )
 slotted(
     Part(
+        purpose=Purpose.CONTROLS,
         name="ask_button",
         about="The button of an ask: a posting `button` the page's script may answer in place.",
         rules="""

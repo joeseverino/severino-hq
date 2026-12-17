@@ -9,7 +9,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
-from hq.platform.core.template_parts import Option, Part, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.icon_tags import drawn
 
@@ -64,6 +64,7 @@ def muted_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 
 MUTED = Part(
+    purpose=Purpose.VALUES,
     name="muted",
     rules="""
     Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
@@ -108,6 +109,7 @@ def muted(content: str, **given: object) -> SafeString:
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.PROBLEMS,
         name="steps",
         rules="""
         A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
@@ -162,6 +164,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.PROBLEMS,
         name="step",
         example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
         classes=("is-done", "is-later", "step-head"),
@@ -177,6 +180,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.CONTROLS,
         name="button_row",
         rules="""
         A row of buttons that stands on its own (a confirmation's, a card's decisions, a page's way on) is
@@ -197,6 +201,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.FRAME,
         name="page_main",
         rules="""
         base.html draws every page's content in it, and the component catalog draws each of its entries
@@ -213,6 +218,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.FRAME,
         name="card",
         rules="""
         `{% card css="example" heading="example-heading" %}...{% endcard %}` frames what it encloses. It

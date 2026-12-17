@@ -5,7 +5,7 @@ from typing import Any, Literal
 from django import template
 
 from hq.platform.core.part_examples import work
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.application import work_runs
 lazy from hq.platform.application.asks import Standing
@@ -24,6 +24,7 @@ def run_evidence(evidence: object, layout: Literal["below", "facts", "line"] = "
 
 slotted(
     Part(
+        purpose=Purpose.CONTROLS,
         name="run_evidence",
         about="What a run of automation shows for itself, from a `run_evidence.RunEvidence` or a run's record.",
         rules="""

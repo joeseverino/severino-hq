@@ -55,7 +55,7 @@ class DesignPageTests(SignedInTestCase):
     def test_the_design_page_draws_every_part_once_each_opening_its_states(self):
         parts = [name for name, entry in catalog.CATALOG.items() if catalog.part_of(name) and not entry.frame]
 
-        self.assertEqual(_regions(self.index), parts)
+        self.assertEqual(Counter(_regions(self.index)), Counter(parts))
         opened = {address for address in hrefs(self.index) if address.startswith(reverse("design"))}
         self.assertEqual(opened, {reverse("design", args=[address]) for address in catalog.SHELVES})
 
@@ -76,8 +76,12 @@ class DesignPageTests(SignedInTestCase):
         for address, body in self.pages.items():
             with self.subTest(address=address):
                 self.assertEqual(body.count('<template shadowrootmode="open">'), len(_regions(body)))
+                # The page's own ids are its groups', each named for the page.
                 pointing = [
-                    (element.tag, name) for element in _light(body) for name in POINTERS if name in element.attrs
+                    (element.tag, name)
+                    for element in _light(body)
+                    for name in POINTERS
+                    if name in element.attrs and not element.attrs[name].startswith("design-")
                 ]
                 self.assertEqual(pointing, [])
 
