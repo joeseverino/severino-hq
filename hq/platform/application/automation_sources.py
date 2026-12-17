@@ -889,7 +889,9 @@ HEAD = SequenceSpec(
         "waits": Example("head-change-waits", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
         # A person's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook
         # as adopted now, passed with changes: yours to approve.
-        "adopted": Example("head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE),
+        "adopted": Example(
+            "head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
+        ),
     },
 )
 RULES = HEAD.rules()

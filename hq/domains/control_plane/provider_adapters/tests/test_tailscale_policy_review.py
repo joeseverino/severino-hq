@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from hq.platform.application.approval_review import preview
-from hq.platform.application.attention import _asked_change
+from hq.platform.application.instances import _asked_change
 
 LIVE = {
     "grants": [{"src": ["example-laptop"], "dst": ["example-server"], "ip": ["443"]}],

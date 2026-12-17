@@ -9,8 +9,8 @@ from hq.domains.projects.services import DEPENDENCY_UPDATES
 
 from ..approval_review import asked, preview
 from ..approval_subjects import DECLARATIONS
-from ..attention import _asked_change
 from ..capabilities import capability_registry, command_spec
+from ..instances import _asked_change
 from ..integration_specs import capability_schema
 
 # What a Python dump of a dict or a list leaves in the text.

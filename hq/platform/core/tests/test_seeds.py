@@ -19,8 +19,12 @@ from django.utils import timezone
 from hq.config import sandbox
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
+from hq.platform.application.approvals import pending
+from hq.platform.application.dashboard import readable_queue
+from hq.platform.application.decisions import doing
+from hq.platform.application.instances import instances
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.security import WEB_INTERFACE
+from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequences import declared
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
@@ -90,27 +94,6 @@ class BuiltTests(TestCase):
         self.assertTrue(first[("control_plane.ApprovalRequest", "id")])
         self.assertEqual(ids(), first)
 
-    def test_a_run_asked_from_a_finding_waits_on_that_finding_s_row_alone(self):
-        """The agent's run held for a person, the run the one finding it sees
-        offers, is filed under that finding as it is asked and listed on Needs
-        you as that finding's one row, carrying its Approve and Reject; the
-        held request lists no row of its own."""
-
-        from hq.domains.control_plane.models import ApprovalRequest
-        from hq.platform.application.dashboard import readable_queue
-        from hq.platform.application.security import web_principal
-
-        found = "finding:reboot-pending:machine:docker-host-01"
-        with throwaway_media(), seeds.built("finding-asked") as owner, projection_scope():
-            queue = readable_queue(web_principal(owner))
-            asked = str(ApprovalRequest.objects.get(filings__sequence="finding_run", filings__key=found).pk)
-        rows = [
-            (item["key"].endswith(f":{found}"), [action["capability"] for action in item["actions"]])
-            for item in queue
-            if asked in item["key"] or any(asked in action["url"] for action in item["actions"])
-        ]
-        self.assertEqual(rows, [(True, ["approval.approve", "approval.reject"])])
-
     def test_a_run_waiting_on_a_silent_playbook_worker_is_drawn_and_kept_on_the_dashboard(self):
         """The run's wait quotes how long the worker has been silent, kept as
         the moment it was, so the dashboard derived around it is stored."""
@@ -131,8 +114,8 @@ class BuiltTests(TestCase):
 
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
-        shape, and each workflow example's subject stands at its step, offering
-        the person the press it says, which rests where it did what it asked on
+        shape, and each workflow example's subject stands at its step, as one
+        row on Needs you in the group it says, offering the person the press it says, which rests where it did what it asked on
         every page a step names (``estate_pages.press_each``). A set that
         scales is planted at a tenth, where every variant it cycles through is
         still stored."""
@@ -148,9 +131,25 @@ class BuiltTests(TestCase):
             with self.subTest(seed=seed):
                 self.assertEqual([str(refused) for refused in refusals()], [])
             pages = {}
+            with projection_scope():
+                queue = readable_queue(web_principal(owner))
+                waiting = pending(principal=web_principal(owner), limit=None)
+            # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
+            with self.subTest(seed=seed):
+                self.assertEqual(
+                    sorted(pk for item in queue for pk in item["asked"]), sorted(str(row.pk) for row in waiting)
+                )
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():
-                    sequence = spec.read(example.key)
+                    subject = spec.now().get(example.key)
+                    instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
+                    sequence = spec.read(example.key) if subject else listed(instance)
+                    # Its instance has one row on Needs you, in the group its step puts it in.
+                    self.assertEqual(
+                        [doing(item) for item in queue if item["instance"] == instance],
+                        [example.row] if example.row else [],
+                        f"{name}: the rows of {instance}",
+                    )
                     # HQ's own pages, a provider's (a pull request on GitHub) being no press of HQ's.
                     pages |= dict.fromkeys(
                         step.standing.url
@@ -199,6 +198,12 @@ class BuiltTests(TestCase):
         with self.subTest(seed=seed):
             self.assertEqual(walk.wrong, {})
         return walk.pressed
+
+
+def listed(name):
+    """The way of the instance ``name`` names, among those Needs you lists."""
+
+    return next(instance.sequence for instance in instances() if instance.name == name)
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

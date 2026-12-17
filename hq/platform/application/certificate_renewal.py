@@ -167,12 +167,12 @@ RENEWALS = SequenceSpec(
     explains=frozenset({"ExpiringSoon"}),
     press=lambda _certificate: RENEW,
     examples={
-        "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED),
+        "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),
-        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
-        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING),
-        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
-        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
+        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
+        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING, row="waiting"),
+        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
+        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
         # Renewed, it waits for its next window.
         "renewed": Example("certificate-renewed", _CERTIFICATE, RENEWAL, IDLE),
     },

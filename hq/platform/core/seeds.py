@@ -687,7 +687,10 @@ SEEDS: dict[str, Seed] = {
     # The agent's restart of the machine asked from its finding, held for a person.
     "finding-asked": _on_estate(_asked_from_finding),
     "held-run-moved": _on_estate(_held_run_moved),
-    **{f"held-run-{ended}": _on_estate(_held_run_approved(ended)) for ended in ("asked", "running", "failed", "done")},
+    **{
+        f"held-run-{ended}": _on_estate(_held_run_approved(ended))
+        for ended in ("asked", "running", "failed", "done", "done-earlier")
+    },
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
@@ -746,6 +749,7 @@ SEEDS: dict[str, Seed] = {
             "applied",
             "applied-behind",
             "applying-beside-stale",
+            "apply-queued",
         )
     },
     # One pull request moving two apps, applying: its run a step of each app's update.

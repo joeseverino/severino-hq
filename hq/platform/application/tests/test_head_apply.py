@@ -178,7 +178,7 @@ class HeadApplyTests(TestCase):
         from hq.platform.core.models import AgentIdentity
 
         from ..approvals import ApproveCommand, approve
-        from ..attention import APPROVED, waiting_for_approval
+        from ..attention import rows
         from ..security import web_principal
         from .test_app_update_approval import AGENT
 
@@ -196,5 +196,4 @@ class HeadApplyTests(TestCase):
         applied = self.runs().exclude(input__has_key="check").get()
         self.assertEqual(applied.approval, held)
         self.assertEqual(self.way().at.title, "Apply")
-        self.assertEqual(APPROVED.now(), {})
-        self.assertEqual([item for item in waiting_for_approval() if item.subject == str(held.pk)], [])
+        self.assertEqual([item for item in rows() if item.subject == str(held.pk)], [])

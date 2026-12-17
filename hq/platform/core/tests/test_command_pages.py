@@ -18,7 +18,7 @@ from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
 from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
-from hq.platform.application.attention import waiting_for_approval
+from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
 from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
@@ -154,7 +154,7 @@ class EveryHeldRequestTests(TestCase):
         page = self.client.get(reverse("core:approval_entry", kwargs={"approval_id": held.id}), follow=True)
         # The card's heading is what was asked.
         card = next(element.words for element in within(page, "data-approval") if element.tag in ("h2", "h3"))
-        (bell,) = [item.said for item in waiting_for_approval() if item.subject == str(held.id)]
+        (bell,) = [item.said for item in queued_rows() if item.subject == str(held.id)]
         return card, bell
 
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):

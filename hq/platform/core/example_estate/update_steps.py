@@ -38,6 +38,8 @@ _STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 MERGING, NOT_APPLIED, APPLYING = "merging", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 BESIDE_STALE = "applying-beside-stale"
+# Merged, its apply queued and not yet taken by a worker.
+APPLY_QUEUED = "apply-queued"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4-ubu2404-ls46"
@@ -259,6 +261,25 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
         queue(pull, "merge", merging, _MERGE)
         return
     merged = hexed("merged", APPS, length=40)
+    if ended == APPLY_QUEUED:
+        waiting = queue(
+            playbook,
+            "run",
+            {**applies, "parameters": {"revision": merged}, THEN: UPDATE.then(repository=repository)},
+            _APPLY,
+        )
+        _merged_on_main(update, merged)
+        merge = record(
+            pull,
+            "merge",
+            "succeeded",
+            step=_MERGE,
+            asked=merging,
+            result={"status": {"merge_sha": merged}, THEN: {"run": str(waiting.pk)}},
+        )
+        with doors.controller("report"):
+            release_anchor(merge)
+        return
     failed = ended in (NOT_APPLIED, MERGED_SINCE)
     refused = {THEN: {REFUSED: UNNAMED}} if ended == MERGED_SINCE else {}
     applied = record(

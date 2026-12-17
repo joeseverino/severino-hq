@@ -13,14 +13,16 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
 from .automation_runs import capability_name, operation_registry, runs_procedure
 from .freshness import FIRST_SEEN
+from .projection import projected
 from .readings import stored
 from .record_errors import PolicyError, RecordNotFound
+from .routes import reverse
 from .security import Principal
 from .sequences import INSTANCE, Example, Read, SequenceSpec, StepSpec
 lazy from .findings.derived import estate_findings, finding_key, rule_of
@@ -35,10 +37,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class FindingRun:
-    """A finding, by its key, and the newest run started from it."""
+    """A finding, by its key, the newest run started from it, and the run
+    asked from it that waits for a person, while one does."""
 
     key: str
     run: OperationRequest | None
+    asked: ApprovalRequest | None = None
 
     @cached_property
     def fixes(self) -> bool:
@@ -50,6 +54,9 @@ class FindingRun:
 
 
 def _run(way: FindingRun) -> Read | None:
+    if way.asked is not None:
+        entry = reverse("core:approval_entry", kwargs={"approval_id": way.asked.id})
+        return Read(Standing(IDLE, since=way.asked.created_at, word="Asked", url=entry))
     return Read(standing(way.run)) if way.run is not None else None
 
 
@@ -139,7 +146,28 @@ def _investigation_fields(capability: str, hosts: list[str], look_into: LookInto
 def _subjects() -> dict[str, FindingRun]:
     """Each finding a run was started from, by its key, with the newest run."""
 
-    return {key: FindingRun(key, runs[0]) for key, runs in FINDING_RUN.filed().items()}
+    held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, filings__sequence=NAME)
+    asked = {key: row for row in held for key in row.filings.filter(sequence=NAME).values_list("key", flat=True)}
+    runs = FINDING_RUN.filed()
+    return {key: FindingRun(key, runs.get(key, (None,))[0], asked.get(key)) for key in runs.keys() | asked.keys()}
+
+
+def _row_of(finding: Finding) -> str:
+    """The key of ``finding`` from the first offer of a run started from it
+    (``press_url``), for as long as anything is filed under it."""
+
+    key = finding_key(finding)
+    instance = f"{NAME}:{key}"
+    links = (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press)))
+    offered = any(parse_qs(urlsplit(link.url).query).get(INSTANCE) == [instance] for link in links)
+    return key if offered or key in _filed_keys() else ""
+
+
+@projected
+def _filed_keys() -> frozenset[str]:
+    """Each finding something was filed under, an ask or a run."""
+
+    return frozenset(Filing.objects.filter(sequence=NAME).values_list("key", flat=True))
 
 
 def _about(way: FindingRun) -> str:
@@ -157,10 +185,14 @@ FINDING_RUN = SequenceSpec(
     offering=finding_offers,
     pressed_by=runs_procedure,
     opens=finding_run,
+    # A finding is the row of the runs started from it.
+    row_of=_row_of,
     examples={
         "still-found": Example(
-            "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED
-        )
+            "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="run"
+        ),
+        # The agent's run asked from the finding, held: the finding's one row carries its decisions.
+        "asked": Example("finding-asked", "finding:reboot-pending:machine:docker-host-01", RUN, IDLE, row="approve"),
     },
 )
 

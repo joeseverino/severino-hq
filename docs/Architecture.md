@@ -1880,6 +1880,19 @@ the call's consent:
 A filing grants nothing: who may make the call, and whether it waits for a
 person, are decided as for any call.
 
+Needs you, the dashboard and an agent read each instance as one row
+(`instances.py`), from the first press or ask a person or their agent filed
+in it to its end, then how it ended for fifteen minutes (`OUTCOME_SHOWN`),
+dismissable like any row that is not a decision. An instance ends once
+every step is done, or once one failed that no press of the person's takes
+on. A finding a domain raises of an instance (`SequenceSpec.row_key`) is its
+row, carrying the instance's held requests and the work under way as
+evidence; an instance no domain raises a finding of is drawn from its way. A
+held request filed in no workflow is an instance of `change`: its approval,
+then the work its call queued. Each held request is on the queue once, and
+its decisions are offered on the row it is evidence on to each reader who
+may see it (`attention.readable_by`).
+
 ### Running a playbook
 
 Each supplied manifest is run through a command of its own,
@@ -2068,7 +2081,7 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-filed in as a step (`sequences.ways_of_operation`), whose step opens the newest
+filed in as a step, read from its filings (`instances.way`), whose step opens the newest
 run where a newer one replaced it, one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every

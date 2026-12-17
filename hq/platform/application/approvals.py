@@ -9,7 +9,7 @@ and may not do is docs/Security.md#what-hq-enforces.
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import wraps
 from typing import TYPE_CHECKING, Annotated, Any, Final, cast, final
 
@@ -519,16 +519,6 @@ def require_decidable(principal: Principal, held: ApprovalRequest, decision: str
     if refused.error is not None:
         raise refused.error
     principal.require(*refused.needs)
-
-
-def decided_since(since: datetime) -> tuple[ApprovalRequest, ...]:
-    """Every request approved at ``since`` or after, newest first."""
-
-    return tuple(
-        ApprovalRequest.objects.filter(state=ApprovalRequest.State.APPROVED, decided_at__gte=since).order_by(
-            "-decided_at"
-        )
-    )
 
 
 def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, Offer]:

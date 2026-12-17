@@ -151,7 +151,7 @@ class DashboardQueueTests(SignedInTestCase):
         from django.urls import reverse
 
         from hq.domains.control_plane.models import CapabilityRule
-        from hq.platform.application.attention import waiting_for_approval
+        from hq.platform.application.attention import rows as queued_rows
         from hq.platform.application.capabilities import execute_capability
         from hq.platform.application.security import Capability, Principal
         from hq.platform.application.tests.writers import keyed, runbook
@@ -177,7 +177,7 @@ class DashboardQueueTests(SignedInTestCase):
             entries = gather_attention(
                 (
                     ("example.utility", "Example", lambda: serious, ()),
-                    ("example.approvals", "Waiting for approval", waiting_for_approval, ()),
+                    ("example.approvals", "Waiting for approval", queued_rows, ()),
                 )
             )
             # The queue is replaced, not written: derive with the store bypassed.

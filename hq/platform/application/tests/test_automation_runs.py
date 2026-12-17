@@ -189,9 +189,9 @@ class HeldRunCardTests(RunTestCase):
         self.held = ApprovalRequest.objects.get()
 
     def card(self):
-        from ..attention import waiting_for_approval
+        from ..attention import rows as queued_rows
 
-        return [item for item in waiting_for_approval() if item.subject == str(self.held.pk)]
+        return [item for item in queued_rows() if item.subject == str(self.held.pk)]
 
     def can_be_set_aside(self, card):
         from ..action_items import sortable

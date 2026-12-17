@@ -42,6 +42,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
+lazy from .instances import evidence
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -104,7 +105,8 @@ def work_queue() -> list[QueueItem]:
     a change to one composes the rest from what is stored.
     """
 
-    return gathered_rows(domain_attention_items())
+    entries = domain_attention_items()
+    return [_carrying(row, entry["finding"]) for entry, row in zip(entries, gathered_rows(entries), strict=True)]
 
 
 def _reader(principal: Principal) -> tuple[Any, ...]:
@@ -166,6 +168,11 @@ class QueueItem(TypedDict):
     notice: bool
     # A request a person decides, never set aside (``Finding.held``).
     held: bool
+    # The workflow instance it is the row of, as ``<workflow>:<key>``, or ""
+    # (``instances.evidence``); and each held request waiting in it, by id,
+    # whose decisions its reader is offered (``attention.readable_by``).
+    instance: str
+    asked: list[str]
     # How the work HQ does on it now stands, so its row says it and asks
     # again (``Finding.under_way``); null while none is under way.
     under_way: StandingAnswer | None
@@ -234,6 +241,16 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     return [row for entry in entries for row in finding_rows(entry["source_id"], entry["source"], (entry["finding"],))]
 
 
+def _carrying(row: QueueItem, finding: Finding) -> QueueItem:
+    """``row`` on Needs you, carrying what it carries of the workflow
+    instance it is the row of (``instances.evidence``); a page's problems
+    are rows of their own."""
+
+    carried = evidence(finding)
+    under_way = carried.under_way.as_json() if carried.under_way else None
+    return {**row, "instance": carried.instance, "asked": list(carried.asked), "under_way": under_way}
+
+
 def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str) -> QueueItem:
     rule = rule_for(finding.rule)
     primary = finding.primary
@@ -270,6 +287,8 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "subject": as_written(finding.subject_link) if finding.subject_link else None,
         "notice": finding.notice is not None,
         "held": finding.held,
+        "instance": "",
+        "asked": [],
         "under_way": finding.under_way.as_json() if finding.under_way else None,
         "says_its_work": finding.says_its_work,
         "until": iso(finding.until) or "",

@@ -31,19 +31,23 @@ from .ui import ended
 lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
-lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens
+lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
 lazy from .findings.steps import Does
 lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
 lazy from .record_errors import PolicyError
+lazy from .references import Kind
 lazy from .routes import reverse
+lazy from .security import cli_principal
+lazy from .topology import derive_topology
 lazy from .url_query import with_query
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
+    from .findings.model import Finding as Raised
     from .integration_specs import Named
     from .security import Principal
     from .workflow_contracts import ActionLink
@@ -458,15 +462,19 @@ class StepSpec[Subject]:
 @dataclass(frozen=True, slots=True)
 class Example:
     """A subject a seed leaves at one step: the seed by its name
-    (``hq.platform.core.seeds``), the subject's key, and the step it stands at
+    (``hq.platform.core.seeds``), the subject's key (the key its work is
+    filed under, once that work moved the subject on), and the step it stands at
     with the state it stands in there; no step once every step is done; and
-    the step whose press its pages offer there (``Sequence.yours``), None for none."""
+    the step whose press its pages offer there (``Sequence.yours``), None for
+    none; and where its row is on Needs you."""
 
     seed: str
     key: str
     at: StepSpec[Any] | None = None
     state: str = ""
     yours: StepSpec[Any] | None = None
+    # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
+    row: str = ""
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -606,6 +614,9 @@ class SequenceSpec[Subject]:
     # What a press's form opened on an instance holds, refused where it no
     # longer offers that press; None for what the press names.
     opens: Callable[[str, str, Principal], dict[str, Any]] | None = None
+    # The key of the instance a finding another module raises is the row of,
+    # "" for none; None for a workflow of records, whose own findings are its rows.
+    row_of: Callable[[Raised], str] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None
@@ -704,6 +715,19 @@ class SequenceSpec[Subject]:
             for key, subject in self.now().items()
             if self.press(subject) == capability
         }
+
+    def row_key(self, finding: Finding) -> str:
+        """The key of the instance ``finding`` is the row of (``row_of``), ""
+        where it is none's: of a workflow of records, a finding it raises
+        itself about one of them."""
+
+        if self.row_of is not None:
+            return self.row_of(finding)
+        own = {each.rule for each in (self.finds, *(step.finds for step in self.steps)) if isinstance(each, Finds)}
+        record = _held_records().get((finding.subject, finding.part)) if finding.rule in own else None
+        key = Kind.RESOURCE.identity_in(record.id) if record is not None else None
+        subject = self.now().get(key) if key else None
+        return self.instance(key, subject) if key and subject is not None else ""
 
     def press_url(self, key: str, capability: str, target: str = "", **query: str | tuple[str, ...]) -> str:
         """The one link to the form of ``capability`` pressed for the instance
@@ -831,6 +855,18 @@ class SequenceSpec[Subject]:
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
 
 
+def _held_records() -> dict[tuple[str, str], Any]:
+    """Each record by where a finding about it stands (``Held.placed``): on
+    its own node, or as a part of the real thing it is a record of, read once
+    in a projection scope."""
+
+    def held() -> dict[tuple[str, str], Any]:
+        topology = derive_topology(principal=cli_principal())
+        return {(node.id, ""): node for node in topology.nodes} | records_by_part(topology)
+
+    return read_once("sequences.held_records", held)
+
+
 def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> FollowOn | None:
     """The step the workflow ``then`` names (``SequenceSpec.then``) follows an
     operation of ``action`` with, or asks for as it starts where ``started``."""
@@ -873,20 +909,6 @@ def spoken_for(resource: ManagedResource) -> bool:
         and (subject := spec.explaining(resource)) is not None
         and spec.raised(resource.key, subject) is not None
     )
-
-
-def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
-    """The way of each subject whose workflow ``operation`` was filed in: a
-    run that applies two updates is a step of each, and a run a newer one
-    replaced shows the way whose step now opens that newer run."""
-
-    found: list[Sequence] = []
-    for name, filed in operation.filings.values_list("sequence", "key"):
-        spec = named(name)
-        if spec is None or spec.filed_as is None:
-            continue
-        found.extend(spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
-    return tuple(found)
 
 
 def declared() -> tuple[SequenceSpec[Any], ...]:

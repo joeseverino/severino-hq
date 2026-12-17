@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import timedelta
 from typing import Literal
 
+from django.db.models import F
 from django.utils import timezone
 
 from hq.domains.assets.models import Asset
@@ -37,7 +38,7 @@ from hq.platform.application import readings
 from hq.platform.application.action_items import item_key
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE
 from hq.platform.application.approvals import REJECT, offers
-from hq.platform.application.attention import APPROVAL, APPROVALS, INFRASTRUCTURE
+from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
@@ -45,6 +46,7 @@ from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.github_estate import SERIOUS_ALERTS
 from hq.platform.application.inbound_events import channel
+from hq.platform.application.instances import CHANGE, OUTCOME_SHOWN
 from hq.platform.application.inventory import keep_stated
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.read_requests import forced_reads
@@ -88,6 +90,7 @@ def settle(owner) -> list[str]:
     _run_again_what_did_not_finish(person)
     _update_applied(owner, person)
     _ran_to_the_end()
+    _ended_a_while_ago()
     _swept_since()
     infra.token_renewed()
     _file_dropped_receipts(person)
@@ -175,6 +178,17 @@ def _run_again_what_did_not_finish(person) -> None:
             continue
         for host in newest.input["hosts"]:
             automation.ran_again(manifest, host, person)
+
+
+def _ended_a_while_ago() -> None:
+    """The work the settling pressed, dated past the time its outcome stays
+    on Needs you: a static copy never moves on, so the outcome would stay."""
+
+    ago = OUTCOME_SHOWN + timedelta(minutes=5)
+    ended = OperationRequest.objects.filter(completed_at__isnull=False, filings__isnull=False).values("pk")
+    OperationRequest.objects.filter(pk__in=ended).update(
+        created_at=F("created_at") - ago, claimed_at=F("claimed_at") - ago, completed_at=F("completed_at") - ago
+    )
 
 
 def _ran_to_the_end() -> None:
@@ -363,7 +377,7 @@ def _left_on_purpose(person) -> list[str]:
     held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=_KEPT_REQUEST)
     kept = [
         *_KEPT,
-        *(item_key(APPROVALS, matter_key(APPROVAL, str(pk))) for pk in held.values_list("pk", flat=True)),
+        *(item_key(APPROVALS, matter_key(CHANGE.name, str(pk))) for pk in held.values_list("pk", flat=True)),
     ]
     with projection_scope():
         keys = [item["key"] for item in readable_queue(person)]

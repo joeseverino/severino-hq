@@ -64,7 +64,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         from hq.platform.core.models import AuditLog, LinkedAccount
         from hq.platform.core.testing import operator
 
-        from ..attention import waiting_for_approval
+        from ..attention import rows as queued_rows
         from ..held_reads import list_held
         from ..linked_accounts import SIGN_IN
 
@@ -74,7 +74,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         self.assertEqual(answered["status"], "awaiting_approval")
 
         (listed,) = list_held(principal=agent)["items"]
-        (card,) = waiting_for_approval()
+        (card,) = queued_rows()
         record = AuditLog.objects.get(object_id=answered["approval"]["id"])
         for said in (listed["asks"], card.claim, record.message):
             with self.subTest(said=said):

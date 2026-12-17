@@ -678,7 +678,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             attention_url=_provider("hq.platform.application.attention:approval_queue"),
             capabilities=_provider("hq.platform.application.held_reads:capabilities"),
             resources=_provider("hq.platform.application.held_reads:resources"),
-            sequences=_provider("hq.platform.application.attention:sequences"),
+            sequences=_provider("hq.platform.application.instances:sequences"),
         ),
     ),
     DomainDescriptor(

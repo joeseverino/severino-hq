@@ -17,7 +17,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db.models import QuerySet, UUIDField
+from django.db.models import F, QuerySet, UUIDField
 from django.utils import timezone
 from pydantic import MISSING
 
@@ -745,8 +745,9 @@ def approved_held(owner, ended: str) -> None:
     """The package upgrade on the edge machine that ``owner``'s assistant
     asked for them once the runs there ended, waiting for ``owner`` while
     ``ended`` is "asked", else approved by them and under way while it is
-    "running", failed while "failed", else done: an approval whose work its
-    entry and its card follow, by a person approving their own agent's ask."""
+    "running", failed while "failed", else done ("done-earlier": twenty minutes
+    ago): an approval whose work its entry and its card follow, by a person
+    approving their own agent's ask."""
 
     person = web_principal(owner)
     # A set planted beside another, rolled back, reads the estate's own adoption again.
@@ -760,6 +761,12 @@ def approved_held(owner, ended: str) -> None:
     approver = None if ended == "asked" else person
     with numbered(_APPROVED):
         _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=approver)
+    if ended == "done-earlier":
+        ran = OperationRequest.objects.filter(approval__isnull=False).latest("created_at")
+        ago = timedelta(minutes=20)
+        OperationRequest.objects.filter(pk=ran.pk).update(
+            created_at=F("created_at") - ago, claimed_at=F("claimed_at") - ago, completed_at=F("completed_at") - ago
+        )
 
 
 def asks_to_approve(update: dict[str, Any], repository: str) -> None:

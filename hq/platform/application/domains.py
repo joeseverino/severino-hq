@@ -327,7 +327,7 @@ def queue_sources() -> tuple[str, ...]:
 
 def _queue_of(domain: str) -> Callable[[], tuple[Any, ...]]:
     if domain == attention.APPROVALS:
-        return attention.waiting_for_approval
+        return attention.rows
     return partial(attention.raised, domain)
 
 
