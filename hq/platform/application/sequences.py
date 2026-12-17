@@ -24,7 +24,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
 from .conditions import DEGRADED, holding
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
-from .findings.steps import Do, Remedy
+from .findings.steps import Do, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
 from .tone import Tone
 from .ui import ended
@@ -648,6 +648,13 @@ class SequenceSpec[Subject]:
         at = lines.step
         since = at.standing.since
         press = self.press(subject) if at.by == PERSON else ""
+        # A person's step no press here takes is decided on its page (a
+        # preview's apply): it waits for that person as a held request does,
+        # its lead the control its remedy names for that page.
+        waits = at.by == PERSON and not press
+        lead = self.leads(key, lines.sequence)
+        if waits and isinstance(finds.remedy, Yours):
+            lead = opens(finds.remedy.step.label, lead.url)
         return Finding(
             rule=finds.rule,
             **held.placed,
@@ -655,11 +662,9 @@ class SequenceSpec[Subject]:
             severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
             gist=lines.explanation,
             evidence=lines.facts,
-            primary=self.leads(key, lines.sequence),
+            primary=lead,
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
-            # A person's step no press here takes is decided on its page (a
-            # preview's apply), so it waits for that person as a held request does.
-            held=at.by == PERSON and not press,
+            held=waits,
             since=since,
             under_way=lines.under_way,
             says_its_work=True,
