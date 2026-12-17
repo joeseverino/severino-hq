@@ -240,7 +240,7 @@ class Cell:
     # What follows it on its line, a run its value leads as the run's first
     # item; then its lines beneath, each one value.
     parts: Listed[Cell] = Listed()
-    # Its parts, a dotted run, run as a line list draws them (``{% line_list %}``):
+    # Its parts, a dotted run (``drawn_tables._line_run``):
     # the first few size the column, the rest show as far as the line holds.
     fit: bool = False
     lines: tuple[Cell, ...] = ()
@@ -283,7 +283,7 @@ class Cell:
         held = [part.fold or part.field is not None or part.editor is not None for part in within]
         if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
             raise ValueError(
-                "A cell's parts are each one value, a line list's dotted, and each of its lines one value and its parts."
+                "A cell's parts are each one value, a fitted run's dotted, and each of its lines one value and its parts."
             )
         beneath = within[len(self.parts) :]
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))

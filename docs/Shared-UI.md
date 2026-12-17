@@ -789,15 +789,6 @@ two shares a row with the sections beside it, so its values never end a third of
 the page. A record page's facts are a `{% card %}` that opens its `{% layout %}`, beside its
 notes and related records. In a flow, a frame of facts grows into its row as every member does.
 
-#### line_list (host only)
-
-A run of short parts in a cell (a project's technologies, what a connection reads or reaches) is
-`{% line_list values as value %}…{% endline_list %}`, with `kind=` one of the list's kinds where
-the body draws each `li`. No count decides how many show. Its first three size the column and
-wrap with it. The rest ask the column for nothing and show as many as the line they end has room
-for, each whole, and the row opens only when one is cut. No list is folded at a fixed number
-behind `row-more`.
-
 #### list
 
 Each item is an `<li>` and nothing stands between them. A list with no class, or a kind's class
@@ -976,6 +967,11 @@ table has room for it, and wraps (an identifier at its seams, words at their spa
 the table has none. A long value is held to its third line (below). A heading is one of its
 column's values, held as a short value is. *Gate:* the survey's `room unshared`, which fails a
 cell or a heading squeezed below what it needs while another column holds the room it lacks.
+
+A run of short parts in a cell (a project's technologies, what a connection reads) is
+`Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
+the column and wrap with it, the rest ask the column for nothing and show as many as their line
+has room for, each whole, and the row opens only when one is cut.
 
 The region turns a table's ranks (`TableColumn(drop=)`) into at most four levels from the widest
 (`data-drop`, `table_layout`): its first rank leaves while the region is narrower than 64rem, its

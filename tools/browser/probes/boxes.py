@@ -217,7 +217,7 @@ SMALL_TARGETS = (
       const drawn = box(el);
       // Out of sight until focused (a skip link), or drawn by its label.
       if (drawn.width <= 1 || drawn.height <= 1) continue;
-      // Clipped wholly away by a box around it (the parts a `line_list` has
+      // Clipped wholly away by a box around it (the parts a cell's run has
       // no room for): no pointer reaches it until what holds it shows it.
       if (clippedAway(el, drawn)) continue;
       if (covered(el, drawn)) {

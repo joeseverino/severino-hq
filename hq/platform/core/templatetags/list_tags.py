@@ -1,16 +1,14 @@
 """The list: every list a page writes its items into, each `<li>`, read the
-way its kind says, from one part, and the run of short parts a table's cell
-shows as many of as its line holds."""
+way its kind says, from one part."""
 
 import hashlib
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Annotated, Any, Literal, override
+from typing import Annotated, Any, Literal
 
 from django import template
 from django.template import Context, Template
-from django.template.base import FilterExpression, NodeList, token_kwargs
 from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
@@ -137,19 +135,6 @@ def _checks() -> tables.DataTable:
     return tables.DataTable("Example checks", columns, (tables.Row((reading, result)),))
 
 
-def _runs(
-    label: str, headings: tuple[str, str], rows: dict[str, tuple[str, ...]], part: Callable[[str], tables.Cell]
-) -> tables.DataTable:
-    """A table whose second column runs each row's parts as far as its line holds."""
-
-    columns = (tables.TableColumn(headings[0], kind="identifier"), tables.TableColumn(headings[1]))
-    drawn = tuple(
-        tables.Row((tables.Cell(name), tables.Cell(fit=True, parts=Listed(*map(part, parts)))))
-        for name, parts in rows.items()
-    )
-    return tables.DataTable(label, columns, drawn)
-
-
 LIST = Part(
     purpose=Purpose.VALUES,
     name="list",
@@ -255,7 +240,7 @@ slotted(LIST, library=register)
 # What a run of items reads as, each drawn by ``listed`` as its kind says.
 type Run = Literal["dots", "codes", "words"]
 
-# How many of a run's items show where it stands: a line list's on its row,
+# How many of a run's items show where it stands: a table cell's run on its row,
 # wrapping with its column as any value's words do, the whole run on the row's
 # open line; a counted sentence's before the count that opens the rest.
 LINE_LEAD = 3
@@ -425,122 +410,3 @@ LISTED = Part(
     },
 )
 slotted(LISTED, library=register)
-
-
-class LineListNode(template.Node):
-    def __init__(self, nodelist: NodeList, values: FilterExpression, name: str, kind: FilterExpression | None) -> None:
-        LINE_LIST.compiled({"kind": kind} if kind else {})
-        self.nodelist = nodelist
-        self.values = values
-        self.name = name
-        self.kind = kind
-
-    def _part(self, context: Context, value: object) -> str:
-        with context.push(**{self.name: value}):
-            return self.nodelist.render(context)
-
-    @override
-    def render(self, context: Context) -> str:
-        values = [value for value in self.values.resolve(context) or () if value not in (None, "")]
-        kind = self.kind.resolve(context) if self.kind and values else ""
-        return line_run([self._part(context, value) for value in values], kind)
-
-
-def line_run(drawn: list[str], kind: str = "") -> str:
-    """Parts drawn already, each escaped by what drew it, as a line list:
-    the first few on the row's line, the rest only on its open line
-    (table_layout.HELD)."""
-
-    if not drawn:
-        return ""
-    LINE_LIST.held({"kind": kind})
-    parts = mark_safe("".join(drawn[:LINE_LEAD]))  # noqa: S308 - escaped by what drew each
-    tail = mark_safe("".join(drawn[LINE_LEAD:]))  # noqa: S308 - escaped by what drew each
-    rest = len(drawn) > LINE_LEAD
-    if kind:
-        parts, tail = items_as_words(parts), items_as_words(tail)
-        css = KINDS[kind].css
-        more = format_html('<li class="line-rest"><ul class="{} line-run">{}</ul></li>', css, tail) if rest else ""
-        return format_html('<ul class="{} line-list">{}{}</ul>', css, parts, more)
-    more = format_html('<span class="line-rest"><span class="line-run">{}</span></span>', tail) if rest else ""
-    return format_html('<span class="line-list">{}{}</span>', parts, more)
-
-
-@register.tag("line_list")
-def line_list(parser: Any, token: Any) -> LineListNode:
-    bits = token.split_contents()
-    options = token_kwargs(bits[4:], parser)
-    if len(bits) not in (4, 5) or bits[2] != "as" or len(options) != len(bits[4:]) or set(options) - {"kind"}:
-        raise template.TemplateSyntaxError('line_list takes values "as" name, then optionally kind=')
-    nodelist = parser.parse(("endline_list",))
-    parser.delete_first_token()
-    return LineListNode(nodelist, parser.compile_filter(bits[1]), bits[3], options.get("kind"))
-
-
-# The template contract reads a tag's declaration from what it wraps.
-LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
-    purpose=Purpose.VALUES,
-    name="line_list",
-    about="A run of short parts in a table's cell, each drawn by its body, as many on the row as its line holds.",
-    rules="""
-    A run of short parts in a cell (a project's technologies, what a connection reads or reaches) is
-    `{% line_list values as value %}…{% endline_list %}`, with `kind=` one of the list's kinds where
-    the body draws each `li`. No count decides how many show. Its first three size the column and
-    wrap with it. The rest ask the column for nothing and show as many as the line they end has room
-    for, each whole, and the row opens only when one is cut. No list is folded at a fixed number
-    behind `row-more`.
-    """,
-    ordered={"values": Option(required=True, about="The parts, each drawn by the body as the name after `as`.")},
-    options={
-        "kind": Option(
-            choices=("", *KINDS),
-            about="The list kind whose `<li>`s the body draws; left out, a run of parts that is no list.",
-        )
-    },
-    # Four parts, the first three leading and the fourth the rest. With script
-    # the rest show as far as their line has room; without it, they wrap.
-    example=Example(
-        '{% line_list reads as read kind="dots" %}<li>{{ read }}</li>{% endline_list %}',
-        {"reads": ("example.read", "example.write", "example.admin", "example.audit")},
-    ),
-    states={
-        # A body that sets a link among each part's words, as a connection's reads name their
-        # newest record, on the row's line and on its open line.
-        "words": Example(
-            '{% section "Example reads" %}{% line_list reads as read kind="dots" %}'
-            '<li>{{ read }} 2 <a href="/example/">example-record</a></li>{% endline_list %}{% endsection %}',
-            {"reads": ("Example read", "Example write", "Example admin", "Example audit")},
-        ),
-        # In a table's cells (``Cell(fit=True)``): four parts that all show, two, and nine.
-        "stacks": Example(
-            '{% section "Example stacks" %}{% data_table table %}{% endsection %}',
-            lambda: {
-                "table": _runs(
-                    "Example stacks",
-                    ("Name", "Parts"),
-                    {
-                        "example-01": ("Debian", "systemd", "Caddy", "Tailscale"),
-                        "example-02": ("Django", "SQLite"),
-                        "example-03": tuple(f"example-part-{at:02}" for at in range(1, 10)),
-                    },
-                    tables.Cell.chip,
-                )
-            },
-        ),
-        # A run its body draws as a list's items, a dot between each.
-        "dots": Example(
-            '{% section "Example reads" %}{% data_table table %}{% endsection %}',
-            lambda: {
-                "table": _runs(
-                    "Example reads",
-                    ("Connection", "Reads"),
-                    {
-                        "example-main": ("example.read", "example.list"),
-                        "example-admin": ("example.read", "example.write", "example.admin", "example.audit"),
-                    },
-                    lambda read: tables.Cell(read, readout=True),
-                )
-            },
-        ),
-    },
-)

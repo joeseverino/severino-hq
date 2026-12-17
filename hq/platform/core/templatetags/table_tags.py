@@ -292,6 +292,11 @@ DATA_TABLE = Part(
     column's values, held as a short value is. *Gate:* the survey's `room unshared`, which fails a
     cell or a heading squeezed below what it needs while another column holds the room it lacks.
 
+    A run of short parts in a cell (a project's technologies, what a connection reads) is
+    `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
+    the column and wrap with it, the rest ask the column for nothing and show as many as their line
+    has room for, each whole, and the row opens only when one is cut.
+
     The region turns a table's ranks (`TableColumn(drop=)`) into at most four levels from the widest
     (`data-drop`, `table_layout`): its first rank leaves while the region is narrower than 64rem, its
     next below 56rem, then 48rem and 40rem, by four container-query rules written once in tables.css,

@@ -147,7 +147,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 }
 .data-table > tbody > tr:not(.row-detail) > [data-chip] code:not(.cell-whole, :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose], [popover], dialog) *) > * { overflow: hidden; text-overflow: ellipsis; }
 .data-table > tbody > tr:not(.row-detail) > [data-chip] code:not(.cell-whole, :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose], [popover], dialog) *) * :is(.token, .whole, .part) { display: inline; }
-/* A part of a run (`line_list`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
+/* A part of a cell's run (`Cell(fit=True)`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
 .data-table > tbody > tr > td .line-list > :not(.line-rest) { min-inline-size: 0; }
 .data-table > tbody > tr > td .line-list > :not(.line-rest) > .cell-part { white-space: normal; }
 /* A target on a line of a cell's words (a link, words that open a tip) is
@@ -260,7 +260,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* A line that is a label, not prose: cut with an ellipsis, whole on hover. */
 .one-line { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
-/* A run of short parts in a cell (`line_list`, list_tags): its first parts
+/* A run of short parts in a cell (`Cell(fit=True)`, drawn_tables): its first parts
    wrap with their column as words do, and the rest (`line-rest`) shows only
    on the row's open line (tables.css), where the run stands whole. */
 .line-list { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: var(--space-1); }
@@ -272,7 +272,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
   text-align: center; color: var(--muted-2); text-decoration: none;
 }
-/* A cell's run of links (`line_list`) wraps where its line is full, its
+/* A cell's run of links (`Cell(fit=True)`) wraps where its line is full, its
    lines as far apart as links one to a line are (figures.css). */
 .data-table td .line-list:has(a) { row-gap: calc(var(--target-min) - 1lh); }
 }

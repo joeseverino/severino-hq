@@ -32,7 +32,7 @@ COLUMNS_SHOWN = """() => [...document.querySelectorAll('thead th')]
 # dash there. One row's only clipped text is for screen readers, beside a
 # decoration hidden from them, and one row's value is longer than a line of
 # its column (`data-long`). In the second a row folds part of a list, and a
-# row's value is that long too. In the third a run of parts (`line_list`)
+# row's value is that long too. In the third a run of parts (`Cell(fit=True)`)
 # holds only the parts that size its column, and another holds a rest past
 # them.
 ROW_TOGGLE_TABLES = "{% data_table dropping %}{% data_table folding %}{% data_table lining %}"

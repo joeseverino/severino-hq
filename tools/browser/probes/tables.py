@@ -296,7 +296,7 @@ def tables_read(trip):
 # holding a cut gives none, and a fixed layout's columns none at all. A value
 # longer than its row's room is cut wherever it goes, so that room is none.
 # A box that asks its column for nothing (a flex item grown from no basis, as
-# the rest of a `line_list` is) never widens a column, so only its own cell's
+# the rest of a cell's run is) never widens a column, so only its own cell's
 # room is its, and it is given that room as a box of its own size.
 CUT_BESIDE_ROOM = (
     "(unseen) => {"

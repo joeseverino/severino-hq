@@ -203,7 +203,7 @@ _DECLARED = {
     # Running text, and what an opened row shows beneath it: code in it is
     # never cut, since only a cell's own identifier is, a stack list's item
     # being one of the cell's own lines (base.css). The rest of a
-    # `line_list` is no text but the parts its line has no room for, each
+    # cell's run is no text but the parts its line has no room for, each
     # an item of its own.
     "running_text": _S(":is(p, li:not(.line-rest, :is(.stack-list, .code-list) > li), .row-detail)", optional=True),
     "code": _S("code", optional=True),
