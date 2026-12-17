@@ -2036,7 +2036,9 @@ which encloses nothing: one list read down at every width in the workflow's orde
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
 its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
-step it stands at says its word where the word is more than its state, and its sentence under it.
+step it stands at says its word where the word is more than its state, and its sentence under it,
+beside a press or not, unless its refused press's reason already says it: why a step stopped is said
+once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
 its place does not say ("Once it is due"). The press that takes the person's step (`press`,

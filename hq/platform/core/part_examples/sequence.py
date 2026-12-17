@@ -1,8 +1,9 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
 its end with a part that failed, one whose merge GitHub refused, one whose
-person's step is held by a run in its way, its press in that step's line, and one whose
-person's step folds its parts, its press under the fold."""
+person's step is held by a run in its way, its press in that step's line, one whose
+person's step stopped, saying why beside its press, and one whose person's step folds its
+parts, its press under the fold."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -147,6 +148,16 @@ def _refused() -> dict[str, object]:
     return _approve(Standing(IDLE), "Its pull request conflicts with its base branch.")
 
 
+def _stopped() -> dict[str, object]:
+    """The person's step stopped, its press refused for another reason: the
+    step says why it stopped once, under it, beside the disabled press."""
+
+    return _approve(
+        Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped"),
+        "Its checks are running. Approve it once they pass.",
+    )
+
+
 def _retry() -> dict[str, object]:
     """An apply that failed on a machine, the person's to take again: the
     step folds its deployment, and its press stands under the fold."""
@@ -178,5 +189,6 @@ STATES = {
     "sequence-failed": Example(_DRAWN, _failed),
     "sequence-held": Example(_PRESSED, _held),
     "sequence-refused": Example(_PRESSED, _refused),
+    "sequence-stopped": Example(_PRESSED, _stopped),
     "sequence-retry": Example(_PRESSED, _retry),
 }
