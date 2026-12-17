@@ -1,12 +1,14 @@
-"""What OSV knows against an image's packages, judged by what a release fixes.
+"""What OSV knows against an image's packages, judged by what its update's release fixes.
 
 ``containers.ImageStanding`` carries the readings and takes these from here,
 as it takes its words from ``container_words``.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..display_words import Code
 from ..images import affected
 
 if TYPE_CHECKING:
@@ -15,6 +17,20 @@ if TYPE_CHECKING:
 # Worst first; a level not named sorts after these.
 SEVERITIES = ("critical", "high", "medium", "moderate", "low")
 SERIOUS = ("critical", "high")
+
+
+@dataclass(frozen=True, slots=True)
+class Aim:
+    """The release an update moves an image to, and what is known of it: its
+    digest, its source's release, its source's advisories against it, and its
+    packages as its publisher lists them and OSV checked them (None where not read)."""
+
+    tag: str
+    digest: str = ""
+    release: Mapping[str, Any] | None = None
+    advisories: tuple[Mapping[str, Any], ...] = ()
+    checked: Mapping[str, Any] | None = None
+    attested: Mapping[str, Any] | None = None
 
 
 def ranked(findings) -> tuple[Mapping[str, Any], ...]:
@@ -57,26 +73,38 @@ class ImageFindings:
         return tuple(item for item in self.findings if item.get("severity") in SERIOUS)
 
     @property
+    def latest(self: ImageStanding) -> str:
+        """That release's tag, as every row names it, "" where there is none."""
+
+        return Code(aim.tag) if (aim := self.aim) is not None else ""
+
+    @property
+    def release(self: ImageStanding) -> Mapping[str, Any] | None:
+        """Its source's release of that tag, None where none is read."""
+
+        return aim.release if (aim := self.aim) is not None else None
+
+    @property
     def fixable(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
-        """What is known against it that its newest release is clear of,
+        """What is known against it that its update's release is clear of,
         whether its project's advisories or OSV told HQ of it: what to act on.
         The rest is shown, never raised, since nothing can be done about it yet."""
 
-        return fixed(self, self.newer[0], self.target_checked) if self.newer else ()
+        return fixed(self, aim.tag, aim.checked) if (aim := self.aim) is not None else ()
 
     @property
     def urgent(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
-        """Its critical or high package findings its newest release fixes."""
+        """Its critical or high package findings its update's release fixes."""
 
         ids = {str(item.get("id", "")) for item in self.fixable}
         return tuple(item for item in self.serious_findings if str(item.get("id", "")) in ids)
 
     @property
     def fix_unread(self: ImageStanding) -> bool:
-        """Whether a newer release is published whose packages are not
-        checked, so what it would fix is not known yet."""
+        """Whether its update's release's packages are not checked, so what
+        it would fix is not known yet."""
 
-        return bool(self.newer) and self.target_checked is None
+        return (aim := self.aim) is not None and aim.checked is None
 
     @property
     def unfixed(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
@@ -98,7 +126,7 @@ class ImageFindings:
 
     @property
     def actionable(self: ImageStanding) -> bool:
-        """Whether a newer release clears something known against it: what
+        """Whether its update's release clears something known against it: what
         decides its state, its tone, its words, its count and its finding."""
 
         return bool(self.fixable)

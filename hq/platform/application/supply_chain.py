@@ -14,6 +14,7 @@ from typing import Any
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
 from .containers.findings import UPDATE
+from .containers.image_findings import Aim
 from .findings.steps import Do
 from .standards import Check, Examples, Measurement, Reading, measure
 from .ui import counted
@@ -37,8 +38,8 @@ def _source_known(container: Any) -> Reading:
 
 
 def _no_urgent(container: Any) -> Reading:
-    """Unmet only when the release an upgrade would pin is clear of one: a
-    serious vulnerability no release fixes is said, and failed once one does."""
+    """Unmet only when the release its update moves it to is clear of one: a
+    serious vulnerability no update fixes is said, and failed once one does."""
 
     standing = container.standing
     if standing.checked is None:
@@ -54,8 +55,8 @@ def _no_urgent(container: Any) -> Reading:
 
 
 def _no_advisory(container: Any) -> Reading:
-    """Unmet only when its newest release is clear of an advisory against
-    what runs: one nothing published fixes is said, and failed once one does."""
+    """Unmet only when its update's release is clear of an advisory against
+    what runs: one no update fixes is said, and failed once one does."""
 
     standing = container.standing
     if not standing.source or standing.upstream_read_at is None:
@@ -89,16 +90,15 @@ STANDARD: tuple[Check, ...] = (
         "no-urgent",
         "No fixable serious vulnerability",
         _no_urgent,
-        "It has a critical or high vulnerability that its newest release fixes.",
-        Do("Upgrade to its newest release.", label="Upgrade release"),
+        "It has a critical or high vulnerability that its update fixes.",
+        Do("Apply its update.", label="Upgrade release"),
         serious=True,
         raised_by=UPDATE,
-        unmet="Has a serious vulnerability its newest release fixes",
+        unmet="Has a serious vulnerability its update fixes",
         breaks=(
             {
-                "newer": ("1.3.0",),
+                "aimed": Aim("1.3.0", checked={"findings": []}),
                 "checked": {"findings": [{"id": "GHSA-1", "severity": "high", "fixed": ["1.2.1"]}]},
-                "target_checked": {"findings": []},
             },
         ),
         # Only a serious one a release fixes is urgent.
@@ -117,12 +117,12 @@ STANDARD: tuple[Check, ...] = (
         "no-advisory",
         "No fixable advisory",
         _no_advisory,
-        "Its own project says this version is affected, and its newest release is not.",
+        "Its own project says this version is affected, and its update's release is not.",
         Do("Upgrade past the patched version.", label="Upgrade release"),
         serious=True,
         raised_by=UPDATE,
-        unmet="An advisory its newest release fixes names its version",
-        breaks=({"newer": ("1.1",), "advisories": ({"id": "GHSA-4", "vulnerabilities": [["< 1.1", "1.1"]]},)},),
+        unmet="An advisory its update fixes names its version",
+        breaks=({"aimed": Aim("1.1"), "advisories": ({"id": "GHSA-4", "vulnerabilities": [["< 1.1", "1.1"]]},)},),
         # One nothing published fixes is said, never failed.
         keeps=({"advisories": ({"id": "GHSA-5", "vulnerabilities": [["<= 1.0", ""]]},)},),
     ),

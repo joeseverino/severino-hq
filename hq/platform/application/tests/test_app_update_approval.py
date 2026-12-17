@@ -963,7 +963,11 @@ class ProposedFixTests(TestCase):
         approve = self.step("Approve")
         self.assertEqual(approve.standing.state, "failed")
         self.assertIn(moved, approve.line)
-        self.assertContains(self.container_page(), moved)
+        from hq.platform.core.testing import operator
+
+        # Its row, among its machine's containers' findings.
+        operator(self.client)
+        self.assertContains(self.client.get(reverse("control_plane:machine", kwargs={"name": APP})), moved)
 
     def test_a_pull_request_that_changes_more_than_the_one_file_hq_committed_merges_nothing(self):
         self.propose()

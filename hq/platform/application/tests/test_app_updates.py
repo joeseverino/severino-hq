@@ -134,6 +134,41 @@ class AppUpdateTests(TestCase):
         self.assertEqual(state.update.brings_said.short, "1 fixable vulnerability")
         self.assertIn("CVE-2026-0001 in libexample", state.update.brings_said.because)
 
+    def test_what_an_image_s_update_fixes_is_judged_against_its_pin_never_a_release_of_another_line(self):
+        from ..containers.running import VULNERABLE, containers
+
+        arranged(pull(moves=[moved()]), advisories=())
+        later = "sha256:" + "8" * 64
+        published(app_tags=("v1.2.0", "v1.2.1", "v2.0.0"), digests={"v1.2.1": TARGET, "v2.0.0": later})
+
+        def standing(clears):
+            """The app's standing, its running image holding a critical
+            finding that the release ``clears`` names alone is clear of."""
+
+            held = [SERIOUS]
+            inventory(
+                "registry.vulnerabilities",
+                [
+                    checked("sha256:aaa", held),
+                    checked(TARGET, () if clears == "v1.2.1" else held),
+                    checked(later, () if clears == "v2.0.0" else held),
+                ],
+            )
+            return next(item.standing for item in containers() if item.running.name == "app")
+
+        # Only the other line's release is clear of it: nothing the update moves to fixes it.
+        other = standing("v2.0.0")
+        self.assertNotEqual(other.state, VULNERABLE)
+        self.assertEqual(other.urgent, ())
+        self.assertNotIn("v2.0.0", other.vulnerabilities_note)
+        self.assertEqual(self.update().fixes, ())
+
+        # The pin is clear of it: the fix is named by the pin.
+        pinned = standing("v1.2.1")
+        self.assertEqual(pinned.state, VULNERABLE)
+        self.assertIn("v1.2.1 fixes", pinned.vulnerabilities_note)
+        self.assertEqual([item["id"] for item in self.update().fixes], ["CVE-new"])
+
     def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
         from django.urls import reverse
 

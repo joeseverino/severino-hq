@@ -13,8 +13,8 @@ from typing import Annotated, Any
 from django.utils.text import get_text_list
 
 from .card_items import Answer
-from .containers.image_findings import SERIOUS, fixed, ranked
-from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, release_of, standing_of
+from .containers.image_findings import SERIOUS, Aim, fixed, ranked
+from .containers.running import Container, aim_of, containers
 from .containers.words import named
 from .describe import Describe
 from .display_words import Code
@@ -45,10 +45,9 @@ class Blocker:
 @dataclass(frozen=True, slots=True)
 class Plan:
     container: Container
-    target_tag: str
-    target_digest: str
+    # The release it moves to, which its image's standing judges every fix against.
+    aim: Aim
     change: str
-    release: Mapping[str, Any] | None
     # Of what makes the running version vulnerable, what the target is clear
     # of, and what known vulnerability the target would bring of its own.
     fixes: tuple[Mapping[str, Any], ...]
@@ -59,6 +58,18 @@ class Plan:
     blockers: tuple[Blocker, ...]
     # Why it would not apply on its own, though it may by a person's approval.
     not_automatic: tuple[Blocker, ...]
+
+    @property
+    def target_tag(self) -> str:
+        return self.aim.tag
+
+    @property
+    def target_digest(self) -> str:
+        return self.aim.digest
+
+    @property
+    def release(self) -> Mapping[str, Any] | None:
+        return self.aim.release
 
     @property
     def viable(self) -> bool:
@@ -189,49 +200,15 @@ def data_of(mounts) -> tuple[Mapping[str, Any], ...]:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _Aim:
-    """What is known of the version a move goes to."""
+def plan_to(item: Container, reference: str) -> Plan | None:
+    """The plan for moving one container to the image ``reference`` names;
+    None where there is no move. Its one caller is the move an update offers
+    (``app_updates.update_target``)."""
 
-    tag: str
-    digest: str
-    release: Mapping[str, Any] | None
-    advisories: tuple[Mapping[str, Any], ...]
-    checked: Mapping[str, Any] | None
-    attested: Mapping[str, Any] | None
-
-
-def _aim(standing: Any, reference: str) -> _Aim | None:
-    """The version ``reference`` names, else the newest release published;
-    None where it is what runs or nothing newer is."""
-
-    if not reference:
-        if standing.state not in (BEHIND, VULNERABLE) or not standing.newer:
-            return None
-        return _Aim(
-            standing.latest,
-            standing.target_digest,
-            standing.release,
-            standing.target_advisories,
-            standing.target_checked,
-            standing.target_attested,
-        )
-    aim = standing_of(reference)
-    if not aim.tag or aim.tag == standing.tag:
-        return None
-    release = release_of(standing, aim.tag)
-    return _Aim(aim.tag, published_digest(aim.image), release, aim.advisories, aim.checked, aim.attested)
-
-
-def plan_to(item: Container, reference: str = "") -> Plan | None:
-    """The plan for moving one container to the image ``reference`` names,
-    else to the newest release published; None where there is no move. Its
-    one caller is the move an update offers (``app_updates.plan_for``)."""
-
-    aim = _aim(item.standing, reference)
+    standing = item.standing
+    aim = aim_of(standing, reference)
     if aim is None:
         return None
-    standing = item.standing
     fixes, introduces = weigh(standing, aim.tag, aim.advisories, aim.checked)
     data = data_of(item.mounts)
     verified_by = _verified_by(item)
@@ -239,10 +216,8 @@ def plan_to(item: Container, reference: str = "") -> Plan | None:
     blockers = _blockers(item, aim, introduces)
     return Plan(
         container=item,
-        target_tag=aim.tag,
-        target_digest=aim.digest,
+        aim=aim,
         change=change,
-        release=aim.release,
         fixes=fixes,
         introduces=introduces,
         data=data,
@@ -282,7 +257,7 @@ def _brought(standing: Any, checked: Mapping[str, Any] | None) -> tuple[Mapping[
     )
 
 
-def _unvetted(aim: _Aim) -> tuple[Blocker, ...]:
+def _unvetted(aim: Aim) -> tuple[Blocker, ...]:
     """What is not yet known about the target: its build, and its packages."""
 
     attested = aim.attested
@@ -317,7 +292,7 @@ def _verified_by(item: Container) -> tuple[str, ...]:
     )
 
 
-def _blockers(item: Container, aim: _Aim, introduces) -> tuple[Blocker, ...]:
+def _blockers(item: Container, aim: Aim, introduces) -> tuple[Blocker, ...]:
     found = []
     if item.standing.repository is not None:
         found.append(Blocker("own-pipeline", "HQ's own image is deployed by its release pipeline."))

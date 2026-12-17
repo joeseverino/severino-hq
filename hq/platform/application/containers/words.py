@@ -129,27 +129,27 @@ class ImageStandingWords:
 
     @property
     def recommended(self: ImageStanding) -> bool:
-        """Whether moving to its newest release is worth doing: it brings no
+        """Whether moving to its update's release is worth doing: it brings no
         known vulnerability of its own. Everything that offers the move reads this."""
 
-        return bool(self.newer) and not self.held_back
+        return self.aim is not None and not self.held_back
 
     @property
     def held_back(self: ImageStanding) -> str:
-        """Why its newest release is no move to make, "" where it is one or none is published."""
+        """Why its update's release is no move to make, "" where it is one or none is named."""
 
-        if not self.newer:
+        if (aim := self.aim) is None:
             return ""
-        _fixes, introduces = weigh(self, self.latest, self.target_advisories, self.target_checked)
+        _fixes, introduces = weigh(self, aim.tag, aim.advisories, aim.checked)
         return f"{self.latest} has a known vulnerability of its own" if introduces else ""
 
     @property
     def update_state(self: ImageStanding) -> str:
-        """Whether a newer version is published and worth moving to, whatever
+        """Whether an update names a release and it is worth moving to, whatever
         is known against this one: for a pulled image, the one judgment its
         row, its count and its finding read (``app_updates.has_update``)."""
 
-        if self.newer:
+        if self.aim is not None:
             return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE
         if self.built_here:
             # Its container's update decides it, never a registry
@@ -163,11 +163,11 @@ class ImageStandingWords:
             return UPDATE_UNKNOWN if behind is None else UPDATE_AVAILABLE if behind else UP_TO_DATE
         if self.build is not None and self.build.get("signed"):
             return UP_TO_DATE
-        return UP_TO_DATE if self.newest else UPDATE_UNKNOWN
+        return UP_TO_DATE if self.compared else UPDATE_UNKNOWN
 
     @property
     def update_note(self: ImageStanding) -> str:
-        """Why the update state is unknown or its newest release held back,
+        """Why the update state is unknown or its update's release held back,
         or "" when it is known."""
 
         if self.held_back:

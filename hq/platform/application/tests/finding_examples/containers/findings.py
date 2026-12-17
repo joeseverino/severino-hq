@@ -110,6 +110,8 @@ KUMA = "kuma: Update available, 1 to 2"
 APP = "app: Update available, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
 MOVED = "app: Update available, v1.2.0 to v1.2.1"
+# A pull request that moves no pin names no release.
+UNMOVED = "app: Update available"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -380,7 +382,7 @@ STATES = (
         pull(),
         raises=(
             Raised(
-                MOVED,
+                UNMOVED,
                 presses=(APPROVE,),
                 evidence=facts(PULLED, ("New vulnerabilities", "Not checked. It rebuilds on the host.")),
             ),
@@ -391,7 +393,7 @@ STATES = (
         pull() | {"branch": "hq/harden/app-app-not-root"},
         raises=(
             Raised(
-                MOVED,
+                UNMOVED,
                 presses=(APPROVE,),
                 evidence=facts(PULLED),
             ),
