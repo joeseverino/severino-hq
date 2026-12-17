@@ -176,7 +176,8 @@ class Derivation:
     compared: bool = False
     _tables: list[frozenset[str]] = field(default_factory=list, compare=False, repr=False)
     # Tables a computation was seen to read beyond ``reads``: an installed
-    # extension's, which the host cannot name. Kept for the life of the process.
+    # extension's, which the host cannot name. Kept for the life of the
+    # composition it was read under (``forget``).
     _learned: set[str] = field(default_factory=set, compare=False, repr=False)
     # Compared derivations a learning computation was seen to ask.
     _learned_answers: set[Derivation] = field(default_factory=set, compare=False, repr=False)
@@ -778,8 +779,13 @@ def _remember(
 
 
 def forget() -> None:
-    """Remember no question. For a test, and for a composition that changed."""
+    """Remember no question, and no table a derivation learned it reads. For a
+    test, and for a composition that changed: what an extension it no longer
+    holds read keys nothing of this one."""
 
+    for declared in list(DERIVATIONS.values()):
+        declared._learned.clear()
+        declared._learned_answers.clear()
     with _ASKS_LOCK:
         _ASKS.clear()
     with _PAGE_ASKS_LOCK:
