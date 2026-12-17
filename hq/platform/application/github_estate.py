@@ -594,7 +594,10 @@ class Repository:
 
     @property
     def production(self) -> Mapping[str, Any] | None:
-        return next(iter(self.releases), None)
+        """Production's last deploy: its newest deployment a deploy began on,
+        never a release still waiting for its reviewer."""
+
+        return next((item for item in self.releases if not deploy_outcomes.awaiting_approval(item)), None)
 
     @property
     def running(self) -> Mapping[str, Any] | None:

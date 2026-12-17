@@ -88,7 +88,7 @@ class Deploy:
     def unended(self) -> Mapping[str, Any] | None:
         """Production's newest deployment while its deploy has not ended."""
 
-        newest = self.repository.production if self.repository else None
+        newest = next(iter(self.repository.releases), None) if self.repository else None
         return newest if newest is not None and not deploy_outcomes.ended(newest) else None
 
     @property
