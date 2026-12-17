@@ -531,6 +531,8 @@ func TestTailscaleOAuthClientIsReadFromItsOwnKey(t *testing.T) {
 		{status: http.StatusForbidden, body: `{"message":"forbidden"}`},
 		// The bare key, as a credential without oauth_keys:read is answered.
 		{body: `{"id": "client-id", "created": "2026-01-01T00:00:00Z", "expires": "0001-01-01T00:00:00Z", "invalid": false}`},
+		// Its type, with its scopes and tags withheld.
+		{body: `{"id": "client-id", "keyType": "client", "created": "2026-01-01T00:00:00Z", "expires": "0001-01-01T00:00:00Z", "invalid": false}`},
 	} {
 		api.answer("GET /tailnet/-/keys/client-id", answer)
 		records, err = tailnetRegistry(t, api).tailscaleOAuthClient(t.Context())
