@@ -39,9 +39,9 @@
   {% include "control_plane/_unadoptable.html" with scan=scan only %}
   {% include "control_plane/_adopting_ends.html" with scan=scan only %}
   {% if scan.unmarked %}
-    {% notice tone="warning" title="More access" %}
+    {% notice tone="warning" %}
       {% list kind="prose" %}{% for widening in scan.unmarked %}<li>{{ widening }}</li>{% endfor %}{% endlist %}
-    {% endnotice %}
+    {% title %}More access{% endnotice %}
   {% endif %}
   {% if scan_rows %}
     {% section "Playbooks" counts=scan_rows.things %}

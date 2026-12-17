@@ -47,9 +47,9 @@ that work stands in its own row.
   record's values, for a command that saves defaults, says so (`saves_blanks`).
   {% endcomment %}
   {% if saves_blanks %}
-    {% notice tone="warning" title="Blanks are saved" data_command_blanks=True %}
+    {% notice tone="warning" data_command_blanks=True %}
       <p>Each field is saved as submitted, blanks included. To change one field, use the record's edit page{% if resource_url %}, from <a href="{{ resource_url }}">{{ resource_label }}.</a>{% else %}.{% endif %}</p>
-    {% endnotice %}
+    {% title %}Blanks are saved{% endnotice %}
   {% endif %}
 
   {% comment %}
@@ -61,9 +61,9 @@ that work stands in its own row.
       <p><a href="{{ starting_page.1 }}">Open {{ starting_page.0 }}</a></p>
     {% title %}Start from {{ starting_page.0 }}{% endnotice %}
   {% elif starts_on_its_page %}
-    {% notice title="Record page only" data_command_start=True %}
+    {% notice data_command_start=True %}
       <p>Open the record this command acts on and run it from there.</p>
-    {% endnotice %}
+    {% title %}Record page only{% endnotice %}
   {% endif %}
 
   {% if unoffered_target %}

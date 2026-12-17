@@ -11,8 +11,8 @@ cancel it.
 {% endcomment %}
 {% block summary %}
 {% if ended_badly %}
-  {% notice tone=ended_badly_tone title=ended_badly_title %}
+  {% notice tone=ended_badly_tone %}
     {% for word, titles in ended_badly %}<p>{% if ended_badly|length > 1 %}{{ word }}: {% endif %}{% listed titles kind="words" counted="run" %}</p>{% endfor %}
-  {% endnotice %}
+  {% title %}{{ ended_badly_title }}{% endnotice %}
 {% endif %}
 {% endblock %}

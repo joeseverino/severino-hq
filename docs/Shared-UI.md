@@ -63,7 +63,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
-| `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
+| `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. Its title is its `{% title %}` part, after the body. | `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` |
 | `{% open_problems %}` | nothing | The open problems about the thing a page shows, found by the page's own address. | `{% open_problems otherwise=problems %}` |
 | `{% outside_link %}` | nothing | A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); a name is `{% entity url\|outside label=name %}`. | `{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}` |
 | `{% present %}` | nothing | What it encloses, drawn only when the value is there, else the mark for a missing value. | `{% present repo.release %}<code>{{ repo.release }}</code>{% endpresent %}` |
@@ -182,7 +182,6 @@ and those that hold across parts in [Design](Design.md).
 | `muted` | `data_*` | | | Each a `data-` attribute. |
 | `notice` | `css` |  |  | The classes of where it stands. |
 | `notice` | `press` |  |  | A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own. |
-| `notice` | `title` |  |  | Its first line, in bold. |
 | `notice` | `tone` |  | `info`, `success`, `warning`, `error` | Its tone, none for a neutral notice; an error is an alert. |
 | `notice` | `data_*` | | | Each a `data-` attribute. |
 | `open_problems` | `otherwise` |  |  | The queue's rows it draws where nothing is open about the page. |
@@ -1970,14 +1969,13 @@ to; the row's own line says what is missing.
 
 #### notice
 
-`{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` is every
+`{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` is every
 banner and message a page shows: a callout in its tone, for what needs saying before the content
 it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
 it stands; with none it is neutral. An error is an `alert`, which a screen reader says at once,
-and any other a `status`. `title` is its first line, in bold; a title the page composes (words
-around a value, a loop) is the `{% title %}` part, written after the body (`{% notice
-tone="warning" %}<p>Pick another.</p>{% title %}{{ name }} cannot be used{% endnotice %}`). `css`
-and `data_*` are the page's, as a section's are. Among the page's messages (`<ul
+and any other a `status`. Its `{% title %}` part, written after the body, is its first line, in
+bold, words and values alike (`{% title %}{{ name }} cannot be used`). `css` and `data_*` are
+the page's, as a section's are. Among the page's messages (`<ul
 class="messages">`, base.html) the same part is a toast, set closer; it is never a second part.
 Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
 `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the

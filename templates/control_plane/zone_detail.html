@@ -19,9 +19,9 @@ four domains behind a click and then need a second one to go anywhere.
 {% open_problems %}
 
 {% if not public_dns_enabled %}
-  {% notice tone="info" title="Read-only records" %}
+  {% notice tone="info" %}
     <p>Public DNS changes are off in HQ's settings.</p>
-  {% endnotice %}
+  {% title %}Read-only records{% endnotice %}
 {% endif %}
 
 {% if not domain.declaration %}

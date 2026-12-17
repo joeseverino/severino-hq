@@ -38,7 +38,6 @@ def notice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     return {
         "classes": " ".join((TONES[tone], given["css"] or "")).strip(),
         "role": "alert" if tone == "error" else "status",
-        "title": given["title"] or "",
         "press": press,
         "data": html_attributes(
             {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
@@ -51,14 +50,13 @@ slotted(
         purpose=Purpose.PROBLEMS,
         name="notice",
         rules="""
-        `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` is every
+        `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` is every
         banner and message a page shows: a callout in its tone, for what needs saying before the content
         it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
         it stands; with none it is neutral. An error is an `alert`, which a screen reader says at once,
-        and any other a `status`. `title` is its first line, in bold; a title the page composes (words
-        around a value, a loop) is the `{% title %}` part, written after the body (`{% notice
-        tone="warning" %}<p>Pick another.</p>{% title %}{{ name }} cannot be used{% endnotice %}`). `css`
-        and `data_*` are the page's, as a section's are. Among the page's messages (`<ul
+        and any other a `status`. Its `{% title %}` part, written after the body, is its first line, in
+        bold, words and values alike (`{% title %}{{ name }} cannot be used`). `css` and `data_*` are
+        the page's, as a section's are. Among the page's messages (`<ul
         class="messages">`, base.html) the same part is a toast, set closer; it is never a second part.
         Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
         `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
@@ -69,13 +67,11 @@ slotted(
         partial=NOTICE_PARTIAL,
         about=(
             "Every banner and message a page shows, in one of its tones; a message among the page's messages is "
-            "the same part in a toast's placement. A title the page composes is its `{% title %}` part, after "
-            "the body."
+            "the same part in a toast's placement. Its title is its `{% title %}` part, after the body."
         ),
         parts=("content", "title"),
         options={
             "tone": Option(choices=tuple(TONES), about="Its tone, none for a neutral notice; an error is an alert."),
-            "title": Option(about="Its first line, in bold."),
             "css": Option(about="The classes of where it stands."),
             "press": Option(
                 about="A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own."
@@ -83,17 +79,13 @@ slotted(
         },
         data=True,
         public=True,
-        example='{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}',
+        example='{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}',
         states={
             "neutral": Example(
                 '{% notice css="example" data_example="example" %}An example line that needs saying first, '
                 'with <a href="/example/">an example link</a>.{% endnotice %}'
             ),
-            "titled": Example(
-                '{% notice tone="warning" title="2 example jobs failed on their last run" %}'
-                "<p>example-backup, example-sync</p>{% endnotice %}"
-            ),
-            # A title the page composes, written as the tag's title part.
+            # A title the page composes around a value.
             "composed": Example(
                 '{% notice tone="warning" %}<p>Pick another below.</p>'
                 "{% title %}{{ name }} cannot be used here{% endnotice %}",

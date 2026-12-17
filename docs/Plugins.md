@@ -1176,8 +1176,8 @@ takes the one clock its derivation is made at, which a test holds with
 lists each export that no composed extension, nor the host's example, imports,
 and the trim that follows deletes them.
 
-A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
-title the page composes as its `{% title %}` part after the body
+A notice is `{% notice tone=... %}body{% title %}title{% endnotice %}`, its
+title the `{% title %}` part after the body
 (`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
 `hq plugin check` refuses one written by hand.
 

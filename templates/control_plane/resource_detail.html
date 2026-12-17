@@ -7,9 +7,9 @@ about to stop existing, and to queue a convergence racing the deletion already
 waiting for the same controller.
 {% endcomment %}
 {% if resource.removal.pending %}
-  {% notice tone="warning" title="Removal in progress" %}
+  {% notice tone="warning" %}
     <p>HQ deletes this record once the deletion is confirmed.</p>
-  {% endnotice %}
+  {% title %}Removal in progress{% endnotice %}
 {% endif %}
 
 {% comment %}
@@ -19,10 +19,10 @@ this and nobody has answered" is the answer: invisible otherwise, because a
 held request writes nothing and queues nothing by design.
 {% endcomment %}
 {% if awaiting_approval %}
-  {% notice tone="warning" title=awaiting_approval|length|counted:"change waiting for your approval,changes waiting for your approval" %}
+  {% notice tone="warning" %}
     <p>Requested by {% listed awaiting_approval kind="words" mark="." %} Nothing is written or queued yet.</p>
     {% url 'core:audit_list' as audit_url %}{% with_query audit_url awaiting=1 as held_url %}<p>{% button "Review and decide" held_url look="compact primary" %}</p>
-  {% endnotice %}
+  {% title %}{{ awaiting_approval|length|counted:"change waiting for your approval,changes waiting for your approval" }}{% endnotice %}
 {% endif %}
 
 {% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% open_problems %}{% endif %}
@@ -60,7 +60,7 @@ declaration's machinery: the controller's actions are the buttons above, and
       {% data_table installed %}
       {% elif resource.resolution_error %}
         {% comment %}Why it is installed nowhere, where the list would be.{% endcomment %}
-        {% notice tone="warning" title="Not installed" %}<p>{{ resource.resolution_error }}</p>{% endnotice %}
+        {% notice tone="warning" %}<p>{{ resource.resolution_error }}</p>{% title %}Not installed{% endnotice %}
       {% endif %}
       {% comment %}
       Named beside the consumers that answered. A reading that covers six of
