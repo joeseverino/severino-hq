@@ -58,7 +58,8 @@ type Web struct {
 
 // Copy is how a rehearsal's containers differ from the live ones, and a
 // drill's (`hq-host drill`, CI's boot of an image): each difference is one
-// field, and everything else is the live run's.
+// field, beside the image fetched never and the background weight every
+// copy runs at, and everything else is the live run's.
 type Copy struct {
 	// Name is the web container's; the release phase's adds ReleaseSuffix.
 	Name string
@@ -195,6 +196,8 @@ func (w Web) run(head ...string) []string {
 	if w.Copy != nil {
 		// Only the image Deploy verified and pulled, never one fetched in its place.
 		args = append(args, "--pull", "never")
+		// A copy yields to the live app (backgroundContainer).
+		args = append(args, backgroundContainer...)
 		if w.Copy.Label != "" {
 			args = append(args, w.Copy.Label)
 		}

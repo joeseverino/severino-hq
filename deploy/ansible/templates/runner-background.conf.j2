@@ -1,0 +1,6 @@
+# Rendered by hq-host install: the runner's job is the deploy, which yields
+# to the live app (background in controller/host/deploy.go).
+[Service]
+{% for setting in background %}
+{{ setting }}
+{% endfor %}

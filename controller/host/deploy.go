@@ -90,6 +90,25 @@ type Deployer struct {
 	Lock string
 }
 
+// What a deploy runs beside the live app, it runs at the lowest CPU weight
+// its cgroup can hold: the rehearsal's containers (a `docker exec` into one,
+// the page walk's among them, joins its cgroup), its dry runs, each setup's
+// container, and the runner's job, whose unit is given background's lines.
+// The live container sets no CPU share, so its cgroup keeps the kernel's
+// default weight of 100 against their 1. A weight only splits time two
+// cgroups both want: on an idle host a rehearsal takes whole cores, and the
+// moment the live app wants them it gets 100 of every 101 slices, so a page
+// waits on nothing a deploy does. 1 is the floor of both mechanisms: Docker's
+// least share, 2, which runc writes as cpu.weight 1
+// (opencontainers/cgroups ConvertCPUSharesToCgroupV2Value), and systemd's
+// least CPUWeight. A weight is never a cap, so nothing is slowed for its own
+// sake. Where a program reads production's database for its copy, and in
+// the units, it also reads in the idle IO class.
+var (
+	backgroundContainer = []string{"--cpu-shares", "2"}
+	background          = []string{"CPUWeight=1", "IOSchedulingClass=idle"}
+)
+
 // deployLockWait bounds how long a deploy waits out a unit request that
 // holds the deploy lock shared: past the longest one may run
 // (severino-hq-unit@'s RuntimeMaxSec), so the lock still held then is held by

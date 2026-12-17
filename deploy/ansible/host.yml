@@ -93,6 +93,7 @@
         - {template: estate.conf.j2, dest: "{{ secrets_unit }}.d/10-estate.conf"}
         - {template: connect.conf.j2, dest: "{{ secrets_unit }}.d/20-connect.conf"}
         - {template: runner-identity.conf.j2, dest: "{{ host.runner.unit }}.d/10-runner-identity.conf"}
+        - {template: runner-background.conf.j2, dest: "{{ host.runner.unit }}.d/20-runner-background.conf"}
         - {template: workerd-senders.conf.j2, dest: severino-hq-workerd.socket.d/10-senders.conf}
       loop_control:
         label: "{{ systemd_dir }}/{{ item.dest }}"

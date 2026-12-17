@@ -65,6 +65,7 @@ type setupVars struct {
 	RunOnce        []string `json:"run_once"`
 	UnitPatterns   []string `json:"unit_patterns"`
 	PrefixDropIns  []string `json:"prefix_drop_ins"`
+	Background     []string `json:"background"`
 	SecretsUnit    string   `json:"secrets_unit"`
 	WebUnit        string   `json:"web_unit"`
 	AutomationUnit string   `json:"automation_unit"`
@@ -128,7 +129,7 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 	return json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitPatterns: patterns, PrefixDropIns: prefixes,
-		SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
+		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{
 			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: config.Runner,
@@ -285,11 +286,11 @@ func (m *Machine) setupRun(ctx context.Context, image, tree string, confine, pla
 	ctx, cancel := context.WithTimeout(ctx, setupBound)
 	defer cancel()
 	defer func() { _ = m.run(context.WithoutCancel(ctx), "docker", "rm", "--force", name) }()
-	args := append([]string{"run", "--rm", "--pull", "never", "--name", name, own.label(),
+	args := slices.Concat([]string{"run", "--rm", "--pull", "never", "--name", name, own.label()}, backgroundContainer, []string{
 		"--user", "0", "--network", "none", "--read-only", "--tmpfs", "/tmp",
 		"--mount", readOnly(filepath.Dir(vars), filepath.Dir(vars)),
 		"--env", "ANSIBLE_CONFIG=" + filepath.Join(tree, filepath.Dir(SetupPlaybook), "ansible.cfg"),
-		"--env", "ANSIBLE_HOME=/tmp/ansible", "--env", "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local"}, confine...)
+		"--env", "ANSIBLE_HOME=/tmp/ansible", "--env", "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local"}, confine)
 	args = append(append(args, "--entrypoint", "ansible-playbook", image, "--inventory", "host,", "--extra-vars", "setup_vars="+vars), play...)
 	return run(ctx, append(args, filepath.Join(tree, SetupPlaybook)))
 }

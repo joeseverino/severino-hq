@@ -616,7 +616,15 @@ nothing. `hq-host deploy`:
    that runs.
 6. Rehearses the release on a copy of production's data, holding, syncing and
    restarting nothing live (`Rehearsal` in `controller/host/rehearse.go`,
-   which states its security properties). It renders no secrets.
+   which states its security properties). It renders no secrets. Every
+   container it runs (a `docker exec` into one runs in its cgroup), and each
+   setup's, takes Docker's least CPU share (`--cpu-shares 2`, cgroup weight
+   1), and each dry run and the runner's own unit (a drop-in the setup
+   renders) `CPUWeight=1` and `IOSchedulingClass=idle`, against the live
+   container's default weight of 100 (`background` in
+   `controller/host/deploy.go`). A weight splits only CPU both want: an idle
+   host rehearses on whole cores, and a busy live app keeps nearly all of
+   them. The copy reads production's database in the idle IO class.
    - Each service that runs a program of the image's tree (`hq-host`,
      `hq-secrets`) starts that program once with `dry-run`, through
      `systemd-run --wait`, in the sandbox the image's own unit and drop-ins
@@ -659,6 +667,9 @@ nothing. `hq-host deploy`:
      `pages=unread` and fails nothing. Each page's status, queries, records
      and HTML bytes are kept for root in
      `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
+     These counts and bytes are what a release is judged heavier by, and no
+     load on the host moves them; the time to ready and the release phase's
+     seconds are wall times, which a busy live app lengthens.
      The next controller pass is given a copy, as the `host.rehearsal`
      reading, and the release's page shows each page beside the release
      before it.
