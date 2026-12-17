@@ -2873,9 +2873,9 @@ type GitHubPullRequestSpec struct {
 // GitHubPullRequestSpecRepository The repository, as owner/name.
 type GitHubPullRequestSpecRepository = string
 
-// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, which that run fixes once a reviewer approves it: an empty “approved_by“ is asked again.
+// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, empty for none, which is decided once the release's status has left the waiting standing: “approved_by“ is None while it waits, and asked again.
 type GitHubReleaseHeld struct {
-	ApprovedBy  string         `json:"approved_by"`
+	ApprovedBy  *string        `json:"approved_by"`
 	PullRequest map[string]any `json:"pull_request"`
 	Sha         string         `json:"sha"`
 	Subject     string         `json:"subject"`

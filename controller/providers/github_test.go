@@ -818,15 +818,21 @@ func TestGitHubRepositoryReading(t *testing.T) {
 			t.Errorf("%s read from what HQ holds differ:\n%s\n%s", name, first, second)
 		}
 	}
-	// A release first read while it waited holds no approver at the same run,
-	// and is asked for it again.
+	// HQ holds no approver for a release still waiting, which is asked for one
+	// at the same run; one that left waiting with none is not asked again.
 	waited := held
 	waited.Releases = slices.Clone(held.Releases)
 	for i := range waited.Releases {
-		waited.Releases[i].ApprovedBy = ""
+		waited.Releases[i].ApprovedBy = nil
 	}
 	if found, again, _ := asked(waited); !slices.Contains(found, "/actions/runs/3/approvals") || again.Deployments[0].ApprovedBy != "example" {
-		t.Errorf("a release held with no approver was not asked for one: %v", found)
+		t.Errorf("a release still waiting was not asked for its approver: %v", found)
+	}
+	for i := range waited.Releases {
+		waited.Releases[i].ApprovedBy = new("")
+	}
+	if found, again, _ := asked(waited); len(found) != 0 || again.Deployments[0].ApprovedBy != "" {
+		t.Errorf("a release decided with no approver was asked again: %v", found)
 	}
 	// A run GitHub changed since, as a re-run does, is read afresh.
 	held.Runs[1].UpdatedAt = "2030-01-06T00:00:00Z"

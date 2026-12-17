@@ -4284,7 +4284,7 @@
       },
       "GitHubReleaseHeld": {
         "additionalProperties": false,
-        "description": "One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log ``url`` names, which that run fixes once a reviewer approves it: an empty ``approved_by`` is asked again.",
+        "description": "One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log ``url`` names, empty for none, which is decided once the release's status has left the waiting standing: ``approved_by`` is None while it waits, and asked again.",
         "properties": {
           "sha": {
             "type": "string"
@@ -4293,7 +4293,11 @@
             "type": "string"
           },
           "approved_by": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false
           },
           "subject": {
             "type": "string"

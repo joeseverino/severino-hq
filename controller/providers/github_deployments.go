@@ -113,9 +113,10 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 		return record, nil
 	}
 	held, holds := g.released[record.SHA]
-	// An approval is written once; none yet is not, so an empty one is asked again.
-	if holds && held.URL == record.URL && held.ApprovedBy != "" {
-		record.ApprovedBy = held.ApprovedBy
+	// HQ holds an approver, empty included, only once the release left waiting,
+	// where no approval can change it; a release still waiting is asked again.
+	if holds && held.URL == record.URL && held.ApprovedBy != nil {
+		record.ApprovedBy = *held.ApprovedBy
 	} else if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
 		return record, err
 	}

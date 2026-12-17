@@ -20,7 +20,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from django.utils import timezone
 
@@ -33,9 +33,10 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
     CheckRun,
+    Deployment,
     JobFailure,
 )
-from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.json_schemas import MESSAGE, POINTER
 
 lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
@@ -115,7 +116,9 @@ def _releases(record: Mapping[str, Any]) -> list[dict[str, Any]]:
         {
             "sha": deployment.get("sha", ""),
             "url": deployment.get("url", ""),
-            "approved_by": deployment.get("approved_by", ""),
+            "approved_by": None
+            if Deployment.model_validate(deployment).awaiting
+            else deployment.get("approved_by", ""),
             "subject": deployment["subject"],
             "pull_request": deployment.get("pull_request"),
         }
@@ -223,12 +226,12 @@ class GitHubRunHeld(TypedDict):
 @MESSAGE
 class GitHubReleaseHeld(TypedDict):
     """One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes,
-    and who approved the run its log ``url`` names, which that run fixes once a reviewer approves it: an empty
-    ``approved_by`` is asked again."""
+    and who approved the run its log ``url`` names, empty for none, which is decided once the release's status has
+    left the waiting standing: ``approved_by`` is None while it waits, and asked again."""
 
     sha: str
     url: str
-    approved_by: str
+    approved_by: Annotated[str | None, POINTER]
     subject: str
     pull_request: dict[str, Any] | None
 

@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
+from ..deploy_outcomes import AWAITING, standings
 from ..github_repositories import due, plan
 from ..inventory import record_inventory
 
@@ -57,7 +58,11 @@ class PlanTests(TestCase):
             "compose_images": [],
             "builds": [],
         }
-        sweep({**read("example/alpha"), "deployments": [release, {"environment": "preview", "sha": "abc"}], **layout})
+        # A release still waiting is sent no approver, one that left waiting with none an empty one.
+        waiting = {**release, "sha": "def", "approved_by": "", **standings()[AWAITING]}
+        unreviewed = {**release, "sha": "fed", "approved_by": "", "state": "success"}
+        releases = [release, waiting, unreviewed, {"environment": "preview", "sha": "abc"}]
+        sweep({**read("example/alpha"), "deployments": releases, **layout})
         run = {"connection_ref": "github", "repository": "example/alpha", "id": 9, "status": "completed"}
         run |= {"updated_at": "2030-01-02T11:00:00+00:00", "jobs": [check]}
         record_inventory(
@@ -101,7 +106,7 @@ class PlanTests(TestCase):
         self.assertEqual(held["runs"], [{"id": 9, "updated_at": "2030-01-02T11:00:00+00:00"}])
         self.assertEqual(
             [(kept["sha"], kept["approved_by"], kept["subject"]) for kept in held["releases"]],
-            [("abc", "octo", "Ship it")],
+            [("abc", "octo", "Ship it"), ("def", None, "Ship it"), ("fed", "", "Ship it")],
         )
         self.assertEqual((held["apps"]["head"], held["apps"]["compose"]), ("abc", layout["compose"]))
 
