@@ -91,9 +91,10 @@ class BuiltTests(TestCase):
         self.assertEqual(ids(), first)
 
     def test_a_run_asked_from_a_finding_waits_on_that_finding_s_row_alone(self):
-        """The agent's run held for a person, asked from a finding, is listed
-        on Needs you as that finding's one row, carrying its Approve and
-        Reject; the held request lists no row of its own."""
+        """The agent's run held for a person, the run the one finding it sees
+        offers, is filed under that finding as it is asked and listed on Needs
+        you as that finding's one row, carrying its Approve and Reject; the
+        held request lists no row of its own."""
 
         from hq.domains.control_plane.models import ApprovalRequest
         from hq.platform.application.dashboard import readable_queue
@@ -102,7 +103,7 @@ class BuiltTests(TestCase):
         found = "finding:reboot-pending:machine:docker-host-01"
         with throwaway_media(), seeds.built("finding-asked") as owner, projection_scope():
             queue = readable_queue(web_principal(owner))
-            asked = str(ApprovalRequest.objects.get(payload__finding=found).pk)
+            asked = str(ApprovalRequest.objects.get(filings__sequence="finding_run", filings__key=found).pk)
         rows = [
             (item["key"].endswith(f":{found}"), [action["capability"] for action in item["actions"]])
             for item in queue

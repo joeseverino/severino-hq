@@ -35,7 +35,6 @@ lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
-lazy from .automation_runs import started_from
 lazy from .derivations import as_of
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
@@ -295,7 +294,7 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
 
 def _asked_from[Item: Mapping[str, Any]](items: list[Item], held: Mapping[str, ApprovalRequest]) -> list[Item]:
     """``items`` with each held request started from a finding listed among
-    them (``automation_runs.started_from``) as that finding's row, the row
+    them (its ``finding_run`` filing) as that finding's row, the row
     that says why: it carries the request's decisions in place of the press
     already asked, and the request lists no row of its own."""
 
@@ -304,7 +303,7 @@ def _asked_from[Item: Mapping[str, Any]](items: list[Item], held: Mapping[str, A
         for item in items
         if (row := held.get(item.get("url", ""))) is not None
         and item.get("held")
-        and (key := started_from(row.capability, row.payload or {}))
+        and (key := next(iter(row.filings.filter(sequence="finding_run").values_list("key", flat=True)), ""))
     }
     found = {key: asked[key] for item in items if (key := _finding_of(item)) in asked}
     joined = {request["key"] for _row, request in found.values()}

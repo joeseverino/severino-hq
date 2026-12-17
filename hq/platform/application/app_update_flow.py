@@ -385,6 +385,7 @@ UPDATE = SequenceSpec(
     about=_about,
     subjects=_subjects,
     press=lambda state: state.action.capability if state.action else "",
+    aims=lambda state: state.action.target if state.action else {},
     follow_ons={
         OperationRequest.Action.RUN: run_ended,
         OperationRequest.Action.MERGE: apply_merged,

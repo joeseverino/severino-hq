@@ -1850,6 +1850,36 @@ mise run playbooks:check <checkout>
 It exits 1 with each reason, worded as the Playbooks page says it, so a
 commit HQ would refuse fails the repository's CI before it merges.
 
+### Workflow instances
+
+A workflow HQ declares (`sequences.SequenceSpec`) has instances, each named
+`<workflow>:<key>`: an update by its identity, a certificate by its record, a
+finding a run is pressed from by the finding's key. Every operation and every
+held request that is a step of one is filed under it as it is asked, as a
+`Filing` row naming exactly one of the two; `resource_operations.enqueue`
+writes an operation's, and `approvals.hold_for_approval` a held request's, so
+a request waiting for a person belongs to its instance before anyone decides
+it, and its approved replay is filed where it was.
+
+The instance comes from HQ, never from what an asker sends. The capability
+runner works it out once per call (`sequences.filed_for`) and carries it in
+the call's consent:
+
+- A press opened from a link HQ built (`SequenceSpec.press_url`, the one
+  builder of a step's press link) names its instance in the link's `flow`. The
+  command page opens holding what that instance knows of the press (a
+  finding's machines and inputs, the record it acts on), and the runner files
+  the call there only while that instance offers that exact press to that
+  person now; a forged or stale link is refused, never trusted.
+- A call with no link, such as an agent's over MCP, is filed under the one
+  instance of each workflow taking the press that offers that exact call to
+  its asker, and under none where several do.
+- A press a workflow's step takes (`StepSpec.takes`) opened with no link is
+  refused, saying where to start.
+
+A filing grants nothing: who may make the call, and whether it waits for a
+person, are decided as for any call.
+
 ### Running a playbook
 
 Each supplied manifest is run through a command of its own,
@@ -1868,8 +1898,7 @@ holds its lease and reports: [The controller](#the-controller).
 Whether a run can be made now is one verdict,
 `automation_verdict.run_verdict`, the run command's `refused_when`: its
 machines and the logins that reach them, the playbook as adopted and switched
-on, a worker that will take it, the run in its way, and the finding it was
-started from, judged as its asker sees that finding. Its press asks it as it
+on, a worker that will take it, and the run in its way. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
 run as it is queued, under the record's lock, so none offers what the next
 refuses. It only withholds: authority stays with the runner.
@@ -1877,9 +1906,8 @@ refuses. It only withholds: authority stays with the runner.
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
-it on Runs or in the `work` list), an optional `finding` (the key of the
-finding it is started from, which must offer it), `reason` and `check`, which
-makes the run a preview ([Previewing a run](#previewing-a-run)).
+it on Runs or in the `work` list), `reason` and `check`, which makes the run
+a preview ([Previewing a run](#previewing-a-run)).
 Anything else is refused, inside the parameters too. Each host resolves to a
 machine `machine_catalog()` knows, by its name or an alias, and is held to
 `admits`. The operation's `input` carries `operation`, `revision`,
@@ -1888,8 +1916,11 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query. A run started from a finding is likewise an
-`Filing` row, a step of that finding's way.
+below, are one indexed query. A run pressed from a finding is likewise a
+`Filing` row, a step of that finding's way: the finding its link names
+(`SequenceSpec.press_url`), or, asked with no link, the one finding its asker
+sees offering that run on those machines, and none where several do
+([Workflow instances](#workflow-instances)).
 
 Each procedure has one record, of kind `automation.operation`, written when a
 run is first asked for and pinned to the manifest at every ask. Its spec is the

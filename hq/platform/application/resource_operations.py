@@ -425,18 +425,12 @@ def _queue_operation(
     with what its worker reads beside the generation in ``carries``, a step
     of ``flow`` where it is one."""
 
+    given = consent(consented)
     operation, queued = enqueue(
         action,
-        partial(
-            _prepared,
-            resource,
-            consent(consented),
-            action,
-            reason=command.reason,
-            carries=carries,
-        ),
+        partial(_prepared, resource, given, action, reason=command.reason, carries=carries),
         once=once,
-        flows=(flow,) if flow is not None else (),
+        flows=(*((flow,) if flow is not None else ()), *given.filed),
     )
     said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
     if not queued:

@@ -359,11 +359,11 @@ class RefusedRunTests(RunTestCase):
         self.assertEqual(claimed["input"]["hosts"], [APP])
 
     def test_an_agent_s_ask_the_run_refuses_is_refused_before_a_person_is_asked(self):
-        # A machine no login reaches, and a finding the agent cannot see, a missing record.
+        # A machine no login reaches, and a workflow instance the agent names itself.
         self.supply.reach((APP, "read"))
         for payload, code in (
             (run_payload(DB), "precondition"),
-            (run_payload(APP, finding="example-none"), "not_found"),
+            (run_payload(APP, finding="example-none"), "invalid_input"),
         ):
             with self.subTest(code):
                 self.refused(payload, code, principal=AGENT, key=f"example-{code}")
@@ -644,7 +644,8 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
         # The run is a step of the way of the finding it was started from, which its page draws.
-        self.assertEqual(list(queued.filings.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
+        filed = [f"finding_run:{key}" for key in queued.filings.values_list("key", flat=True)]
+        self.assertEqual(filed, parse_qs(urlsplit(url).query)["flow"])
         page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
         self.assertTrue(page.context["sequences"])
 
@@ -653,11 +654,12 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
-        from ..automation_verdict import finding_run
+        from ..finding_flow import finding_run
         from ..record_errors import HostRefusal
 
         (url,) = self.offered()
-        (key,) = parse_qs(urlsplit(url).query)["finding"]
+        (instance,) = parse_qs(urlsplit(url).query)["flow"]
+        key = instance.removeprefix("finding_run:")
         with self.assertRaises(HostRefusal):
             finding_run(self.COMMAND, key, NOBODY)
 

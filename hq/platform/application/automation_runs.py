@@ -59,7 +59,6 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
-lazy from .finding_flow import FINDING_RUN
 lazy from .json_schemas import json_schema
 lazy from .labels import say
 lazy from .moments import Span
@@ -122,13 +121,6 @@ def runs_procedure(name: str) -> bool:
     return name.startswith(RUN_START) and name.endswith(RUN_END)
 
 
-def started_from(capability: str, asked: Mapping[str, Any]) -> str:
-    """The key of the finding a call of ``capability`` that sent ``asked``
-    was started from (``RunCommand.finding``), "" for none."""
-
-    return str(asked.get("finding") or "") if runs_procedure(capability) else ""
-
-
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:
     """A procedure's run in words, as its command's heading and button and a
     list of work say it: its playbook's title among ``titles``
@@ -177,15 +169,6 @@ type Correlation = Annotated[
     Describe(api="Your own id to find this run by later, kept with the run."),
     ForAgents(),
 ]
-type StartedFrom = Annotated[
-    StrictStr,
-    Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
-    Describe(
-        api="The key of the finding this run is started from, which must offer it; HQ keeps the run as a step "
-        "of that finding's way.",
-    ),
-    ForAgents(),
-]
 type Reason = Annotated[
     StrictStr, Field(max_length=300), Describe(api="Why it is run, kept with the operation it queues.")
 ]
@@ -214,7 +197,6 @@ class RunCommand:
     # Each procedure's own input type, which ``command_type`` declares.
     parameters: Any
     correlation: Correlation = ""
-    finding: StartedFrom = ""
     reason: Reason = ""
     # A preview is the run itself in check mode, as AWX's job type and
     # ansible-playbook's ``--check`` are, so it is granted, approved and logged
@@ -354,10 +336,8 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
     procedure's one active run refuses the second.
     """
 
-    # The runner asked its verdict of the finding it is started from (``run_refused``).
-    flows = (FINDING_RUN.flow(command.finding),) if command.finding else ()
     bound = _bound(manifest, command)
-    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flows=flows)
+    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check)
 
 
 @transaction.atomic
@@ -377,8 +357,9 @@ def queue_run(
     one, so a run asked any way previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
+    given = consent(consented)
     operation, queued = _enqueue_run(
-        manifest, asked, consent(consented).principal, reason=reason, once=once, flows=flows
+        manifest, asked, given.principal, reason=reason, once=once, flows=(*flows, *given.filed)
     )
     return operation_asked(operation, queued=queued)
 
@@ -556,10 +537,10 @@ def _apply_spec() -> CapabilitySpec:
     )
 
 
-def run_here_url(operation_id: str, hosts: tuple[str, ...], *, finding: str = "") -> str:
+def run_here_url(operation_id: str, hosts: tuple[str, ...]) -> str:
     """The Run page of the playbook ``operation_id`` with ``hosts`` chosen."""
 
-    return command_url(capability_name(operation_id), hosts=hosts, finding=finding)
+    return command_url(capability_name(operation_id), hosts=hosts)
 
 
 class PlaybookHere(NamedTuple):

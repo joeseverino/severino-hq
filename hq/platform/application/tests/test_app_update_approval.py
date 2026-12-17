@@ -266,6 +266,8 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT)
         approver = operator(username=APPROVER)
         held = ApprovalRequest.objects.get()
+        # Filed under its update as it is asked, before anyone decides it.
+        asked_under = set(held.filings.values_list("sequence", "key"))
         approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
 
         self.settle()
@@ -275,6 +277,8 @@ class ApproveUpdateTests(TestCase):
             with self.subTest(step=step.action):
                 self.assertEqual(step.approval, held)
                 self.assertEqual(who[str(step.pk)].approved_by, APPROVER)
+                self.assertTrue(asked_under)
+                self.assertLessEqual(asked_under, set(step.filings.values_list("sequence", "key")))
 
     def test_a_head_that_moves_while_it_waits_stales_the_approval(self):
         from django.contrib.auth import get_user_model

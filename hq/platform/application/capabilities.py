@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields as dataclass_fields, is_dataclass, replace
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
 
 from pydantic import ConfigDict, with_config
 from pydantic_core import to_json
@@ -55,6 +55,10 @@ from .security import (
 )
 lazy from . import agent_registry, automation_runs, history
 lazy from .cadence import ringing
+lazy from .sequences import filed_for
+
+if TYPE_CHECKING:
+    from .sequences import Flow
 
 
 def capability_title(name: str) -> str:
@@ -358,12 +362,15 @@ def run_capability(
     expected_updated_at: str | None = None,
     idempotency_key: str | None = None,
     key_in_payload: bool = True,
+    instance: str = "",
 ) -> Ran:
     """Run one capability: the one place a retry key is read, required and kept.
 
     ``execute_capability`` is this with the answer alone, the signature
     ``hq_sdk`` publishes. A door with no place beside the payload sends the key
     as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
+    ``instance`` is the workflow instance a link HQ built names
+    (``sequences.INSTANCE``), which only the web's command page hands on.
     """
 
     # Its checks (authority, shape, consent) share one projection; its
@@ -380,6 +387,7 @@ def run_capability(
             expected_updated_at=expected_updated_at,
             idempotency_key=idempotency_key,
             key_in_payload=key_in_payload,
+            instance=instance,
         )
         failed = refused(ran.answer)
         note(
@@ -398,6 +406,7 @@ def _named_run(
     expected_updated_at: str | None,
     idempotency_key: str | None,
     key_in_payload: bool,
+    instance: str,
 ) -> Ran:
     spec = capability_spec(name)
     if spec is None:
@@ -417,6 +426,7 @@ def _named_run(
             expected_updated_at=expected_updated_at,
             sent_key=idempotency_key,
             key_in_payload=key_in_payload,
+            instance=instance,
         )
     except idempotency.InvalidIdempotencyKey as exc:
         return Ran(refuse(Code.INVALID_IDEMPOTENCY_KEY, exc.reason))
@@ -443,6 +453,7 @@ def _authorized_run(
     expected_updated_at: str | None,
     sent_key: str | None,
     key_in_payload: bool,
+    instance: str = "",
 ) -> Ran:
     """Check authority, the target, the retry key, shape and consent, then run once under the caller's key."""
 
@@ -468,7 +479,8 @@ def _authorized_run(
     command = validate_command(spec, payload, target)
     # A held request has acted on nothing, so it is answered afresh each
     # time: the same key runs the command once a person has agreed.
-    consented = _consent(spec, payload, command, target, principal)
+    filed = filed_for(spec.name, named_by(spec, command, target), principal, instance)
+    consented = _consent(spec, payload, command, target, principal, filed)
     if not isinstance(consented, Consented):
         return Ran({**consented})
 
@@ -659,10 +671,13 @@ class Consented(Sealed):
 
 @dataclass(frozen=True, slots=True)
 class Consent:
-    """What a ``Consented`` carries: who acts, and whether a person approved the run."""
+    """What a ``Consented`` carries: who acts, whether a person approved the
+    run, and the workflow instances HQ found the call is the press of
+    (``sequences.filed_for``), which the work it starts is filed under."""
 
     principal: Principal
     approved: bool = False
+    filed: tuple[Flow, ...] = ()
 
     def admits(self, kind: str) -> bool:
         """Whether this run may write a declaration of ``kind``.
@@ -693,6 +708,7 @@ def _consent(
     command: Any,
     target: str | int | None,
     principal: Principal,
+    filed: tuple[Flow, ...],
 ) -> HeldCall | RefusalEnvelope | Consented:
     """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
 
@@ -707,13 +723,13 @@ def _consent(
     if decision.rule == Rule.DENY:
         raise PolicyDenied(f"{spec.name} is refused by {decision.source}.")
     if decision.rule == Rule.APPROVE:
-        held = hold_for_approval(spec, payload, command, target, principal=principal)
+        held = hold_for_approval(spec, payload, command, target, principal=principal, filed=filed)
         if held is not None:
             return held
     if decision.overrides_a_hold:
         # Standing policy is the consent; carried where consent travels.
-        return _seal(Consent(replace(principal, approved_by=decision.source)))
-    return _seal(Consent(principal))
+        return _seal(Consent(replace(principal, approved_by=decision.source), filed=filed))
+    return _seal(Consent(principal, filed=filed))
 
 
 # What the act of a write that recorded no row of its own is filed under.
@@ -794,7 +810,7 @@ def execute_approved(approved: Approved) -> dict[str, Any]:
     """
 
     change = approval(approved)
-    consented = _seal(Consent(change.acting, approved=True))
+    consented = _seal(Consent(change.acting, approved=True, filed=change.filed))
     return _run(
         change.spec,
         change.command,

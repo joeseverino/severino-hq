@@ -8,12 +8,10 @@ from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from django.utils.text import get_text_list
-from pydantic import TypeAdapter, ValidationError
 
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
@@ -36,9 +34,6 @@ lazy from .automation_runs import (
 )
 lazy from .cadence import automation_standing
 lazy from .display_words import Code
-lazy from .findings.derived import estate_findings, finding_key, rule_of
-lazy from .findings.rules import rule_for
-lazy from .findings.steps import Press
 lazy from .labels import lower_first, say, short_run
 lazy from .moments import moment, since_when
 lazy from .playbook_reach import reached, resolved_hosts
@@ -48,7 +43,6 @@ lazy from .ui import agreed
 lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
 
 if TYPE_CHECKING:
-    from .findings.model import LookInto
     from .pages import PageAction
 
 
@@ -65,8 +59,6 @@ def run_verdict(
     manifest: OperationManifest,
     hosts: Iterable[str],
     *,
-    finding: str = "",
-    asker: Principal | None = None,
     own: Collection[OperationRequest] = (),
 ) -> Refused | None:
     """Why a run of ``manifest`` on ``hosts`` would be refused now, None
@@ -74,8 +66,7 @@ def run_verdict(
     Approve and its queueing each ask (docs/Architecture.md, "Running a
     playbook"). Raises every refusal but the run in its way, the one that
     settles by itself, where a run of the work it carries on (``own``) is
-    never in its own way, since that work's standing says it; the finding, which ``asker`` must see offer it, is
-    asked last, since its offer's own press, drawn with no asker, asks the rest."""
+    never in its own way, since that work's standing says it."""
 
     asked = resolved_hosts(manifest, tuple(hosts))
     reached(manifest, asked)
@@ -88,8 +79,6 @@ def run_verdict(
         raise PolicyError("This playbook is switched off in HQ.")
     if (holder := _holding(record.key, list(asked), own)) is not None:
         return Refused(IN_WAY, settles=True, details=_held_by(holder, record.key, list(asked)))
-    if finding and asker is not None:
-        finding_run(capability_name(manifest.id), finding, asker)
     return None
 
 
@@ -183,8 +172,7 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
 def run_refused(manifest: OperationManifest, named: Named, asker: Principal | None) -> Refused | None:
     """``run_verdict`` of a call of ``manifest``'s run (``refused_when``): on
     the machines it names, or those of the run it asks again (``AGAIN``'s
-    press), started from the finding it names; None for a press that names
-    none yet, whose form chooses them."""
+    press); None for a press that names none yet, whose form chooses them."""
 
     if not isinstance(named, Mapping):
         return None
@@ -196,8 +184,7 @@ def run_refused(manifest: OperationManifest, named: Named, asker: Principal | No
     )
     if not hosts:
         return None
-    finding = str(named.get("finding") or "")
-    return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,), finding=finding, asker=asker)
+    return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,))
 
 
 def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> HeldWords | None:
@@ -287,26 +274,7 @@ def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
     if not operation:
         return None
     asked = applicable(str(operation)).input or {}
-    return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or (), asker=asker)
-
-
-def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any]:
-    """The values a finding's fix or investigation fills its playbook's form
-    with, only while this reader's finding offers that command: a key that
-    names no finding the reader sees is a missing record, and a finding that
-    does not offer the run refuses it as it stands."""
-
-    rule = rule_of(key)
-    standing = estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ()
-    finding = next((each for each in standing if finding_key(each) == key), None)
-    if finding is None:
-        raise RecordNotFound("No finding you can see has that key.")
-    if automation_runs.runs_procedure(capability):
-        for link in (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press))):
-            query = parse_qs(urlsplit(link.url).query)
-            if link.capability == capability and not link.refusal and query.get("finding") == [key]:
-                return _investigation_fields(capability, query["hosts"], finding.look_into)
-    raise PolicyError("That finding does not offer this run now, so nothing ran.")
+    return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or ())
 
 
 def run_again(capability: str, run_id: str) -> dict[str, Any]:
@@ -325,23 +293,3 @@ def run_again(capability: str, run_id: str) -> dict[str, Any]:
                 **{f"parameters.{name}": value for name, value in parameters.items()},
             }
     return {}
-
-
-def _investigation_fields(capability: str, hosts: list[str], look_into: LookInto) -> dict[str, Any]:
-    initial: dict[str, Any] = {"hosts": hosts}
-    manifest = next(
-        (
-            each
-            for each in automation_runs.operation_registry().values()
-            if automation_runs.capability_name(each.id) == capability
-        ),
-        None,
-    )
-    declared = manifest.input_type.model_fields if manifest else {}
-    for name, value in look_into.inputs.items():
-        if field := declared.get(name):
-            with suppress(ValidationError):
-                initial[f"parameters.{name}"] = TypeAdapter(field.rebuild_annotation()).validate_python(
-                    value, strict=True
-                )
-    return initial

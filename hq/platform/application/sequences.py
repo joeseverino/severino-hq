@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 
-lazy from hq.domains.control_plane.models import Filing, OperationRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
@@ -37,12 +37,15 @@ lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
+lazy from .record_errors import PolicyError
 lazy from .routes import reverse
 lazy from .url_query import with_query
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
+    from .integration_specs import Named
+    from .security import Principal
     from .workflow_contracts import ActionLink
 
 # What a step queues once the operation it asked ends, however it ended:
@@ -479,11 +482,81 @@ class Flow:
     keys: tuple[str, ...]
 
 
-def file_in(operation: OperationRequest, flows: Iterable[Flow]) -> None:
-    """File ``operation`` under each key of each of ``flows``, once each."""
+def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
+    """File ``work``, an operation or a held request, under each key of each of ``flows``, once each."""
 
     filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    Filing.objects.bulk_create(Filing(operation=operation, sequence=sequence, key=key) for sequence, key in filed)
+    target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
+    Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)
+
+
+# The query a link HQ built names the workflow instance its press belongs to
+# by, as ``<workflow>:<key>`` (``SequenceSpec.press_url``).
+INSTANCE: Final = "flow"
+# What a press is refused with when the instance its link names no longer offers it.
+STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+
+
+def _aimed(aim: Named, call: Named) -> bool:
+    """Whether a call that names ``call`` is the press that names ``aim``: its
+    target, or every field the press names, a list in any order."""
+
+    def same(one: object, other: object) -> bool:
+        if isinstance(one, tuple | list) and isinstance(other, tuple | list):
+            return {str(each) for each in one} == {str(each) for each in other}
+        return one == other
+
+    if isinstance(aim, Mapping):
+        return isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in aim.items())
+    return aim == call
+
+
+def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> tuple[Flow, ...]:
+    """The workflow instances a call of ``capability`` that names ``call`` is
+    the press of, as ``reader`` sees them: the one ``instance`` names, where a
+    link HQ built named one, refused unless it offers that press now; else,
+    of each workflow that takes the press, its one instance that offers it,
+    and none where several do, so work is never filed under a guess. What an
+    asker sends is never read, so no asker files work where HQ offered none."""
+
+    if instance:
+        name, _, key = instance.partition(":")
+        spec = named(name)
+        aim = spec.offers(capability, reader).get(key) if spec is not None and spec.presses(capability) else None
+        if spec is None or aim is None or not _aimed(aim, call):
+            raise PolicyError(STALE_INSTANCE)
+        return (spec.flow(key),)
+    found: list[Flow] = []
+    for spec in declared():
+        if spec.presses(capability):
+            keys = [key for key, aim in spec.offers(capability, reader).items() if _aimed(aim, call)]
+            found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
+    return tuple(found)
+
+
+def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
+    """What the form of ``capability``, opened from a link HQ built that names
+    ``instance``, opens holding: what that instance knows of its press, so no
+    field is empty that the press already knew. Refused where it no longer
+    offers that press to ``reader``."""
+
+    name, _, key = instance.partition(":")
+    spec = named(name)
+    if spec is None or not spec.presses(capability):
+        raise PolicyError(STALE_INSTANCE)
+    if spec.opens is not None:
+        return spec.opens(capability, key, reader)
+    aim = spec.offers(capability, reader).get(key)
+    if aim is None:
+        raise PolicyError(STALE_INSTANCE)
+    return dict(aim) if isinstance(aim, Mapping) else {}
+
+
+def taken_by(capability: str) -> SequenceSpec[Any] | None:
+    """The workflow one of whose steps ``capability`` is the press of, whose
+    form is opened only from that step; None for a press no step takes."""
+
+    return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -519,6 +592,20 @@ class SequenceSpec[Subject]:
     subject: Callable[[ManagedResource], Subject] | None = None
     # The key a subject's operations are filed under (``flow``), where its steps are operations.
     filed_as: Callable[[Subject], str] | None = None
+    # What a subject's press names (``capabilities.named_by``): its fields,
+    # where it names no record; None for the subject's own key.
+    aims: Callable[[Subject], Named] | None = None
+    # Each instance offering a press of a capability now, by its key, with
+    # what that press names, as a reader sees it, where its instances are not
+    # its subjects (a finding a run is started from); None to read it from
+    # each subject's ``press``.
+    offering: Callable[[str, Principal], Mapping[str, Named]] | None = None
+    # Whether it takes a press of a capability, where no step names it
+    # (``StepSpec.takes``); None for the presses its steps take.
+    pressed_by: Callable[[str], bool] | None = None
+    # What a press's form opened on an instance holds, refused where it no
+    # longer offers that press; None for what the press names.
+    opens: Callable[[str, str, Principal], dict[str, Any]] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None
@@ -594,6 +681,37 @@ class SequenceSpec[Subject]:
 
         return Flow(self.name, keys)
 
+    def instance(self, key: str, subject: Subject) -> str:
+        """The key the subject ``key`` names is filed under (``filed_as``)."""
+
+        return self.filed_as(subject) if self.filed_as is not None else key
+
+    def presses(self, capability: str) -> bool:
+        """Whether a press of ``capability`` is a step of this workflow."""
+
+        if self.pressed_by is not None:
+            return self.pressed_by(capability)
+        return any(step.takes == capability for step in self.steps)
+
+    def offers(self, capability: str, reader: Principal) -> Mapping[str, Named]:
+        """Each instance offering a press of ``capability`` now, by its key,
+        with what that press names, as ``reader`` sees it."""
+
+        if self.offering is not None:
+            return self.offering(capability, reader)
+        return {
+            self.instance(key, subject): self.aims(subject) if self.aims is not None else key
+            for key, subject in self.now().items()
+            if self.press(subject) == capability
+        }
+
+    def press_url(self, key: str, capability: str, target: str = "", **query: str | tuple[str, ...]) -> str:
+        """The one link to the form of ``capability`` pressed for the instance
+        ``key``: it names that instance, which the form opens holding and
+        files the work it starts under (``filed_for``)."""
+
+        return command_url(capability, target, **query, **{INSTANCE: f"{self.name}:{key}"})
+
     def filed(self) -> Mapping[str, tuple[OperationRequest, ...]]:
         """The operations filed in this workflow (``flow``) under each key,
         newest first: one read for every subject in a projection scope."""
@@ -662,7 +780,7 @@ class SequenceSpec[Subject]:
             gist=lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
+            fixes=(Does(press, key, url=self.press_url(self.instance(key, subject), press, key)),) if press else (),
             held=waits,
             since=since,
             under_way=lines.under_way,

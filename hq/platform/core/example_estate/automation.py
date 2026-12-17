@@ -801,10 +801,11 @@ def fixed_from_finding(owner) -> None:
     _adopt_widened(person)
     for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
         _outlived(working)
-    found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
+    # Pressed from the finding's row, whose link names it.
+    found = f"finding_run:finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["homelab.disk_cleanup"]
     with numbered(_FIXES):
-        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
+        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, instance=found)
 
 
 def asked_from_finding(owner) -> None:
@@ -819,8 +820,8 @@ def asked_from_finding(owner) -> None:
         observe(agent)
     restart = operation_registry()[_RESTART["declaration"]["id"]]
     ruled(owner, capability_name(restart.id), CapabilityRule.Rule.APPROVE)
-    found = f"finding:reboot-pending:machine:{MACHINE}"
-    _asked(restart, MACHINE, agent, timedelta(minutes=5), _reported(DONE), approver=None, finding=found)
+    # Asked with no link, it is filed under the one finding that offers that run.
+    _asked(restart, MACHINE, agent, timedelta(minutes=5), _reported(DONE), approver=None)
 
 
 def moved_since_asked(owner) -> None:
@@ -1210,7 +1211,7 @@ def _asked(
     *,
     approver: Principal | None,
     correlation="",
-    finding="",
+    instance="",
     parameters=None,
     check=False,
 ) -> None:
@@ -1228,11 +1229,10 @@ def _asked(
         asked = {
             "hosts": [host],
             "correlation": correlation,
-            **({"finding": finding} if finding else {}),
             **({"parameters": parameters} if parameters else {}),
             **({"check": True} if check else {}),
         }
-        answer = _ran(name, asked, principal=principal, key=key)
+        answer = _ran(name, asked, principal=principal, key=key, instance=instance)
     queued = at
     if is_held(answer):
         if approver is None:
@@ -1281,12 +1281,21 @@ def ran_again(manifest: OperationManifest, host: str, person: Principal) -> None
 
 
 def _ran(
-    name: str, payload: dict[str, Any], *, principal: Principal, key: str | None, target: str | None = None
+    name: str,
+    payload: dict[str, Any],
+    *,
+    principal: Principal,
+    key: str | None,
+    target: str | None = None,
+    instance: str = "",
 ) -> dict[str, Any]:
-    """What ``principal`` pressing ``name`` answers, through the runner as its page asks it;
-    the estate stops where a step it builds on is refused."""
+    """What ``principal`` pressing ``name`` answers, through the runner as its
+    page asks it, pressed for the workflow ``instance`` where its link names
+    one; the estate stops where a step it builds on is refused."""
 
-    answer = run_capability(name, payload, principal=principal, target=target, idempotency_key=key).answer
+    answer = run_capability(
+        name, payload, principal=principal, target=target, idempotency_key=key, instance=instance
+    ).answer
     if refused(answer):
         raise RuntimeError(f"The estate's {name} was refused: {answer}")
     return answer

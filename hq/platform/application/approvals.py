@@ -47,7 +47,7 @@ from .security import (
 )
 from .titled import Titled
 from .workflow_contracts import ActionLink
-lazy from . import agent_access, capabilities, resources, roles
+lazy from . import agent_access, capabilities, resources, roles, sequences
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
 lazy from .automation_verdict import held_words
@@ -58,10 +58,12 @@ lazy from .integration_specs import capability_fields
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
+lazy from .sequences import file_in
 lazy from .ui import counted, ended
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
+    from .sequences import Flow
 
 # How many outstanding requests one actor may hold. A caller that has already
 # asked for ten decisions and been answered none does not need an eleventh: it
@@ -140,7 +142,7 @@ def _window() -> timedelta:
 
 
 def hold_for_approval(
-    spec, payload: dict[str, Any], command: Any, target: Any, *, principal: Principal
+    spec, payload: dict[str, Any], command: Any, target: Any, *, principal: Principal, filed: Iterable[Flow] = ()
 ) -> HeldCall | RefusalEnvelope | None:
     """Hold this call for a person, or return nothing if it needs no holding.
 
@@ -149,6 +151,7 @@ def hold_for_approval(
     caller that may not do this at all is told so, and a malformed request is
     still malformed, rather than either becoming a decision for somebody to read.
     What it is about is read from ``command``; ``payload`` is kept to replay.
+    It is filed under each instance of ``filed`` as it is held, never later.
     """
 
     # Every non-interactive adapter runs a capability through the one runner,
@@ -207,6 +210,7 @@ def hold_for_approval(
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
+                file_in(held, filed)
         except IntegrityError:
             # The same caller's identical ask, written between the read above
             # and this one: answered as the repeat it is.
@@ -691,14 +695,16 @@ class Approved(Sealed):
 
 @dataclass(frozen=True, slots=True)
 class Approval:
-    """What an ``Approved`` carries: the change a person approved, and who it
-    runs as (its asker, with ``approved_by`` naming the person)."""
+    """What an ``Approved`` carries: the change a person approved, who it
+    runs as (its asker, with ``approved_by`` naming the person), and the
+    workflow instances it was filed under as it was asked."""
 
     spec: CapabilitySpec
     command: Any
     target: str | int | None
     acting: Principal
     sent: frozenset[str]
+    filed: tuple[Flow, ...] = ()
 
 
 _seal, approval = sealer(Approved, Approval)
@@ -741,7 +747,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
         # operation: the approver agreed, and the change is the requester's.
         with own_operation(held, operation=spec.name, principal=acting):
             result = execute_approved(
-                _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload)))
+                _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload), filed_of(held)))
             )
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
     # Work it queued is said as it stands now, the word its card draws.
@@ -917,3 +923,9 @@ def _record_subject(spec, target: Any) -> ApprovalSubject | None:
         sent = {key: baseline[key] for key in capability_fields(spec) if key in baseline}
         baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
     return ApprovalSubject(kind, str(target), baseline)
+
+
+def filed_of(held: ApprovalRequest) -> tuple[Flow, ...]:
+    """The workflow instances ``held`` was filed under as it was asked."""
+
+    return tuple(sequences.Flow(name, (key,)) for name, key in held.filings.values_list("sequence", "key"))
