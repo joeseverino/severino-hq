@@ -52,6 +52,7 @@ lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
 lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
+lazy from .change_flow import CHANGE
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .integration_specs import capability_fields
@@ -151,7 +152,8 @@ def hold_for_approval(
     caller that may not do this at all is told so, and a malformed request is
     still malformed, rather than either becoming a decision for somebody to read.
     What it is about is read from ``command``; ``payload`` is kept to replay.
-    It is filed under each instance of ``filed`` as it is held, never later.
+    It is filed under each instance of ``filed`` as it is held, never later,
+    or, the press of none, as an instance of its own (``change_flow``).
     """
 
     # Every non-interactive adapter runs a capability through the one runner,
@@ -210,7 +212,7 @@ def hold_for_approval(
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
-                file_in(held, filed)
+                file_in(held, tuple(filed) or (CHANGE.flow(str(held.pk)),))
         except IntegrityError:
             # The same caller's identical ask, written between the read above
             # and this one: answered as the repeat it is.

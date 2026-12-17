@@ -43,6 +43,7 @@ lazy from .routes import reverse
 lazy from .security import cli_principal
 lazy from .topology import derive_topology
 lazy from .url_query import with_query
+lazy from .work_runs import operation_name, standing as work_standing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
@@ -613,6 +614,13 @@ class SequenceSpec[Subject]:
     # The key of the instance a finding another module raises is the row of,
     # "" for none; None for a workflow of records, whose own findings are its rows.
     row_of: Callable[[Raised], str] | None = None
+    # The row an instance is drawn as where its way's words would not say it
+    # (a held request's ask, while it waits); None for its way's.
+    draws: Callable[[Subject], Raised | None] | None = None
+    # The step the newest work filed in an instance stands as once its
+    # subject is gone (an update, once its container runs the release it
+    # moved to); None where an instance ends with its subject.
+    moved_on: StepSpec[Subject] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None
@@ -703,6 +711,16 @@ class SequenceSpec[Subject]:
             return {self.instance(key, subject): (key, subject) for key, subject in self.now().items()}
 
         return read_once(f"sequences.{self.name}.instances", filed).get(instance)
+
+    def left(self, key: str) -> Sequence | None:
+        """The way of the instance ``key`` whose subject is gone: the newest
+        work filed in it, as every list of work says it stands (``moved_on``)."""
+
+        work = self.filed().get(key, ()) if self.moved_on is not None else ()
+        if self.moved_on is None or not work:
+            return None
+        step = Step(self.moved_on.title, work_standing(work[0]), by=self.moved_on.by)
+        return Sequence(f"{self.name}:{key}", operation_name(work[0]), (step,))
 
     def presses(self, capability: str) -> bool:
         """Whether a press of ``capability`` may be a step of this workflow:

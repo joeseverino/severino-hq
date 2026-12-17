@@ -208,7 +208,7 @@ class BuiltTests(TestCase):
 def listed(name):
     """The way of the instance ``name`` names, among those Needs you lists."""
 
-    return next(instance.sequence for instance in instances() if instance.name == name)
+    return instances()[name].sequence
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

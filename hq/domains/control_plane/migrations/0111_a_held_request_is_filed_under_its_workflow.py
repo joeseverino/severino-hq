@@ -2,13 +2,33 @@
 for a person belongs to its instance from the moment it is asked.
 
 The rows already filed each name an operation and no request, so the rule of
-one target holds for every one of them.
+one target holds for every one of them. Each request already held is filed as
+the change it was asked as, under its own id, with the work its approval
+queued where that work is filed nowhere, as a request held from now on in no
+workflow is (``approvals.hold_for_approval``).
 """
 
 import django.db.models.deletion
 from django.db import migrations, models
 
 import hq_sdk.rules
+
+
+def _file_held_as_changes(apps, _schema_editor):
+    Filing = apps.get_model("control_plane", "Filing")
+    held = apps.get_model("control_plane", "ApprovalRequest").objects.values_list("pk", flat=True)
+    work = apps.get_model("control_plane", "OperationRequest").objects.filter(
+        approval__isnull=False, filings__isnull=True
+    )
+    Filing.objects.bulk_create(
+        [
+            *(Filing(approval_id=pk, sequence="change", key=str(pk)) for pk in held),
+            *(
+                Filing(operation_id=pk, sequence="change", key=str(approval))
+                for pk, approval in work.values_list("pk", "approval_id")
+            ),
+        ]
+    )
 
 
 class Migration(migrations.Migration):
@@ -58,4 +78,5 @@ class Migration(migrations.Migration):
                 name="one_row_per_approval_and_flow_key",
             ),
         ),
+        migrations.RunPython(_file_held_as_changes, migrations.RunPython.noop),
     ]

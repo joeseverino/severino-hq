@@ -33,7 +33,6 @@ lazy from .approvals import Offer, offers, pending, reads_every_hold
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
 lazy from .history import asked_by
-lazy from .sequences import declared
 
 # The section that raises a finding about the estate, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
@@ -129,7 +128,10 @@ def held_back(finding: Finding) -> str:
     every other page that draws the finding says on its row. A note asks
     nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
-    if not finding.asks or _owned(finding):
+    # A workflow's step says its work, and its way raises it only while it
+    # stands there, whatever state its record is in, so the step that is the
+    # person's always has a row.
+    if not finding.asks or finding.says_its_work:
         return ""
     states = _record_states()
     if key := Kind.RESOURCE.identity_in(finding.subject):
@@ -138,14 +140,6 @@ def held_back(finding: Finding) -> str:
         return ""
     spoken = {kind for (kind, state) in states.values() if state not in _UNCHECKED}
     return "" if finding.scope in spoken else _KIND_HELD
-
-
-def _owned(finding: Finding) -> bool:
-    """Whether ``finding`` is the row of a workflow's step: a record's way
-    raises it only while it stands there, whatever state the record is in,
-    so the step that is the person's always has a row."""
-
-    return finding.rule in {rule.name for spec in declared() if spec.record for rule in spec.rules()}
 
 
 @projected
@@ -175,21 +169,21 @@ def approval_queue() -> str:
 
 def rows() -> tuple[Finding, ...]:
     """The row of each listed instance no domain's finding is the row of,
-    and of each held request filed in instances none of which has a row, so
-    every open instance and every held request is on the queue once."""
+    and, for each held request filed only in instances none of which has a
+    row, its ask as the row of the first, so every open instance and every
+    held request is on the queue once."""
 
     raised = {name for found in _raised().values() for finding in found for name in instances.names_of(finding)}
     listed = instances.instances()
     held = instances.held_in()
-    covered = {pk for name in {instance.name for instance in listed} | raised for pk in held.get(name, ())}
-    filed = {pk for ids in held.values() for pk in ids} - covered
-    drawn = (instances.row(instance) for instance in listed if instance.name not in raised)
-    orphans = (
-        instances.asked_row(row)
-        for row in pending(principal=internal_principal("action-queue"), limit=None)
-        if str(row.pk) in filed
-    )
-    return (*(row for row in drawn if row is not None), *orphans)
+    covered = {pk for name in listed.keys() | raised for pk in held.get(name, ())}
+    drawn = [row for name, each in listed.items() if name not in raised and (row := instances.row(each))]
+    waiting = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
+    for name, ids in sorted(held.items()):
+        if (orphan := next((pk for pk in ids if pk not in covered), None)) is not None:
+            covered.update(ids)
+            drawn.append(instances.asked_row(waiting[orphan], name))
+    return tuple(drawn)
 
 
 def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
@@ -244,7 +238,8 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
         rows = [seen[pk] for pk in item.get("asked", ()) if pk in seen]
         if rows:
             shown.append(_offering(item, rows, offered, askers))
-        elif not (_a_change(item) and item.get("held")):
+        elif not (item.get("held") and item.get("asked")):
+            # A row that is a held request is the reader's only where they may read the request.
             shown.append(item)
     return shown
 
@@ -269,7 +264,9 @@ def _offering[Item: Mapping[str, Any]](
 ) -> Item:
     """``item`` with the decisions its reader may take on each held request
     it carries, and why any other is withheld; on a row the request is
-    evidence on, what was asked too, in place of the press it asked."""
+    evidence on, what was asked too, in place of the press it asked. A row
+    that is a held request (``held``) says what was asked itself: no press
+    is filed in a step that waits for a person on its page."""
 
     actions, facts = [*item.get("actions", ())], [*item.get("facts", ())]
     for row in rows:
@@ -278,11 +275,17 @@ def _offering[Item: Mapping[str, Any]](
         if offer.withheld:
             withheld = EntityLink(offer.withheld, url=offer.href) if offer.href else offer.withheld
             facts.append(written_fact("Decision", withheld))
-    if _a_change(item):
+    if item.get("held"):
         return cast(Item, {**item, "actions": actions, "facts": facts})
     pressed = {row.capability for row in rows}
     entries = [
-        written_fact("Asked", EntityLink(str(asked(row, who=askers.get(str(row.pk)))), url=instances.entry(row)))
+        written_fact(
+            "Asked",
+            EntityLink(
+                str(asked(row, who=askers.get(str(row.pk)))),
+                url=reverse("core:approval_entry", kwargs={"approval_id": row.id}),
+            ),
+        )
         for row in rows
     ]
     return cast(
@@ -300,9 +303,3 @@ def _offering[Item: Mapping[str, Any]](
             "facts": [*facts, *entries],
         },
     )
-
-
-def _a_change(item: Mapping[str, Any]) -> bool:
-    """Whether ``item`` is a held request's own row, which says nothing but what was asked."""
-
-    return str(item.get("instance", "")).startswith(f"{instances.CHANGE.name}:")

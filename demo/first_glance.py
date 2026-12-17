@@ -40,13 +40,14 @@ from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE
 from hq.platform.application.approvals import REJECT, offers
 from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.capabilities import run_capability
+from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.github_estate import SERIOUS_ALERTS
 from hq.platform.application.inbound_events import channel
-from hq.platform.application.instances import CHANGE, OUTCOME_SHOWN
+from hq.platform.application.instances import OUTCOME_SHOWN
 from hq.platform.application.inventory import keep_stated
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.read_requests import forced_reads

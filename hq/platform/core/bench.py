@@ -46,9 +46,11 @@ from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application import history
+lazy from hq.platform.application.change_flow import CHANGE
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
+lazy from hq.platform.application.sequences import file_in
 lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
 
@@ -770,7 +772,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         batch_size=500,
     )
     _spread(OperationRequest, "created_at", operations, 365)
-    ApprovalRequest.objects.bulk_create(
+    asked = ApprovalRequest.objects.bulk_create(
         [
             ApprovalRequest(
                 capability="example.change",
@@ -786,6 +788,9 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             for index in range(_count(scale, 40))
         ]
     )
+    # Each is the press of no workflow, so each is a change of its own (``approvals.hold_for_approval``).
+    for held in asked:
+        file_in(held, (CHANGE.flow(str(held.pk)),))
 
 
 def _runs(scale: float, user) -> None:

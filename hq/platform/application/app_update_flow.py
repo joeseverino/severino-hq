@@ -32,8 +32,8 @@ from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
-lazy from .findings.steps import Does
 lazy from .containers.findings import UPDATE as IMAGE_UPDATE
+lazy from .findings.steps import Does
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .topology_estate import machine_nodes
 lazy from .work_runs import run_rows, standing_of
@@ -419,6 +419,7 @@ UPDATE = SequenceSpec(
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
     row_of=_row_of,
+    moved_on=APPLY,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING),

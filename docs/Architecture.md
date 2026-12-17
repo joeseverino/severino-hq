@@ -1887,11 +1887,13 @@ dismissable like any row that is not a decision. An instance ends once
 every step is done, or once one failed that no press of the person's takes
 on. A finding a domain raises of an instance (`SequenceSpec.row_key`) is its
 row, carrying the instance's held requests and the work under way as
-evidence; an instance no domain raises a finding of is drawn from its way. A
-held request filed in no workflow is an instance of `change`: its approval,
-then the work its call queued. Each held request is on the queue once, and
-its decisions are offered on the row it is evidence on to each reader who
-may see it (`attention.readable_by`).
+evidence; an instance no domain raises a finding of is drawn from its way,
+and one whose subject is gone from the newest work filed in it, as the step
+its workflow declares (`SequenceSpec.moved_on`). A held request that is the
+press of no instance is filed as one of its own, of `change` (`change_flow`):
+its approval, then the work its call queued. Each held request is on the
+queue once, and its decisions are offered on the row it is evidence on to
+each reader who may see it (`attention.readable_by`).
 
 ### Running a playbook
 
