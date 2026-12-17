@@ -177,38 +177,41 @@ type TailnetReach struct {
 // stable id for the device (the API's nodeId, the daemon's StableID), which
 // outlives a re-authentication that rotates PublicKey.
 type TailscaleDeviceRecord struct {
-	Name              string         `json:"name"`
-	NodeID            string         `json:"node_id"`
-	PublicKey         string         `json:"public_key"`
-	DNSName           string         `json:"dns_name"`
-	Online            bool           `json:"online"`
-	LastSeen          string         `json:"last_seen"`
-	KeyExpires        string         `json:"key_expires"`
-	Addresses         []string       `json:"addresses"`
-	OS                string         `json:"os"`
-	ExitNodeInUse     bool           `json:"exit_node_in_use"`
-	Self              bool           `json:"self"`
-	DirectEndpoint    string         `json:"direct_endpoint"`
-	Endpoints         []string       `json:"endpoints"`
-	Relay             string         `json:"relay"`
-	LastHandshake     string         `json:"last_handshake"`
-	Active            bool           `json:"active"`
-	RxBytes           int64          `json:"rx_bytes"`
-	TxBytes           int64          `json:"tx_bytes"`
-	Reach             []TailnetReach `json:"reach"`
-	User              string         `json:"user"`
-	Tags              []string       `json:"tags"`
-	AdvertisedRoutes  []string       `json:"advertised_routes"`
-	EnabledRoutes     []string       `json:"enabled_routes"`
-	Authorized        bool           `json:"authorized"`
-	LockError         string         `json:"lock_error"`
-	LockKey           string         `json:"lock_key"`
-	UpdateAvailable   bool           `json:"update_available"`
-	ClientVersion     string         `json:"client_version"`
-	SSHEnabled        bool           `json:"ssh_enabled"`
-	BlocksIncoming    bool           `json:"blocks_incoming"`
-	External          bool           `json:"external"`
-	KeyExpiryDisabled *bool          `json:"key_expiry_disabled,omitempty"`
+	Name             string         `json:"name"`
+	NodeID           string         `json:"node_id"`
+	PublicKey        string         `json:"public_key"`
+	DNSName          string         `json:"dns_name"`
+	Online           bool           `json:"online"`
+	LastSeen         string         `json:"last_seen"`
+	KeyExpires       string         `json:"key_expires"`
+	Addresses        []string       `json:"addresses"`
+	OS               string         `json:"os"`
+	ExitNodeInUse    bool           `json:"exit_node_in_use"`
+	Self             bool           `json:"self"`
+	DirectEndpoint   string         `json:"direct_endpoint"`
+	Endpoints        []string       `json:"endpoints"`
+	Relay            string         `json:"relay"`
+	LastHandshake    string         `json:"last_handshake"`
+	Active           bool           `json:"active"`
+	RxBytes          int64          `json:"rx_bytes"`
+	TxBytes          int64          `json:"tx_bytes"`
+	Reach            []TailnetReach `json:"reach"`
+	User             string         `json:"user"`
+	Tags             []string       `json:"tags"`
+	AdvertisedRoutes []string       `json:"advertised_routes"`
+	EnabledRoutes    []string       `json:"enabled_routes"`
+	Authorized       bool           `json:"authorized"`
+	LockError        string         `json:"lock_error"`
+	LockKey          string         `json:"lock_key"`
+	UpdateAvailable  bool           `json:"update_available"`
+	ClientVersion    string         `json:"client_version"`
+	// AutoUpdate is whether the client updates itself (the posture attribute
+	// node:tsAutoUpdate); null where it went unread, never false.
+	AutoUpdate        *bool `json:"auto_update"`
+	SSHEnabled        bool  `json:"ssh_enabled"`
+	BlocksIncoming    bool  `json:"blocks_incoming"`
+	External          bool  `json:"external"`
+	KeyExpiryDisabled *bool `json:"key_expiry_disabled,omitempty"`
 }
 
 type TailscaleDNSRecord struct {
@@ -374,6 +377,31 @@ func (c tailnetClient) tailnetAPIDevices(ctx context.Context) ([]tsapi.Device, e
 		return nil, err
 	}
 	return answer.Devices, nil
+}
+
+// tailnetAutoUpdate is whether the device's client is set to update itself, as
+// its posture attribute node:tsAutoUpdate says
+// (https://tailscale.com/docs/features/device-posture/postures-and-attributes),
+// read with devices:posture_attributes:read. Nil where the API refused the
+// read or the attribute is absent: unread, which says nothing of the device.
+func (c tailnetClient) tailnetAutoUpdate(ctx context.Context, nodeID string) *bool {
+	if nodeID == "" {
+		return nil
+	}
+	raw, err := c.call(ctx, "GET", tailnetDevicePath(nodeID, "attributes"), map[string]string{"Accept": "application/json"}, nil)
+	if err != nil {
+		return nil
+	}
+	var answer struct {
+		Attributes map[string]any `json:"attributes"`
+	}
+	if json.Unmarshal(raw, &answer) != nil {
+		return nil
+	}
+	if on, ok := answer.Attributes["node:tsAutoUpdate"].(bool); ok {
+		return &on
+	}
+	return nil
 }
 
 // errNoTailnetReading is a controller started without the local daemon's status.
@@ -568,6 +596,7 @@ func (r *Registry) localTailnetDevices() ([]TailscaleDeviceRecord, error) {
 func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) {
 	devices := []TailscaleDeviceRecord{}
 	identities := map[string]tsapi.Device{}
+	var api *tailnetClient
 	if r.Env.TailnetStatus != "" {
 		local, err := r.localTailnetDevices()
 		if err != nil {
@@ -577,6 +606,7 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) 
 		if client, err := r.tailnetClient(ctx, ""); err == nil {
 			if apiDevices, err := client.tailnetAPIDevices(ctx); err == nil {
 				identities = identitiesFrom(apiDevices)
+				api = &client
 			}
 		}
 	} else {
@@ -594,6 +624,7 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) 
 			}
 		}
 		identities = identitiesFrom(apiDevices)
+		api = &client
 	}
 
 	reach := r.reachByDevice(ctx, devices)
@@ -613,6 +644,9 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) 
 		device.SSHEnabled = identity.SSHEnabled
 		device.BlocksIncoming = identity.BlocksIncomingConnections
 		device.External = identity.IsExternal
+		if known && api != nil {
+			device.AutoUpdate = api.tailnetAutoUpdate(ctx, identity.NodeID)
+		}
 		if known {
 			disabled := identity.KeyExpiryDisabled
 			device.KeyExpiryDisabled = &disabled

@@ -1812,6 +1812,7 @@
       "lock_key": "example",
       "update_available": true,
       "client_version": "example",
+      "auto_update": true,
       "ssh_enabled": true,
       "blocks_incoming": true,
       "external": true,
