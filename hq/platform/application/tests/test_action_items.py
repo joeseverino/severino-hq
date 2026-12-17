@@ -200,9 +200,11 @@ class AsideStateTests(TestCase):
         refused = item("refused", steps=press("example.update.approve", refusal="Its checks are not passing."))
         yours = item("yours")
         waiting = item("waiting", steps=press("example.thing.restart"), under_way={"state": "running"})
+        # One that settles on its own at a time, with a press to call it off, waits too.
+        scheduled = item("scheduled", steps=press("example.thing.cancel"), until="2026-12-18T08:00:00+00:00")
         urgent = item("urgent", status="serious")
 
-        groups = by_doing([yours, approve, waiting, refused, run, urgent, held])
+        groups = by_doing([yours, approve, waiting, refused, run, urgent, scheduled, held])
 
         self.assertEqual(
             [(group["label"], [each["key"].partition(":")[2] for each in group["items"]]) for group in groups],
@@ -211,7 +213,7 @@ class AsideStateTests(TestCase):
                 ("Run", ["run"]),
                 ("Approve", ["approve", "held"]),
                 ("Yours", ["yours", "refused"]),
-                ("Waiting", ["waiting"]),
+                ("Waiting", ["waiting", "scheduled"]),
             ],
         )
 

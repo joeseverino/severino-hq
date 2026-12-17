@@ -171,6 +171,8 @@ class QueueItem(TypedDict):
     under_way: StandingAnswer | None
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
+    # ISO 8601 of when it settles on its own (``Finding.until``), or "".
+    until: str
     family: str
     # What was read and the bar it crossed (``attention.finding_why``).
     why: str
@@ -265,6 +267,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "held": finding.held,
         "under_way": finding.under_way.as_json() if finding.under_way else None,
         "says_its_work": finding.says_its_work,
+        "until": iso(finding.until) or "",
         "family": family,
         "why": finding_why(finding, rule),
         "clears": finding.clears or (rule.clears if rule is not None else ""),

@@ -201,6 +201,8 @@ class OnEachMachine[R: ReadingRow]:
     look_into: Callable[[R], LookInto] | None = None
     # How its finding is settled where its rows say otherwise than its rule's remedy; None for the rule's.
     remedy: Callable[[tuple[R, ...]], Remedy | None] = field(default=lambda _rows: None)
+    # When its rows settle on their own (``Finding.until``); None while they wait on someone.
+    until: Callable[[tuple[R, ...]], datetime | None] = field(default=lambda _rows: None)
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
         found = []
@@ -223,6 +225,7 @@ class OnEachMachine[R: ReadingRow]:
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),
                     remedy=self.remedy(picked),
+                    until=self.until(picked),
                 )
             )
         return tuple(found)

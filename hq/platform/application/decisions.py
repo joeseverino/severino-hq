@@ -26,7 +26,8 @@ lazy from .workflow_contracts import ActionLink
 class Doing(StrEnum):
     """What an action item asks of the person it waits on, the group Needs
     you lists it under, in that order: `run` a command HQ carries out,
-    `approve` a change, `yours` to do outside HQ, or `waiting` on work under way."""
+    `approve` a change, `yours` to do outside HQ, or `waiting` on work under
+    way or on a time it settles by itself."""
 
     RUN = "run"
     APPROVE = "approve"
@@ -47,7 +48,7 @@ def doing(item: Mapping[str, Any]) -> Doing:
     rule's remedy declares elsewhere never decides it, and a refused press
     asks nothing."""
 
-    if item.get("under_way"):
+    if item.get("under_way") or item.get("until"):
         return Doing.WAITING
     usable = [action for action in _buttons(item) if not action.refusal]
     if item.get("held") or any(action.capability.rpartition(".")[2] == _APPROVES for action in usable):

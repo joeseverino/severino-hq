@@ -219,6 +219,9 @@ class Finding:
     # Its claim and gist are that work's own words (a way's step,
     # ``sequences.Lines``), so its row says nothing of the work but its page.
     says_its_work: bool = field(default=False, kw_only=True)
+    # When it settles on its own with nothing done (a restart already
+    # scheduled): until then it waits, as work under way does.
+    until: datetime | None = field(default=None, kw_only=True)
     # The findings it follows from, each by its key (``matter_key``), as the
     # rule that knows the dependency declares them: while one stands, this
     # stands beneath it (``findings.fold``).
