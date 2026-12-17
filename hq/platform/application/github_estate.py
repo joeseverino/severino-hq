@@ -41,9 +41,10 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRun,
     WorkflowRunRecord,
+    check_word,
 )
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
-from hq.platform.application.labels import capfirst, dotted, short_commit
+from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
@@ -91,27 +92,18 @@ class CheckState(NamedTuple):
         return Tone(asks.Standing(self.state, word=self.word).tone or Tone.NEUTRAL)
 
 
-# Each word GitHub says a check in: its conclusion once it completed, else its
-# status, or the head's combined state; one it adds stands idle in its own words.
-_FAILED_WORDS = {
-    "failure": "Failed",
-    "timed_out": "Timed out",
-    "action_required": "Action required",
-    "startup_failure": "Failed to start",
-}
-CHECK_STATES = {
-    "success": CheckState("Passed", asks.DONE),
-    **{name: CheckState(_FAILED_WORDS[name], asks.FAILED) for name in sorted(FAILING_CONCLUSIONS)},
-    "pending": CheckState("Running", asks.RUNNING),
-    "in_progress": CheckState("Running", asks.RUNNING),
-    "queued": CheckState("Queued", asks.QUEUED),
-    "waiting": CheckState("Waiting", asks.QUEUED),
-    "requested": CheckState("Queued", asks.QUEUED),
+# How each word GitHub says a check in stands as asked-for work, its words
+# ``check_word``'s; one it adds stands idle.
+_STANDS = {
+    "success": asks.DONE,
+    **dict.fromkeys(FAILING_CONCLUSIONS, asks.FAILED),
+    **dict.fromkeys(("pending", "in_progress"), asks.RUNNING),
+    **dict.fromkeys(("queued", "waiting", "requested"), asks.QUEUED),
 }
 
 
 def check_state(said: str) -> CheckState:
-    return CHECK_STATES.get(said) or CheckState(capfirst(said.replace("_", " ")), asks.IDLE)
+    return CheckState(check_word(said), _STANDS.get(said, asks.IDLE))
 
 
 # The one severity secret scanning reports: a credential found in the code.

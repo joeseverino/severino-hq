@@ -11,6 +11,9 @@ from typing import Any
 
 from pydantic import Field
 
+from hq.platform.application.labels import field_label
+from hq.platform.application.tone import Phrase, Tone
+
 from ..certificate_authorities import authority_name
 from ..consoles import cloudflare_dashboard, cloudflare_zero_trust
 from ..names import normalized_hostname
@@ -218,6 +221,32 @@ class AlertRecord(ObservationRecord):
     sent: Stamp = None
 
 
+# Cloudflare's notifications on what HQ reads of the account, each alert type in words
+# by its alert_type (the Alerting API's alert types,
+# https://developers.cloudflare.com/api/resources/alerting/), and the readings
+# hearing of it makes due. Worker Issues alerts as
+# workers_observability_real_time_issue; the vendored spec's pin predates it.
+ALERTED = {
+    "universal_ssl_event_type": ("Universal certificate", (EDGE_CERTIFICATE_KIND,)),
+    "dedicated_ssl_certificate_event_type": ("Advanced certificate", (EDGE_CERTIFICATE_KIND,)),
+    "access_custom_certificate_expiration_type": (Phrase("Access mTLS certificate expiring", Tone.ATTENTION), ()),
+    "expiring_service_token_alert": (
+        Phrase("Access service token expiring", Tone.ATTENTION),
+        (ACCESS_SERVICE_TOKEN_KIND,),
+    ),
+    "tunnel_health_event": ("Tunnel health", (TUNNEL_KIND,)),
+    "tunnel_update_event": ("Tunnel created or deleted", (TUNNEL_KIND,)),
+    "workers_observability_real_time_issue": (Phrase("Worker issue", Tone.ATTENTION), (WORKER_KIND,)),
+}
+
+
+def _alert_said(record: Mapping[str, Any]) -> str:
+    """An alert's type in its declared words, else its name in words."""
+
+    alert_type = str(record.get("alert_type") or "")
+    return str(ALERTED[alert_type][0]) if alert_type in ALERTED else field_label(alert_type)
+
+
 class TokenRecord(ObservationRecord):
     """The connection's own token, as Token Details answers for the id its
     verification gives: each permission its allow policies grant and no deny
@@ -403,7 +432,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         AlertRecord,
         requires=(Cloudflare.NOTIFICATIONS_READ,),
         title=lambda record: str(record.get("name", "")),
-        describe=lambda record: str(record.get("alert_type", "")),
+        describe=_alert_said,
         relation="Alerted on",
         at=lambda record: str(record.get("sent", "") or ""),
     ),

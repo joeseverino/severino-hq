@@ -12,7 +12,7 @@ from pydantic_core import CoreSchema
 from hq.platform.application.command_fields import Choices, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.routes import reverse
-from hq.platform.application.tone import Phrase, Tone, TonedChoices
+from hq.platform.application.tone import Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
@@ -996,27 +996,11 @@ CONNECTIONS = {
     ),
 }
 
-# Cloudflare's notifications on what HQ reads of the account, each alert type in words
-# by its alert_type (the Alerting API's alert types,
-# https://developers.cloudflare.com/api/resources/alerting/), making its reading
-# due and the alert history's, which has a row for it. Worker Issues alerts as
-# workers_observability_real_time_issue; the vendored spec's pin predates it.
-_ALERTED = {
-    "universal_ssl_event_type": ("Universal certificate", (readings.EDGE_CERTIFICATE_KIND,)),
-    "dedicated_ssl_certificate_event_type": ("Advanced certificate", (readings.EDGE_CERTIFICATE_KIND,)),
-    "access_custom_certificate_expiration_type": (Phrase("Access mTLS certificate expiring", Tone.ATTENTION), ()),
-    "expiring_service_token_alert": (
-        Phrase("Access service token expiring", Tone.ATTENTION),
-        (readings.ACCESS_SERVICE_TOKEN_KIND,),
-    ),
-    "tunnel_health_event": ("Tunnel health", (readings.TUNNEL_KIND,)),
-    "tunnel_update_event": ("Tunnel created or deleted", (readings.TUNNEL_KIND,)),
-    "workers_observability_real_time_issue": (Phrase("Worker issue", Tone.ATTENTION), (readings.WORKER_KIND,)),
-}
+# Each alert type HQ hears of makes its reading due and the alert history's (``readings.ALERTED``).
 INBOUND = {
     "cloudflare_api": InboundSpec(
-        {event: (*kinds, readings.ALERT_KIND) for event, (_words, kinds) in _ALERTED.items()},
-        named={event: words for event, (words, _kinds) in _ALERTED.items()},
+        {event: (*kinds, readings.ALERT_KIND) for event, (_words, kinds) in readings.ALERTED.items()},
+        named={event: words for event, (words, _kinds) in readings.ALERTED.items()},
         path="/cloudflare",
         # A generic webhook carries the destination's secret itself in
         # cf-webhook-auth (developers.cloudflare.com, Notifications, Configure
