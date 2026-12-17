@@ -84,16 +84,29 @@ type githubLayout struct {
 	updater string
 }
 
-// apps is the layout at head: as HQ holds it where it was read at the same
-// head, which fixes every file it reads, else read.
+// apps is the layout at head, with the login of the App's bot, which no
+// commit fixes and so is always read.
 func (g *githubRepository) apps(ctx context.Context, branch, head string) (githubLayout, error) {
+	layout, err := g.laidOutAt(ctx, branch, head)
+	if err != nil {
+		return githubLayout{}, err
+	}
+	layout.updater, err = g.updater()
+	return layout, err
+}
+
+// laidOutAt is the layout at head: as HQ holds it where it was read at the
+// same head, which fixes every file it reads, else read. A read fails whole
+// unless each app loaded or failed on its own files, so a layout HQ holds is
+// never one a transient failure cut short.
+func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
 	if held := g.laidOut; held.Head != "" && held.Head == head {
 		images, err := recast[[]GitHubComposeImage](held.ComposeImages)
 		if err != nil {
 			return githubLayout{}, err
 		}
 		builds, err := recast[[]GitHubBuild](held.Builds)
-		return githubLayout{compose: held.Compose, images: images, builds: builds, updater: held.Updater}, err
+		return githubLayout{compose: held.Compose, images: images, builds: builds}, err
 	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
@@ -107,10 +120,13 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 	layout := githubLayout{compose: compose, images: []GitHubComposeImage{}}
 	built := []string{}
 	for _, app := range sortedKeys(files) {
-		// An app that does not load pins nothing HQ can say.
+		// An app whose files do not load pins nothing HQ can say.
 		services, err := g.composedServices(ctx, app, files[app], head)
-		if err != nil {
+		if errors.Is(err, errComposeUnloaded) {
 			continue
+		}
+		if err != nil {
+			return githubLayout{}, err
 		}
 		for _, name := range sortedKeys(services) {
 			service := services[name]
@@ -123,8 +139,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 	if layout.builds, err = g.builds(ctx, head, built); err != nil {
 		return githubLayout{}, err
 	}
-	layout.updater, err = g.updater()
-	return layout, err
+	return layout, nil
 }
 
 // builds is each app of built with the commits from the newest that changed
@@ -246,6 +261,11 @@ func (g *githubRepository) appChanges(ctx context.Context, pull GitHubOpenPullRe
 	return found
 }
 
+// errComposeUnloaded marks an app whose Compose files do not load, or name an
+// image only the host's environment fills: a fault of the files at that
+// commit, which reading again does not change.
+var errComposeUnloaded = errors.New("the app's Compose files do not load")
+
 // composedService is one service as an app's Compose files declare it: the
 // image it names, "" for none, and whether it builds that image.
 type composedService struct {
@@ -286,7 +306,7 @@ func (g *githubRepository) composedServices(ctx context.Context, app string, fil
 	}
 	model, err := loader.LoadModelWithContext(ctx, types.ConfigDetails{WorkingDir: "/" + app, ConfigFiles: chosen, Environment: types.Mapping{}}, composeOptions(app))
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errComposeUnloaded, err)
 	}
 	services, _ := model["services"].(map[string]any)
 	for name, service := range services {
@@ -299,7 +319,7 @@ func (g *githubRepository) composedServices(ctx context.Context, app string, fil
 		image := ""
 		if named {
 			if image, err = template.SubstituteWithOptions(written, composeUnset, template.WithoutLogging, template.WithReplacementFunction(composeResolved)); err != nil {
-				return nil, err
+				return nil, errors.Join(errComposeUnloaded, err)
 			}
 		}
 		found[name] = composedService{image: image, build: build}

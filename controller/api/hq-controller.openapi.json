@@ -3131,9 +3131,6 @@
             },
             "type": "array"
           },
-          "updater": {
-            "type": "string"
-          },
           "compose_images": {
             "items": {
               "type": "object"
@@ -3150,7 +3147,6 @@
         "required": [
           "head",
           "compose",
-          "updater",
           "compose_images",
           "builds"
         ],
@@ -4292,7 +4288,7 @@
       },
       "GitHubReleaseHeld": {
         "additionalProperties": false,
-        "description": "One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log ``url`` names, which that run fixes.",
+        "description": "One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log ``url`` names, which that run fixes once a reviewer approves it: an empty ``approved_by`` is asked again.",
         "properties": {
           "sha": {
             "type": "string"

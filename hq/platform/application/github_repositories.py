@@ -137,7 +137,6 @@ def _apps(record: Mapping[str, Any]) -> dict[str, Any] | None:
     return {
         "head": head,
         "compose": record["compose"],
-        "updater": record.get("updater") or "",
         "compose_images": record.get("compose_images") or [],
         "builds": record.get("builds") or [],
     }
@@ -228,7 +227,8 @@ class GitHubRunHeld(TypedDict):
 @MESSAGE
 class GitHubReleaseHeld(TypedDict):
     """One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes,
-    and who approved the run its log ``url`` names, which that run fixes."""
+    and who approved the run its log ``url`` names, which that run fixes once a reviewer approves it: an empty
+    ``approved_by`` is asked again."""
 
     sha: str
     url: str
@@ -243,7 +243,6 @@ class GitHubAppsHeld(TypedDict):
 
     head: str
     compose: list[str]
-    updater: str
     compose_images: list[dict[str, Any]]
     builds: list[dict[str, Any]]
 

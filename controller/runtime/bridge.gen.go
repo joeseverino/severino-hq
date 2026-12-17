@@ -2577,7 +2577,6 @@ type GitHubAppsHeld struct {
 	Compose       []string         `json:"compose"`
 	ComposeImages []map[string]any `json:"compose_images"`
 	Head          string           `json:"head"`
-	Updater       string           `json:"updater"`
 }
 
 // GitHubDeliveryProduction What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
@@ -2877,7 +2876,7 @@ type GitHubPullRequestSpec struct {
 // GitHubPullRequestSpecRepository The repository, as owner/name.
 type GitHubPullRequestSpecRepository = string
 
-// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, which that run fixes.
+// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, which that run fixes once a reviewer approves it: an empty “approved_by“ is asked again.
 type GitHubReleaseHeld struct {
 	ApprovedBy  string         `json:"approved_by"`
 	PullRequest map[string]any `json:"pull_request"`
