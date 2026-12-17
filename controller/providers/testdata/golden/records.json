@@ -806,15 +806,28 @@
     {
       "app": "example",
       "connection_ref": "example",
-      "deliveries": 1,
+      "deliveries": [
+        {
+          "action": "example",
+          "delivered_at": "example",
+          "event": "example",
+          "guid": "example",
+          "id": 1,
+          "redelivery": true,
+          "status": "example",
+          "status_code": 1
+        }
+      ],
       "events": [
         "example"
       ],
-      "failing": 1,
       "newest": {
         "action": "example",
         "delivered_at": "example",
         "event": "example",
+        "guid": "example",
+        "id": 1,
+        "redelivery": true,
         "status": "example",
         "status_code": 1
       },

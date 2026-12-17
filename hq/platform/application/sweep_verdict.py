@@ -29,7 +29,7 @@ from .ui import counted, ended
 lazy from . import release_snapshots
 lazy from .facts import kinds_tried
 lazy from .freshness import unswept
-lazy from .inbound_events import covers
+lazy from .inbound_events import covers, kept_by_events
 lazy from .inventory import begin_pass
 
 
@@ -145,8 +145,16 @@ def _read_whole(read: SweepRead) -> list[str]:
         if kind not in read["subjects"]
         and kind not in read["carry_kinds"]
         and cadence.swept(kind)
-        and cadence.own_clock(kind) is not None
+        and (cadence.own_clock(kind) is not None or kept_by_events(kind))
     ]
+
+
+def read_in_full(kind: str) -> datetime | None:
+    """When a pass was last told to read ``kind`` in full, for a kind on a
+    clock of its own or one events keep current; None for never."""
+
+    found = readings.stored(_WHOLE + kind)
+    return found.observed_at if found is not None else None
 
 
 def _clock_due(kind: str) -> bool:
@@ -154,8 +162,8 @@ def _clock_due(kind: str) -> bool:
     run out since a pass was last told to read it in full, or none ever was."""
 
     clock = cadence.own_clock(kind)
-    whole = readings.stored(_WHOLE + kind)
-    return clock is not None and (whole is None or reached(whole.observed_at + clock))
+    whole = read_in_full(kind)
+    return clock is not None and (whole is None or reached(whole + clock))
 
 
 def step_tried(step: SweepStep) -> datetime | None:

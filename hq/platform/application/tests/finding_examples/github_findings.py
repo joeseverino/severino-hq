@@ -39,18 +39,32 @@ def swept(*sweeps: tuple[int, int, int], resets=(), raises: tuple[Says, ...] = (
     return Example(given=given, raises=raises)
 
 
-# A delivery the events Worker refused, as GitHub's delivery log says it.
-FAILED = {
-    "event": "push",
-    "status": "Unauthorized",
-    "status_code": 401,
-    "delivered_at": (AT - timedelta(minutes=10)).isoformat(),
+# One push the events Worker refused at its first attempt and both
+# redeliveries HQ asked for, as GitHub's delivery log says them.
+REFUSED = [
+    {
+        "id": 3 - index,
+        "guid": "0b989ba4-242f-11e5-81e1-c7b6966d2516",
+        "event": "push",
+        "status": "Unauthorized",
+        "status_code": 401,
+        "delivered_at": (AT - timedelta(minutes=10 + 5 * index)).isoformat(),
+        "redelivery": index < 2,
+    }
+    for index in range(3)
+]
+ACCEPTED = {
+    **REFUSED[0],
+    "id": 4,
+    "guid": "58474f00-b361-11eb-836d-0e4f3503ccbe",
+    "status": "Accepted",
+    "status_code": 202,
 }
 
 
 def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
     """The App's webhook subscribed to every event HQ takes, its newest
-    delivery a success, with ``said`` over that."""
+    delivery a success and none missed, with ``said`` over that."""
 
     def given() -> None:
         connection("github_app", "example-app")
@@ -59,9 +73,7 @@ def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
             "app": "example-hq",
             "owner": "example",
             "events": sorted(TAKEN),
-            "deliveries": 3,
-            "newest": {**FAILED, "status": "Accepted", "status_code": 202},
-            "failing": 0,
+            "newest": ACCEPTED,
             **said,
         }
         record_inventory({"github.webhook": {"ok": True, "records": [record]}})
@@ -121,22 +133,24 @@ EXAMPLES = (
         "github-webhook",
         fires=(
             hooked(
-                failing=2,
-                newest=FAILED,
+                newest=REFUSED[0],
+                deliveries=REFUSED,
                 raises=(
                     Raised(
-                        on("GitHub App", "2 webhook deliveries to HQ failed"),
+                        on("GitHub App", "1 webhook delivery never reached HQ"),
                         evidence=(
                             ("Answer", "401 Unauthorized"),
                             ("Event", "push"),
                             ("Delivered", "10\xa0minutes ago"),
+                            ("Attempts", "3"),
                         ),
                         steps=(
                             Do(
-                                "Read the failed delivery's response under Advanced, in Recent Deliveries.",
+                                "Read the delivery's response under Advanced, in Recent Deliveries.",
                                 label="Read delivery",
                             ),
                         ),
+                        primary=("Open events", "/infrastructure/events/"),
                     ),
                 ),
             ),
@@ -168,9 +182,11 @@ EXAMPLES = (
             ),
         ),
         quiet=(
-            hooked(newest={**FAILED, "status": "Accepted", "status_code": 202}),
+            hooked(),
+            # HQ still has GitHub redeliver it.
+            hooked(newest=REFUSED[0], deliveries=REFUSED[:2]),
             # An App never pointed at HQ is not set up.
-            hooked(events=["installation"], deliveries=0, newest=None),
+            hooked(events=["installation"], newest=None),
         ),
     ),
     Examples(

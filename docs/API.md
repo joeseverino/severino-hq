@@ -401,8 +401,12 @@ connections, reading analytics), each due on the sweep's clock whatever kinds
 the pass reads, and the connections whenever a request names one.
 Its `carry_kinds` names each kind an inbound declaration keeps current
 (`InboundSpec.complete`) while its channel is heard, until the idle interval
-has passed since it was read: the sweep reports it carried and asks its
-provider nothing, and a page opened asks nothing for it either.
+has passed since a pass read it in full: the sweep reports it carried and asks
+its provider nothing, and a page opened asks nothing for it either. A read an
+event asked for, of one repository, leaves that clock running. A delivery the
+provider's own log holds and HQ never stored (`inbound_events.uncovers`) takes the
+kinds its event would have made due out of `carry_kinds` until a pass reads
+them in full after it.
 
 A request is answered once each forced reading is read after it, by a pass
 that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is

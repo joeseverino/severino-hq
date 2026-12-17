@@ -2484,7 +2484,10 @@ type ControllerRegistry struct {
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
 	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
-	Locked             []LockedAction         `json:"locked"`
+
+	// GithubWebhook What the App's webhook reading reads and asks of GitHub: the delivery log back to ``since``, the newest attempt HQ holds, or all of it where HQ holds none; and a redelivery of each attempt ``redeliver`` names, the newest of an event GitHub logged that HQ stored none of.
+	GithubWebhook GitHubWebhookPlan `json:"github_webhook"`
+	Locked        []LockedAction    `json:"locked"`
 
 	// LoggingIn Kinds read by logging in to a machine: the only readers the controller lets open a shell.
 	LoggingIn []ResourceKind `json:"logging_in"`
@@ -3070,25 +3073,33 @@ type GitHubRunHeld struct {
 	UpdatedAt string                                     `json:"updated_at"`
 }
 
-// GitHubWebhookDelivery One delivery of the App's webhook, as GitHub's delivery log says it.
+// GitHubWebhookDelivery One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.
 type GitHubWebhookDelivery struct {
 	Action      string `json:"action,omitempty"`
 	DeliveredAt string `json:"delivered_at,omitempty"`
 	Event       string `json:"event"`
+	GUID        string `json:"guid"`
+	ID          int    `json:"id"`
+	Redelivery  bool   `json:"redelivery,omitempty"`
 	Status      string `json:"status,omitempty"`
 	StatusCode  int    `json:"status_code,omitempty"`
 }
 
-// GitHubWebhookRecord What the App's webhook sends and how its newest deliveries went: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
+// GitHubWebhookPlan What the App's webhook reading reads and asks of GitHub: the delivery log back to “since“, the newest attempt HQ holds, or all of it where HQ holds none; and a redelivery of each attempt “redeliver“ names, the newest of an event GitHub logged that HQ stored none of.
+type GitHubWebhookPlan struct {
+	Redeliver []int  `json:"redeliver"`
+	Since     string `json:"since"`
+}
+
+// GitHubWebhookRecord What the App's webhook sends and what of it never reached HQ: the events the App is subscribed to, from “GET /app“, and its delivery log, from “GET /app/hook/deliveries“.
 type GitHubWebhookRecord struct {
-	App           string                `json:"app"`
-	ConnectionRef string                `json:"connection_ref"`
-	Deliveries    int                   `json:"deliveries,omitempty"`
-	Events        []string              `json:"events,omitempty"`
-	Failing       int                   `json:"failing,omitempty"`
-	Newest        GitHubWebhookDelivery `json:"newest,omitempty"`
-	Organization  bool                  `json:"organization,omitempty"`
-	Owner         string                `json:"owner"`
+	App           string                  `json:"app"`
+	ConnectionRef string                  `json:"connection_ref"`
+	Deliveries    []GitHubWebhookDelivery `json:"deliveries,omitempty"`
+	Events        []string                `json:"events,omitempty"`
+	Newest        GitHubWebhookDelivery   `json:"newest,omitempty"`
+	Organization  bool                    `json:"organization,omitempty"`
+	Owner         string                  `json:"owner"`
 }
 
 // GitHubWorkflowRunAnnotation One annotation of a failing job's check run: the file and line it

@@ -4,9 +4,10 @@ Everything else HQ knows about a provider is gathered from what the admitted
 module declares, so these tests hold the gathering rather than a list.
 """
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from hq.domains.control_plane import provider_adapters as admission, provider_spec
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
@@ -164,17 +165,34 @@ def _hour(*, minute=0, used, spent=40, resets="2030-01-02T17:50:00+00:00", **fie
     }
 
 
+# When the webhook's attempts below are dated from.
+_READ = datetime.now(UTC)
+
+
+def _attempt(number: int, *, minutes: int = 1) -> dict:
+    """Attempt ``number`` at an event HQ never stored, as GitHub's log says it, ``minutes`` before ``_READ``."""
+
+    delivered = (_READ - timedelta(minutes=minutes)).isoformat()
+    return {"id": number, "guid": f"example-{number}", "event": "push", "status_code": 202, "delivered_at": delivered}
+
+
+def _hook(*attempts: dict) -> dict:
+    """The App's webhook record holding ``attempts``."""
+
+    return {"connection_ref": "example-app", "app": "example-hq", "owner": "example", "deliveries": list(attempts)}
+
+
 def _health(upgrades: int, since: str | None) -> dict:
     """A host health record of example-host stating ``upgrades``, read at ``since`` and dated from it."""
 
     return {"machine": "example-host", "security_upgrades": upgrades, "read_at": since, "security_since": since}
 
 
-class FromLastTests(SimpleTestCase):
+class FromLastTests(TestCase):
     """A reading HQ derives from the one it last stored, never from what a controller sends."""
 
     def test_every_reading_derived_from_the_last_is_shown_at_work(self):
-        from hq.domains.control_plane.observations.github import carry_held, with_others_spent
+        from hq.domains.control_plane.observations.github import carry_held, with_others_spent, with_unsettled
         from hq.domains.control_plane.observations.host import security_waiting_since
         from hq.domains.control_plane.observations.portainer import with_cpu_share
 
@@ -209,6 +227,17 @@ class FromLastTests(SimpleTestCase):
                 ([held], {"repository": "example/app", "carried": True}, held),
                 ([held], {"repository": "example/other", "carried": True}, None),
                 ([held], {"repository": "example/app", "number": 2}, {"number": 2}),
+            ),
+            with_unsettled: (
+                # What HQ kept beside what the read found, the newest first.
+                (
+                    [_hook(_attempt(1, minutes=20))],
+                    _hook(_attempt(2)),
+                    {"deliveries": [_attempt(2), _attempt(1, minutes=20)]},
+                ),
+                # Past the days GitHub keeps them, or held under an older contract, it keeps nothing.
+                ([], _hook(_attempt(1, minutes=5 * 24 * 60)), {"deliveries": []}),
+                ([{"connection_ref": "example-app", "deliveries": 40}], _hook(), {"deliveries": []}),
             ),
             security_waiting_since: (
                 # Dated from the first reading of a run that each stated some, and undated once none wait.

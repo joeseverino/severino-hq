@@ -131,6 +131,9 @@ type Registry struct {
 	// Repositories is each GitHub repository HQ holds, its fingerprint and
 	// whether its full read is due, from HQ's registry.
 	Repositories runtime.GitHubRepositoriesPlan
+	// Webhook is where the App's delivery log is read back to and which
+	// deliveries to redeliver, from HQ's registry.
+	Webhook runtime.GitHubWebhookPlan
 	// Updates is which repositories a dependency update run covers and whether
 	// one is due, from HQ's registry.
 	Updates runtime.DependencyUpdatesPlan

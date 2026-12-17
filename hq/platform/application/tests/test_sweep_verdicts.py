@@ -54,6 +54,7 @@ ARRANGEMENTS: dict[str, Callable[[], None]] = {
         whole_sweep(age=2 * HOUR),
         channel_heard(),
         store("github.repository", age=HOUR / 2),
+        readings.record("sweep-whole.github.repository", {}, observed_at=timezone.now() - HOUR / 2),
     ),
     "asked for a kind": lambda: _ask(kind="adguard.rewrite"),
     "asked for one repository": lambda: _ask(kind="github.repository", subject="example/app"),

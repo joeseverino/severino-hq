@@ -2886,6 +2886,9 @@
           "github_repositories": {
             "$ref": "#/components/schemas/GitHubRepositoriesPlan"
           },
+          "github_webhook": {
+            "$ref": "#/components/schemas/GitHubWebhookPlan"
+          },
           "dependency_updates": {
             "$ref": "#/components/schemas/DependencyUpdatesPlan"
           },
@@ -2907,6 +2910,7 @@
           "extensions",
           "github_profiles",
           "github_repositories",
+          "github_webhook",
           "dependency_updates",
           "calendar_feeds"
         ],
@@ -4993,8 +4997,14 @@
         "type": "object"
       },
       "GitHubWebhookDelivery": {
-        "description": "One delivery of the App's webhook, as GitHub's delivery log says it.",
+        "description": "One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.",
         "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "guid": {
+            "type": "string"
+          },
           "event": {
             "type": "string"
           },
@@ -5016,15 +5026,41 @@
               "string",
               "null"
             ]
+          },
+          "redelivery": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
+          "id",
+          "guid",
           "event"
         ],
         "type": "object"
       },
+      "GitHubWebhookPlan": {
+        "additionalProperties": false,
+        "description": "What the App's webhook reading reads and asks of GitHub: the delivery log back to ``since``, the newest attempt HQ holds, or all of it where HQ holds none; and a redelivery of each attempt ``redeliver`` names, the newest of an event GitHub logged that HQ stored none of.",
+        "properties": {
+          "since": {
+            "type": "string"
+          },
+          "redeliver": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "since",
+          "redeliver"
+        ],
+        "type": "object"
+      },
       "GitHubWebhookRecord": {
-        "description": "What the App's webhook sends and how its newest deliveries went: the events the App is subscribed to, from ``GET /app``, and its delivery log's newest page, from ``GET /app/hook/deliveries``.",
+        "description": "What the App's webhook sends and what of it never reached HQ: the events the App is subscribed to, from ``GET /app``, and its delivery log, from ``GET /app/hook/deliveries``.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -5046,10 +5082,6 @@
             },
             "type": "array"
           },
-          "deliveries": {
-            "default": 0,
-            "type": "integer"
-          },
           "newest": {
             "anyOf": [
               {
@@ -5061,9 +5093,13 @@
             ],
             "default": null
           },
-          "failing": {
-            "default": 0,
-            "type": "integer"
+          "deliveries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubWebhookDelivery"
+            },
+            "maxItems": 10000,
+            "type": "array"
           }
         },
         "required": [
