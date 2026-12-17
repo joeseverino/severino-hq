@@ -43606,18 +43606,6 @@
             "style": "form"
           },
           {
-            "description": "Only the rows of this day, in HQ's time zone; absent, every day.",
-            "explode": true,
-            "in": "query",
-            "name": "on",
-            "required": false,
-            "schema": {
-              "format": "date",
-              "type": "string"
-            },
-            "style": "form"
-          },
-          {
             "description": "True for only the requests still waiting for an operator.",
             "explode": true,
             "in": "query",
@@ -43710,6 +43698,32 @@
             "style": "form"
           },
           {
+            "description": "Only the records written at or after this moment, an ISO 8601 date-time (a day is its first moment, and one with no offset is in HQ's time zone); absent, any.",
+            "explode": true,
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Written since",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the records written before this moment, an ISO 8601 date-time (a day is its first moment, and one with no offset is in HQ's time zone); absent, any.",
+            "explode": true,
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Written before",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
             "description": "The order the records come in; absent, the best match first for a search, else newest event.",
             "explode": true,
             "in": "query",
@@ -43770,15 +43784,16 @@
                   "query.about": "$request.query.about",
                   "query.action": "$request.query.action",
                   "query.awaiting": "$request.query.awaiting",
+                  "query.before": "$request.query.before",
                   "query.chain": "$request.query.chain",
                   "query.events": "$request.query.events",
                   "query.fields": "$request.query.fields",
                   "query.limit": "$request.query.limit",
-                  "query.on": "$request.query.on",
                   "query.page": "$response.body#/data/next",
                   "query.query": "$request.query.query",
                   "query.reads": "$request.query.reads",
                   "query.routine": "$request.query.routine",
+                  "query.since": "$request.query.since",
                   "query.sort": "$request.query.sort",
                   "query.source": "$request.query.source"
                 }
@@ -46078,7 +46093,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^[^,]{0,128}$",
+              "pattern": "^[^,]{1,128}$",
               "title": "Delivery",
               "type": "string"
             },

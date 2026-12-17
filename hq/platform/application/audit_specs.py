@@ -1,6 +1,5 @@
 """The audit log, as a searchable resource read a page at a time."""
 
-from datetime import date
 from typing import Annotated, Any, TypedDict
 
 from django.db.models import Q, QuerySet
@@ -11,10 +10,10 @@ lazy from hq.platform.core.audit import ROUTINE_EVENTS, who
 
 from . import history
 from .answer_fields import PageUrl
-from .command_fields import Day, RequiredText
+from .command_fields import RequiredText
 from .describe import Describe, listed
-from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
-from .projection import answered, day_span, guarded, iso, page_of
+from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ListToggle, ResourceSpec
+from .projection import answered, guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
@@ -31,7 +30,6 @@ class AuditQuery(BoundedQuery):
     about: RequiredText | None = Field(
         default=None, max_length=200, description="Only the rows about the record with this key; absent, every row."
     )
-    on: Day | None = Field(default=None, description="Only the rows of this day, in HQ's time zone; absent, every day.")
     awaiting: bool = Field(default=False, description="True for only the requests still waiting for an operator.")
     events: bool = Field(
         default=False,
@@ -115,27 +113,24 @@ def _item(event: AuditLog, line: history.HistoryLine | None = None) -> dict[str,
     }
 
 
-def audit_rows(*, about: str | None = None, on: date | None = None, awaiting: bool = False) -> QuerySet[AuditLog]:
-    """The rows of the log one record, one day or the approval queue narrows
-    it to, each with where it was recorded."""
+def audit_rows(*, about: str | None = None, awaiting: bool = False) -> QuerySet[AuditLog]:
+    """The rows of the log one record or the approval queue narrows it to,
+    each with where it was recorded."""
 
     rows = record_timeline(about) if about else AuditLog.objects.all()
     rows = rows.select_related("user").annotate(source=history.source_of_event())
     if awaiting:
         rows = rows.filter(action=AuditLog.Action.CREATED, object_type=AUDIT_LABEL, object_id__in=awaiting_ids())
-    if on is not None:
-        start, end = day_span(on, on)
-        rows = rows.filter(created_at__gte=start, created_at__lt=end)
     return rows
 
 
 def list_audit(
-    *, about: str | None = None, on: date | None = None, awaiting: bool = False, events: bool = False, limit: int = 50
+    *, about: str | None = None, awaiting: bool = False, events: bool = False, limit: int = 50
 ) -> dict[str, Any]:
     """The log a page at a time, newest first, never counted; with
     ``events``, each operation once, as its line."""
 
-    rows = guarded(audit_rows(about=about, on=on, awaiting=awaiting))
+    rows = guarded(audit_rows(about=about, awaiting=awaiting))
     if not events:
         return page_of(rows, limit, each=_item)
     # Each line reads its operation's other rows from those the filters kept.
@@ -218,6 +213,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ),
                 ),
                 counted=False,
+                span=ListSpan("created_at", "Written"),
             ),
             detail=DetailRead(get_event, AuditItem),
             identifier="id",

@@ -13,12 +13,12 @@ from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
 from hq.platform.application.doors import Attribution, door_words
 from hq.platform.application.entity_links import entity_link, record_label
+from hq.platform.application.integration_specs import BEFORE_FIELD, SINCE_FIELD
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
-from hq.platform.application.projection import day_span, projection_scope
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
@@ -113,13 +113,14 @@ class AuditLogListView(ListPageMixin, TemplateView):
     @cached_property
     def _entries(self) -> tuple:
         page = self.records(AuditLog.objects.select_related("user"))
-        asked = self.list_query()
+        # As the list read took it, each moment of its span a moment.
+        asked = self.listing.query.model_validate(self.list_query()).model_dump()
         if not asked.get("events"):
             return tuple(history.entries(page))
         # What each operation changed is read from the rows its filters keep.
-        within = audit_rows(about=self._about(), on=self._day()).filter(self.listing.keeps(asked, searched=False))
+        within = audit_rows(about=self._about()).filter(self.listing.keeps(asked, searched=False))
         with projection_scope():
-            moments = history.external(self._external_sources(asked), **self._span(page, within))
+            moments = history.external(self._external_sources(asked), **self._span(page, within, asked))
         return tuple(history.entries(page, moments, within=within))
 
     @override
@@ -147,10 +148,10 @@ class AuditLogListView(ListPageMixin, TemplateView):
         return {**super().table(), "empty": empty}
 
     def _external_sources(self, asked) -> frozenset[str]:
-        chosen = set(asked.get("source", "").split(",")) - {""}
+        chosen = set((asked.get("source") or "").split(",")) - {""}
         return history.EXTERNAL.intersection(chosen) if chosen else history.EXTERNAL
 
-    def _span(self, page, within) -> dict:
+    def _span(self, page, within, asked) -> dict:
         """The stretch of time this page covers, so each moment lands on one page.
 
         From the page's oldest event (unbounded on the last page) up to the
@@ -164,17 +165,12 @@ class AuditLogListView(ListPageMixin, TemplateView):
             start = read["previous"] * self.page_size
             before = history.heads(within).order_by(*self.listing.sorts[0].ordering)[start - 1 : start]
             span["until"] = next(iter(before.values_list("created_at", flat=True)), None)
-        # Within the page's stretch and the chosen day both.
-        if (day := self._day()) is not None:
-            since, until = day_span(day, day)
+        # Within the page's stretch and the span asked both.
+        if since := asked.get(SINCE_FIELD):
             span["since"] = max(filter(None, (span.get("since"), since)))
-            span["until"] = min(filter(None, (span.get("until"), until)))
+        if before := asked.get(BEFORE_FIELD):
+            span["until"] = min(filter(None, (span.get("until"), before)))
         return span
-
-    def _day(self):
-        """``?on=YYYY-MM-DD``: one day's history, as the calendar opens it."""
-
-        return stamp_day(self.request.GET.get("on", ""))
 
     def _about(self) -> str:
         """``?about=<key>``: the record whose whole story the log is narrowed to."""

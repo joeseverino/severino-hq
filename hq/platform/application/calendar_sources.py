@@ -24,6 +24,7 @@ from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import entity_link
 from .estate import Expiry, estate_reading
+from .integration_specs import BEFORE_FIELD, SINCE_FIELD
 from .ui import counted
 lazy from .certificate_renewal import Certificate
 lazy from .history import CONTAINERS, DEPLOYS, OUTSIDE_HQ, Moment, changes, external
@@ -241,7 +242,10 @@ def change_events(first: date, last: date) -> tuple[CalendarEvent, ...]:
                 "changes made in HQ" if where != OUTSIDE_HQ else "changes made elsewhere",
             ),
             starts=day,
-            url=with_query(reverse("core:audit_list"), {"on": day.isoformat(), "source": where}),
+            url=with_query(
+                reverse("core:audit_list"),
+                {SINCE_FIELD: day.isoformat(), BEFORE_FIELD: (day + timedelta(days=1)).isoformat(), "source": where},
+            ),
             state="done",
         )
         for (day, where), count in sorted(per_day.items())

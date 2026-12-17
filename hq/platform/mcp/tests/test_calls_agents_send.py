@@ -41,7 +41,10 @@ class SentCallsTests(TestCase):
                 ("list_resource", {"name": kind, "limit": 2, "page": 1})
                 for kind in ("connections", "credentials", "playbook_scans", "playbooks", "services", "tailnet")
             ),
-            ("list_resource", {"name": "audit", "filters": {"on": "2026-11-20"}, "limit": 1}),
+            (
+                "list_resource",
+                {"name": "audit", "filters": {"since": "2026-11-20", "before": "2026-11-21T00:00:00Z"}, "limit": 1},
+            ),
         ]
         for (name, arguments), (valid, answer) in zip(asked, _answered(*asked), strict=True):
             with self.subTest(tool=name, arguments=arguments):
