@@ -49,7 +49,17 @@ class PlanTests(TestCase):
     def test_the_plan_hands_back_what_a_read_need_not_ask_again(self):
         failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
         check = {"name": "test", "status": "completed", "conclusion": "failure"}
-        sweep(read("example/alpha"))
+        release = {"environment": "production", "sha": "abc", "url": "https://github.com/example/alpha/actions/runs/9"}
+        release |= {"approved_by": "octo", "subject": "Ship it", "pull_request": {"number": 7, "title": "Ship it"}}
+        layout = {
+            "compose": ["compose/web/compose.yml"],
+            "updater": "hq-example[bot]",
+            "compose_images": [],
+            "builds": [],
+        }
+        sweep({**read("example/alpha"), "deployments": [release, {"environment": "preview", "sha": "abc"}], **layout})
+        run = {"connection_ref": "github", "repository": "example/alpha", "id": 9, "status": "completed"}
+        run |= {"updated_at": "2030-01-02T11:00:00+00:00", "jobs": [check]}
         record_inventory(
             {
                 WORKFLOW_RUN_KIND: {
@@ -59,7 +69,9 @@ class PlanTests(TestCase):
                             "connection_ref": "github",
                             "repository": "example/alpha",
                             "failures": {"test": failure, "lint": {"error": "no workflow's", "job": 0}},
-                        }
+                        },
+                        {**run, "failures": {"test": failure}},
+                        {**run, "id": 10, "status": "in_progress"},
                     ],
                 },
                 PULL_REQUEST_KIND: {
@@ -86,6 +98,14 @@ class PlanTests(TestCase):
         self.assertEqual(
             held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
         )
+        (completed,) = held["runs"]
+        self.assertEqual((completed["id"], completed["jobs"][0]["name"]), (9, "test"))
+        self.assertEqual(completed["failures"]["test"]["job"], 61)
+        self.assertEqual(
+            [(kept["sha"], kept["approved_by"], kept["subject"]) for kept in held["releases"]],
+            [("abc", "octo", "Ship it")],
+        )
+        self.assertEqual((held["apps"]["head"], held["apps"]["compose"]), ("abc", layout["compose"]))
 
     def test_a_code_scanning_alert_event_leaves_the_alerts_it_told_of_to_read_afresh(self):
         from .. import cadence

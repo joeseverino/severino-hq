@@ -666,12 +666,12 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	routes := githubRepositoryRoutes()
 	// The default branch's run, and a pull request's on another branch.
 	routes[api("/actions/runs?per_page=50")] = `{"workflow_runs":[
-		{"id":6,"name":"CI","workflow_id":11,"check_suite_id":60,"status":"completed","conclusion":"failure","event":"pull_request","head_branch":"bump","head_sha":"bbbb","html_url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z"},
-		{"id":3,"name":"CI renamed","workflow_id":11,"status":"waiting","conclusion":null,"event":"push","head_branch":"main","head_sha":"aaaa","html_url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z"},
+		{"id":6,"name":"CI","workflow_id":11,"check_suite_id":60,"status":"completed","conclusion":"failure","event":"pull_request","head_branch":"bump","head_sha":"bbbb","html_url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","updated_at":"2030-01-05T00:10:00Z"},
+		{"id":3,"name":"CI renamed","workflow_id":11,"status":"waiting","conclusion":null,"event":"push","head_branch":"main","head_sha":"aaaa","html_url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-03T00:10:00Z"},
 		{"id":1,"name":"Gone","workflow_id":99,"status":"completed","conclusion":"success","event":"push","head_branch":"old","created_at":"2030-01-01T00:00:00Z"},
 		{"id":4,"name":"Dependency graph","workflow_id":12,"status":"completed","event":"dynamic","head_branch":"bump","created_at":"2030-01-04T00:00:00Z"}]}`
 	routes[api("/actions/runs?branch=main&per_page=100")] = `{"workflow_runs":[
-		{"id":3,"name":"CI renamed","workflow_id":11,"check_suite_id":30,"status":"waiting","conclusion":null,"event":"push","head_branch":"main","head_sha":"aaaa000000000000000000000000000000000000","html_url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z"}]}`
+		{"id":3,"name":"CI renamed","workflow_id":11,"check_suite_id":30,"status":"waiting","conclusion":null,"event":"push","head_branch":"main","head_sha":"aaaa000000000000000000000000000000000000","html_url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-03T00:10:00Z"}]}`
 	routes[api("/commits/aaaa000000000000000000000000000000000000/check-runs?per_page=100")] = `{"check_runs":[
 		{"id":1,"name":"test","status":"completed","conclusion":"failure","started_at":"2030-01-01T00:00:00Z","check_suite":{"id":30}},
 		{"id":2,"name":"test","status":"completed","conclusion":"success","started_at":"2030-01-01T01:00:00Z","check_suite":{"id":30}},
@@ -718,9 +718,9 @@ func TestGitHubRepositoryReading(t *testing.T) {
 			`"files":null,"changed_files":0,"apps":null,"alerts":{"code_scanning":{"high":1}},"mergeable_state":"draft","review_state":"","check_runs":[{"name":"test","status":"completed","conclusion":"failure"}],"carried":false}]`},
 		{"each open Dependabot alert, its package from the dependency or the vulnerability", record.DependabotAlerts, `[{"number":3,"package":"example-lib","ecosystem":"npm","manifest_path":"web/package.json","severity":"critical","first_patched_version":"2.0.1","url":"https://github.com/example/app/security/dependabot/3"},` +
 			`{"number":2,"package":"example.com/unfixed","ecosystem":"go","manifest_path":"go.mod","severity":"high","first_patched_version":null,"url":"https://github.com/example/app/security/dependabot/2"}]`},
-		{"each workflow's newest run on each branch, under its name now, with its jobs and why each failing one failed", runs, `[{"connection_ref":"hq-app","repository":"example/app","id":3,"name":"CI","status":"waiting","conclusion":"","event":"push","branch":"main","sha":"aaaa000000000000000000000000000000000000","url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z",` +
+		{"each workflow's newest run on each branch, under its name now, with its jobs and why each failing one failed", runs, `[{"connection_ref":"hq-app","repository":"example/app","id":3,"name":"CI","status":"waiting","conclusion":"","event":"push","branch":"main","sha":"aaaa000000000000000000000000000000000000","url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-03T00:10:00Z",` +
 			`"jobs":[{"name":"test","status":"completed","conclusion":"success"},{"name":"lint","status":"in_progress","conclusion":""}],"carried":false},` +
-			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],` +
+			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","updated_at":"2030-01-05T00:10:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],` +
 			`"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"],"job":61}},"carried":false}]`},
 		{"waiting", record.Waiting[0].Environments, `["production"]`},
 		{"release", record.Release, `{"tag":"v1.2.0","url":"https://github.com/example/app/releases/v1.2.0","published_at":"2030-01-01T00:00:00Z"}`},
@@ -778,6 +778,43 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	}
 	if jobs != 1 {
 		t.Errorf("a shared job's failure is read once per repository, read %d times", jobs)
+	}
+
+	// Handed back what it reported, as HQ's plan holds it, a read reports the
+	// same and asks GitHub again for none of what GitHub keeps as written: a
+	// completed run's jobs, a release's commit, pull request and approver.
+	held := runtime.GitHubRepositoryHeld{Repository: "example/app"}
+	held.Runs, _ = recast[[]runtime.GitHubRunHeld](runs)
+	held.Releases, _ = recast[[]runtime.GitHubReleaseHeld](record.Deployments)
+	kept := []string{"/check-suites/60/check-runs", "/commits/aaaa", "/commits/aaaa/pulls", "/actions/runs/3/approvals", "/commits/9999", "/commits/9999/pulls"}
+	asked := func(held runtime.GitHubRepositoryHeld) ([]string, GitHubRepositoryRecord, []GitHubWorkflowRunRecord) {
+		h.r.Repositories.Held = []runtime.GitHubRepositoryHeld{held}
+		before := len(h.recorded())
+		again, runsAgain, _, _ := readPass(t, h)
+		found := []string{}
+		for _, call := range h.recorded()[before:] {
+			path, _, _ := strings.Cut(strings.TrimPrefix(call.path, "/repos/example/app"), "?")
+			if slices.Contains(kept, path) {
+				found = append(found, path)
+			}
+		}
+		return found, again, runsAgain
+	}
+	found, again, runsAgain := asked(held)
+	if len(found) != 0 {
+		t.Errorf("asked again for what GitHub keeps as written: %v", found)
+	}
+	for name, pair := range map[string][2]any{"deployments": {record.Deployments, again.Deployments}, "runs": {runs, runsAgain}} {
+		first, _ := json.Marshal(pair[0])
+		second, _ := json.Marshal(pair[1])
+		if string(first) != string(second) {
+			t.Errorf("%s read from what HQ holds differ:\n%s\n%s", name, first, second)
+		}
+	}
+	// A run GitHub changed since, as a re-run does, is read afresh.
+	held.Runs[1].UpdatedAt = "2030-01-06T00:00:00Z"
+	if found, _, _ := asked(held); !slices.Contains(found, "/check-suites/60/check-runs") {
+		t.Errorf("a run changed since HQ's read was not read again: %v", found)
 	}
 }
 

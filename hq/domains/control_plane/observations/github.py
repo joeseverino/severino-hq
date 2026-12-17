@@ -334,6 +334,9 @@ class WorkflowRunRecord(ObservationRecord):
     conclusion: str = ""
     url: str = ""
     created_at: Stamp = None
+    # When GitHub last changed the run: a re-run moves it, so a completed run
+    # still at this instant has the jobs it had (``GitHubRunHeld``).
+    updated_at: Stamp = None
     jobs: list[CheckRun] = []
     failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     carried: bool = False

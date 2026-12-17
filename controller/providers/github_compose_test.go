@@ -78,6 +78,27 @@ func TestAnOptedInRepositoryReadsItsApps(t *testing.T) {
 			}
 		})
 	}
+
+	// Handed back the layout it reported at the same head, a read reports it
+	// again and reads none of the files or history that head fixes.
+	laidOut := runtime.GitHubAppsHeld{Head: record.Head.SHA, Compose: record.Compose, Updater: record.Updater}
+	laidOut.ComposeImages, _ = recast[[]map[string]any](record.ComposeImages)
+	laidOut.Builds, _ = recast[[]map[string]any](record.Builds)
+	h.r.Repositories.Held = []runtime.GitHubRepositoryHeld{{Repository: "example/app", Apps: laidOut}}
+	before := len(h.recorded())
+	again, _, _, _ := readPass(t, h)
+	for _, call := range h.recorded()[before:] {
+		if strings.Contains(call.path, "/git/trees/") || strings.Contains(call.path, "ref=aaaa") || strings.HasPrefix(call.path, "/repos/example/app/commits?") {
+			t.Errorf("read again what the head fixes: %s", call.path)
+		}
+	}
+	for _, pair := range [][2]any{{record.Compose, again.Compose}, {record.ComposeImages, again.ComposeImages}, {record.Builds, again.Builds}, {record.Updater, again.Updater}} {
+		first, _ := json.Marshal(pair[0])
+		second, _ := json.Marshal(pair[1])
+		if string(first) != string(second) {
+			t.Errorf("the layout read from what HQ holds differs:\n%s\n%s", first, second)
+		}
+	}
 }
 
 // A file an update adds is absent at its base, and an app whose files do not

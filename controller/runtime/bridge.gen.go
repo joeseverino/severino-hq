@@ -2568,6 +2568,15 @@ type GitHubAllowanceRecord struct {
 	Used          int    `json:"used"`
 }
 
+// GitHubAppsHeld The Compose layout HQ holds, as read at the “head“ commit, which fixes it.
+type GitHubAppsHeld struct {
+	Builds        []map[string]any `json:"builds"`
+	Compose       []string         `json:"compose"`
+	ComposeImages []map[string]any `json:"compose_images"`
+	Head          string           `json:"head"`
+	Updater       string           `json:"updater"`
+}
+
 // GitHubDeliveryProduction What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
 type GitHubDeliveryProduction string
 
@@ -2865,6 +2874,15 @@ type GitHubPullRequestSpec struct {
 // GitHubPullRequestSpecRepository The repository, as owner/name.
 type GitHubPullRequestSpecRepository = string
 
+// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, which that run fixes.
+type GitHubReleaseHeld struct {
+	ApprovedBy  string         `json:"approved_by"`
+	PullRequest map[string]any `json:"pull_request"`
+	Sha         string         `json:"sha"`
+	Subject     string         `json:"subject"`
+	URL         string         `json:"url"`
+}
+
 // GitHubRepositoriesPlan Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
 type GitHubRepositoriesPlan struct {
 	Held []GitHubRepositoryHeld `json:"held"`
@@ -2905,15 +2923,18 @@ type GitHubRepositoryDeployKey struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.
+// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.
 type GitHubRepositoryHeld struct {
+	Apps        GitHubAppsHeld                    `json:"apps"`
 	Due         bool                              `json:"due"`
 	Failures    []GitHubOpenPullRequestJobFailure `json:"failures"`
 	Fingerprint string                            `json:"fingerprint"`
 	Pulls       []GitHubPullHeld                  `json:"pulls"`
+	Releases    []GitHubReleaseHeld               `json:"releases"`
 
 	// Repository owner/name, as GitHubRepositoryRecord's repository.
-	Repository string `json:"repository"`
+	Repository string          `json:"repository"`
+	Runs       []GitHubRunHeld `json:"runs"`
 }
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
@@ -3041,6 +3062,14 @@ type GitHubRepositoryWithheldLog struct {
 	Name string   `json:"name,omitempty"`
 }
 
+// GitHubRunHeld One completed workflow run as HQ holds it: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were.
+type GitHubRunHeld struct {
+	Failures  map[string]GitHubOpenPullRequestJobFailure `json:"failures"`
+	ID        int                                        `json:"id"`
+	Jobs      []GitHubOpenPullRequestCheckRun            `json:"jobs"`
+	UpdatedAt string                                     `json:"updated_at"`
+}
+
 // GitHubWebhookDelivery One delivery of the App's webhook, as GitHub's delivery log says it.
 type GitHubWebhookDelivery struct {
 	Action      string `json:"action,omitempty"`
@@ -3115,6 +3144,7 @@ type GitHubWorkflowRunRecord struct {
 	Repository    string                                 `json:"repository"`
 	Sha           string                                 `json:"sha,omitempty"`
 	Status        string                                 `json:"status,omitempty"`
+	UpdatedAt     string                                 `json:"updated_at,omitempty"`
 	URL           string                                 `json:"url,omitempty"`
 }
 
