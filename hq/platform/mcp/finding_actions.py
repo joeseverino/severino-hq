@@ -217,20 +217,33 @@ def _unique[T: Call](calls: list[T | None]) -> list[T]:
     return kept
 
 
-def _step(step: Press | ByHand | Do) -> AgentStep:
-    if isinstance(step, Press):
-        link = step.link
-        return {"kind": "press", "call": _command(link.label, link.capability, link.target)}
-    return as_written(step)
+def _steps(finding: Finding) -> tuple[list[AgentStep], list[ActionLink]]:
+    """Its steps as an agent takes them, and each press that runs no command
+    but opens a page (a row's page that offers each of its presses, the
+    playbooks a refused press waits on), which is no step an agent can take
+    and is read as an offer is: its subject's record, else nothing, its
+    refusal said as the finding's ``no_help_reason``."""
+
+    steps: list[AgentStep] = []
+    pages: list[ActionLink] = []
+    for step in finding.steps:
+        if not isinstance(step, Press):
+            steps.append(as_written(step))
+        elif not (link := step.link).capability:
+            pages.append(link)
+        else:
+            steps.append({"kind": "press", "call": _command(link.label, link.capability, link.target)})
+    return steps, pages
 
 
 def agent_finding(finding: Finding) -> AgentFinding:
+    steps, pages = _steps(finding)
     return {
         **finding_facts(finding),
         "evidence": [said_fact(*fact) for fact in finding.evidence],
-        "steps": [_step(step) for step in finding.steps],
+        "steps": steps,
         "check": _check(finding),
-        "offers": _unique([_read(link, finding) for link in finding.offers]),
+        "offers": _unique([_read(link, finding) for link in (*finding.offers, *pages)]),
         "investigations": _unique([_trace(link, finding) for link in finding.investigations]),
     }
 

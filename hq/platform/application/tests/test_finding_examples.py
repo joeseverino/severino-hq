@@ -15,6 +15,7 @@ from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
+from hq.platform.mcp.finding_actions import agent_finding
 
 from .. import hq_self
 from ..action_items import item_key
@@ -329,6 +330,15 @@ class EveryRuleTests(TestCase):
             self.assertTrue(
                 finding.presses or finding.subject or finding.subject_link or finding.primary,
                 "it has something to press or a page to open",
+            )
+            # An agent reading it is answered each command it offers as that command's call.
+            self.assertLessEqual(
+                {press.capability for press in finding.presses} - {""},
+                {
+                    step["call"]["arguments"]["name"]
+                    for step in agent_finding(finding)["steps"]
+                    if step["kind"] == "press"
+                },
             )
             for press in finding.presses:
                 if press.capability == READ_NOW_CAPABILITY:
