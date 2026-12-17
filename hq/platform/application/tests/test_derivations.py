@@ -746,13 +746,16 @@ class DeclaredDerivationTests(TestCase):
         with uncached():
             for name in SAMPLES:
                 self._run(name)
-        # An installed extension's providers are derivations the host
-        # declares as it meets them (``test_provided`` holds those), and the
-        # extension declares its own from its package through the SDK.
+        # A section's providers and finding rules are derivations the host
+        # declares as it meets them, which learn what they read
+        # (``test_provided`` holds those), and an extension declares its own
+        # from its package through the SDK.
         host = {
             name
             for name, declared in DERIVATIONS.items()
-            if declared.compute.__module__.partition(".")[0] == "hq" and not name.startswith(("test.", "extension."))
+            if declared.compute.__module__.partition(".")[0] == "hq"
+            and not declared.learns
+            and not name.startswith("test.")
         }
 
         self.assertEqual(host, set(SAMPLES))

@@ -569,9 +569,13 @@ asked through a derivation the host declares as it meets the provider,
 `extension.<plugin id>.<provider>`. It declares no reads: its tables are
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
-Its finding rules run as the estate is gathered, through `extension.findings`,
-which learns the tables they read the same way, apart from the estate's own
-reads, and varies by the reader and by which function detects each.
+A section's finding rules, a host section's or an extension's, run as the
+estate is gathered, through `findings.<section id>`, which learns the tables
+they read the same way, apart from the estate's own reads and every other
+section's, and varies by the reader and the rules asked. They read their
+records and the reader, never the topology: which of their findings name a
+site that serves nothing is read after, so a change to the estate composes
+them as they stand.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
 (`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the
