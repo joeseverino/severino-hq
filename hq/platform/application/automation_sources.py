@@ -69,6 +69,7 @@ lazy from .automation_runs import (
     operation_registry,
     queue_own,
     resource_key,
+    run_in_way,
 )
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
@@ -692,7 +693,9 @@ def _preview(way: HeadWay) -> Read | None:
         return None
     preview = way.asked[0]
     if preview is None:
-        return Read(Standing(IDLE))
+        # HQ asks for it as it reads the head; a run on its machines refuses that ask.
+        held = run_in_way(way.manifest, way.manifest.hosts) if way.manifest else None
+        return Read(Standing(IDLE, held.sentence, url=held.href) if held else Standing(IDLE))
     standing = way.stands[0] or Standing(IDLE)
     if not way.passed:
         return Read(standing)

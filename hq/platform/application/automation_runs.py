@@ -558,16 +558,30 @@ def queue_run(
     return operation_asked(operation, queued=queued)
 
 
-def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> bool:
-    """Queue a run HQ asks for itself, as ``principal``, once for ``once``;
-    none while another run holds its playbook or machines, or no worker would
-    take it, which the next ask tries again. Whether one was queued."""
+def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> str:
+    """Queue a run HQ asks for itself, as ``principal``, once for ``once``.
+    Why none was, as a page says it: another run holds its playbook or
+    machines, or no worker would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
-            return _enqueue_run(manifest, bound, principal, reason="", once=once)[1]
-    except PolicyError:
-        return False
+            _enqueue_run(manifest, bound, principal, reason="", once=once)
+    except PolicyError as refused:
+        held = held_words(refused.details)
+        return held.sentence if held is not None else str(refused)
+    return ""
+
+
+def queue_read(manifest: OperationManifest, *, principal: Principal, once: str) -> str:
+    """``queue_own`` of a run of the read ``manifest`` on every machine it
+    reaches now, which takes no input of its own; why none was, else ""."""
+
+    hosts = reachable(manifest)
+    if not hosts:
+        title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
+        return say(t"“{title}” reaches no machine now.")
+    bound = _bound(manifest, command_type(manifest)(hosts=hosts))
+    return queue_own(manifest, bound, principal=principal, once=once)
 
 
 # HQ's own work that runs each playbook stating a reading only a run takes
@@ -585,20 +599,6 @@ def readers(kind: str) -> tuple[OperationManifest, ...]:
         for _id, manifest in sorted(operation_registry().items())
         if kind in manifest.readings and manifest.effect == Effect.READ and asks_nothing(manifest)
     )
-
-
-def ask_reads(principal: Principal, kinds: Iterable[str], *, asked_in: str) -> dict[str, Any]:
-    """Queue a run of each playbook that reads one of ``kinds``, on every
-    machine it reaches, once for ``asked_in``, the job that asks; the machines
-    of each queued, by playbook. A read waits for no approval."""
-
-    asked: dict[str, list[str]] = {}
-    for manifest in {found.id: found for kind in kinds for found in readers(kind)}.values():
-        hosts = reachable(manifest)
-        bound = _bound(manifest, command_type(manifest)(hosts=hosts)) if hosts else None
-        if bound and queue_own(manifest, bound, principal=principal, once=f"{READS}:{manifest.id}:{asked_in}"):
-            asked[manifest.id] = bound["hosts"]
-    return {"asked": asked}
 
 
 @transaction.atomic
