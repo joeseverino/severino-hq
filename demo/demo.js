@@ -201,11 +201,12 @@
     main.scrollIntoView({ block: "start" });
   };
 
-  // A list's own search asks HQ as each word is typed, and the demo has none
-  // of those saved: it says so as typing starts, rather than reloading the
-  // page under the reader's hands. Enter still asks, and is answered as any
-  // query with no saved copy. The search page's box searches everything, and
-  // is answered as the command center is.
+  // A list's own search and a typed filter (each a search field of the
+  // list's toolbar) ask HQ as each word is typed, and the demo has none of
+  // those saved: it says so as typing starts, rather than reloading the page
+  // under the reader's hands. Enter still asks, and is answered as any query
+  // with no saved copy. The search page's box searches everything, and is
+  // answered as the command center is.
   const SEARCHING_A_LIST = "The demo can't search within a list. Find anything, at the top of the page, searches everything.";
   window.addEventListener("input", (event) => {
     const box = event.target.closest?.("[data-table-toolbar] input[type=search]");

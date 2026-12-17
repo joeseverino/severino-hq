@@ -103,6 +103,9 @@ class AuditLogListView(ListPageMixin, TemplateView):
             or asked.get("action")
             or asked.get(history.CHAIN)
         )
+        if asked.get(history.CHAIN):
+            # A job's chain may be routine work alone, which it is asked for.
+            return {**asked, "routine": True, "reads": True}
         return {**asked, "events": True} if history_read else asked
 
     @override

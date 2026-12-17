@@ -13,8 +13,8 @@ from typing import Annotated, Any
 from django.utils.text import get_text_list
 
 from .card_items import Answer
-from .containers.image_findings import SERIOUS, fixed, ranked
-from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, standing_of
+from .containers.image_findings import SERIOUS, Aim, fixed, ranked
+from .containers.running import Container, aim_of, containers
 from .containers.words import named
 from .describe import Describe
 from .display_words import Code
@@ -45,10 +45,9 @@ class Blocker:
 @dataclass(frozen=True, slots=True)
 class Plan:
     container: Container
-    target_tag: str
-    target_digest: str
+    # The release it moves to, which its image's standing judges every fix against.
+    aim: Aim
     change: str
-    release: Mapping[str, Any] | None
     # Of what makes the running version vulnerable, what the target is clear
     # of, and what known vulnerability the target would bring of its own.
     fixes: tuple[Mapping[str, Any], ...]
@@ -59,6 +58,18 @@ class Plan:
     blockers: tuple[Blocker, ...]
     # Why it would not apply on its own, though it may by a person's approval.
     not_automatic: tuple[Blocker, ...]
+
+    @property
+    def target_tag(self) -> str:
+        return self.aim.tag
+
+    @property
+    def target_digest(self) -> str:
+        return self.aim.digest
+
+    @property
+    def release(self) -> Mapping[str, Any] | None:
+        return self.aim.release
 
     @property
     def viable(self) -> bool:
@@ -92,22 +103,23 @@ class Plan:
 
     @property
     def data_said(self) -> Answer:
-        """The data it keeps, each mount named, in attention: a new version may rewrite it."""
+        """The data it keeps, its mounts listed, in attention: a new version may rewrite it."""
 
         if not self.data:
             return Answer("Keeps no data", ("It has no writable mount",))
         sources = tuple(Code(str(mount.get("source", ""))) for mount in self.data)
         return Answer(
-            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it", *sources)
+            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
         )
 
     @property
     def verified_said(self) -> Answer:
-        """What would show the new version works: the first over the rest, or nothing, in attention."""
+        """What would show the new version works: the one, or their count listing them, or nothing, in attention."""
 
         if not self.verified_by:
             return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only check that it keeps running",))
-        return Answer(capfirst(self.verified_by[0]), tuple(capfirst(what) for what in self.verified_by[1:]))
+        checks = tuple(capfirst(what) for what in self.verified_by)
+        return Answer(checks[0]) if len(checks) == 1 else Answer(counted(len(checks), "check"), each=checks)
 
     @property
     def risk(self) -> str:
@@ -188,49 +200,15 @@ def data_of(mounts) -> tuple[Mapping[str, Any], ...]:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _Aim:
-    """What is known of the version a move goes to."""
+def plan_to(item: Container, reference: str) -> Plan | None:
+    """The plan for moving one container to the image ``reference`` names;
+    None where there is no move. Its one caller is the move an update offers
+    (``app_updates.update_target``)."""
 
-    tag: str
-    digest: str
-    release: Mapping[str, Any] | None
-    advisories: tuple[Mapping[str, Any], ...]
-    checked: Mapping[str, Any] | None
-    attested: Mapping[str, Any] | None
-
-
-def _aim(standing: Any, reference: str) -> _Aim | None:
-    """The version ``reference`` names, else the newest release published;
-    None where it is what runs or nothing newer is."""
-
-    if not reference:
-        if standing.state not in (BEHIND, VULNERABLE) or not standing.newer:
-            return None
-        return _Aim(
-            standing.latest,
-            standing.target_digest,
-            standing.release,
-            standing.target_advisories,
-            standing.target_checked,
-            standing.target_attested,
-        )
-    aim = standing_of(reference)
-    if not aim.tag or aim.tag == standing.tag:
-        return None
-    release = standing.release if aim.tag == standing.latest else None
-    return _Aim(aim.tag, published_digest(aim.image), release, aim.advisories, aim.checked, aim.attested)
-
-
-def plan_to(item: Container, reference: str = "") -> Plan | None:
-    """The plan for moving one container to the image ``reference`` names,
-    else to the newest release published; None where there is no move. Its
-    one caller is the move an update offers (``app_updates.plan_for``)."""
-
-    aim = _aim(item.standing, reference)
+    standing = item.standing
+    aim = aim_of(standing, reference)
     if aim is None:
         return None
-    standing = item.standing
     fixes, introduces = weigh(standing, aim.tag, aim.advisories, aim.checked)
     data = data_of(item.mounts)
     verified_by = _verified_by(item)
@@ -238,10 +216,8 @@ def plan_to(item: Container, reference: str = "") -> Plan | None:
     blockers = _blockers(item, aim, introduces)
     return Plan(
         container=item,
-        target_tag=aim.tag,
-        target_digest=aim.digest,
+        aim=aim,
         change=change,
-        release=aim.release,
         fixes=fixes,
         introduces=introduces,
         data=data,
@@ -281,7 +257,7 @@ def _brought(standing: Any, checked: Mapping[str, Any] | None) -> tuple[Mapping[
     )
 
 
-def _unvetted(aim: _Aim) -> tuple[Blocker, ...]:
+def _unvetted(aim: Aim) -> tuple[Blocker, ...]:
     """What is not yet known about the target: its build, and its packages."""
 
     attested = aim.attested
@@ -316,7 +292,7 @@ def _verified_by(item: Container) -> tuple[str, ...]:
     )
 
 
-def _blockers(item: Container, aim: _Aim, introduces) -> tuple[Blocker, ...]:
+def _blockers(item: Container, aim: Aim, introduces) -> tuple[Blocker, ...]:
     found = []
     if item.standing.repository is not None:
         found.append(Blocker("own-pipeline", "HQ's own image is deployed by its release pipeline."))
@@ -344,9 +320,10 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
 
 
 def fixes_said(fixes: tuple[Mapping[str, Any], ...]) -> Answer:
-    """What a move fixes, counted, over the first two it names."""
+    """What a move fixes, counted, listing each."""
 
-    return Answer(Phrase(counted(len(fixes), "known vulnerability", "known vulnerabilities"), Tone.GOOD), named(fixes))
+    fixed = counted(len(fixes), "known vulnerability", "known vulnerabilities")
+    return Answer(Phrase(fixed, Tone.GOOD), each=named(fixes))
 
 
 def plans() -> list[Plan]:

@@ -2,22 +2,24 @@
 provider that takes it, and how current each is."""
 
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from hq.platform.application.labels import Listed
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
+lazy from hq.domains.jobs.models import JobState
 
 from ..absence import NotRead
 from ..card_items import Answer, Kpi
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import capfirst, dotted
-from ..projection import iso, read_once
+from ..projection import iso, projected
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone
 from ..ui import counted
-lazy from ..automation_runs import readers
+lazy from ..automation_runs import HERE, READS, capability_name, readers
 lazy from ..cadence import own_clock
 lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
@@ -30,6 +32,9 @@ lazy from ..connections.credential_sight import (
 lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
+lazy from ..outbound_work import last_job
+lazy from ..pages import PageAction
+lazy from ..playbook_reach import reachable
 lazy from ..routes import reverse
 
 # The group of readings no connection holds a credential for.
@@ -148,10 +153,15 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
     cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.cell)
     reasons = standing.sight.part_refusals
     anchor = reading_anchor(standing.sight.kind)
+    left = _untaken(standing)
+    press = None
+    if left is not None and left.hosts:
+        press = PageAction.command(left.command, variant=HERE, query={"hosts": left.hosts})
+    actions = (press,) if press is not None else ()
     if not reasons:
-        return (Row(cells, id=anchor),)
+        return (Row(cells, id=anchor, actions=actions),)
     return (
-        Row(cells, folds=anchor),
+        Row(cells, folds=anchor, actions=actions),
         *(Row((Cell(reason, muted=True, tip=cause),), folded=anchor, across=True) for reason, cause in reasons),
     )
 
@@ -159,8 +169,9 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
 def _reading(row: Standing) -> Cell:
     """A reading kind, with why it is not read beneath: how many of its parts
     were refused, whose reasons its row folds, else its remedy, else the
-    error that stopped it, else, for one only a playbook's run states, that
-    no adopted playbook reads it, linked to the Playbooks page."""
+    error that stopped it, else, for one only a playbook's run states and not
+    current, that no adopted playbook reads it, linked to the Playbooks page,
+    or why HQ's last try to run one was refused."""
 
     seen = row.sight
     if seen.part_reasons:
@@ -169,8 +180,12 @@ def _reading(row: Standing) -> Cell:
     else:
         said = seen.why if seen.missing or not row.read else ()
     lines = tuple(Cell(line, muted=True, tip=cause) for line, cause in said)
-    if not lines and row.state != READABLE and _unread_by_any_run(seen.kind):
-        lines = (Cell(NO_READER, muted=True, url=reverse("control_plane:playbooks")),)
+    if not lines and _by_run(row):
+        left = _untaken(row)
+        if left is None:
+            lines = (Cell(NO_READER, muted=True, url=reverse("control_plane:playbooks")),)
+        elif left.why:
+            lines = (Cell(left.why, muted=True),)
     return Cell(seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=lines)
 
 
@@ -179,18 +194,50 @@ def _reading(row: Standing) -> Cell:
 NO_READER = "No adopted playbook reads it"
 
 
-def _unread_by_any_run(kind: str) -> bool:
-    """Whether ``kind`` is a reading only a playbook's run takes, and no
-    adopted playbook takes it."""
+def _by_run(row: Standing) -> bool:
+    """Whether ``row`` is a reading only a playbook's run takes, not current."""
 
-    spec = OBSERVATIONS.get(kind)
-    return spec is not None and spec.read_by == "run" and not readers(kind)
+    spec = OBSERVATIONS.get(row.sight.kind)
+    return spec is not None and spec.read_by == "run" and row.state != READABLE
+
+
+class Untaken(NamedTuple):
+    """Why HQ's last try to run the playbook that takes a reading was
+    refused, and when, where it was; and the command that runs that
+    playbook, with every machine it reaches, which its row's press asks."""
+
+    why: str
+    tried: datetime | None
+    command: str
+    hosts: tuple[str, ...]
+
+
+def _untaken(row: Standing) -> Untaken | None:
+    """What a reading only a run takes says while it is not current
+    (``_untaken_kind``); None for any other reading."""
+
+    return _untaken_kind(row.sight.kind) if _by_run(row) else None
+
+
+@projected
+def _untaken_kind(kind: str) -> Untaken | None:
+    """The refusal HQ's last try to take ``kind`` met, where it failed, and
+    its first reader's command; None while no adopted playbook states it."""
+
+    found = readers(kind)
+    if not found:
+        return None
+    job = last_job(READS)
+    failed = job is not None and job.state == JobState.FAILED
+    tried = job.finished_at if failed else None
+    return Untaken(job.error if failed else "", tried, capability_name(found[0].id), reachable(found[0]))
 
 
 def _age(row: Standing) -> Cell:
     """When it was last read, the moment alone since its column's header and
     its state say the rest, with when it was tried beside it where that try
-    failed (``freshness.age_of``). Its own clock, where it is read on one
+    failed, HQ's try to run its playbook for one a run takes included
+    (``freshness.age_of``). Its own clock, where it is read on one
     rather than by every sweep, or only when asked, which a state never read
     already says, is on its open line."""
 
@@ -201,7 +248,9 @@ def _age(row: Standing) -> Cell:
         if own_clock(seen.kind) is not None
         else ""
     )
-    tried = age_of(row.age, tried=seen.tried_at).note if row.failed and seen.tried_at else ""
+    left = _untaken(row)
+    at = seen.tried_at if row.failed else left.tried if left is not None else None
+    tried = age_of(row.age, tried=at).note if at else ""
     return Cell(
         moment=seen.observed_at,
         parts=Listed(Cell(tried, muted=True) if tried else None),
@@ -232,14 +281,11 @@ _SEES_COLUMNS = (
 )
 
 
+@projected
 def sight() -> HqSight:
     """Every kind the controller reads, by provider, as last read: what the
     Controller page lists and HQ's page counts."""
 
-    return read_once("hq_context.sight", _sight)
-
-
-def _sight() -> HqSight:
     stored = {kind: rows[0] for kind, rows in stored_snapshots().items() if rows}
     reported = {CONNECTION_LABELS.get(row.provider) for row in connection_rows()}
     groups: dict[str, list[Standing]] = {}

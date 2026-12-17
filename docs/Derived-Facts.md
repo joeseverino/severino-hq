@@ -100,8 +100,10 @@ Rules:
   "<part> not read: missing <permissions>". The sweep's result (`kinds`) uses
   the same words, and `Not connected` for a kind no connection reads. A part
   the service does not offer on its subject (a plan without the feature, a
-  setting that leaves it off) is refused as `unoffered`: a fact that hides
-  nothing, so the kind still reads **Readable** with the part said beneath.
+  setting that leaves it off, a registry that takes no app token for a private
+  image) is refused as `unoffered`: a limit no permission lifts, so the kind
+  still reads **Readable**, counts toward no connection's state, and says the
+  part beneath it.
 - **Join keys are declared.** `hostnames`, `machines`, `addresses` and
   `containers` are how a reading attaches to a machine, a service, a zone or a
   container. Nothing else parses records to join them. `hostnames` are DNS
@@ -757,9 +759,10 @@ show one `ImageStanding`. The action queue holds one item per affected image
 and version, and one for every image with a newer release.
 
 With a `HEAD` of the manifest, the refresh also resolves the digest each
-running tag names now and the digest of the newest tag of its shape. That is
-what an upgrade would pin, and whether a running tag has been rebuilt since it
-was pulled (`moved_to`). A digest that could not be read makes its image due
+running tag names now and the digest of the newest tag of its shape: what a
+person updating by hand would pin, and whether a running tag has been rebuilt
+since it was pulled (`moved_to`). The digests whose packages are read are
+what runs, what its tag names now, and what its update moves it to. A digest that could not be read makes its image due
 again on the next run.
 
 `registry.digest` is what the publisher attached to each of those digests,
@@ -792,10 +795,12 @@ declaration (`source`, for an image that does not say), the image's label, its
 provenance's stated source, the GitHub repository its SBOM's main modules
 are paths in, then the GitHub registry it lives in (`containers.source_of`).
 The page says which, and the upstream reads follow it. An image is vulnerable
-when the newest release, the one an upgrade would pin, is clear of something
-known against its version: an advisory on its source whose range leaves that
-release out, or a critical or high vulnerability in its packages gone from that
-release's packages (`ImageFindings.fixable`). One no release is known to fix,
+when the release its update moves it to (`ImageFindings.aim`, its update
+state's plan) is clear of something known against its version: an advisory on
+its source whose range leaves that release out, or a critical or high
+vulnerability in its packages gone from that release's packages
+(`ImageFindings.fixable`). Every note of what a release fixes names that
+release, and an image no update moves claims no fix. One no release is known to fix,
 whichever told HQ of it, is shown as such, with no warning tone, not counted
 among the vulnerable, and raised once a release fixes it; an unrated one is
 shown, never raised.

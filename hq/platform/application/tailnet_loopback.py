@@ -7,7 +7,7 @@ only derives it.
 
 from dataclasses import dataclass
 
-from .projection import projection_scope, read_once
+from .projection import projected
 from .tailnet import policy
 from .tailnet_ports import Port, grant_machines, single_port, tailnet_ports
 
@@ -45,6 +45,7 @@ class LoopbackGrant:
         return {**self.grant, "ip": kept} if kept else {}
 
 
+@projected
 def loopback_grants() -> tuple[LoopbackGrant, ...]:
     """Each grant with an entry that every machine it names binds only to loopback.
 
@@ -52,11 +53,6 @@ def loopback_grants() -> tuple[LoopbackGrant, ...]:
     HQ knows binds a port is all that binds it only then.
     """
 
-    with projection_scope():
-        return read_once("tailnet.loopback_grants", _loopback_grants)
-
-
-def _loopback_grants() -> tuple[LoopbackGrant, ...]:
     found = policy()
     held = tailnet_ports()
     out = []

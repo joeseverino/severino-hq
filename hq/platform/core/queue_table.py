@@ -37,7 +37,8 @@ class Where:
     on the page of the thing it is about (``here``), where the reader sorts
     their own queue (``triage``), away from the queue (``glance``), and, on
     a page holding several, the id its families' rows keep apart (``prefix``)
-    with the address that dismisses a family whole (``aside_url``)."""
+    with the address that dismisses a family whole (``aside_url``), and the
+    words the heading over its rows says already (``heading``)."""
 
     grouped: bool = False
     here: bool = False
@@ -45,6 +46,7 @@ class Where:
     glance: bool = False
     prefix: str = ""
     aside_url: str = ""
+    heading: str = ""
 
 
 def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fold: bool = False) -> DataTable:
@@ -54,16 +56,16 @@ def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
     return DataTable("Queue", _COLUMNS, tuple(_entries(context, found, where)), **_QUEUE)
 
 
-def by_domain(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
-    """The queue under its domains (``action_items.by_source``), a group
-    each, headed by its domain unless the card around it is."""
+def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
+    """The queue under what each item asks (``action_items.by_doing``), a
+    group each, headed with its count unless the card around it is."""
 
+    # Untitled, a lone group's words head the section around it.
     bodies = tuple(
         Group(
             group["label"] if titled else "",
-            tuple(_entries(context, group["entries"], where)),
+            tuple(_entries(context, group["entries"], replace(where, heading=group["label"]))),
             counted=True,
-            href=group.get("url") or "",
         )
         for group in groups
     )
@@ -86,7 +88,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     the press its items share, else none: each item offers its own."""
 
     status = entry["status"]
-    css = "is-mark" if status == "serious" else "is-mark visually-hidden"
+    css = "is-mark" if _marked(status, where) else "is-mark visually-hidden"
     words = Tone(status).urgency
     mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
@@ -155,7 +157,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     raised it, how old its reading is, and what its open line holds."""
 
     dialog = f"modal-{item['origin']['panel']}"
-    quiet = where.glance or item.get("notice") or item["status"] != "serious"
+    quiet = where.glance or item.get("notice") or not _marked(item["status"], where)
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
@@ -174,6 +176,13 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     worked = Cell.standing(Standing.of(under), says_its_work=item["says_its_work"]) if under else None
     lines = (*((worked,) if worked else ()), *((Cell(muted=True, parts=Listed(*said)),) if said else ()))
     return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=_below(item, refused))
+
+
+def _marked(status: str, where: Where) -> bool:
+    """Whether a row draws its urgency: only an urgent one, and never under
+    a heading that says it already."""
+
+    return status == "serious" and str(Tone(status).urgency) != where.heading
 
 
 def _below(item: Mapping[str, Any], refused: frozenset[str]) -> tuple[Below, ...]:

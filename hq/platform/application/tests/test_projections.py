@@ -1,8 +1,10 @@
 import json
 import math
+from contextvars import copy_context
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
@@ -610,6 +612,36 @@ class SerializedReadsTests(TestCase):
             read_once("example.read", lambda: loads.append("checked"))
             serialized_reads(lambda: read_once("example.read", lambda: loads.append("in its transaction")))
         self.assertEqual(loads, ["checked", "in its transaction"])
+
+    def test_a_read_after_rollback_cannot_reuse_a_row_that_never_committed(self):
+        from ..projection import serialized_reads, shared_until_written
+
+        def work():
+            rows = Project.objects.filter(slug="temporary")
+            with transaction.atomic():
+                Project.objects.create(name="Temporary", slug="temporary")
+                self.assertTrue(read_once("example.exists", rows.exists))
+                transaction.set_rollback(True)
+            self.assertFalse(read_once("example.exists", rows.exists))
+
+        with self.subTest("checking"), shared_until_written():
+            work()
+        with self.subTest("acting"):
+            serialized_reads(work)
+
+    def test_a_copied_context_cannot_keep_a_completed_projections_reads(self):
+        from ..projection import serialized_reads, shared_until_written
+
+        def remember():
+            read_once("example.read", lambda: "old")
+            return copy_context()
+
+        with shared_until_written():
+            checked = remember()
+        for context in (checked, serialized_reads(remember), read_once("example.outer", remember)):
+            with self.subTest(context=context):
+                self.assertEqual(context.run(read_once, "example.read", lambda: "new"), "new")
+                self.assertEqual(context.run(read_once, "example.read", lambda: "later"), "later")
 
     def _shared_between_writes(self, door, read_once):
         loads = []

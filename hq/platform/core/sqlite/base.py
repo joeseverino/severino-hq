@@ -105,6 +105,9 @@ class DatabaseWrapper(base.DatabaseWrapper):
         self.reading = False
         # Whether the transaction begun last went stale, kept once it ends, and its ``total_changes`` as it began.
         self.stale, self.began = False, 0
+        # total_changes never runs backwards. Give even a savepoint rollback
+        # a fresh identity so reads of discarded rows cannot be reused.
+        self.read_epoch = object()
 
     @override
     def create_cursor(self, name=None):
@@ -156,6 +159,8 @@ class DatabaseWrapper(base.DatabaseWrapper):
             if str(exc) != LOCKED:
                 raise
             raise sqlite3.OperationalError(f"{LOCKED}: {_holder(self.settings_dict['NAME'])}") from exc
+        if head.startswith("ROLLBACK"):
+            self.read_epoch = object()
         if upgrades:
             self.reading = False
             _note_holder(self.settings_dict["NAME"])
@@ -179,11 +184,13 @@ class DatabaseWrapper(base.DatabaseWrapper):
 
     @override
     def _rollback(self):
+        self.read_epoch = object()
         self.reading = False
         return super()._rollback()
 
     @override
     def _close(self):
+        self.read_epoch = object()
         self.reading = False
         return super()._close()
 

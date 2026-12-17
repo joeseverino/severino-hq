@@ -130,6 +130,7 @@ urlpatterns = [
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
     path("design/", DesignView.as_view(), name="design"),
+    path("design/<path:shelf>/", DesignView.as_view(), name="design"),
     path(
         "connection/address/",
         PublicAddressView.as_view(),

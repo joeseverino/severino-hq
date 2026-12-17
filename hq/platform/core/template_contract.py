@@ -27,7 +27,7 @@ lazy from hq.platform.application.interface_text import TEMPLATE_COMMENT
 lazy from hq.platform.core.hand_drawn import SHAPES
 lazy from hq.platform.core.included_parts import PARTS
 lazy from hq.platform.core.stylesheets import stylesheet
-lazy from hq.platform.core.template_parts import Part
+lazy from hq.platform.core.template_parts import Part, Purpose
 lazy from hq.platform.core.templatetags.value_tags import PresentNode
 
 # The frames a page may extend, and the blocks of each it may fill. Every
@@ -602,7 +602,11 @@ def _rules() -> dict[str, dict[str, Any]]:
     partial, and whether an extension may draw it."""
 
     return {
-        part.name or part.partial: {"public": part.public, "rules": inspect.cleandoc(part.rules)}
+        part.name or part.partial: {
+            "public": part.public,
+            "purpose": part.purpose.value,
+            "rules": inspect.cleandoc(part.rules),
+        }
         for part in parts()
         if part.rules
     }
@@ -720,6 +724,9 @@ def markdown(templates: dict[str, Any]) -> str:
         "",
         "## Each part's rules",
     ]
-    for name, rules in templates["rules"].items():
-        lines += ["", f"### {name}" + ("" if rules["public"] else " (host only)"), "", rules["rules"]]
+    for purpose in Purpose:
+        lines += ["", f"### {purpose}"]
+        for name, rules in templates["rules"].items():
+            if rules["purpose"] == purpose:
+                lines += ["", f"#### {name}" + ("" if rules["public"] else " (host only)"), "", rules["rules"]]
     return "\n".join(lines) + "\n"

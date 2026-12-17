@@ -331,14 +331,14 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPul
 		if err != nil {
 			return nil, err
 		}
-		pulls[i].Files = pullFiles(files)
+		pulls[i].Files = new(pullFiles(files))
 		whole, err := json200(g.api.PullsGetWithResponse(ctx, g.owner, g.repo, strconv.Itoa(pulls[i].Number)))
 		if err != nil {
 			return nil, err
 		}
 		pulls[i].ChangedFiles = whole.ChangedFiles
 		if compose != nil {
-			pulls[i].Apps = g.appChanges(ctx, pulls[i], compose)
+			pulls[i].Apps = new(g.appChanges(ctx, pulls[i], compose))
 		}
 	}
 	if len(pulls) == 0 || pulls[0].Checks == nil {

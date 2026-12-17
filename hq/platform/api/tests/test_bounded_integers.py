@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 @dataclass(frozen=True)
 class ExampleCount:
+    maximum: str
     counts: list[int]
 
 

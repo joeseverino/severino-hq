@@ -16,7 +16,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.status_pill import Ink, refuse_mixed, status_pill, tone_class
 from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
-from hq.platform.core.template_parts import Example, Part, slotted
+from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn, quiet
 lazy from hq.platform.application.ui import ended
@@ -123,6 +123,7 @@ def _state_in_a_cell() -> DataTable:
 
 slotted(
     Part(
+        purpose=Purpose.VALUES,
         name="status",
         rules="""
         **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`

@@ -214,7 +214,8 @@ class Plays:
     """A finding the adopted playbook that lists its rule among those it
     ``fixes`` settles, one run over every machine a group of them names;
     drawn refused, as ``Why.NO_PLAYBOOK``, on a machine none reaches.
-    ``step`` is what the press says."""
+    ``step`` is what that refused press says; an adopted playbook's press
+    says its playbook's title."""
 
     step: Do
 

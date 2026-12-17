@@ -15,7 +15,7 @@ from hq.platform.application.labels import Listed, capfirst, dotted
 
 from .freshness import OUT_OF_DATE
 from .labels import say
-from .projection import read_once
+from .projection import projected
 from .tone import Phrase, Tone
 from .ui import agreed, counted, ended
 lazy from . import hq_context
@@ -181,7 +181,7 @@ def _with_own_findings(found: Health) -> Health:
     check passing" drawn in the attention tone would contradict itself.
     """
 
-    problems = read_once("service_health.hq_problems", _hq_problems)
+    problems = _hq_problems()
     tone, said = hq_context.status(problems)
     if not tone.acted_on:
         return found
@@ -190,6 +190,7 @@ def _with_own_findings(found: Health) -> Health:
     return Health(tone, said, found.detail, counts=hq_context.counts(problems))
 
 
+@projected
 def _hq_problems() -> tuple[Any, ...]:
     reader = Principal("hq-health", INTERNAL_INTERFACE, frozenset({Capability.READ}))
     return hq_context.hq_problems(reader)

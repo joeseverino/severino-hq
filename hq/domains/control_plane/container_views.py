@@ -133,7 +133,12 @@ class ContainerListView(PageMixin, TemplateView):
             if standing.state != VULNERABLE and not has_update(lead):
                 continue
             state = update_state(lead)
-            group = {"standing": standing, "containers": running, "plan": state.plan if state is not None else None}
+            group = {
+                "standing": standing,
+                "containers": running,
+                "state": state,
+                "plan": state.plan if state is not None else None,
+            }
             if state is not None and has_update(lead):
                 act, working = state.control(back), state.working
                 # With no step to offer and no work under way, why it offers none.

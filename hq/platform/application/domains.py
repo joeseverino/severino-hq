@@ -31,12 +31,12 @@ from .plugins import (
     source_cards,
 )
 from .process_caches import kept
+from .projection import projected
 from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
 lazy from .github_public import repository_key
 lazy from .integrations import held_graph
-lazy from .projection import read_once
 lazy from .security import Capability, Principal, could_hold
 
 
@@ -155,6 +155,7 @@ def host_traffic(hosts: Collection[str]) -> dict[str, dict[str, int]]:
     return served
 
 
+@projected
 def by_repository() -> dict[str, Any]:
     """Every record that names a GitHub repository, by its ``repository_key``.
 
@@ -162,16 +163,13 @@ def by_repository() -> dict[str, Any]:
     side's URL or name.
     """
 
-    def found() -> dict[str, Any]:
-        named = {}
-        for records in host_records():
-            if field := records.repository:
-                for record in host_sections.load(records.model).objects.exclude(**{field: ""}):
-                    if key := repository_key(getattr(record, field)):
-                        named[key] = record
-        return named
-
-    return read_once("records.by_repository", found)
+    named = {}
+    for records in host_records():
+        if field := records.repository:
+            for record in host_sections.load(records.model).objects.exclude(**{field: ""}):
+                if key := repository_key(getattr(record, field)):
+                    named[key] = record
+    return named
 
 
 def extension_domains() -> tuple[Domain, ...]:
@@ -312,16 +310,6 @@ def domain_attention_items() -> tuple[dict[str, Any], ...]:
         for domain in all_domains()
         if domain.id in raising
     )
-
-
-def attention_urls() -> dict[str, str]:
-    """Each domain that declares one, by id: the page its queue items are decided on together."""
-
-    return {
-        domain.id: domain.integration.attention_url()
-        for domain in all_domains()
-        if domain.integration.attention_url is not None
-    }
 
 
 def resources_of(domain: str) -> tuple[str, ...]:

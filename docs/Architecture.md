@@ -279,6 +279,14 @@ Large projections run inside
 while one answer is assembled and discarded when the scope exits, so no
 process-cached state reaches a later request.
 
+Use `@projected` for a read with hashable inputs. The function and its
+arguments identify the answer. Pass the principal when visibility depends on
+who asks. Keep `read_once` for a named seed, a result shared between different
+loaders, or a key that deliberately projects an input to a stable identity.
+Both read whole records even inside a field mask. In a capability's checks
+and transaction, a write or rollback invalidates earlier reads, including
+a rollback to a savepoint. Each retry starts with a fresh scope.
+
 The dashboard's contact rows, unread total and upstream health come from the
 controller's `cloudflare.contact_submission` reading. Pages, the header count
 and search read the stored result. A review or deletion waits in the
@@ -1264,7 +1272,9 @@ from, and the drift gate holds each file.
 
 An event whose signed body already says what a page shows declares an
 `EventFact` (`hq/domains/control_plane/inbound_spec.py`): the Worker forwards
-the values at its pointers, never the body, and HQ draws them as told the
+the values at its pointers, never the body, an author's free text (`Text`,
+such as a commit's message) as its first line cut to the contract's bound,
+and HQ draws them as told the
 moment the event is stored, as a controller applies a watch event before its
 resync confirms it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that

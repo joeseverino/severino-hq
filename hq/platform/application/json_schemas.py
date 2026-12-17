@@ -10,7 +10,7 @@ import copy
 import dataclasses
 import functools
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
 from types import get_original_bases
 from typing import Annotated, Any, TypedDict, is_typeddict, override
@@ -40,6 +40,76 @@ Int64 = Annotated[int, Field(json_schema_extra={"format": "int64"})]
 Day = Annotated[str, Field(json_schema_extra={"format": "date", "x-go-type": "string"})]
 
 
+# JSON Schema 2020-12 keywords by where their subschemas live. Everything
+# else (especially examples, default, const and enum) is opaque data.
+_NAMED = frozenset({"$defs", "properties", "patternProperties", "dependentSchemas"})
+_MANY = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_ONE = frozenset(
+    {
+        "items",
+        "contains",
+        "additionalProperties",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+        "contentSchema",
+    }
+)
+
+
+def _parts(schema: JsonSchemaValue) -> Iterator[tuple[str, str | int | None, JsonSchemaValue]]:
+    """Direct child schemas by keyword and optional name or index. Boolean schemas have no keywords."""
+
+    for key, value in schema.items():
+        if key in _NAMED:
+            yield from ((key, name, part) for name, part in value.items() if isinstance(part, dict))
+        elif key in _MANY:
+            yield from ((key, index, part) for index, part in enumerate(value) if isinstance(part, dict))
+        elif key in _ONE and isinstance(value, dict):
+            yield key, None, value
+
+
+def schema_nodes(schema: JsonSchemaValue) -> Iterator[JsonSchemaValue]:
+    """The schema and every object schema written inside it, without following references."""
+
+    yield schema
+    for _, _, part in _parts(schema):
+        yield from schema_nodes(part)
+
+
+def references(schema: JsonSchemaValue, prefix: str) -> set[str]:
+    """Definitions referenced in this schema, including references to a field within one."""
+
+    return {
+        ref.removeprefix(prefix).partition("/")[0]
+        for node in schema_nodes(schema)
+        if (ref := node.get("$ref", "")).startswith(prefix)
+    }
+
+
+def _suffix(key: str, item: str | int | None) -> str:
+    return "/" + key + ("" if item is None else "/" + str(item).replace("~", "~0").replace("/", "~1"))
+
+
+def map_parts(schema: JsonSchemaValue, visit: Callable[[JsonSchemaValue, str], JsonSchemaValue]) -> JsonSchemaValue:
+    """Copy a schema with each direct child replaced by what visit returns for it and its JSON Pointer suffix."""
+
+    result = schema.copy()
+    for key, item, part in _parts(schema):
+        child = visit(part, _suffix(key, item))
+        if item is None:
+            result[key] = child
+        else:
+            if result[key] is schema[key]:
+                result[key] = copy.copy(schema[key])
+            result[key][item] = child
+    return result
+
+
 class PublishedSchema(GenerateJsonSchema):
     """Pydantic's generator, saying only what the declarations say."""
 
@@ -53,10 +123,7 @@ class PublishedSchema(GenerateJsonSchema):
     @override
     def generate(self, schema: core_schema.CoreSchema, mode: JsonSchemaMode = "validation") -> JsonSchemaValue:
         value = super().generate(schema, mode)
-        _standard_formats(value)
-        _title_compositions(value.get("$defs", {}))
-        _title_branches(value, value.get("$defs", {}))
-        _point_inherited(value)
+        _publish((value,), value.get("$defs", {}))
         return value
 
     @override
@@ -92,10 +159,7 @@ class PublishedSchema(GenerateJsonSchema):
     @override
     def generate_definitions(self, inputs: Any) -> tuple[dict[Any, JsonSchemaValue], dict[Any, JsonSchemaValue]]:
         refs, definitions = super().generate_definitions(inputs)
-        _standard_formats(definitions)
-        _title_compositions(definitions)
-        _title_branches([refs, definitions], definitions)
-        _point_inherited(definitions)
+        _publish((*refs.values(), *definitions.values()), definitions)
         return refs, definitions
 
     @override
@@ -200,21 +264,16 @@ class SentSchema(PublishedSchema):
 _BOUNDS = frozenset({"maximum", "exclusiveMaximum", "enum", "const"})
 
 
-def _unbounded(node: Any, where: str = "#") -> Iterator[str]:
+def _unbounded(node: JsonSchemaValue, where: str = "#") -> Iterator[str]:
     """Where under ``node`` an integer names no ceiling."""
 
-    if isinstance(node, list):
-        for index, item in enumerate(node):
-            yield from _unbounded(item, f"{where}/{index}")
-        return
-    if not isinstance(node, dict) or _BOUNDS & node.keys():
+    if _BOUNDS & node.keys():
         return
     kinds = node.get("type")
     if kinds == "integer" or (isinstance(kinds, list) and "integer" in kinds):
         yield where
-    for key, item in node.items():
-        if key not in {"examples", "example", "default"}:
-            yield from _unbounded(item, f"{where}/{key}")
+    for key, item, part in _parts(node):
+        yield from _unbounded(part, where + _suffix(key, item))
 
 
 class AnswerSchema(PublishedSchema):
@@ -267,55 +326,29 @@ def _ancestors(cls: type) -> list[type]:
     return found
 
 
-def _point_inherited(value: Any) -> None:
-    if isinstance(value, list):
-        for item in value:
-            _point_inherited(item)
-    elif isinstance(value, dict):
-        if isinstance(name := value.get(_INHERITED), str) and "$ref" in value:
-            del value[_INHERITED]
-            value["$ref"] += "/properties/" + name.replace("~", "~0").replace("/", "~1")
-        for item in value.values():
-            _point_inherited(item)
-
-
 # Pydantic's own format names, which no validator reads, by the standard
 # formats that say the same: an address of either IP version.
 _STANDARD_FORMATS = {"ipvanyaddress": ("ipv4", "ipv6")}
 
 
-def _standard_formats(value: Any) -> None:
-    if isinstance(value, list):
-        for item in value:
-            _standard_formats(item)
-    elif isinstance(value, dict):
-        if isinstance(said := value.get("format"), str) and (standard := _STANDARD_FORMATS.get(said)) is not None:
-            del value["format"]
-            value["anyOf"] = [{"format": name} for name in standard]
-        for item in value.values():
-            _standard_formats(item)
+def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[str, JsonSchemaValue]) -> None:
+    """Finish the schemas once Pydantic has assigned every definition its final name."""
 
-
-def _title_compositions(definitions: Mapping[str, JsonSchemaValue]) -> None:
-    # A definition that is only a choice between shapes is an alias's: a class
-    # always says its own shape. Its name is its declaration.
     for name, definition in definitions.items():
         if is_bare_composition(definition) and "title" not in definition:
             definition["title"] = _said(name)
-
-
-def _title_branches(value: Any, definitions: Mapping[str, JsonSchemaValue]) -> None:
-    # A branch naming a class's definition is titled beside its ``$ref``,
-    # where the choice offers it: the definition itself stays untitled, filed
-    # by name. A branch of a scalar alias is labeled by its type.
-    if isinstance(value, list):
-        for item in value:
-            _title_branches(item, definitions)
-    elif isinstance(value, dict):
-        for branch in [*value.get("anyOf", ()), *value.get("oneOf", ())]:
-            _title_branch(branch, definitions)
-        for item in value.values():
-            _title_branches(item, definitions)
+    for root in roots:
+        for value in schema_nodes(root):
+            if isinstance(name := value.get(_INHERITED), str) and "$ref" in value:
+                del value[_INHERITED]
+                value["$ref"] += _suffix("properties", name)
+            if standard := _STANDARD_FORMATS.get(value.get("format", "")):
+                del value["format"]
+                value["anyOf"] = [{"format": fmt} for fmt in standard]
+            # Title a choice at the use, leaving the class definition untitled.
+            for key in ("anyOf", "oneOf"):
+                for branch in value.get(key, ()):
+                    _title_branch(branch, definitions)
 
 
 def _title_branch(branch: Any, definitions: Mapping[str, JsonSchemaValue]) -> None:
@@ -512,17 +545,11 @@ def narrowed(schema: Mapping[str, Any], kept: Iterable[str]) -> dict[str, Any]:
         part["required"] = required
     definitions = schema.get("$defs", {})
     referred: set[str] = set()
-    pending: list[Any] = [part["properties"]]
+    pending = references(part, LOCAL)
     while pending:
-        value = pending.pop()
-        if isinstance(value, Mapping):
-            ref = value.get("$ref", "")
-            if isinstance(ref, str) and ref.startswith(LOCAL) and (name := ref.removeprefix(LOCAL)) not in referred:
-                referred.add(name)
-                pending.append(definitions[name])
-            pending.extend(value.values())
-        elif isinstance(value, list):
-            pending.extend(value)
+        name = pending.pop()
+        referred.add(name)
+        pending.update(references(definitions[name], LOCAL) - referred)
     if referred:
         part["$defs"] = {name: value for name, value in definitions.items() if name in referred}
     return part

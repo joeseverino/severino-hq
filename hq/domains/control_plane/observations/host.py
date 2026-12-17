@@ -210,6 +210,14 @@ class SystemdName(str):
     def said(self) -> str:
         return _ESCAPE.sub(lambda escape: bytes([int(escape[1], 16)]), self.encode()).decode(errors="replace")
 
+    @property
+    def instance(self) -> str:
+        """What the unit is an instance of its template for, the part between
+        ``@`` and its type (systemd.unit(5)); "" for a unit of its own file."""
+
+        stem = self.rpartition(".")[0]
+        return stem.partition("@")[2]
+
 
 def _or_blank(pattern: str) -> str:
     """``pattern``, or nothing: a property systemd leaves unset."""

@@ -7,7 +7,7 @@ from django import template
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import layout
-from hq.platform.core.template_parts import Option, Part, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 
 register = template.Library()
 
@@ -31,6 +31,7 @@ def layout_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 
 LAYOUT = Part(
+    purpose=Purpose.FRAME,
     name="layout",
     rules="""
     A run of sibling sections or cards (the sections that close a thing's page, the connection panel's

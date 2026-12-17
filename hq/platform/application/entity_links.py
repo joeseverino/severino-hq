@@ -22,6 +22,7 @@ lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
 from .labels import capfirst, human_label
+from .projection import projected
 from .references import Kind
 lazy from .agent_devices import device_anchor
 lazy from .capabilities import capability_title
@@ -29,7 +30,6 @@ lazy from .command_routes import command_url
 lazy from .connections.reachable import connection_names
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of
-lazy from .projection import read_once
 lazy from .refusal_codes import Code
 
 
@@ -88,9 +88,10 @@ def _service_page(hostname: str) -> str:
 def _device(node_id: str) -> tuple[int, str] | None:
     """An agent's tailnet device by its node id: its row's key and the name the tailnet gave it."""
 
-    return read_once("entity_links.devices", _devices).get(node_id)
+    return _devices().get(node_id)
 
 
+@projected
 def _devices() -> dict[str, tuple[int, str]]:
     return {node_id: (key, name) for key, node_id, name in AgentDevice.objects.values_list("pk", "node_id", "name")}
 
@@ -200,6 +201,7 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
     return read_spec(kind, spec, named) or key
 
 
+@projected
 def record_names() -> Mapping[str, str]:
     """Every tracked record's name by its key, from the read a page already shares.
 
@@ -209,13 +211,9 @@ def record_names() -> Mapping[str, str]:
     that list those pass the name themselves.
     """
 
-    return read_once(
-        "entity_links.record_names",
-        lambda: {
-            resource.key: record_name(resource.kind, resource.spec or {}, resource.key)
-            for resource in enabled_resources()
-        },
-    )
+    return {
+        resource.key: record_name(resource.kind, resource.spec or {}, resource.key) for resource in enabled_resources()
+    }
 
 
 def named_record(resource: str, identity: str) -> str:

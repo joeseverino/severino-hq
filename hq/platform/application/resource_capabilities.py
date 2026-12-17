@@ -26,13 +26,13 @@ from hq.domains.control_plane.providers import (
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
 from .findings.steps import ByHand, Why
 from .integration_specs import Named
+from .projection import projected, read_once
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
 lazy from .infrastructure import enabled_resources
 lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
-lazy from .projection import read_once
 
 # Actions a person starts from a resource's page, in the order they lead.
 PAGE_VERBS = ("start", "stop", "restart", "reset-failed", "enable", "reconcile", "renew")
@@ -296,18 +296,16 @@ def _removal(provider, policies, removal_pending, observes_only) -> tuple[str, s
     )
 
 
+@projected
 def removals_pending() -> frozenset[str]:
     """Keys of resources with a deletion queued or claimed, read once for the
     request that asks, so a page asking of several records reads them together."""
 
-    return read_once(
-        "resource_capabilities.removals_pending",
-        lambda: frozenset(
-            OperationRequest.objects.filter(
-                action=OperationRequest.Action.DELETE,
-                state__in=UNENDED,
-            ).values_list("resource__key", flat=True)
-        ),
+    return frozenset(
+        OperationRequest.objects.filter(
+            action=OperationRequest.Action.DELETE,
+            state__in=UNENDED,
+        ).values_list("resource__key", flat=True)
     )
 
 

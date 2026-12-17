@@ -169,6 +169,20 @@ describe("a GitHub delivery", () => {
     expect(await listener.next()).toMatchObject({ event: "ping", subject: "", delivery_id: "delivery-ping" });
   });
 
+  const bound = arrival.properties.fact.additionalProperties.maxLength;
+  it.each([
+    ["a body after its subject line", `Add the example feature\r\n\r\n${"Its reason. ".repeat(170)}`, "Add the example feature"],
+    ["one line longer than the contract holds", "x".repeat(2000), "x".repeat(bound)],
+  ])("of a push whose commit message has %s is taken with that message's subject line, within its bound", async (_, message, subject) => {
+    const listener = await listen();
+    const payload = { ...push, head_commit: { ...push.head_commit, message } };
+
+    const response = await deliver({ event: "push", payload, id: "delivery-long-message" });
+
+    expect(response.status).toBe(202);
+    expect(await listener.next()).toMatchObject({ delivery_id: "delivery-long-message", fact: { ...pushTold.fact, message: subject } });
+  });
+
   it("is answered 202 with no listener connected", async () => {
     const response = await deliver({ event: "push", payload: push, id: "delivery-alone" });
 
@@ -196,14 +210,45 @@ describe("a delivery that never reaches the listeners", () => {
   });
 });
 
-describe("a delivery whose names are outside the contract's bounds", () => {
+describe("a delivery outside the contract's bounds", () => {
   const over = (member: "event" | "subject" | "delivery_id") => "x".repeat(arrival.properties[member].maxLength + 1);
+
+  it("by a value its fact reads is answered 202, and reaches a listener by its names without its fact", async () => {
+    const listener = await listen();
+    const long = { ...push, ref: `refs/heads/${"x".repeat(arrival.properties.fact.additionalProperties.maxLength)}` };
+
+    const response = await deliver({ event: "push", payload: long, id: "delivery-long-ref" });
+
+    expect(response.status).toBe(202);
+    expect(await listener.next()).toStrictEqual({
+      provider: github.provider,
+      event: "push",
+      subject: push.repository.full_name,
+      delivery_id: "delivery-long-ref",
+      received_at: expect.any(String),
+    });
+  });
 
   it.each<[string, Omit<Delivery, "signature" | "length">]>([
     ["its event's length", { event: "pull_request", payload: { ...pullRequest, action: over("event") }, id: "delivery-long" }],
     ["its subject's length", { event: "push", payload: { ...push, repository: { ...push.repository, full_name: over("subject") } }, id: "delivery-long" }],
+    ["an empty event", { event: "", payload: push, id: "delivery-long" }],
+  ])("by %s is answered 202, and reaches a listener by its names alone as unknown", async (_, delivery) => {
+    const listener = await listen();
+
+    const response = await deliver(delivery);
+
+    expect(response.status).toBe(202);
+    expect(await listener.next()).toStrictEqual({
+      provider: github.provider,
+      event: UNKNOWN,
+      delivery_id: "delivery-long",
+      received_at: expect.any(String),
+    });
+  });
+
+  it.each<[string, Omit<Delivery, "signature" | "length">]>([
     ["its delivery id's length", { event: "push", payload: push, id: over("delivery_id") }],
-    ["an empty event", { event: "", payload: push, id: "delivery-unnamed" }],
     ["an empty delivery id", { event: "push", payload: push, id: "" }],
   ])("is refused alone by %s", async (_, delivery) => {
     const listener = await listen();
@@ -262,11 +307,24 @@ describe("a Tailscale delivery", () => {
     expect(again).toMatchObject(first.map((event) => ({ delivery_id: (event as { delivery_id: string }).delivery_id })));
   });
 
+  it("with an event with no type is answered 202, and reaches a listener by its names alone as unknown", async () => {
+    const listener = await listen();
+
+    const response = await tailscaleDelivery([{ ...tailscaleEvents[1], type: undefined }]);
+
+    expect(response.status).toBe(202);
+    expect(await listener.next()).toStrictEqual({
+      provider: "tailscale",
+      event: UNKNOWN,
+      delivery_id: expect.any(String),
+      received_at: expect.any(String),
+    });
+  });
+
   it.each<[string, unknown[], { age?: number; signed?: string | null }, number]>([
     ["a wrong signature", tailscaleEvents, { signed: `t=${Math.floor(Date.now() / 1000)},v1=${"0".repeat(64)}` }, 401],
     ["a signature older than its window", tailscaleEvents, { age: tailscale.scheme.window_seconds + 60 }, 401],
     ["no signature", tailscaleEvents, { signed: null }, 401],
-    ["an event with no type", [{ ...tailscaleEvents[1], type: undefined }], {}, 400],
   ])("with %s never reaches a listener", async (_, events, delivery, status) => {
     const listener = await listen();
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from django.conf import settings
 from django.utils import timezone
+from django.utils.text import get_text_list
 lazy from django.contrib.sessions.models import Session
 lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
@@ -32,12 +33,14 @@ lazy from hq.platform.core.models import AuditLog
 lazy from hq.platform.search_index.models import SearchDocument
 lazy from hq.platform.search_index.services import reproject
 
+from .labels import lower_first
 from .moments import Span
 from .outbound_work import OutboundWork
-from .ui import counted
+from .ui import counted, ended
 lazy from . import approvals, automation_logins, automation_runs, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
 lazy from .inbound import prune_events
+lazy from .playbook_reach import reachable
 lazy from .public_registry import refresh
 
 
@@ -96,7 +99,26 @@ def _logins(progress: Any, *, principal: Any) -> dict[str, Any]:
 
 
 def _run_reads(progress: Any, *, principal: Any) -> dict[str, Any]:
-    return automation_runs.ask_reads(principal, _read_by_run(), asked_in=progress.job_id)
+    """Queue a run of each playbook that states a reading only a run takes,
+    on every machine it reaches, once for this job; a read waits for no
+    approval. Failed where one could not be run, in its refusal's words, so
+    the next try comes within ``runner.RETRY``. A reading no adopted playbook
+    states is its row's to say (``sight_part``), and noted here."""
+
+    kinds = _read_by_run()
+    asked: dict[str, list[str]] = {}
+    refused = []
+    for manifest in {found.id: found for kind in kinds for found in automation_runs.readers(kind)}.values():
+        once = f"{automation_runs.READS}:{manifest.id}:{progress.job_id}"
+        if why := automation_runs.queue_read(manifest, principal=principal, once=once):
+            refused.append(why)
+        else:
+            asked[manifest.id] = list(reachable(manifest))
+    if refused:
+        raise Failed(" ".join(refused))
+    if unread := [lower_first(OBSERVATIONS[kind].label) for kind in kinds if not automation_runs.readers(kind)]:
+        progress(ended(f"No adopted playbook reads {get_text_list(unread, 'or')}"))
+    return {"asked": asked}
 
 
 def _sign_in_key(_progress: Any) -> dict[str, Any]:

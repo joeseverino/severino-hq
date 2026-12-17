@@ -43,26 +43,33 @@ class Counted:
         return f"{self.count:,}"
 
 
+# The one line under a fact's value: words, a run of parts, code or a link.
+type Reason = str | Listed[str] | RowLink
+
+
 @display
 class Answer:
     """A fact's value as a domain object hands it to ``{% fact value=... %}``:
-    the short answer (a state, a count, a version), said in its own tone, and
-    the lines that say why, which the fact draws as its value and its detail.
-    So a sentence has no place but the detail, a tone has no words but the
-    short's, one that asks something of a reader comes with its reason, and a
-    line that opens with the answer's words again is dropped here, once, as
-    ``asks.Standing`` drops one."""
+    the short answer (a state, a count, a version), said in its own tone, the
+    one line that says why, which the fact draws as its value and its detail,
+    and each thing the short answer counts, which the fact lists whole in the
+    panel its value opens. So a sentence has no place but the detail, a list
+    that grows with what it counts no place under the figure, a tone has no
+    words but the short's, one that asks something of a reader comes with its
+    reason, and a line that opens with the answer's words again is dropped
+    here, once, as ``asks.Standing`` drops one."""
 
     lead: str
-    because: tuple[str | Listed[str] | RowLink, ...] = ()
+    because: tuple[()] | tuple[Reason] = ()
+    each: tuple[str | RowLink, ...] = ()
 
     @classmethod
-    def of(cls, *phrases: str | Listed[str], because: tuple[str | Listed[str] | RowLink, ...] = ()) -> Answer:
+    def of(cls, *phrases: str | Listed[str]) -> Answer:
         """What a thing's phrases come to: the most severe that asks
         something of a reader leads, else the first, and the rest follow it
-        as one run, then ``because``. So a fact's tone is always the tone of
-        the words it leads with. A phrase that is a run (``dotted``) leads as
-        its text and follows as its parts."""
+        as one run. So a fact's tone is always the tone of the words it leads
+        with. A phrase that is a run (``dotted``) leads as its text and
+        follows as its parts."""
 
         said = [phrase for phrase in phrases if _spoken(phrase)[0]]
         tones = [_spoken(phrase)[1] for phrase in said]
@@ -70,7 +77,7 @@ class Answer:
         lead = min(asking, key=lambda at: Tone(tones[at]).rank) if asking else 0
         rest = dotted(*(_spoken(phrase)[0] for at, phrase in enumerate(said) if at != lead))
         first = said[lead]
-        return cls(Phrase(str(first), tones[lead]) if isinstance(first, Listed) else first, (rest, *because))
+        return cls(Phrase(str(first), tones[lead]) if isinstance(first, Listed) else first, (rest,))
 
     @property
     def short(self) -> str:
@@ -87,12 +94,9 @@ class Answer:
             if line and not (isinstance(line, str | Listed) and restates(str(line), self.short, opening=True))
         )
         object.__setattr__(self, "because", kept)
-        if re.search(r"[.:;!?](?:\s|\Z)", self.short):
-            refused(
-                f"Answer({self.short!r}) is a sentence: its reason belongs in `because`.",
-                "An answer's short is a sentence: its reason belongs in `because`.",
-            )
-        if self.tone in (Tone.ATTENTION, Tone.SERIOUS) and not kept:
+        _short(self.short, "Answer")
+        # What it counts, listed, is a reason as much as a line is.
+        if self.tone in (Tone.ATTENTION, Tone.SERIOUS) and not kept and not self.each:
             refused(
                 f"Answer({self.short!r}) has the {self.tone} tone and no reason for it.",
                 "An answer has a tone to act on and no reason for it.",
@@ -103,8 +107,24 @@ class Answer:
         """The answer and its reasons as one line of prose says them, where
         nothing draws the two apart (a message, a finding's evidence)."""
 
-        reasons = [line for line in self.because if isinstance(line, str | Listed)]
+        reasons = self.worded
         return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+
+    @property
+    def worded(self) -> tuple[str | Listed[str], ...]:
+        """Its line where it is words, none where it is a link."""
+
+        return tuple(line for line in self.because if isinstance(line, str | Listed))
+
+
+def _short(said: str, held_by: str) -> None:
+    """Refuse a figure's value that is a sentence, whose place is the line under it."""
+
+    if re.search(r"[.:;!?](?:\s|\Z)", said):
+        refused(
+            f"{held_by}({said!r}) is a sentence: its reason belongs in the line under it.",
+            f"A {held_by}'s value is a sentence: its reason belongs in the line under it.",
+        )
 
 
 def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Literal[""]]:
@@ -160,6 +180,8 @@ class Kpi:
             object.__setattr__(self, "label", count.words)
             object.__setattr__(self, "value", count.figure)
             object.__setattr__(self, "is_zero", self.is_zero or not count.count)
+        if isinstance(self.value, str):
+            _short(words_and_tone(self.value)[0], "Kpi")
         if self.detail_url and not (isinstance(self.detail, str) and self.detail):
             raise ValueError("Kpi detail_url needs a detail of words: a link is said by its words, one line.")
 

@@ -233,7 +233,7 @@ func appDirectory(file string) (string, bool) {
 // Compose files, which name the files an app keeps unchanged.
 func (g *githubRepository) appChanges(ctx context.Context, pull GitHubOpenPullRequestRecord, layout []string) []GitHubAppChange {
 	files := map[string][]string{}
-	for _, file := range pull.Files {
+	for _, file := range *pull.Files {
 		if app, ok := appDirectory(file.Path); ok && files[app] == nil {
 			files[app] = []string{}
 		}

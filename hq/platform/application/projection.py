@@ -8,16 +8,17 @@ refusal of an input that cannot narrow) are each defined once here.
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from functools import wraps
 from typing import Any, overload
 
 from django.conf import settings
 from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet, Value
-from pydantic import ConfigDict
 lazy from django.utils import timezone
+lazy from pydantic import ConfigDict
 
 lazy from hq.platform.core import database
 
@@ -32,12 +33,38 @@ MAX_PAGE_SIZE = 100
 
 
 _MISSING = sentinel("_MISSING")
-_READ_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("hq_projection_read_scope", default=None)
-# Where a scope keeps what it was seeded with, apart from what it read since.
-_SEED = "projection.seed"
-# Where a scope that forgets what it read once its connection writes keeps
-# how many writes that connection had made when it last read.
-_WRITES = "projection.writes"
+
+
+@dataclass(slots=True)
+class _Scope:
+    """One answer's reads. Seeds survive invalidation, never the end of the answer."""
+
+    version: tuple[object, int] | None
+    seed: dict[str, Any] = field(default_factory=dict)
+    values: dict[object, Any] = field(default_factory=dict)
+    closed: bool = False
+
+
+_READ_SCOPE: ContextVar[_Scope | None] = ContextVar("hq_projection_read_scope", default=None)
+
+
+def _current() -> _Scope | None:
+    scope = _READ_SCOPE.get()
+    return scope if scope is not None and not scope.closed else None
+
+
+@contextmanager
+def _fresh(*, writing: bool) -> Iterator[_Scope]:
+    scope = _Scope(database.read_version() if writing else None)
+    with _READ_SCOPE.set(scope):
+        try:
+            yield scope
+        finally:
+            # A copied context can outlive the answer. It must neither retain
+            # these values nor start sharing new ones after the block ends.
+            scope.closed = True
+            scope.seed.clear()
+            scope.values.clear()
 
 
 class QueryRefusal(ValueError):
@@ -55,66 +82,38 @@ class QueryRefusal(ValueError):
 # A read's query model, which every door that serves the read publishes and
 # validates by: an input the read does not take, or one not of its type, is
 # refused rather than dropped or coerced, and the refusal never quotes it.
-QUERY = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True, frozen=True)
+# A literal, so importing the module (as the settings do) never loads pydantic.
+QUERY: ConfigDict = {"extra": "forbid", "strict": True, "hide_input_in_errors": True, "frozen": True}
 
 
 @contextmanager
 def projection_scope(seed: Mapping[str, Any] | None = None, *, apart: bool = False) -> Iterator[None]:
-    """Share exact read results for one assembled projection, then forget them.
+    """Share reads for one answer. An independent answer starts from its seed alone."""
 
-    Request and use-case memoization, never a process cache: two consumers
-    assembling one answer cannot disagree or repeat a read, and the next request
-    sees current state. ``apart`` opens a scope of its own, starting from
-    ``seed`` alone, for asking a question again as it was first asked.
-    """
-
-    # Nested composers reuse the active scope; the outermost caller clears it.
-    current = _READ_SCOPE.get()
-    if current is not None and not apart:
+    current = None if apart else _current()
+    with nullcontext(current) if current is not None else _fresh(writing=False) as scope:
         if seed:
-            current.update(seed)
-            current[_SEED] = {**current.get(_SEED, {}), **seed}
+            scope.seed.update(seed)
+            scope.values.update(seed)
         yield
-        return
-    with _READ_SCOPE.set(scope := {**(seed or {}), _SEED: dict(seed or {})}):
-        try:
-            yield
-        finally:
-            # A context copied inside (a remembered question's) outlives the block.
-            scope.clear()
 
 
 @contextmanager
 def shared_until_written() -> Iterator[None]:
-    """One projection for work that writes as it goes, as a capability's
-    checks before its transaction are: what it reads is shared until its
-    connection writes, then read anew. Inside a projection already open, that
-    one."""
+    """Share checks until this connection writes or rolls back, reusing any surrounding projection."""
 
-    if _READ_SCOPE.get() is not None:
+    if _current() is not None:
         yield
         return
-    with _READ_SCOPE.set(_until_written()):
+    with _fresh(writing=True):
         yield
-
-
-def _until_written() -> dict[str, Any]:
-    return {_SEED: {}, _WRITES: database.writes()}
 
 
 def serialized_reads[T](work: Callable[[], T]) -> T:
-    """Run ``work`` as ``database.serialized`` does, what it reads before it
-    first writes shared in one projection, as a page's GET is.
-
-    The one way a capability runs (``capabilities``), so no handler derives
-    the same thing twice. Each run reads afresh, in a projection of its own
-    whatever was read before its transaction began, a run again after a stale
-    read included, and each write has it read everything anew, so it never
-    reads a value it has just changed.
-    """
+    """Give every transaction attempt a fresh projection, independent of earlier checks."""
 
     def scoped() -> T:
-        with _READ_SCOPE.set(_until_written()):
+        with _fresh(writing=True):
             return work()
 
     return database.serialized(scoped)
@@ -123,34 +122,45 @@ def serialized_reads[T](work: Callable[[], T]) -> T:
 def seeded() -> dict[str, Any]:
     """What the projection in progress was seeded with; nothing outside one."""
 
-    scope = _READ_SCOPE.get()
-    return dict(scope.get(_SEED, {})) if scope is not None else {}
+    scope = _current()
+    return dict(scope.seed) if scope is not None else {}
+
+
+def projected[**P, T](load: Callable[P, T]) -> Callable[P, T]:
+    """Share this function's answer for the same hashable arguments within one projection."""
+
+    @wraps(load)
+    def read(*args: P.args, **kwargs: P.kwargs) -> T:
+        if not args and not kwargs:
+            return _read(load, load)
+        return _read((load, args, tuple(kwargs.items())), lambda: load(*args, **kwargs))
+
+    return read
 
 
 def read_once[T](key: str, loader: Callable[[], T]) -> T:
-    """Load once inside ``projection_scope``. Outside one, the load is a scope
-    of its own, as a capability's run is: the reads it is assembled from are
-    shared while it runs and forgotten when it returns, so a read asked outside
-    a request costs what it costs inside one."""
+    """Share a named read, for seeds, explicit shared keys and the SDK."""
 
-    scope = _READ_SCOPE.get()
+    return _read(key, loader)
+
+
+def _read[T](key: object, loader: Callable[[], T]) -> T:
+    scope = _current()
     if scope is None:
-        with _READ_SCOPE.set(_until_written()), _ANSWERED.set(None):
+        with _fresh(writing=True), _ANSWERED.set(None):
             return loader()
-    count = database.writes() if _WRITES in scope else None
-    if count != scope.get(_WRITES):
-        # A write since the last read: what was read may have changed, so it
-        # is read anew and shared again from here.
-        seed = scope[_SEED]
-        scope.clear()
-        scope.update({**seed, _SEED: seed, _WRITES: count})
-    found = scope.get(key, _MISSING)
+    version = database.read_version() if scope.version is not None else None
+    if version != scope.version:
+        scope.values.clear()
+        scope.values.update(scope.seed)
+        scope.version = version
+    found = scope.values.get(key, _MISSING)
     if found is _MISSING:
         with _ANSWERED.set(None):
             found = loader()
-        # A value a write landed in the middle of is not shared.
-        if count is None or database.writes() == count:
-            scope[key] = found
+        # A write or rollback inside the loader invalidates its own result too.
+        if version is None or database.read_version() == version:
+            scope.values[key] = found
     return found
 
 

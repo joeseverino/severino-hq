@@ -19,7 +19,7 @@ from .infrastructure import (
     resolved_spec,
     resource_health,
 )
-from .projection import read_once
+from .projection import projected
 from .whereabouts import Origin
 lazy from .resource_capabilities import offered_changes
 
@@ -184,6 +184,7 @@ class Declarations(NamedTuple):
     served_with: dict[str, frozenset[str]]
 
 
+@projected
 def declarations() -> Declarations:
     """Every enabled declaration, sorted into what it names and what it covers.
 
@@ -191,11 +192,6 @@ def declarations() -> Declarations:
     so a prospective service is assembled from the same reading of the world.
     Read once per projection.
     """
-
-    return read_once("services.declarations", _read_declarations)
-
-
-def _read_declarations() -> Declarations:
 
     machines, targets = context_for_resolution()
     ledger = _Ledger()
@@ -296,10 +292,11 @@ def runtime_claim(origin: Origin | None, containers: dict[tuple[str, str], Any])
     )
 
 
+@projected
 def _offered() -> dict[str, Offered]:
     """What every enabled declaration offers, read once per projection."""
 
-    return read_once("services.offered", lambda: offered_changes(enabled_resources()))
+    return offered_changes(enabled_resources())
 
 
 def _slot(provider: Any, resource: ManagedResource) -> str:

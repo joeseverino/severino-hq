@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -37,6 +38,34 @@ func (d *Deployer) Install(ctx context.Context) (err error) {
 	}
 	fmt.Fprintln(d.Out, "Severino HQ installed, preflighted, and enabled.")
 	return d.probed(ctx)
+}
+
+// Configure makes candidate the host's configuration, then installs on it.
+// This release reads it first, as visudo reads a sudoers file before it
+// replaces the live one: every reader of host.json (each sign-in's signer, a
+// controller pass, the web's start) is this release's hq-host until a deploy
+// replaces it, so a field only a later release knows is refused here, never
+// left in place for each of them to fail on until that release lands.
+func (d *Deployer) Configure(ctx context.Context, candidate string) error {
+	data, err := os.ReadFile(candidate)
+	if err != nil {
+		return err
+	}
+	if _, err := ReadConfig(data); err != nil {
+		return fmt.Errorf("%s is left as it is: %s: %w; a field this release does not know is written once the release that adds it is deployed", d.HostConfig, candidate, err)
+	}
+	// The mode the operator gave it, else root's alone.
+	mode := fs.FileMode(0o600)
+	if held, err := os.Stat(d.HostConfig); err == nil {
+		mode = held.Mode().Perm()
+	}
+	if err := os.MkdirAll(filepath.Dir(d.HostConfig), 0o755); err != nil {
+		return err
+	}
+	if err := atomicfile.WriteFile(d.HostConfig, data, mode); err != nil {
+		return err
+	}
+	return d.Install(ctx)
 }
 
 // probed waits on each signer's probe, which the setup queued without

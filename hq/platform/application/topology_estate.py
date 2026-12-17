@@ -27,7 +27,7 @@ from .inventory import record_identity
 from .locate import Machines, index_of
 from .machines import machine_catalog
 from .paths import path_to
-from .projection import iso, read_once
+from .projection import iso, projected
 from .references import Kind
 from .tone import Tone
 from .topology_model import (
@@ -82,14 +82,11 @@ class MachineNodes:
         return self.ids.get(self.index.at(address), "")
 
 
+@projected
 def machine_nodes() -> MachineNodes:
     """How the topology places what names a machine, read once per projection,
     so a finding gathered beside it places its subject the same way."""
 
-    return read_once("topology.machine_nodes", _machine_nodes)
-
-
-def _machine_nodes() -> MachineNodes:
     catalog = machine_catalog()
     ids: dict[str, str] = {}
     for machine in catalog:

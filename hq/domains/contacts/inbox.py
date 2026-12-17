@@ -16,10 +16,10 @@ from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
+from hq.platform.application.projection import projected
 from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import stored_snapshot
-lazy from hq.platform.application.projection import read_once
 lazy from hq.platform.application.references import Kind
 
 if TYPE_CHECKING:
@@ -154,6 +154,7 @@ def _refusal(resource: ManagedResource | None) -> str:
     return next((str(item.get("message", "")) for item in holding(resource.conditions, DEGRADED)), "")
 
 
+@projected
 def current() -> Inbox:
     """The inbox as stored: its rows newest first, with HQ's changes laid over.
 
@@ -161,10 +162,6 @@ def current() -> Inbox:
     queue all ask, and must not disagree.
     """
 
-    return read_once("contacts.inbox", _current)
-
-
-def _current() -> Inbox:
     stored = _stored()
     if stored is None:
         return Inbox(NOT_READ)

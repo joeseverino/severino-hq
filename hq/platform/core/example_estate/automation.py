@@ -420,6 +420,33 @@ def applies_updates(person: Principal, hosts: tuple[str, ...]) -> None:
         _applying(person, hosts[0])
 
 
+RESTART_REVISION = _commit("Restart a machine an update waits on.")
+_RESTART = _procedure(
+    "restart",
+    "reboot",
+    {
+        "id": "homelab.restart",
+        "effect": "infrastructure_change",
+        "timeout_seconds": 900,
+        "retry": "observe_first",
+        "recovery": ["Start the machine from its console if it does not answer again."],
+        "fixes": ["reboot-pending"],
+    },
+    title="Restart for a waiting update",
+    preconditions=["Nothing on the machine holds off a restart."],
+    verification=["The machine answers again and waits on no restart."],
+    argument_spec={"short_description": "Restart the machine", "options": {}},
+)
+
+
+def restarts(person: Principal) -> None:
+    """A later commit of the example repository that adds the playbook
+    restarting a machine an update waits on, scanned and adopted by ``person``."""
+
+    found = catalog((*PROCEDURES, _RESTART), RESTART_REVISION)
+    _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
+
+
 def _applying(person: Principal, host: str) -> None:
     """The applier's run on ``host``, asked by ``person`` once the estate's
     working and waiting runs there ended, which applied its commit; nothing

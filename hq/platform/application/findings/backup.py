@@ -17,7 +17,7 @@ from .. import unit_timers
 from ..freshness import missed
 from ..labels import say
 from ..moments import Span, when
-from ..projection import read_once
+from ..projection import projected
 from ..tone import Tone
 from ..ui import counted
 from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, LookInto
@@ -73,13 +73,10 @@ class OffSiteCopy:
         return reached((self.uploaded_at or self.set_up_at) + COPIED_WITHIN)
 
 
+@projected
 def off_site_copies() -> tuple[OffSiteCopy, ...]:
     """Each backup connection's newest off-site copy, by connection."""
 
-    return read_once("backup_findings.off_site", _copies)
-
-
-def _copies() -> tuple[OffSiteCopy, ...]:
     snapshot = stored_snapshot(BACKUP_KIND)
     records = {record.connection_ref: record for record in loaded(snapshot, R2BackupRecord)}
     found: dict[str, OffSiteCopy] = {}

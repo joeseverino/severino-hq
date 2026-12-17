@@ -115,6 +115,60 @@ class AppUpdateTests(TestCase):
         self.assertEqual([item["id"] for item in found.brings], ["CVE-new"])
         self.assertEqual(found.brings_said.tone, "serious")
 
+    def test_an_update_its_image_scan_refused_says_what_it_brings_never_the_digest(self):
+        from ..app_updates import update_state
+
+        stated = f"{PINNED} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
+        failure = {"step": "Scan", "annotations": [{"level": "failure", "message": stated}]}
+        checks = {"state": "failure", "total": 1, "failing": ["Gates"], "running": 0, "failures": {"Gates": failure}}
+        arranged(pull(moves=[moved()]) | {"checks": checks})
+
+        state = update_state(self.update().containers[0])
+        checked = next(step for step in state.flow.steps if step.title == "Checks")
+
+        # Its version, how many and in what, never the digest the scan named.
+        self.assertIn("v1.2.1 brings 1 fixable vulnerability", checked.standing.note)
+        self.assertIn("libexample", checked.standing.note)
+        self.assertNotIn("sha256", checked.detail)
+        # What it brings reads from the same refusal, each id named.
+        self.assertEqual(state.update.brings_said.short, "1 fixable vulnerability")
+        self.assertIn("CVE-2026-0001 in libexample", state.update.brings_said.because)
+
+    def test_what_an_image_s_update_fixes_is_judged_against_its_pin_never_a_release_of_another_line(self):
+        from ..containers.running import VULNERABLE, containers
+
+        arranged(pull(moves=[moved()]), advisories=())
+        later = "sha256:" + "8" * 64
+        published(app_tags=("v1.2.0", "v1.2.1", "v2.0.0"), digests={"v1.2.1": TARGET, "v2.0.0": later})
+
+        def standing(clears):
+            """The app's standing, its running image holding a critical
+            finding that the release ``clears`` names alone is clear of."""
+
+            held = [SERIOUS]
+            inventory(
+                "registry.vulnerabilities",
+                [
+                    checked("sha256:aaa", held),
+                    checked(TARGET, () if clears == "v1.2.1" else held),
+                    checked(later, () if clears == "v2.0.0" else held),
+                ],
+            )
+            return next(item.standing for item in containers() if item.running.name == "app")
+
+        # Only the other line's release is clear of it: nothing the update moves to fixes it.
+        other = standing("v2.0.0")
+        self.assertNotEqual(other.state, VULNERABLE)
+        self.assertEqual(other.urgent, ())
+        self.assertNotIn("v2.0.0", other.vulnerabilities_note)
+        self.assertEqual(self.update().fixes, ())
+
+        # The pin is clear of it: the fix is named by the pin.
+        pinned = standing("v1.2.1")
+        self.assertEqual(pinned.state, VULNERABLE)
+        self.assertIn("v1.2.1 fixes", pinned.vulnerabilities_note)
+        self.assertEqual([item["id"] for item in self.update().fixes], ["CVE-new"])
+
     def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
         from django.urls import reverse
 
@@ -131,3 +185,23 @@ class AppUpdateTests(TestCase):
 
         self.assertEqual((container["plan"].target_tag, container["plan"].change), ("v1.2.1", "patch"))
         self.assertEqual(container["state"].move, "v1.2.0 to v1.2.1")
+
+    def test_each_row_names_the_pin_its_pull_request_moves_to_and_a_later_release_of_its_line_beside(self):
+        from django.urls import reverse
+
+        from hq.platform.core.testing import operator
+
+        arranged(pull(moves=[moved()]))
+        # A later release of the pin's line, and a major one beyond it.
+        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
+        operator(self.client)
+
+        response = self.client.get(reverse("control_plane:containers"))
+
+        (section,) = response.context["need_sections"]
+        at = [group["standing"].image.name for group in section["groups"]].index("ghcr.io/example/app")
+        image, size = section["table"].rows[at].cells[:2]
+        self.assertEqual((image.piece.context["to"], size.text), ("v1.2.1", "Patch update"))
+        self.assertEqual([line.text for line in image.lines], ["v1.3.0 available"])
+        update = next(row.cells[3] for row in response.context["every"].rows if row.cells[0].text == "app")
+        self.assertEqual((update.status.words, [line.text for line in update.lines]), ("v1.2.1", ["v1.3.0 available"]))

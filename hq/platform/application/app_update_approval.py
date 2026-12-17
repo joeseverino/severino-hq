@@ -29,7 +29,7 @@ lazy from hq.platform.core.attribution import own_operation
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, refused_when
-from .projection import read_once
+from .projection import projected
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import (
@@ -427,7 +427,7 @@ def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tup
         raise PolicyError("HQ reads no container of the app, so it has no machine to apply it on.")
     if not all(manifest.admits(MACHINE_KIND, host) for host in hosts):
         raise PolicyError("The playbook that applies it does not run on every machine the app runs on.")
-    releases = read_once("app_update_approval.pulls", _pulls).apps
+    releases = _pulls().apps
     for item in items:
         host, managed = normalized_hostname(item.machine.name), managed_by(item)
         if managed is not None and managed.app not in releases.get(host, (managed.app,)):
@@ -619,6 +619,8 @@ class _Refused(NamedTuple):
     why: Sentence
     clears: str
     run: ActionLink | None = None
+    # Whether it waits on someone outside, so nothing about it is anyone's here now.
+    waits: bool = False
 
 
 def _unapprovable(update: AppUpdate) -> _Refused:
@@ -642,6 +644,9 @@ def _unapprovable(update: AppUpdate) -> _Refused:
         return _Refused(worded("Its checks are running. Approve it once they pass."), "Wait for its checks")
     if checks != "success":
         failed = update.checks_said.run
+        # A refusal that waits on someone outside clears once a newer head passes, with nothing to open now.
+        if (known := update.checks_said.refused) is not None and known.waits:
+            return _Refused(known.waits, known.waits.removesuffix("."), waits=True)
         return _Refused(
             worded("Its checks are not passing. Approve it once they pass."),
             "Open its checks",
@@ -797,7 +802,7 @@ def applied_at(machine: str, app: str) -> str:
     run that succeeded there whose ``apps.pull`` reading has the app
     released, or "" where none has."""
 
-    released = read_once("app_update_approval.pulls", _pulls).released
+    released = _pulls().released
     return released.get((normalized_hostname(machine), app), "")
 
 
@@ -811,6 +816,7 @@ class _Pulls(NamedTuple):
     apps: dict[str, frozenset[str]]
 
 
+@projected
 def _pulls() -> _Pulls:
     """Read once, since a page asks it of every app it draws."""
 
@@ -869,7 +875,7 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identi
     except PolicyError as refusal:
         return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
     if refused.why:
-        return Approval(refused.why, clears=refused.clears, run=refused.run)
+        return Approval(refused.why, clears=refused.clears, run=refused.run, waits=refused.waits)
     try:
         hosts = applied_on(manifest, items)
     except ReleasedElsewhere as refusal:

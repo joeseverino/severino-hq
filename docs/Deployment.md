@@ -331,7 +331,7 @@ repository's contents and may do nothing but read:
 "automation": {"repository": "example/playbooks", "grant": "automation-projects"}
 ```
 
-`hq-host install` after adding the entry starts the worker, which takes
+`hq-host install --config` with the entry added starts the worker, which takes
 whatever was queued before the host had one.
 
 `hq-host controller` reads the grants on every pass, so a grant added there
@@ -418,7 +418,7 @@ from the tree, and every unit and the deploy call it.
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
 | `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
 | `release IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image (its release phase, then its web) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
-| `install [--check]` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--check` prints what an apply would change and changes nothing |
+| `install [--config FILE \| --check]` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
 | `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
@@ -630,7 +630,9 @@ nothing. `hq-host deploy`:
      declares them (`REQUIRED_APP_VARIABLES` in `hq/config/settings.py`). One
      it lacks fails the release as `env=unset-<name>`, and the public log
      gives the `op item edit` that sets it, with the vault and item in the
-     private log alone, and the render to run after.
+     private log alone, and the render to run after. A `host.json` the
+     release does not read, such as one naming a field it no longer knows,
+     fails it as `env=host-config`, with the reason in the private log.
    - The database is copied read-only, as HQ's account, into a scratch volume,
      as `copy=ok`.
    - The image's release phase migrates the copy, as the live start runs it
@@ -798,8 +800,12 @@ and `tools/pipeline/host-boot-drill.sh` the web unit's part on the host it
 set up, on every image CI builds.
 
 Every later change arrives through Deploy, which sets the host up again from
-`host.json`. Rerun `hq-host install` when `host.json` changes between
-releases.
+`host.json`. A change to it between releases is installed with
+`hq-host install --config FILE`, which the release on the host reads before
+it replaces the live file, as `visudo` does: every reader of `host.json`
+(each sign-in's signer, a controller pass, the web's start) is that
+release's `hq-host`, so a field only a later release knows is refused there
+and written once that release is deployed.
 
 ## Configuration
 
@@ -854,7 +860,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_MEDIA_ROOT` | platform | where uploads are kept |
 | `SEVERINO_EXPORTS_ROOT` | platform | where exports are written |
 | `DJANGO_STATIC_ROOT` | platform | the collected static tree, built into the image |
-| `SEVERINO_DESIGN_GALLERY` | platform | the Design page's gallery, which the image build writes and names; a named file that is absent shows no gallery; unset, as in a checkout, the server draws it from the catalog it runs on each request |
+| `SEVERINO_DESIGN_GALLERY` | platform | the Design page and its page of each part's states, which the image build writes and names; a named file that is absent shows no gallery; unset, as in a checkout, the server draws each page from the catalog it runs on each request |
 | `SEVERINO_HQ_SOURCE` | platform | the repository this build came from |
 | `SEVERINO_HQ_REVISION` | platform | the commit this build is |
 | `SEVERINO_HQ_PLUGINS` | platform | the installed extensions' manifests, as `package.module:PluginManifest` entries |

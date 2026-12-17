@@ -4,12 +4,13 @@ a table's cell can draw as a ``Piece``."""
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core.part_examples import records
-from hq.platform.core.template_parts import Part, included as _part
+from hq.platform.core.template_parts import Part, Purpose, included as _part
 
 WORK_QUEUE = _part(
     "work_queue",
     "What waits on the operator, each row what wants doing and why, or that nothing does.",
     *("attention-clear", "is-mark"),
+    purpose=Purpose.RECORDS,
     pieces=("partials/_urgency_pill.html",),
     public=True,
     rules="""
@@ -23,14 +24,15 @@ WORK_QUEUE = _part(
     it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
     as every table does. It reads, in order:
 
-    - its first line (`row-line`): the title and, only when it is urgent, the word "Urgent" after it
-      in its tone (the words are `decisions.URGENCY`; a row that needs attention carries no mark, its
-      word kept for a screen reader), then what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the
+    - its first line (`row-line`): the title and, only when it is urgent and no heading over it says
+      so already (`queue_table._marked`), the word "Urgent" after it in its tone (a row that needs
+      attention carries no mark, its word kept for a screen reader), then what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the
       one or two facts that answer its title (a version, a count, an error, when), never why its
       rule matters, and nothing where the title says it all. The title states what is
       wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
-      which names it already (`Finding.claim`). It is what a reader presses, so it leads; a domain's
-      heading, a family's name and their counts read below it. What was read wraps whole, on the
+      which names it already (`Finding.claim`). It is what a reader presses, so it leads; a group's
+      heading, a family's name and their counts read above it, and the domain that raised it, quiet,
+      under it where no heading names that domain. What was read wraps whole, on the
       title's line where both fit; a held request's says what is asked, the whole change its
       buttons decide one press away;
     - quiet under it, once out of date, how old the reading it is drawn from is
@@ -38,10 +40,12 @@ WORK_QUEUE = _part(
       says what was read, in the past tense, as a notice. These are words under the title, not a
       column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
       on the row;
-    - buttons: the owner's actions, each a press that runs its command or a link to another page,
-      and nothing where it offers none: a step you take is read in the open row. A family's
-      row offers the press its items share, else none. A press its command would refuse now says
-      why on the row, beneath the title. At most one is primary. Where the reader sorts their own
+    - buttons: its presses, each running its command, and a second only where it has two (a held
+      request's Approve and Reject); the owner's named page is its button only where no press would
+      run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
+      never a button beside a press. A step you take is read in the open row. A family's row offers
+      the press its items share, else none. A press its command would refuse now stays a dimmed
+      button and says why on the row, beneath the title. At most one is primary. Where the reader sorts their own
       queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
     **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
@@ -56,9 +60,10 @@ WORK_QUEUE = _part(
     of it. The line beneath holds, in order:
 
     - what was read that shows it (`Insight(facts=...)`), each label once with its values beside it,
-      a record linked to its page;
+      a record linked to its page, and no value its line already says (`decisions._facts`); a fact
+      that only says nothing is wrong ("Nothing serious") is never emitted;
     - what to do, where a command or an instruction is a step, one standing alone and several
-      numbered. A command is `{% command text=... %}`;
+      numbered, without the words a button beside it says. A command is `{% command text=... %}`;
     - the reason it cannot be done from here, as a sentence and never as a step;
     - the pages that help look into it (`Insight(links=...)`), each in words, the map's opening
       with its icon;
@@ -114,15 +119,21 @@ WORK_QUEUE = _part(
     only when that occurrence moves. The line is drawn once (`action_items.split_waiting`) from what
     each item says of itself.
 
-    The queue page is sections by the domain that raised each item, derived from what the items carry
-    (`hq/platform/application/action_items.py`), so a domain that starts raising items has its section
-    without being listed anywhere. Filters that match nothing offer a way back; they never imply a
+    **The queue page is grouped by what each item asks of its reader** (`decisions.doing`, read from
+    the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
+    whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
+    approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
+    a time it settles by itself), each headed by its short noun and count
+    (`action_items.by_doing`), the queue's order kept within each. A refused press asks nothing, so
+    its row is Yours. Notices, then Dismissed, follow as one list each. The machine reads carry the
+    same class as `doing`. Filters that match nothing offer a way back; they never imply a
     healthy estate.
     """,
     example=records.WORK_QUEUE,
     states=records.WORK_QUEUE_STATES,
 )
 ORIGIN_PANEL = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.ORIGIN_PANEL,
     about="What raised a queue item, in the popover its urgency opens: why, what raised it, and how old its reading is.",
@@ -133,6 +144,7 @@ ORIGIN_PANEL = Part(
     """,
 )
 INSIGHT_FACTS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.INSIGHT_FACTS,
     about="What was read that shows a problem, `facts`: each label once, with every value it was given.",
@@ -145,12 +157,14 @@ INSIGHT_FACTS = Part(
     """,
 )
 OPERATOR_STEPS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.OPERATOR_STEPS,
     about="What an operator does about a problem, `steps`: numbered, each a command or words with its notes.",
     example=records.OPERATOR_STEPS,
 )
 ICON_LINKS = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.ICON_LINKS,
     about="The pages that help look into a problem, `links`: each its words, one HQ draws an icon for opening with it.",

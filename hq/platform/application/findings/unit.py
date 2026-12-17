@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 from ..action_links import ActionLink
 from ..display_words import Code
 from ..figured import Figure
-from ..freshness import behind
+from ..freshness import behind, last_read
 from ..labels import capfirst, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
@@ -135,6 +135,13 @@ class UnitState(ReadingRow):
         return self.active == "failed"
 
     @property
+    def failed_here(self) -> bool:
+        """Whether it failed and is still a unit the machine has: one whose
+        file is gone is only systemd's memory of a run, with nothing to start."""
+
+        return self.failed and self.installed
+
+    @property
     def rests(self) -> bool:
         """Whether it was read between runs, so its start and end are one run's."""
 
@@ -236,7 +243,7 @@ def unit_causes(estate: FindingEstate, unit: str) -> tuple[str, ...]:
     causes = []
     for node, units in machine_units(estate):
         starts = tuple(each for each in units if unit in (each.unit, each.activates))
-        if any(each.unit == unit and each.failed for each in starts):
+        if any(each.unit == unit and each.failed_here for each in starts):
             causes.append(matter_key(FAILED, node.id, unit))
         causes.extend(_set_up_key(node.id, each) for each in starts if each.absent and not each.foreign)
     return tuple(causes)
@@ -296,6 +303,24 @@ def _not_run_since(machine: str, unit: UnitState) -> str:
     return say(t"Ended {Quoted(_ended(unit))}, {_failed_when(machine, unit)}.")
 
 
+def _starts_again(unit: SystemdName, *, shipped: bool = False) -> bool:
+    """Whether starting a failed ``unit`` again is known to be right. A unit of
+    its own file is a service or job, which a start runs as its file says. An
+    instance of a template names its one run's input (a commit to apply, a
+    connection to serve), so starting it again repeats that old run, unless a
+    unit HQ ships names it as a service of its own."""
+
+    return not unit.instance or shipped
+
+
+# How a failure HQ knows no start for is settled: the run is read, and its
+# failure reset once nothing more is needed of it.
+_ONE_RUN = Yours(
+    Do("Read the run's log on the machine, then reset its failure.", label="Read run log"),
+    "HQ reads that one run failed, not whether it still matters.",
+)
+
+
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     """A unit systemd holds as failed.
 
@@ -307,7 +332,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     said = render_status_findings.failed_units(estate)
     for node, units in machine_units(estate):
-        failed = tuple(unit for unit in units if unit.failed and unit.unit not in said.get(node.id, ()))
+        failed = tuple(unit for unit in units if unit.failed_here and unit.unit not in said.get(node.id, ()))
         if not failed:
             continue
         # A unit a timer, path or socket starts runs again on its own; one nothing
@@ -322,7 +347,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 part=unit.unit,
                 scope=UNIT_KIND,
                 claim=f"{unit.named} failed",
-                severity=Tone.ATTENTION if unit.unit in scheduled else Tone.SERIOUS,
+                severity=Tone.ATTENTION if unit.unit in scheduled or not again else Tone.SERIOUS,
                 # What HQ's own program said as the run failed, where it said it.
                 gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
                 evidence=(
@@ -330,36 +355,41 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("How it ended", _ended(unit)),
                     ("Failed", _failed_when(node.label, unit)),
                 ),
-                fixes=on_unit("infrastructure.resource.start", unit.unit, node.label),
+                fixes=on_unit("infrastructure.resource.start", unit.unit, node.label) if again else (),
+                remedy=None if again else _ONE_RUN,
                 look_into=LookInto(service_unit=unit.unit),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
                 follows=_set_up_first(node.id, unit, units),
             )
             for unit in sorted(failed, key=lambda each: f"{each.named} failed")
+            for again in (_starts_again(unit.unit, shipped=not unit.foreign),)
         )
     return tuple(found)
 
 
 # A unit systemd holds as failed on a machine as a run of the host health
-# playbook read it: names alone, so whether something starts it again is not known.
+# playbook read it: names alone, so neither whether something starts it again
+# nor when it failed is known, only that the run found it failed.
 _failed_by_name = OnEachMachine(
     rule=FAILED,
     row=HostHealth,
     picked=lambda row: bool(row.failed),
-    severity=lambda _rows: Tone.SERIOUS,
+    severity=lambda rows: Tone.SERIOUS if any(map(_starts_again, rows[0].failed)) else Tone.ATTENTION,
     claim=lambda rows: (
         f"{rows[0].failed[0].said} failed"
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    gist=lambda rows: say(t"Failed when read {when(rows[0].read_at)}."),
+    gist=lambda rows: ended(last_read(rows[0].read_at)) if rows[0].read_at else "",
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step
         for unit in row.failed
+        if _starts_again(unit)
         for step in ByHand.on(node.label, "Restart", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED)
     ),
+    remedy=lambda rows: None if any(map(_starts_again, rows[0].failed)) else _ONE_RUN,
 )
 
 
@@ -655,7 +685,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={
             Tone.SERIOUS: "a job failed that nothing is known to start again on its own",
-            Tone.ATTENTION: "a scheduled job failed, which its timer runs again",
+            Tone.ATTENTION: "a scheduled job failed, which its timer runs again, or one run of a template failed",
         },
     ),
     FindingRule(

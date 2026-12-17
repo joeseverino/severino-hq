@@ -32,6 +32,7 @@ from .infrastructure import (
     resource_health,
     serialize_resource,
 )
+from .projection import iso, page_of, projected, read_once
 from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
@@ -43,7 +44,6 @@ lazy from .approvals import pending
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reachable import connection_readings
 lazy from .history import asking
-lazy from .projection import iso, page_of, read_once
 lazy from .security import internal_principal
 lazy from .services import certificate_use
 lazy from .whereabouts import machine_link, whereabouts
@@ -351,21 +351,18 @@ def get_managed_resource(key: str) -> ManagedResourceRecord:
     return resource_context(resource).record()
 
 
+@projected
 def awaiting_approval(key: str) -> tuple[Any, ...]:
     """The changes to the record ``key`` a credential asked for that wait for an operator."""
 
-    return read_once(
-        f"infrastructure.awaiting:{key}",
-        lambda: tuple(
-            held for held in pending(principal=internal_principal("resource-context")) if held.resource_key == key
-        ),
-    )
+    return tuple(held for held in pending(principal=internal_principal("resource-context")) if held.resource_key == key)
 
 
+@projected
 def stored(key: str) -> ManagedResource:
     """The record ``key`` as stored, read once for the request that asks."""
 
-    return read_once(f"infrastructure.stored:{key}", lambda: ManagedResource.objects.get(key=key))
+    return ManagedResource.objects.get(key=key)
 
 
 def capabilities_of(resource: ManagedResource) -> ResourceCapabilities:

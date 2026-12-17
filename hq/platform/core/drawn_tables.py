@@ -27,9 +27,10 @@ from hq.platform.application.table_layout import (
 )
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
 from hq.platform.core.held_values import format_html
+from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
-from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
+from hq.platform.core.templatetags.list_tags import KINDS, LINE_LEAD, LIST
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
 from hq.platform.core.templatetags.value_tags import (
     absence,
@@ -387,7 +388,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
             context, asked.form, asked.key, label=asked.label, action=asked.action, verb=asked.verb, **asked.initial
         )
     # A run's parts past its lead ask its column for nothing, and it wraps
-    # between its parts, so its line is its longest part (``line_list``).
+    # between its parts, so its line is its longest part (``_line_run``).
     runs = cell.fit and len(cell.parts) > LINE_LEAD
     if cell.fit:
         lead = tuple(cell.parts)[:LINE_LEAD]
@@ -545,6 +546,18 @@ def _whole(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     return _safe("<", tag, cell.attributes, ">", inside, toggle, "</", tag, ">")
 
 
+def _line_run(drawn: list[SafeString]) -> str:
+    """A fitted cell's parts, each drawn already, as a dotted run: the first
+    few on the row's line, the rest only on its open line (table_layout.HELD)."""
+
+    if not drawn:
+        return ""
+    css, parts, tail = KINDS["dots"].css, drawn[:LINE_LEAD], drawn[LINE_LEAD:]
+    rest = '<li class="line-rest"><ul class="{} line-run">{}</ul></li>'
+    more = format_html(rest, css, items_as_words(_safe(*tail))) if tail else ""
+    return format_html('<ul class="{} line-list">{}{}</ul>', css, items_as_words(_safe(*parts)), more)
+
+
 def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     """A cell's value, then what follows it on its line, after a space or its
     dot, and its lines beneath."""
@@ -553,7 +566,7 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     drawn = [_value(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
     if value.fit:
         parts = [_safe("<li>", _value(part, cell, drawing, own=False), "</li>") for part in value.parts]
-        drawn.append(line_run(parts, kind="dots"))
+        drawn.append(_line_run(parts))
     else:
         drawn = [_joined(value, drawn[0], value.parts, cell, drawing)]
     # A gist takes the room its line leaves (tables.css), so the line is a box of its own.

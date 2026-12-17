@@ -30,21 +30,21 @@ from hq.domains.control_plane.observations.public_registry import (
 )
 
 from .. import attestations
-from ..display_words import Code, as_members
+from ..display_words import as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..labels import say
 from ..moments import Age, moment, when
-from ..projection import projection_scope, read_once
+from ..projection import projected, projection_scope
 from ..standards import Check, Examples
 from ..tone import Phrase, Tone
 from ..ui import counted
-from .image_findings import SERIOUS, ImageFindings, ranked
+from .image_findings import SERIOUS, Aim, ImageFindings, ranked
 from .standard import STANDARD, posture_of, runtime_path
 from .state import ContainerState, HealthCheck, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
-lazy from ..app_updates import builds
+lazy from ..app_updates import builds, update_aim
 lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link, web_url
 lazy from ..facts import inventory_records
@@ -275,31 +275,24 @@ class ImageStanding(ImageStandingWords, ImageFindings):
     image_id: str = ""
     # When the image running was built, as the machine's copy says.
     built: datetime | None = None
-    # Published tags of the same shape and a higher version, newest first.
+    # Published tags of the same shape and a higher version, newest first:
+    # what a person updating by hand moves to, never what a repository's does.
     newer: tuple[str, ...] = ()
-    # The digest the newest of those names now: what an upgrade would pin.
-    target_digest: str = ""
     # The digest the running tag names now, when it is not what runs: the tag
     # was rebuilt or moved since this was pulled.
     moved_to: str = ""
-    # The upstream release matching the newest of those, when one does.
-    release: Mapping[str, Any] | None = None
-    # Advisories that apply to this version, worst first, and to the newest
-    # of those newer ones.
+    # Advisories that apply to this version, worst first.
     advisories: tuple[Mapping[str, Any], ...] = ()
-    target_advisories: tuple[Mapping[str, Any], ...] = ()
     # Advisories whose ranges could not be read against this version.
     unmatched: int = 0
     # The GitHub repository it is built from, as a URL, and how that is known.
     source: str = ""
     source_from: str = ""
     # What its publisher attached to the digest that runs (``registry.digest``)
-    # and its packages checked against OSV (``registry.vulnerabilities``), and
-    # the same for the digest an upgrade would pin. None where not read.
+    # and its packages checked against OSV (``registry.vulnerabilities``).
+    # None where not read.
     attested: Mapping[str, Any] | None = None
     checked: Mapping[str, Any] | None = None
-    target_attested: Mapping[str, Any] | None = None
-    target_checked: Mapping[str, Any] | None = None
     # Why the registry could not be read, when it could not.
     unread: str = ""
     read_at: datetime | None = None
@@ -313,6 +306,20 @@ class ImageStanding(ImageStandingWords, ImageFindings):
     # reads: no registry holds it, so none is asked, and its update is that
     # repository's (``app_updates``).
     built_here: bool = False
+    # The container it runs as (``Container.address``), whose update names
+    # the release it moves to (``aim``); "" for an image no container runs.
+    address: str = ""
+    # That release as an example states it, where no container runs it.
+    aimed: Aim | None = None
+
+    @property
+    def aim(self) -> Aim | None:
+        """The release its update moves it to (``app_updates.update_target``):
+        the one every judgment of what a move fixes or brings, and every
+        version it names, is made against. None where no update names one, so
+        nothing claims a fix."""
+
+        return update_aim(self.address) if self.address else self.aimed
 
     @property
     def upstream(self) -> str:
@@ -367,7 +374,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
     def state(self) -> str:
         if self.actionable:
             return VULNERABLE
-        if self.newer:
+        if self.aim is not None:
             return BEHIND
         if self.built_here or (self.build is not None and self.build.get("signed")):
             return CURRENT
@@ -385,11 +392,11 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return None if self.built_here else freshness(IMAGE_KIND, self.read_at)
 
     @property
-    def newest(self) -> bool:
-        """Its registry was read and publishes nothing newer of this kind,
-        whatever else is known about it."""
+    def compared(self) -> bool:
+        """Its registry was read and its tag is a version, so with no update
+        naming a release it is known to be up to date, whatever else is known about it."""
 
-        return not self.newer and not self.unread and bool(version(self.tag)) and self.read_at is not None
+        return not self.unread and bool(version(self.tag)) and self.read_at is not None
 
     @property
     def worst(self) -> str:
@@ -414,19 +421,15 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def update_said(self) -> Phrase:
-        """Whether a registry publishes a newer version, in its row's and its
-        band's words: in attention exactly where it is one worth moving to
-        (``update_state``), good once it is known to be the newest. An image
+        """The release its update names, in its row's and its band's words:
+        in attention exactly where it is one worth moving to
+        (``update_state``), good once it is known to be up to date. An image
         a repository HQ reads deploys says its update's words
         (``app_updates.update_said``)."""
 
-        if self.newer:
+        if self.latest:
             return Phrase(self.latest, Tone.ATTENTION if self.recommended else "")
         return Phrase("Up to date", Tone.GOOD) if self.update_state == UP_TO_DATE else Phrase("Unknown")
-
-    @property
-    def latest(self) -> str:
-        return Code(self.newer[0]) if self.newer else ""
 
     @property
     def label(self) -> str:
@@ -590,6 +593,7 @@ class Container:
         return self.machine.url
 
 
+@projected
 def containers() -> list[Container]:
     """Every container the sweep found on every machine, worst standing first.
 
@@ -597,15 +601,9 @@ def containers() -> list[Container]:
     each reading however many run; a caller already in one shares that.
     """
 
-    with projection_scope():
-        return read_once("containers.containers", _containers)
-
-
-def _containers() -> list[Container]:
-    found = [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
     order = (VULNERABLE, BEHIND, UNKNOWN, CURRENT)
     return sorted(
-        found,
+        running_containers(),
         key=lambda item: (
             order.index(item.standing.state),
             not item.standing.serious,
@@ -613,6 +611,14 @@ def _containers() -> list[Container]:
             item.running.name,
         ),
     )
+
+
+@projected
+def running_containers() -> list[Container]:
+    """Every container the sweep found, in the catalog's order: what deriving
+    an update reads, since the order of ``containers`` is judged by each one's update."""
+
+    return [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
 
 
 def container_on(machine: Any, running: Any) -> Container:
@@ -623,7 +629,9 @@ def container_on(machine: Any, running: Any) -> Container:
         return Container(
             running=running,
             machine=machine,
-            standing=_standing(running.image, machine.name, running.name),
+            standing=replace(
+                _standing(running.image, machine.name, running.name), address=f"{machine.name}:{running.name}"
+            ),
             runtime=_runtimes().get((machine.name, running.name)),
         )
 
@@ -668,8 +676,6 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
     attested = _digests().get(f"{image.name}@{digest}") if digest else None
     upstream_name, source_from = source_of(image, published, attested, _declared_sources().get((host, container), ""))
     upstream = _upstreams().get(upstream_name) if upstream_name else None
-    later = tuple(newer(tag, (published or {}).get("tags") or ())) if published else ()
-    target = str(((published or {}).get("digests") or {}).get(later[0], "") or "") if later else ""
     matched, unmatched = _advisories(tag, upstream)
 
     return ImageStanding(
@@ -679,19 +685,14 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         digest=digest,
         image_id=str(pulled.get("id", "") or ""),
         built=moment(str(pulled.get("created_at", "") or "")),
-        newer=later,
-        target_digest=target,
+        newer=tuple(newer(tag, (published or {}).get("tags") or ())) if published else (),
         moved_to=_moved_to(tag, digest, published),
-        release=_release(later[0], upstream) if later else None,
         advisories=matched,
-        target_advisories=_advisories(later[0], upstream)[0] if later else (),
         unmatched=unmatched,
         source=f"https://github.com/{upstream_name}" if upstream_name else "",
         source_from=source_from,
         attested=attested,
         checked=_checked().get(f"{image.name}@{digest}") if digest else None,
-        target_attested=_digests().get(f"{image.name}@{target}") if target else None,
-        target_checked=_checked().get(f"{image.name}@{target}") if target else None,
         unread=str((published or {}).get("unread", "") or ""),
         read_at=moment(str((published or {}).get("read_at", "") or "")),
         upstream_read_at=moment(str((upstream or {}).get("read_at", "") or "")),
@@ -712,6 +713,7 @@ def _built_here(host: str, container: str, pulled: Mapping[str, Any]) -> bool:
     return builds(_compose_files().get((host, stack), ()), str(user.get("service", "") or ""))
 
 
+@projected
 def stacks() -> dict[tuple[str, str], str]:
     """The Compose project each container belongs to, by ``(machine, container)``."""
 
@@ -719,10 +721,7 @@ def stacks() -> dict[tuple[str, str], str]:
         for record in _on_machines(CONTAINER_KIND):
             yield str(record.get("name", "")), record
 
-    return read_once(
-        "containers.stacks",
-        lambda: {key: str(record.get("stack", "")) for key, record in _by_container(records()).items()},
-    )
+    return {key: str(record.get("stack", "")) for key, record in _by_container(records()).items()}
 
 
 def published_digest(image: ImageRef) -> str:
@@ -781,6 +780,26 @@ def _advisories(tag: str, upstream: Mapping[str, Any] | None) -> tuple[tuple[Map
     return ranked(matched), unmatched
 
 
+def aim_of(standing: ImageStanding, reference: str) -> Aim | None:
+    """What is known of the release ``reference`` names, judged as a move
+    from what ``standing`` runs: against its source's advisories and release.
+    None where it names no tag or the one that runs."""
+
+    image = ImageRef.parse(reference)
+    if image is None or not image.tag or image.tag == standing.tag:
+        return None
+    digest = published_digest(image)
+    upstream = _upstreams().get(standing.upstream) if standing.upstream else None
+    return Aim(
+        image.tag,
+        digest,
+        _release(image.tag, upstream),
+        _advisories(image.tag, upstream)[0],
+        _checked().get(f"{image.name}@{digest}") if digest else None,
+        _digests().get(f"{image.name}@{digest}") if digest else None,
+    )
+
+
 def _release(tag: str, upstream: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     wanted = version(tag)
     for item in (upstream or {}).get("releases") or ():
@@ -789,6 +808,7 @@ def _release(tag: str, upstream: Mapping[str, Any] | None) -> Mapping[str, Any] 
     return None
 
 
+@projected
 def _pulled() -> dict[tuple[str, str], Mapping[str, Any]]:
     """The machine's copy of the image each container runs, by ``(machine, container)``."""
 
@@ -797,9 +817,10 @@ def _pulled() -> dict[tuple[str, str], Mapping[str, Any]]:
             for user in record.get("containers") or ():
                 yield str(user.get("container", "")), record
 
-    return read_once("containers.pulled", lambda: _by_container(records()))
+    return _by_container(records())
 
 
+@projected
 def _runtimes() -> dict[tuple[str, str], Mapping[str, Any]]:
     """How each container is run, by ``(machine, container)``."""
 
@@ -807,58 +828,52 @@ def _runtimes() -> dict[tuple[str, str], Mapping[str, Any]]:
         for record in _on_machines(RUNTIME_KIND):
             yield str(record.get("container", "")), record
 
-    return read_once("containers.runtimes", lambda: _by_container(records()))
+    return _by_container(records())
 
 
+@projected
 def _mounts_from_volumes() -> dict[tuple[str, str], tuple[Mapping[str, Any], ...]]:
     """Each container's mounts as the data-mount reading records them, keyed
     ``(machine, container)``: every volume and bind, and who uses it how."""
 
-    def load() -> dict[tuple[str, str], tuple[Mapping[str, Any], ...]]:
-        found: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-        for record in _on_machines(VOLUME_KIND):
-            source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-            for user in record.get("used_by") or ():
-                found.setdefault((str(record.get("host", "")), str(user.get("container", ""))), []).append(
-                    {
-                        "type": str(record.get("type", "")),
-                        "source": source,
-                        "destination": str(user.get("destination", "")),
-                        "read_only": bool(user.get("read_only")),
-                    }
-                )
-        return {key: tuple(value) for key, value in found.items()}
-
-    return read_once("containers.mounts", load)
+    found: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for record in _on_machines(VOLUME_KIND):
+        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
+        for user in record.get("used_by") or ():
+            found.setdefault((str(record.get("host", "")), str(user.get("container", ""))), []).append(
+                {
+                    "type": str(record.get("type", "")),
+                    "source": source,
+                    "destination": str(user.get("destination", "")),
+                    "read_only": bool(user.get("read_only")),
+                }
+            )
+    return {key: tuple(value) for key, value in found.items()}
 
 
+@projected
 def _mount_users() -> dict[str, dict[str, set[str]]]:
     """``{machine: {source: container names}}`` from the data-mount reading."""
 
-    def load() -> dict[str, dict[str, set[str]]]:
-        found: dict[str, dict[str, set[str]]] = {}
-        for record in _on_machines(VOLUME_KIND):
-            source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-            names = {str(user.get("container", "")) for user in record.get("used_by") or ()} - {""}
-            found.setdefault(str(record.get("host", "")), {}).setdefault(source, set()).update(names)
-        return found
-
-    return read_once("containers.mount_users", load)
+    found: dict[str, dict[str, set[str]]] = {}
+    for record in _on_machines(VOLUME_KIND):
+        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
+        names = {str(user.get("container", "")) for user in record.get("used_by") or ()} - {""}
+        found.setdefault(str(record.get("host", "")), {}).setdefault(source, set()).update(names)
+    return found
 
 
+@projected
 def _compose_files() -> dict[tuple[str, str], tuple[str, ...]]:
-    def load() -> dict[tuple[str, str], tuple[str, ...]]:
-        return {
-            # A compose file under a runtime directory was a copy made to start
-            # it (a deploy works from one), gone once it has: not where it is
-            # defined, and not a path anyone can open.
-            (str(record.get("host", "")), str(record.get("name", ""))): tuple(
-                path for path in record.get("config_files") or () if not runtime_path(str(path))
-            )
-            for record in _on_machines(STACK_KIND)
-        }
-
-    return read_once("containers.compose_files", load)
+    return {
+        # A compose file under a runtime directory was a copy made to start
+        # it (a deploy works from one), gone once it has: not where it is
+        # defined, and not a path anyone can open.
+        (str(record.get("host", "")), str(record.get("name", ""))): tuple(
+            path for path in record.get("config_files") or () if not runtime_path(str(path))
+        )
+        for record in _on_machines(STACK_KIND)
+    }
 
 
 def _on_machines(kind: str):
@@ -874,47 +889,44 @@ def _by_container(pairs) -> dict[tuple[str, str], Mapping[str, Any]]:
     return {(str(record.get("host", "")), container): record for container, record in pairs if container}
 
 
+@projected
 def _published() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.published", lambda: _by(IMAGE_KIND, "image"))
+    return _by(IMAGE_KIND, "image")
 
 
+@projected
 def _upstreams() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.upstreams", lambda: _by(UPSTREAM_KIND, "repository"))
+    return _by(UPSTREAM_KIND, "repository")
 
 
+@projected
 def _digests() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.digests", lambda: _by(DIGEST_KIND, "digest"))
+    return _by(DIGEST_KIND, "digest")
 
 
+@projected
 def _checked() -> dict[str, Mapping[str, Any]]:
-    def load() -> dict[str, Mapping[str, Any]]:
-        return {
-            key: {**record, "findings": grouped(record.get("findings") or ())}
-            for key, record in _by(VULNERABILITY_KIND, "digest").items()
-        }
-
-    return read_once("containers.checked", load)
+    return {
+        key: {**record, "findings": grouped(record.get("findings") or ())}
+        for key, record in _by(VULNERABILITY_KIND, "digest").items()
+    }
 
 
+@projected
 def _declared_sources() -> dict[tuple[str, str], str]:
     """``owner/repository`` a container's declaration names as its source, by
     ``(machine, container)``: the operator's word, for an image that names none."""
 
-    def load() -> dict[tuple[str, str], str]:
-        found = {}
-        for resource in enabled_resources():
-            named = (
-                github_repository(str(resource.spec.get("source", "") or ""))
-                if resource.kind == CONTAINER_KIND
-                else None
-            )
-            if named:
-                host = str(resource.spec.get("host", ""))
-                on = machine_named(host)
-                found[(on.name if on else host, str(resource.spec.get("name", "")))] = "/".join(named)
-        return found
-
-    return read_once("containers.declared_sources", load)
+    found = {}
+    for resource in enabled_resources():
+        named = (
+            github_repository(str(resource.spec.get("source", "") or "")) if resource.kind == CONTAINER_KIND else None
+        )
+        if named:
+            host = str(resource.spec.get("host", ""))
+            on = machine_named(host)
+            found[(on.name if on else host, str(resource.spec.get("name", "")))] = "/".join(named)
+    return found
 
 
 def _by(kind: str, key: str) -> dict[str, Mapping[str, Any]]:

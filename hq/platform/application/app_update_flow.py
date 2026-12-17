@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -18,17 +20,17 @@ from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS,
 from .app_update_deployments import deployed, run_started
 from .app_update_open import OPEN as OPEN_PRESS, fix_of, proposed
 from .app_updates import UpdateKind, UpdateState, app_updates, of_app, update_state
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
 from .containers.running import Container, containers
-from .github_estate import check_state, check_step
+from .github_estate import NO_CAUSE, check_state, check_step
 from .labels import capfirst, dotted
 from .moments import when
-from .projection import read_once
+from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
-from .ui import agreed, ended
+from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .work_runs import run_rows, standing_of
@@ -80,9 +82,10 @@ def _asked(state: UpdateState) -> _Asked:
     if not state.identity:
         return _Asked()
     head = state.update.head if state.update else ""
-    return read_once(f"app_update_flow.{state.identity}@{head}", lambda: _of(state.identity, head))
+    return _of(state.identity, head)
 
 
+@projected
 def _of(identity: str, head: str) -> _Asked:
     asked = UPDATE.filed().get(identity, ())
     applies = (each for each in asked if each.action == "run")
@@ -154,12 +157,16 @@ def _checks(state: UpdateState) -> Read:
     word, at = check_state(said) if said else ("None reported", IDLE)
     parts = tuple(map(check_step, update.check_runs))
     if update.checks is not None and (checks := update.checks_said).why:
-        # A failure names what failed and why, and leads to the page that shows
-        # it, unless a part already does: the failing check's run among them.
-        named = f"{agreed(len(update.checks.failing), 'Failing check', 'Failing checks')}: {checks.failing}"
-        note = f"{ended(named)} {checks.why}" if checks.failing else checks.why
-        linked = any(part.standing.url == checks.run for part in parts)
-        return Read(Standing(at, note=note, word=word, url="" if linked else checks.run), parts)
+        # A failure leads to the page that shows it, unless a part already
+        # does: the failing check's run among them. A refusal HQ knows says
+        # what is wrong in its words; any other names the failing checks
+        # once, beside what they said as written.
+        url = "" if any(part.standing.url == checks.run for part in parts) else checks.run
+        if (known := checks.refused) is not None:
+            return Read(Standing(at, note=known.said, word=word, url=url), parts)
+        failing = get_text_list(update.checks.failing, "and")
+        stated = Quoted(checks.why) if checks.why != NO_CAUSE else UNSTATED
+        return Read(Standing(at, word=f"{word} at {failing}" if failing else word, url=url, stated=stated), parts)
     passed = f"{sum(part.done for part in parts)} of {len(parts)} passed" if parts else ""
     return Read(Standing(at, note=passed, word=word), parts)
 
@@ -393,6 +400,8 @@ UPDATE = SequenceSpec(
         "not-opened": Example("app-update-failed", _HELD, PULL_REQUEST, FAILED, PULL_REQUEST),
         "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
         "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
+        # Its image scan refused the new image: nothing is anyone's until its publisher builds a fixed one.
+        "scan-refused": Example("app-update-scan-refused", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
         # Another run working on its machine holds the press until it ends.
         "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),

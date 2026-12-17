@@ -542,6 +542,13 @@ def reads_since(kind: Any, moment: Any) -> QuerySet[ProviderInventory]:
     return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment)
 
 
+def read_after(kind: str, moment: datetime) -> bool:
+    """Whether a read of ``kind`` answered after ``moment``. Strictly after: a
+    read whose pass began at that moment may have listed the state before it."""
+
+    return ProviderInventory.objects.filter(kind=kind, observed_at__gt=moment).exists()
+
+
 def tried_since(moment: Any) -> QuerySet[ProviderInventory]:
     """Every kind whose provider was asked at or after ``moment``, answered or
     not; ``moment`` may be an outer reference."""

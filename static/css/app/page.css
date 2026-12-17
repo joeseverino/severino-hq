@@ -117,7 +117,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 }
 /* A part that is a run of its own (a machine's addresses) moves to the next
    line whole and wraps inside itself only where a line cannot hold it, its
-   dot beside it. A line list's rest (`line-rest`, cuts.css) is the same run
+   dot beside it. A cell's run's rest (`line-rest`, cuts.css) is the same run
    carried on, never a part of its own. Any part may shrink to its line, so
    one longer than a line (a digest in code) wraps inside it rather than
    standing past the box. */

@@ -7,10 +7,11 @@ from hq.platform.application.pieces import Partial
 from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, WRITE_GAP
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL, WORK_QUEUE
 from hq.platform.core.part_examples import charts, connection, forms, graph, pages, records, tags
-from hq.platform.core.template_parts import Part, included as _part
+from hq.platform.core.template_parts import Part, Purpose, included as _part
 from hq.platform.core.templatetags.table_tags import ROW_ACTIONS, ROW_GROUP, ROW_SELECT, ROW_TOGGLE, TABLE_HEADING
 
 FIELD = Part(
+    purpose=Purpose.FORMS,
     name="",
     partial="django/forms/field.html",
     about="A form field as every form draws it: its label, its control, its help and its errors.",
@@ -32,6 +33,7 @@ CHART = _part(
     *("chart-line", "chart-mark", "chart-mark-label", "chart-path", "chart-path-frame", "chart-path-marker"),
     *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "chart-unit"),
     *("line-chart", "series-*", "stacked"),
+    purpose=Purpose.FIGURES,
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
     public=True,
     rules="""
@@ -59,10 +61,12 @@ CADENCE = _part(
     "Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`.",
     *("cadence", "cadence-count", "cadence-head", "cadence-label", "cadence-mark", "cadence-note"),
     *("cadence-strip", "cadence-title", "cadence-week", "is-hit", "is-no-data"),
+    purpose=Purpose.FIGURES,
     public=True,
     example=charts.CADENCE,
 )
 CADENCE_MARK = Part(
+    purpose=Purpose.FIGURES,
     name="",
     partial=Partial.CADENCE_MARK,
     about="One period of a cadence matrix's row, given `week`: its mark and what it says.",
@@ -75,6 +79,7 @@ MONTH_GRID = _part(
     *("is-*", "is-all-day", "is-compact", "is-end", "is-gap", "is-outside", "is-past", "is-selected", "is-start"),
     *("is-today", "is-weekend", "month-date", "month-day", "month-day-head", "month-grid", "month-item"),
     *("month-item-dot", "month-mark", "month-more", "month-of", "month-span", "month-week", "month-weekday"),
+    purpose=Purpose.FIGURES,
     draws=(CHART,),
     example=records.MONTH_GRID,
     states=records.MONTH_GRID_STATES,
@@ -84,6 +89,7 @@ WEEK_PLAN = _part(
     "Which days of the week a thing is scheduled for, from `hq_sdk.ui.WeekPlan`.",
     *("is-planned", "week-plan", "week-plan-day", "week-plan-label", "week-plan-mark", "week-plan-note"),
     "week-plan-notes",
+    purpose=Purpose.FIGURES,
     draws=(CHART,),
     public=True,
     example=charts.WEEK_PLAN,
@@ -93,6 +99,7 @@ PAGE_HEAD = _part(
     "A page's head: its trail, its title, its facts and its actions, the overflow of them in a menu.",
     *("is-column", "overflow-menu", "overflow-menu-copies", "overflow-menu-panel", "page-actions", "page-facts"),
     *("page-head", "page-head-copy", "page-name", "page-trail", "page-trail-row"),
+    purpose=Purpose.FRAME,
     rules="""
     **One head.** Trail, title, controls, lede, laid out the same at every width. The trail has a
     line of its own; the controls end the title's line, and where the title and they don't fit side
@@ -126,6 +133,7 @@ MODAL = _part(
     "modal",
     "A dialog: its title, what it is for, the body a template names, and its close.",
     *("modal", "modal-*", "modal-close", "modal-foot", "modal-head", "modal-lede", "modal-panel"),
+    purpose=Purpose.FRAME,
     pieces=("partials/_about.html",),
     example=pages.MODAL,
     rules="""
@@ -144,6 +152,7 @@ MODAL = _part(
     states=pages.MODAL_STATES,
 )
 READING_AGE = Part(
+    purpose=Purpose.VALUES,
     name="",
     partial=Partial.READING_AGE,
     about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
@@ -169,6 +178,7 @@ TOPOLOGY_MAP = _part(
     *("topology-node-select", "topology-node-title", "topology-workspace"),
     *("relation-arrow", "relation-kind", "relation-link", "relation-list", "relation-other", "relation-reading"),
     *("relation-values", "relation-verb"),
+    purpose=Purpose.FIGURES,
     pieces=("partials/_relation_list.html",),
     drawing_of="control_plane/topology.html",
     rules="""
@@ -188,6 +198,7 @@ TOPOLOGY_MAP = _part(
 )
 
 DOTS = Part(
+    purpose=Purpose.FIGURES,
     name="",
     partial=Partial.DOTS,
     about="A count as a row of dots, those it reached filled.",
@@ -210,6 +221,7 @@ DOTS = Part(
     states=records.DOTS_STATES,
 )
 METER = Part(
+    purpose=Purpose.FIGURES,
     name="",
     partial=Partial.METER,
     about="A proportion as a bar, or as a segment for each of what it counts.",
@@ -227,6 +239,7 @@ METER = Part(
     states=records.METER_STATES,
 )
 RESPONSE_CHECK = Part(
+    purpose=Purpose.FORMS,
     name="",
     partial=Partial.RESPONSE_CHECK,
     about="What HQ sent back, read by the browser: the name it fills with the value, or the state it shows.",
@@ -239,6 +252,7 @@ RESPONSE_CHECK = Part(
 )
 
 POLICY_SETTING = Part(
+    purpose=Purpose.FORMS,
     name="",
     partial=Partial.POLICY_SETTING,
     about="One agent's rule for one action: its select, its words where it cannot change, or why it has none.",
@@ -252,6 +266,7 @@ POLICY_SETTING = Part(
 )
 
 CHANGE = Part(
+    purpose=Purpose.VALUES,
     name="",
     partial=Partial.CHANGE,
     about="One value changed: what it was, an arrow, what it is.",
@@ -269,6 +284,7 @@ CHANGE = Part(
 )
 
 CREDENTIAL_FIX = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.CREDENTIAL_FIX,
     about="What a connection's credential lacks, and the one approved fix in numbered steps.",
@@ -281,6 +297,7 @@ CREDENTIAL_FIX = Part(
 )
 
 CONNECTION_READ = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.CONNECTION_READ,
     about="One thing a connection reads: its name, and opened, how its last reading went.",
@@ -295,6 +312,7 @@ CONNECTION_READ = Part(
     states=records.CONNECTION_READ_STATES,
 )
 CONNECTION_ABILITY = Part(
+    purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.CONNECTION_ABILITY,
     about="One thing a connection's credential lets HQ do, quiet where HQ cannot use it.",
@@ -309,6 +327,7 @@ PARTS = (
     POLICY_SETTING,
     RESPONSE_CHECK,
     Part(
+        purpose=Purpose.FORMS,
         name="",
         partial="django/forms/widgets/choice_cards.html",
         about="A choice of one, each option a card saying what it does.",
@@ -323,6 +342,7 @@ PARTS = (
         """,
     ),
     Part(
+        purpose=Purpose.FORMS,
         name="",
         partial="django/forms/widgets/suffixed.html",
         about="A text input with its unit after it.",
@@ -361,6 +381,7 @@ PARTS = (
         *("activity-calendar", "calendar-controls", "calendar-date", "calendar-day", "calendar-dot"),
         *("calendar-legend", "calendar-marks", "calendar-period", "calendar-weekday"),
         "is-filler",
+        purpose=Purpose.FIGURES,
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
         public=True,
         example=charts.ACTIVITY_CALENDAR,
@@ -369,6 +390,7 @@ PARTS = (
     _part(
         "allocation",
         "Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`.",
+        purpose=Purpose.FIGURES,
         public_classes=("allocation",),
         draws=(CHART,),
         public=True,
@@ -378,6 +400,7 @@ PARTS = (
     _part(
         "cadence_matrix",
         "Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`.",
+        purpose=Purpose.FIGURES,
         draws=(CADENCE, CADENCE_MARK),
         public=True,
         example=charts.CADENCE_MATRIX,
@@ -387,10 +410,12 @@ PARTS = (
         "A calendar's way to the month before and after, and back to today.",
         "calendar-nav",
         "calendar-now",
+        purpose=Purpose.FIGURES,
     ),
     _part(
         "calendar_sources",
         "The calendar's sources, each a toggle with its color swatch.",
+        purpose=Purpose.FIGURES,
         draws=(CHART, MONTH_GRID),
         rules="""
         A `{% list %}` of the sources, each a menu row's `{% button %}` with `post` and `pressed`, its box
@@ -406,6 +431,7 @@ PARTS = (
         "chart_tabs",
         "Up to four charts of one thing in the space of one.",
         *("chart-panel", "chart-panel-*", "chart-tab", "chart-tab-input", "chart-tablist", "chart-tabs"),
+        purpose=Purpose.FIGURES,
         public=True,
         example=charts.CHART_TABS,
     ),
@@ -417,12 +443,14 @@ PARTS = (
         *("command-center-group-label", "command-center-loading", "command-center-more", "command-center-option"),
         *("command-center-options", "command-center-palette", "command-center-query", "command-center-results"),
         "command-center-title",
+        purpose=Purpose.FRAME,
         states=pages.COMMAND_CENTER_STATES,
     ),
     _part(
         "connection_loading",
         "The connection dialog while its checks run.",
         *("conn-live", "conn-pending", "conn-pulse", "conn-samples"),
+        purpose=Purpose.FRAME,
     ),
     _part(
         "connection_peering",
@@ -430,6 +458,7 @@ PARTS = (
         *("conn-carriage", "conn-carriage-*", "conn-headline", "conn-link", "conn-link-*", "conn-link-line"),
         *("conn-peer", "conn-peer-name", "conn-peering", "conn-peering-frame", "conn-row-note"),
         "conn-sub",
+        purpose=Purpose.FIGURES,
         rules="""
         **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
         side, the link in its network's color and the verdict's. It stacks the three in one column when
@@ -444,6 +473,7 @@ PARTS = (
     _part(
         "demo_about",
         "The About dialog's body on a saved copy of HQ: what it is, the pages to try, what built it.",
+        purpose=Purpose.FRAME,
         draws=(MODAL,),
         example=pages.DEMO_ABOUT,
     ),
@@ -453,12 +483,14 @@ PARTS = (
         "demo-about",
         "demo-about-dot",
         "demo-foot",
+        purpose=Purpose.FRAME,
         example=pages.DEMO_FOOT,
     ),
     _part(
         "document_picture",
         "A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives.",
         "document-picture",
+        purpose=Purpose.VALUES,
         public=True,
         example=records.DOCUMENT_PICTURE,
         states=records.DOCUMENT_PICTURE_STATES,
@@ -467,6 +499,7 @@ PARTS = (
         "figure_drawing",
         "What a figure looks like beside its value: dots for a part of a whole, a line for a direction.",
         *("is-latest", "figure-trend", "figure-trend-dot", "figure-trend-hit"),
+        purpose=Purpose.FIGURES,
         draws=(CHART,),
     ),
     DOTS,
@@ -474,6 +507,7 @@ PARTS = (
         "dropzone",
         "A file field that also accepts a drop.",
         *("dropzone", "dropzone-files", "dropzone-hint", "dropzone-title"),
+        purpose=Purpose.FORMS,
         draws=(FIELD,),
         public=True,
         example=forms.DROPZONE,
@@ -484,6 +518,7 @@ PARTS = (
         "The one empty state: what is missing, then what would fill it.",
         "empty",
         "empty-cta",
+        purpose=Purpose.VALUES,
         public=True,
         rules="""
         **Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
@@ -505,6 +540,7 @@ PARTS = (
         "error_page",
         "An error page's body: its code, what went wrong and the way on.",
         *("error-page", "error-page-body", "error-page-code"),
+        purpose=Purpose.FRAME,
         draws=(PAGE_HEAD,),
         rules="""
         `{% include "partials/_error_page.html" with code="404" title="Page not found" body="..."
@@ -521,6 +557,7 @@ PARTS = (
         "example_connection",
         "The mark of a saved copy's example connection.",
         "example-connection",
+        purpose=Purpose.FRAME,
         rules="""
         **A saved copy never says "you" about another reader.** Anything that describes the reader's own
         connection includes this part. On a live HQ it renders nothing; on a saved copy
@@ -535,6 +572,7 @@ PARTS = (
         "form",
         "A form that writes: its token, its errors, its fields or its table, and its closing row.",
         "is-question",
+        purpose=Purpose.FORMS,
         public_classes=("form",),
         public=True,
         rules="""
@@ -591,6 +629,7 @@ PARTS = (
         "form_actions",
         "A form's closing row: its one verb, Cancel, and what saving does.",
         "form-actions-note",
+        purpose=Purpose.FORMS,
         rules="""
         **A press leaves the closing row in place.** Whether the answer replaces the page or
         a region, the pressed button shows its busy band and keeps its words. A screen reader
@@ -616,6 +655,7 @@ PARTS = (
     _part(
         "form_errors",
         "What was wrong with a submitted form as a whole, above its fields.",
+        purpose=Purpose.FORMS,
         public=True,
         example=forms.FORM_ERRORS,
     ),
@@ -623,6 +663,7 @@ PARTS = (
         "icon",
         "One of the host's icons, by `name`, the height of the text beside it.",
         "icon",
+        purpose=Purpose.VALUES,
         public=True,
         example=records.ICON,
     ),
@@ -630,6 +671,7 @@ PARTS = (
         "identity",
         "An account's picture, name and handle.",
         *("identity", "identity-name", "identity-picture", "identity-words"),
+        purpose=Purpose.VALUES,
         public=True,
         rules="""
         **An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
@@ -647,6 +689,7 @@ PARTS = (
         "Readings that need interpreting, each with its next step.",
         *("insight-action", "insight-body", "insight-card", "insight-grid", "insight-head", "insight-title"),
         "insight-value",
+        purpose=Purpose.RECORDS,
         example=records.INSIGHT_GRID,
         public=True,
         states=records.INSIGHT_GRID_STATES,
@@ -655,6 +698,7 @@ PARTS = (
         "job_progress",
         "A running job and what it is doing.",
         *("job-bar", "job-note", "job-progress", "job-progress-head"),
+        purpose=Purpose.CONTROLS,
         public=True,
         example=pages.JOB_PROGRESS,
         states=pages.JOB_PROGRESS_STATES,
@@ -663,6 +707,7 @@ PARTS = (
         "linked_text",
         "Free text written by hand, with the names HQ knows in it as links.",
         "linked-text",
+        purpose=Purpose.VALUES,
         rules="""
         Every free text written by hand (a record's notes, a message sent through the contact form) is this
         part, over the text's runs that `application.where_it_runs.named_links` finds: each name a link as
@@ -674,6 +719,7 @@ PARTS = (
         "messages",
         "What the last action said, each message in its tone.",
         "messages",
+        purpose=Purpose.FRAME,
         example=pages.MESSAGES,
     ),
     _part(
@@ -681,6 +727,7 @@ PARTS = (
         "A page's map of its sections.",
         "page-nav",
         "page-nav-list",
+        purpose=Purpose.FRAME,
         example=pages.PAGE_NAVIGATION,
         states=pages.PAGE_NAVIGATION_STATES,
     ),
@@ -688,6 +735,7 @@ PARTS = (
         "pagination",
         "A long list's way to its other pages.",
         "pagination",
+        purpose=Purpose.FRAME,
         example=records.PAGINATION,
         states=records.PAGINATION_STATES,
     ),
@@ -696,6 +744,7 @@ PARTS = (
         "The open problems about what a page shows, the urgent ones framed above it.",
         "problems-here",
         "tone-serious",
+        purpose=Purpose.PROBLEMS,
         rules="""
         **Only what is urgent is framed.** A thing's page draws the problems about it from this part. An
         urgent one is the queue's row in a box above the page. Anything less is one unframed line (how
@@ -712,6 +761,7 @@ PARTS = (
         "record_list",
         "A compact list of records, from `hq_sdk.ui.ListRow`.",
         *("cat-*", "cat-dot", "list-rows", "row-chips", "row-snippet", "whole-rows"),
+        purpose=Purpose.RECORDS,
         public_classes=("row-empty", "row-main", "row-meta"),
         public=True,
         rules="""
@@ -740,11 +790,13 @@ PARTS = (
         "relationships",
         "What a thing is related to, a group per kind of relation.",
         "relation-source",
+        purpose=Purpose.RECORDS,
         example=records.RELATIONSHIPS,
     ),
     _part(
         "row_field",
         "One field of a form whose fields stand one to a row of a table, in its row.",
+        purpose=Purpose.RECORDS,
         draws=(FIELD,),
         public=True,
         example=forms.ROW_FIELD,
@@ -752,6 +804,7 @@ PARTS = (
     _part(
         "page_sections",
         "The bands a detail page grows from what HQ knows, each a section of a table, a history or readouts.",
+        purpose=Purpose.FRAME,
         rules="""
         A band on a detail page (`ServiceSection`) is drawn by this part, never by a page's own markup, so a
         page grows a band because a resolver produced one: a function and a registry entry, not an edit to
@@ -770,6 +823,7 @@ PARTS = (
         "row_fold",
         "The fold that opens a row to its whole record.",
         "row-fold",
+        purpose=Purpose.RECORDS,
         example=records.ROW_FOLD,
     ),
     _part(
@@ -779,6 +833,7 @@ PARTS = (
         "bar-list",
         "bar-row",
         "bar-value",
+        purpose=Purpose.FIGURES,
         draws=(METER,),
         public=True,
         rules="""
@@ -797,6 +852,7 @@ PARTS = (
         *("menu-item-note", "menu-item-split", "menu-item-status", "menu-places", "menu-setting", "menu-settings"),
         *("menu-theme", "menu-theme-label", "menu-theme-option", "menu-theme-options", "role-mark"),
         *("user-avatar", "user-menu", "user-menu-panel", "user-name"),
+        purpose=Purpose.FRAME,
         pieces=("partials/_user_menu.html",),
         rules="""
         **The header is one row.** When room runs out, the search field collapses to a button that opens
@@ -821,13 +877,15 @@ PARTS = (
         "sweep_freshness",
         "How fresh each reading is, the stale and the unreachable marked.",
         "sweep",
+        purpose=Purpose.FIGURES,
         example=records.SWEEP_FRESHNESS,
         states=records.SWEEP_FRESHNESS_STATES,
     ),
     _part(
         "table_toolbar",
         "A list's toolbar: its filters, its sort, its columns and what is selected.",
-        *("table-filter-menu", "table-filter-options", "table-selection", "table-sort", "table-span", "table-toggle"),
+        *("table-filter-menu", "table-filter-options", "table-selection", "table-sort", "table-fields", "table-toggle"),
+        purpose=Purpose.RECORDS,
         rules="""
         **A table's filter is a popover.** Its button names its panel with `popovertarget`. The panel
         (`popover`, its id `table-filter-<name>`) opens in the top layer, placed against the button by
@@ -837,9 +895,16 @@ PARTS = (
         shows it again after a swap that replaces it, found by its id, so a ticked box leaves its menu
         open. No script places or closes it.
 
-        **A list's span is a filter of two moments.** A list that declares its span (`ListSpan`) draws one
-        more menu, named for the moment it narrows by, whose panel holds a date-time field for each bound,
-        `since` and `before`, in HQ's time zone.
+        **A filter whose values grow with the records is typed.** A `typed` `ListFilter` (a
+        subject, a delivery id) draws a panel holding one search field for its value, matched whole by the
+        list, so the page weighs the same however many values the records hold. A list that declares its
+        span (`ListSpan`) draws one more such menu, named for the moment it narrows by, with a date-time
+        field for each bound, `since` and `before`, in HQ's time zone.
+
+        **A field is found by the name it is sent as.** The list's own search and a typed filter are
+        both search fields: the search is the one sent as `q`, a typed filter's is sent as its filter's
+        name. A script or check that means one finds it by that name, never by its type or whether it
+        shows.
         """,
         states=records.TABLE_TOOLBAR_STATES,
     ),
@@ -847,15 +912,17 @@ PARTS = (
         "timeline",
         "Chronological linked events, from `hq_sdk.ui.Timeline`.",
         *("timeline-*", "timeline-copy", "timeline-item", "timeline-list"),
+        purpose=Purpose.RECORDS,
         public=True,
         example=records.TIMELINE,
         states=records.TIMELINE_STATES,
     ),
-    _part("tip", "The tip a chart's point shows when pointed at.", "chart-tip"),
+    _part("tip", "The tip a chart's point shows when pointed at.", "chart-tip", purpose=Purpose.FIGURES),
     _part(
         "toggle_set",
         "A set of toggles that filter what a view shows.",
         "toggle-set",
+        purpose=Purpose.RECORDS,
         public=True,
         rules="""
         No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
@@ -869,6 +936,7 @@ PARTS = (
         "visit_refresh",
         "Whether what a page shows is fresh, and the control that reads it again.",
         *("ask-quiet", "strut", "visit-slot", "visit-status"),
+        purpose=Purpose.FRAME,
         draws=(ASK,),
         rules="""
         **A page about one thing asks for that thing's readings.** A machine's page, a service's page and

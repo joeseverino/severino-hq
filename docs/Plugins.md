@@ -729,9 +729,9 @@ refuses a command HQ does not have and one that is destructive. A rule emits `se
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's
 own field, and the queue leaves it out while its own page still shows it. The
 title states what is wrong, with its count where it stands for several; the
-gist says what was read. A domain whose findings are also decided together on
-one page of its own names it in `PluginIntegration.attention_url`, and the
-Needs you page's heading for the domain links there. A page of its own draws
+gist says what was read. Needs you groups items by what each asks of its
+reader, never by domain, so `PluginIntegration.attention_url` links nowhere
+and is removed at the next API version. A page of its own draws
 the entries `plugin_attention_items` gathers as the queue, its own alone as
 `plugin_attention_items(plugin.id)`:
 `{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
@@ -1176,8 +1176,8 @@ takes the one clock its derivation is made at, which a test holds with
 lists each export that no composed extension, nor the host's example, imports,
 and the trim that follows deletes them.
 
-A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
-title the page composes as its `{% title %}` part after the body
+A notice is `{% notice tone=... %}body{% title %}title{% endnotice %}`, its
+title the `{% title %}` part after the body
 (`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
 `hq plugin check` refuses one written by hand.
 
@@ -1189,7 +1189,8 @@ its `resource` and its `table_columns`, and draws one page of that resource's
 list read, as `list_resource` answers the API and MCP, so a page and an
 agent read the same rows. Which rows is the `ListRead`'s alone
 (`hq_sdk.resources`): its `sorts` (`ListSort`, a column's two with
-`ListSort.both`), `filters` (`ListFilter`) and `toggles` (`ListToggle`, each
+`ListSort.both`), `filters` (`ListFilter`, offered as boxes to tick, or `typed` for values
+that grow with the records) and `toggles` (`ListToggle`, each
 with the example that shows what it keeps), and the spec's `search`
 (`hq_sdk.search.SearchDefinition`) for the page's `q`. The reader takes a
 `BoundedQuery` and answers `hq_sdk.resources.listing(rows, serialize)`, which

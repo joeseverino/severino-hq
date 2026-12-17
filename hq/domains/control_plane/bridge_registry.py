@@ -144,12 +144,15 @@ def _enumerations() -> dict[str, dict[str, Any]]:
 
 
 def _nullable(members: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """``X | null`` as one schema with a type list, where X states one type."""
+    """``X | null`` as one schema with a type list, where X states one type.
+    The controller holds a nullable list behind a pointer, as oapi-codegen does
+    any nullable member by default, since the bridge sends a nil slice as ``[]``."""
 
     others = [member for member in members if member != {"type": "null"}]
-    if len(others) != 1 or len(members) != 2 or not isinstance(others[0].get("type"), str):
+    if len(others) != 1 or len(members) != 2 or not isinstance(kind := others[0].get("type"), str):
         return None
-    return {**others[0], "type": [others[0]["type"], "null"]}
+    pointer = {"x-go-type-skip-optional-pointer": False} if kind == "array" else {}
+    return {**others[0], "type": [kind, "null"], **pointer}
 
 
 def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | None = None) -> Any:

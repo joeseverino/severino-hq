@@ -11,7 +11,7 @@ from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.standards import CheckResult, Standing
 from hq.platform.application.status_pill import tone_class
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Option, Part, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.list_tags import LIST
 
@@ -48,6 +48,7 @@ def rung_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 slotted(
     Part(
+        purpose=Purpose.PROBLEMS,
         name="check_ladder",
         rules="""
         **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
@@ -80,6 +81,7 @@ slotted(
     library=register,
 )
 CHECK_RUNG = Part(
+    purpose=Purpose.PROBLEMS,
     name="check_rung",
     example=tags.CHECK_RUNG,
     classes=(

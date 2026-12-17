@@ -203,7 +203,7 @@ _DECLARED = {
     # Running text, and what an opened row shows beneath it: code in it is
     # never cut, since only a cell's own identifier is, a stack list's item
     # being one of the cell's own lines (base.css). The rest of a
-    # `line_list` is no text but the parts its line has no room for, each
+    # cell's run is no text but the parts its line has no room for, each
     # an item of its own.
     "running_text": _S(":is(p, li:not(.line-rest, :is(.stack-list, .code-list) > li), .row-detail)", optional=True),
     "code": _S("code", optional=True),
@@ -220,8 +220,9 @@ _DECLARED = {
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the
     # line held beneath one, or the empty state that says nothing matches.
-    # Never the copy a filter bar's sizer holds, which no one reaches.
-    "table_search": _S("[data-table-toolbar] input[type=search]:not([inert] *)", "partials/_table_toolbar.html"),
+    # Never the copy a filter bar's sizer holds, which no one reaches: the
+    # search is found by the name it is sent as, which the copy drops.
+    "table_search": _S("[data-table-toolbar] input[name=q]", "partials/_table_toolbar.html"),
     "table_filter": _S("[data-table-toolbar] .table-filter-menu > [popovertarget]", "partials/_table_toolbar.html"),
     "table_filter_panel": _S(
         "[data-table-toolbar] .table-filter-menu > [popover]:not([inert] *)", "partials/_table_toolbar.html"

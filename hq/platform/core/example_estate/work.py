@@ -14,6 +14,7 @@ from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
+    IMAGES,
     INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
@@ -23,6 +24,7 @@ from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
     GLANCE_UNIT,
+    HEALTH_KIND,
     RENDER_STATUS_KIND,
     UNIT_KIND,
     HostRehearsalRecord,
@@ -37,7 +39,14 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import deploy_outcomes, inbound_testing, outbound_work, release_snapshots, unit_timers
+from hq.platform.application import (
+    automation_runs,
+    deploy_outcomes,
+    inbound_testing,
+    outbound_work,
+    release_snapshots,
+    unit_timers,
+)
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
@@ -555,7 +564,9 @@ def readings_aged():
     standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
-    so it could not be checked."""
+    so it could not be checked. The host health reading past its tolerance
+    too, and HQ's daily try to run the playbook that states it refused by the
+    runs already on its machines."""
 
     late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
@@ -593,6 +604,9 @@ def readings_aged():
         detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
     )
     ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
+    health_late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
+    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - health_late)
+    outbound_work.run_for_host(automation_runs.READS)
 
 
 def _store_repositories(records: list[dict]) -> None:
@@ -861,7 +875,8 @@ def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
     anonymous read and the GitHub App's token alike, so no signature on it is
-    read)."""
+    read, and its repository's images part is refused as the controller
+    reports that limit)."""
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -871,6 +886,16 @@ def hq_as_run() -> None:
         image=image.name,
     )
     amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
+    private = refused_part(
+        IMAGES.name,
+        refusal=UNOFFERED,
+        reason="GitHub's registry takes no app token for a private image",
+        scope=f"example/hq:{image.repository}",
+        connection_ref=GITHUB,
+    )
+    row = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    row.refused_parts = clean_refused_parts(REPOSITORY_KIND, [*row.refused_parts, private])
+    row.save(update_fields=["refused_parts"])
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 

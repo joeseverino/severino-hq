@@ -202,7 +202,8 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]any, error) {
 		}
 		anonymized := config.AnonymizeClientIp != nil && *config.AnonymizeClientIp
 		if anonymized {
-			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "adguard anonymizes client addresses"})
+			// The operator's privacy setting leaves the addresses out, so AdGuard does not offer them.
+			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "adguard anonymizes client addresses", Failure: runtime.FailureClassUnoffered})
 		}
 		records, err := summarizeQueries(page, domains, ref, now, anonymized)
 		if err != nil {

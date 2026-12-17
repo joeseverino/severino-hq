@@ -22,10 +22,13 @@ export function withinContract(event: InboundArrival): boolean {
     fact.length <= bound.maxProperties &&
     fact.every(
       ([field, value]) =>
-        length(field) <= bound.propertyNames.maxLength && length(value) <= bound.additionalProperties.maxLength,
+        length(field) <= bound.propertyNames.maxLength && length(value) <= FACT_TEXT,
     )
   );
 }
+
+/** The most characters the contract allows one value of a fact. */
+export const FACT_TEXT = arrival.properties.fact.additionalProperties.maxLength;
 
 /** The most characters the contract allows `member` of an event. */
 export function arrivalBound(member: "token"): number {

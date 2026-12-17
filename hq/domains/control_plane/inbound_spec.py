@@ -54,8 +54,25 @@ class SignatureScheme:
         return "secret" if self.form == "shared-secret" else "signature"
 
 
-# The most values one fact carries over the bridge (``InboundArrival``).
+# The most values one fact carries over the bridge (``InboundArrival``), and
+# the most characters each one holds.
 FACT_VALUES = 12
+FACT_TEXT = 512
+
+
+@dataclass(frozen=True, slots=True)
+class Text:
+    """A fact's value that is an author's free text, such as a commit's
+    message, at the JSON pointer ``at``: forwarded as its first line, cut to
+    ``FACT_TEXT``, so its length never puts its event outside the bridge
+    contract. Any other value over its bound does."""
+
+    at: str
+
+    def read(self, body: Any) -> str:
+        """The value as the Worker forwards it, as ``line`` in its webhook.ts."""
+
+        return pointed(body, self.at).partition("\n")[0].removesuffix("\r")[:FACT_TEXT]
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +89,7 @@ class EventFact:
 
     shape: type[BaseModel]
     # Each of the shape's fields, by the JSON pointer its text is at.
-    values: Mapping[str, str]
+    values: Mapping[str, str | Text]
     # Where what it is about is, such as the commit a check ran on.
     about: str
     # Where the body says when it was said, the first of them it holds; a
@@ -114,7 +131,11 @@ class EventFact:
         return {
             "about": pointed(body, self.about),
             "said_at": next((said for path in self.said_at if (said := pointed(body, path))), ""),
-            "fact": {field: value for field, path in self.values.items() if (value := pointed(body, path))},
+            "fact": {
+                field: value
+                for field, at in self.values.items()
+                if (value := at.read(body) if isinstance(at, Text) else pointed(body, at))
+            },
         }
 
 
@@ -179,11 +200,6 @@ class InboundSpec:
     # is the event already stored.
     delivery_header: str = ""
     delivery_pointer: str = ""
-    # Whether the sender resends a refused request until it is taken, so a
-    # refusal holds back every event after it: an event outside the bridge
-    # contract is then sent by its names alone, as an event HQ does not take,
-    # never refused.
-    resends_refused: bool = False
     # Where the event's name is: a header, or a JSON pointer into the event.
     event_header: str = ""
     event_pointer: str = ""

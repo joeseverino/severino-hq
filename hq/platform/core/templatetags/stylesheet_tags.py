@@ -22,5 +22,11 @@ def stylesheets() -> str:
             '<link rel="preload" href="{}" as="font" type="font/{}" crossorigin>',
             ((static(face), PurePath(face).suffix[1:]) for face in FACES),
         ),
-        format_html_join("\n", '<link rel="stylesheet" href="{}">', ((static(sheet),) for sheet in SHEETS)),
+        sheet_links(),
     )
+
+
+def sheet_links() -> str:
+    """One link per sheet, in cascade order."""
+
+    return format_html_join("\n", '<link rel="stylesheet" href="{}">', ((static(sheet),) for sheet in SHEETS))

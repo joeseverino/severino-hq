@@ -557,35 +557,41 @@ type Choices = Iterable[tuple[Any, str]]
 class ListFilter:
     """One field a list is narrowed by to any of several values, sent
     comma-separated (``status=active,idea``): its name, its label, the values
-    it takes with their words, or what reads them where they are the records'
-    own (a year), and the lookup it narrows by where that is not its name, or
-    the condition the values asked keep a row by where no one lookup says it.
-    One whose values are read declares the ``pattern`` each is held to, and
-    one that narrows its own way says what it keeps in its ``description``.
-    ``unasked`` is what the list keeps while neither it nor a search is asked."""
+    it takes with their words, or what reads them where they are a few of the
+    records' own (a year), and the lookup it narrows by where that is not its
+    name, or the condition the values asked keep a row by where no one lookup
+    says it. One ``typed`` takes values that grow with the records (a
+    subject, a delivery id), typed by the asker rather than offered, so it
+    declares no ``choices``. One whose values are read or typed declares the
+    ``pattern`` each is held to, and one that narrows its own way says what it
+    keeps in its ``description``. ``unasked`` is what the list keeps while
+    neither it nor a search is asked."""
 
     name: str
     label: str
-    choices: Choices | Callable[[], Choices]
+    choices: Choices | Callable[[], Choices] = ()
     lookup: str = ""
     pattern: str = ""
     unasked: Q | None = None
     narrows: Callable[[list[str]], Q] | None = None
     description: str = ""
+    typed: bool = False
 
     def __post_init__(self) -> None:
         if not self.lookup:
             object.__setattr__(self, "lookup", self.name)
-        if callable(self.choices):
+        if self.typed and self.choices != ():
+            raise ValueError(f"Filter {self.name!r} is typed, so it offers no choices.")
+        if self.typed or callable(self.choices):
             if not self.pattern:
-                raise ValueError(f"Filter {self.name!r} reads its values, so it declares the pattern they keep to.")
+                raise ValueError(f"Filter {self.name!r} is not offered whole, so it declares the pattern it keeps to.")
             return
         object.__setattr__(self, "choices", tuple(self.choices))
         if not self.pattern:
             object.__setattr__(self, "pattern", several_of(str(value) for value, _ in self.choices))
 
     def options(self) -> tuple[tuple[str, str], ...]:
-        """Each value it takes as it is sent, and its words."""
+        """Each value it takes as it is sent, and its words; none for one typed."""
 
         return tuple(
             (str(value), label) for value, label in (self.choices() if callable(self.choices) else self.choices)

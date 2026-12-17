@@ -289,7 +289,7 @@ class ToneTests(TestCase):
         # App's project's advisories alone were read, which miss what its
         # image adds; Kuma names no source and no package list.
         self.assertEqual((found["app"].vulnerability_tone, found["kuma"].vulnerability_tone), ("", ""))
-        self.assertIn("advisories", found["app"].vulnerabilities_said.because[0])
+        self.assertIn("advisories", found["app"].vulnerabilities_said.said)
 
         now = timezone.now().isoformat()
         inventory(

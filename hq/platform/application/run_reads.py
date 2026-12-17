@@ -47,7 +47,6 @@ from .work_runs import (
     asked_with,
     hydrated,
     on_hosts,
-    run_correlations,
     run_hosts,
     run_of,
     work,
@@ -421,7 +420,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter(
                         "correlation",
                         "Correlation",
-                        lambda: [(said, said) for said in run_correlations()],
+                        typed=True,
                         pattern=several_like(CORRELATION_CHARACTER, CORRELATION_LONGEST),
                         narrows=asked_with,
                     ),

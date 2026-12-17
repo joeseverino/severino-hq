@@ -19,7 +19,7 @@ from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
 from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
-from .projection import read_once
+from .projection import projected
 from .reading_facts import by_node, stands
 from .thresholds import Threshold
 from .tone import Tone
@@ -52,6 +52,8 @@ class TailnetDevice:
     # The release it runs, and the newest any device reports, each numeric.
     running: str = ""
     newest: str = ""
+    # Its operating system, as Tailscale names it ("linux", "macOS", "iOS").
+    os: str = ""
     # Routes it offers that the tailnet has not approved.
     unapproved: tuple[str, ...] = ()
     # It offers itself as an exit node and that is not approved. The swept
@@ -72,31 +74,38 @@ def _release(reported: str) -> str:
 _BY_RELEASE = cmp_to_key(lambda one, other: compare(version(one), version(other)))
 
 
-def _row(presence: Presence, newest: str) -> TailnetDevice:
+def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDevice:
+    running = _release(presence.client_version) or presence.client_version
     return TailnetDevice(
         key_expires=presence.key_expires,
         unauthorized=not presence.authorized,
         lock_error=presence.lock_error,
-        update=presence.update_available,
-        running=_release(presence.client_version) or presence.client_version,
+        # Tailscale offers an update to a device whose release another
+        # device runs with none offered, so that offer is no evidence.
+        update=presence.update_available and running not in settled,
+        running=running,
         newest=newest,
+        os=presence.os,
         unapproved=presence.unapproved_routes,
         exit_unapproved=presence.offers_exit_node and not presence.exit_node_approved,
         console=tailscale_machine({"addresses": presence.addresses}),
     )
 
 
+@projected
 def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     """Each device's row, by the name of the machine it belongs to, read once per projection."""
 
-    return read_once("tailnet_device_findings.rows", _read_rows)
-
-
-def _read_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     present = tailnet_presence()
     reported = [presence.client_version for presence in present.values() if version(presence.client_version)]
     newest = _release(max(reported, key=_BY_RELEASE, default=""))
-    return tuple((name, _row(presence, newest)) for name, presence in present.items())
+    # Each release a device runs with no update offered for it.
+    settled = frozenset(
+        _release(presence.client_version)
+        for presence in present.values()
+        if version(presence.client_version) and not presence.update_available
+    )
+    return tuple((name, _row(presence, newest, settled)) for name, presence in present.items())
 
 
 def _signing_servers() -> tuple[tuple[str, str], ...]:
@@ -284,6 +293,11 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
+# Where Tailscale's CLI updates its own client (https://tailscale.com/kb/1080/cli#update);
+# a phone's or a TV's client is updated by its app store.
+_UPDATES_ITSELF = frozenset(("linux", "macos", "windows"))
+
+
 def _update_said(row: TailnetDevice) -> str:
     if not row.running:
         return "Current version not reported."
@@ -292,16 +306,19 @@ def _update_said(row: TailnetDevice) -> str:
     return ended(f"Runs {row.running}")
 
 
+def _update_step(row: TailnetDevice) -> ByHand | Do:
+    if row.os.casefold() in _UPDATES_ITSELF:
+        return ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE)
+    return Do("Update Tailscale from its app store.", label="Update Tailscale")
+
+
 # A client left behind, which is how a fleet acquires versions nobody chose.
 _client_update = _flagged(
     "tailnet-client-update",
     Tone.ATTENTION,
     "Tailscale update available",
     lambda row: row.update,
-    lambda _node, row: {
-        "gist": _update_said(row),
-        "fixes": (ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),),
-    },
+    lambda _node, row: {"gist": _update_said(row), "fixes": (_update_step(row),)},
 )
 
 

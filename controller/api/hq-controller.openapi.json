@@ -1752,7 +1752,8 @@
             "type": [
               "array",
               "null"
-            ]
+            ],
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
@@ -2424,8 +2425,8 @@
               "array",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "required": [
@@ -3940,6 +3941,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "changed_files": {
@@ -3954,6 +3956,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "artifact_problem": {
@@ -4730,6 +4733,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "artifacts": {
@@ -4786,6 +4790,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "pins": {
@@ -4796,6 +4801,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "called_workflows": {
@@ -4806,6 +4812,7 @@
               "array",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "compose": {
@@ -9882,7 +9889,8 @@
             "type": [
               "array",
               "null"
-            ]
+            ],
+            "x-go-type-skip-optional-pointer": false
           },
           "tags": {
             "default": [],

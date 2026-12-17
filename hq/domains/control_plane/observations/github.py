@@ -18,7 +18,7 @@ from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import say
+from hq.platform.application.labels import capfirst, say
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.deploy_outcomes import AWAITING, DEPLOYING, ENDED_STATES, outcome, standing
@@ -42,6 +42,20 @@ FULL_READ_EVERY = timedelta(hours=1)
 # The conclusions that fail a check, a job or a run, as GitHub words them,
 # which the controller reads from the bridge contract (GitHubFailingConclusion).
 FAILING_CONCLUSIONS: frozenset[str] = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
+# Each word GitHub says a check in, a job or a run included: its conclusion
+# once it completed, else its status, or the head's combined state.
+_CHECK_WORDS = {
+    "success": "Passed",
+    "failure": "Failed",
+    "timed_out": "Timed out",
+    "action_required": "Action required",
+    "startup_failure": "Failed to start",
+    "pending": "Running",
+    "in_progress": "Running",
+    "queued": "Queued",
+    "waiting": "Waiting",
+    "requested": "Queued",
+}
 # The event GitHub sends as a code scanning alert is raised, fixed, dismissed
 # or reopened, whose ref names the pull request whose merge it was found on.
 CODE_SCANNING_ALERT_EVENT = "code_scanning_alert"
@@ -307,8 +321,8 @@ class PullRequest(ObservationRecord):
 
 class Push(ObservationRecord):
     """One push as its event says it: the ref it moved, when, and the commit
-    it moved it to, by its page, its message, its author's login and name,
-    and its time."""
+    it moved it to, by its page, its message's subject line, its author's
+    login and name, and its time."""
 
     ref: str = ""
     pushed_at: Stamp = None
@@ -824,6 +838,20 @@ def with_others_spent(last: Iterable[Mapping[str, Any]], records: list[dict[str,
     return records
 
 
+def check_word(said: str) -> str:
+    """A check's conclusion, status or combined state in the one word every
+    page says it in; one GitHub adds is its own name in words."""
+
+    return _CHECK_WORDS.get(said) or capfirst(said.replace("_", " "))
+
+
+def _run_said(record: Mapping[str, Any]) -> str:
+    """A run's conclusion once it has one, else its status, in its word."""
+
+    said = str(record.get("conclusion") or record.get("status") or "")
+    return check_word(said) if said else ""
+
+
 def _allowance(record: Mapping[str, Any]) -> str:
     """The hour as one line: "4,210 of 5,000 left, resets 2:00 PM; HQ spent 12, others 30"."""
 
@@ -872,7 +900,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         requires=(GitHub.METADATA_READ, GitHub.ACTIONS_READ, GitHub.CHECKS_READ),
         title=lambda record: f"{record.get('repository', '')} {record.get('branch', '')}: {record.get('name', '')}",
         read_with=REPOSITORY_KIND,
-        describe=lambda record: str(record.get("conclusion") or record.get("status") or ""),
+        describe=_run_said,
         relation="Workflow run of",
         console=lambda record: str(record.get("url", "")),
         at=lambda record: str(record.get("created_at") or ""),

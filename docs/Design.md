@@ -241,8 +241,7 @@ much shorter than its peers shares a row with short ones, never with a tall
 one.
 
 **A page that is one document extends `document_page.html`.** The API
-reference and the Design page's gallery are each one document under the site
-header: no page head and no footer, the title spoken alone, the document
+reference is one document under the site header: no page head and no footer, the title spoken alone, the document
 filling the view edge to edge and scrolled as the page scrolls
 (`[data-document-page]`, page.css), bringing its own gutters. The page fills
 `{% block document %}`; `lint:file-rules` fails any other template that

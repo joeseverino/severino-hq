@@ -200,7 +200,8 @@ class EventFilterTests(TestCase):
 
         table = page.context["table"]
         self.assertEqual(len(table["drawn"].rows), 4)
-        self.assertEqual([bound["value"] for bound in table["span"]["bounds"]], [field, ""])
+        (span,) = (menu for menu in table["filters"] if menu["name"] == "span")
+        self.assertEqual([bound["value"] for bound in span["fields"]], [field, ""])
 
     def test_a_moment_that_is_no_date_time_is_refused(self):
         page = self.client.get(reverse("control_plane:events"), {"since": "yesterday"})

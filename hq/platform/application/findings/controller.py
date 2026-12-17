@@ -32,7 +32,7 @@ from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import capfirst, field_label, lower_first, plural, say
 from ..moments import Span, length, when, when_exact
-from ..projection import read_once
+from ..projection import projected
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Phrase, Tone
@@ -938,15 +938,12 @@ class PocketIDReading:
     left: tuple[PocketIDLeft, ...]
 
 
+@projected
 def pocket_id_reading() -> PocketIDReading | None:
     """What HQ last read of Pocket ID, judged against the key HQ signs in with
     (``sign_in_key.standing``); None before HQ declares its API there. Read
     once a request."""
 
-    return read_once("pocket_id_reading", _pocket_id_reading)
-
-
-def _pocket_id_reading() -> PocketIDReading | None:
     resource = agent_access.declared()
     if resource is None:
         return None

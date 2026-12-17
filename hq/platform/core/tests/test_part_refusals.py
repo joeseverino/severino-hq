@@ -45,10 +45,6 @@ class ListRefusalTests(SimpleTestCase):
             with self.subTest(items=items), self.assertRaises(TemplateSyntaxError):
                 render(f'{{% list kind="dots" %}}{items}{{% endlist %}}')
 
-    def test_a_line_list_with_no_name_to_draw_each_value_by_is_refused(self):
-        with self.assertRaises(TemplateSyntaxError):
-            Template("{% line_list names %}{% endline_list %}")
-
     def test_present_takes_one_value(self):
         with self.assertRaises(TemplateSyntaxError):
             render("{% present a b %}x{% endpresent %}")

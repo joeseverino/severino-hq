@@ -8,7 +8,7 @@ from typing import Any
 
 from django.utils.text import get_text_list, slugify
 
-from hq.platform.application.app_updates import update_said
+from hq.platform.application.app_updates import update_said, update_state
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
@@ -28,8 +28,8 @@ _URGENT_SHOWN = 3
 def standing_cells(item: Any) -> tuple[Cell, Cell]:
     """What is known against the version ``item`` runs, and its update as
     its finding and every count say it (``app_updates.update_said``), each a
-    status led by its mark. A newer version is its name alone, heard as
-    available."""
+    status led by its mark. The version it moves to is its name alone, heard
+    as available, over a later release of its line."""
 
     standing = item.standing
     if standing.state == VULNERABLE:
@@ -45,9 +45,16 @@ def standing_cells(item: Any) -> tuple[Cell, Cell]:
         update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
     else:
         update = Cell(said, muted=True, tip=standing.update_note)
-    if standing.latest and said.tone == Tone.ATTENTION:
-        update = replace(update, aloud=f"{standing.latest} available")
+    state = update_state(item)
+    if state is not None and state.target and str(said) == state.target:
+        update = replace(update, aloud=f"{state.target} available", lines=_later(state))
     return known, update
+
+
+def _later(state: Any) -> tuple[Cell, ...]:
+    """A later release of its update's line, the second fact beside the version it moves to."""
+
+    return (Cell(state.later_said, muted=True),) if state is not None and state.later else ()
 
 
 def status_cell(container: Any, up: str) -> Cell:
@@ -205,10 +212,11 @@ def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
 
 def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     # An update no plan weighs (one its host builds) is its update's words.
-    standing, plan, said = group["standing"], group["plan"], group.get("said")
+    standing, plan, said, state = group["standing"], group["plan"], group.get("said"), group.get("state")
+    release = (plan.release if plan else None) or {}
     image = (
-        change(standing.label, standing.latest, url=(standing.release or {}).get("url", ""), code=True)
-        if standing.newer
+        replace(change(standing.label, state.target, url=release.get("url", ""), code=True), lines=_later(state))
+        if state is not None and state.target
         else Cell(standing.label, readout=True)
     )
     known = Cell.toned("Vulnerable", standing.vulnerability_tone)
@@ -248,8 +256,8 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         said = (
             "" if update else ended(capfirst(f"{standing.summary}, and {standing.held_back or 'no newer release yet'}"))
         )
-    if standing.release and standing.release.get("published"):
-        said += f" Released {when(standing.release['published'])}."
+    if plan and plan.release and plan.release.get("published"):
+        said += f" Released {when(plan.release['published'])}."
     moved = (
         (Cell.toned(f"Its tag {standing.tag} now points to a newer image than the one running.", "attention"),)
         if standing.moved_to

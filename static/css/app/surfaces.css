@@ -28,7 +28,7 @@
      edge, which an edged section sets (below), so whichever box frames
      it draws the edge. */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, [data-head="above"], :not([data-head="inside"], .two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
+  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -56,7 +56,7 @@
      above, and a dialog, which draws its own (forms.css), hands what its body
      holds the same. */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, [data-head="above"], :not([data-head="inside"], .two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
+  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -346,7 +346,7 @@
    keeps the break after a flex head only when the head is whole. */
 .section > .section-head { margin-bottom: var(--space-5); break-inside: avoid; break-after: avoid; }
 /* A head inside the frame stands at the inset the body's words stand at. */
-.section:not(.section .section, [data-head="above"], :not([data-head="inside"], .two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)) > .section-head {
+.section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)) > .section-head {
   margin: 0; padding: var(--section-head-pad, var(--space-4) var(--section-side));
   border-block-end: var(--section-head-rule, 1px solid var(--line));
 }

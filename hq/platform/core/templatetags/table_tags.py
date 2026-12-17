@@ -15,7 +15,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.line_breaks import breakable
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, answers, slotted
+from hq.platform.core.template_parts import Part, Purpose, answers, slotted
 lazy from hq.platform.application.cadence_chart import CadenceMatrix
 lazy from hq.platform.core.drawn_tables import drawn
 
@@ -46,6 +46,7 @@ def open_line(content: str) -> SafeString:
 
 # The template contract reads a tag's declaration from what it wraps.
 OPEN_LINE = register.tags["open_line"].__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
+    purpose=Purpose.RECORDS,
     name="open_line",
     rules="""
     The line a row opens to that a script adds is `{% open_line %}value{% endopen_line %}`, the line
@@ -165,6 +166,7 @@ def data_table(
 
 
 TABLE_HEADING = Part(
+    purpose=Purpose.RECORDS,
     name="",
     rules="""
     Each column that may leave has a rank, 1 first (`TableColumn(drop=N)`). A table that declares none
@@ -199,6 +201,7 @@ TABLE_HEADING = Part(
     example=tags.TABLE_HEADING,
 )
 ROW_GROUP = Part(
+    purpose=Purpose.RECORDS,
     name="",
     rules="""
     Rows that belong to sections share one table as a `tbody` per group, headed by
@@ -216,6 +219,7 @@ ROW_GROUP = Part(
     example=tags.ROW_GROUP,
 )
 ROW_ACTIONS = Part(
+    purpose=Purpose.RECORDS,
     name="",
     rules="""
     A row reads from its first line: the toggle stands there, so every cell is set at the top, and no
@@ -249,6 +253,7 @@ ROW_ACTIONS = Part(
     states=tags.ROW_ACTIONS_STATES,
 )
 ROW_SELECT = Part(
+    purpose=Purpose.RECORDS,
     name="",
     rules="""
     A cell of fixed width, so selecting moves nothing. A row with no key keeps the cell empty.
@@ -259,6 +264,7 @@ ROW_SELECT = Part(
     classes=("select-column",),
 )
 DATA_TABLE = Part(
+    purpose=Purpose.RECORDS,
     name="data_table",
     about="A table drawn whole from its declaration: its columns' headings and a row of cells for each record.",
     rules="""
@@ -285,6 +291,11 @@ DATA_TABLE = Part(
     the table has none. A long value is held to its third line (below). A heading is one of its
     column's values, held as a short value is. *Gate:* the survey's `room unshared`, which fails a
     cell or a heading squeezed below what it needs while another column holds the room it lacks.
+
+    A run of short parts in a cell (a project's technologies, what a connection reads) is
+    `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
+    the column and wrap with it, the rest ask the column for nothing and show as many as their line
+    has room for, each whole, and the row opens only when one is cut.
 
     The region turns a table's ranks (`TableColumn(drop=)`) into at most four levels from the widest
     (`data-drop`, `table_layout`): its first rank leaves while the region is narrower than 64rem, its
@@ -533,6 +544,7 @@ DATA_TABLE = Part(
 )
 slotted(DATA_TABLE, library=register)
 ROW_TOGGLE = Part(
+    purpose=Purpose.RECORDS,
     name="",
     rules="""
     Every row that can open has its toggle drawn by the server. A table with headings whose rows can

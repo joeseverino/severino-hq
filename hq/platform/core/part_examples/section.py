@@ -106,11 +106,6 @@ SECTION_STATES = {
         '{% section "Example names" fold=True open=True %}{% data_table names %}{% endsection %}',
         lambda: {"names": table("Example names", ("Name",), ("example.com",))},
     ),
-    "head-above": Example('{% section "Example" head="above" %}<p>An example line.</p>{% endsection %}'),
-    "head-inside": Example(
-        '{% section "Example 2" head="inside" %}{% data_table names %}{% endsection %}',
-        lambda: {"names": table("Example 2", ("Name",), ("Example",))},
-    ),
     # A line under a body that says how to read it, after a table that would
     # otherwise end the frame, and the aside's link to the whole beside it.
     "foot": Example(

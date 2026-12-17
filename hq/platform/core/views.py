@@ -34,6 +34,7 @@ from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
+from hq.platform.application.line_breaks import code_spans
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
@@ -675,17 +676,25 @@ class HQView(PageMixin, TemplateView):
 
 
 class DesignView(PageMixin, TemplateView):
-    """Every shared part HQ draws its pages from, as the component catalog
-    fills each with example data: read-only, the same for every reader."""
+    """Every shared part HQ draws its pages from, each drawn once as the
+    component catalog fills it with example data, and at ``shelf`` below it
+    the page of one part's states, or of a family's entries: read-only, the
+    same for every reader."""
 
     template_name = "core/design.html"
     page_title = "Design"
-    page_lede = "Every shared part, drawn with example data."
 
     @override
     def get_context_data(self, **kwargs):
+        shelf = self.kwargs.get("shelf")
+        drawn = design_gallery.page(design_gallery.INDEX if shelf is None else shelf)
+        if shelf is not None:
+            if drawn is None:
+                raise Http404
+            self.page_title, self.page_lede = drawn["title"], code_spans(drawn["about"])
+            self.page_trail = (("Design", reverse("design")),)
         context = super().get_context_data(**kwargs)
-        context["gallery"] = design_gallery.markup()
+        context["gallery"] = drawn and drawn["body"]
         return context
 
 

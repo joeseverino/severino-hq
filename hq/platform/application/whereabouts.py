@@ -14,7 +14,7 @@ from .describe import Describe
 from .entity_links import EntityLink, entity_link
 from .infrastructure import declared_machines
 from .locate import Machines, host_of, machines_index, split_endpoint
-from .projection import read_once
+from .projection import projected
 lazy from .facts import stored_snapshots
 lazy from .known_hosts import operator
 lazy from .reach import is_documentation, network_of
@@ -319,16 +319,8 @@ def _hosting(container: str, at: Whereabouts | None = None) -> list[str]:
     return found.get(container, [])
 
 
+@projected
 def _container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    """What was read of containers, and what was declared of them, once.
-
-    The two indexes below are two ways into the same two tables.
-    """
-
-    return read_once("whereabouts.container_reads", _load_container_reads)
-
-
-def _load_container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     """The container reading, and each declaration that still places one.
 
     A declaration says what Docker cannot (the ports a host-network container
@@ -350,13 +342,8 @@ def _load_container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     return reads, declared
 
 
+@projected
 def _containers_by_name() -> dict[str, list[str]]:
-    # Built once for the page however many rows ask of it: the comment below
-    # says why it is built whole, and this is what keeps it built once.
-    return read_once("whereabouts.containers_by_name", _load_containers_by_name)
-
-
-def _load_containers_by_name() -> dict[str, list[str]]:
     """Which machines run a container of each name.
 
     The inverse of the index below, and read from the same two tables, because
@@ -379,11 +366,8 @@ def _load_containers_by_name() -> dict[str, list[str]]:
     return {name: sorted(hosts) for name, hosts in found.items()}
 
 
+@projected
 def _answering() -> dict[tuple[str, Any], list[str]]:
-    return read_once("whereabouts.answering", _load_answering)
-
-
-def _load_answering() -> dict[tuple[str, Any], list[str]]:
     """Every container answering on a port of a machine, by that pair.
 
     Built whole rather than asked per address. The same two tables answer every

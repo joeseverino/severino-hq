@@ -151,6 +151,7 @@ def client(
     tags: tuple[str, ...] = (),
     readings: dict | None = None,
     raises: tuple[Says, ...] = (),
+    store: dict[str, str] = TAILNET_STORE,
 ) -> Example:
     """A Tailscale connection whose OAuth client's own key grants every scope
     HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``, beside
@@ -160,7 +161,7 @@ def client(
     key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
     return Example(
         readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},), **(readings or {})},
-        given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
+        given=lambda: connection("tailscale", "example-tailnet", store=store),
         raises=raises,
     )
 
@@ -204,6 +205,36 @@ EXAMPLES = (
                             ByHand(
                                 "Make a new token on your Mac",
                                 f"{MINT_CLIENT} --tag tag:example",
+                                Why.TOUCH_ID,
+                                notes=(f"{BY_HAND_CLIENT}, adding devices:core.",),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # Kept in an item naming no bootstrap, replacing a client HQ read no tag on: each is set
+            # before the command, which then runs as shown.
+            client(
+                "devices:core",
+                store={"vault": "Example Vault", "item": "exampleitem02"},
+                raises=(
+                    Raised(
+                        on("Tailscale", "Its token is missing 1 permission"),
+                        steps=(
+                            Do(
+                                "Set TAILSCALE_BOOTSTRAP_CLIENT_ID and TAILSCALE_BOOTSTRAP_CLIENT_SECRET to the "
+                                "credential that makes this one, or add a bootstrap field to the connection's "
+                                "1Password item with the 1Password reference of the item that holds them.",
+                                label="Set bootstrap",
+                            ),
+                            Do(
+                                "Set TAILSCALE_TAG to the tag the devices it adds take, such as tag:server.",
+                                label="Set tag",
+                            ),
+                            ByHand(
+                                "Make a new token on your Mac",
+                                "mise run mint:tailscale --store 'op://Example Vault/exampleitem02/credential' "
+                                "--store-id 'op://Example Vault/exampleitem02/username' --tag \"$TAILSCALE_TAG\"",
                                 Why.TOUCH_ID,
                                 notes=(f"{BY_HAND_CLIENT}, adding devices:core.",),
                             ),

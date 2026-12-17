@@ -16,7 +16,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import forms
-from hq.platform.core.template_parts import Option, Part, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 
 register = template.Library()
 
@@ -67,6 +67,7 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 slotted(
     Part(
+        purpose=Purpose.RECORDS,
         name="filter_bar",
         rules="""
         **One filter bar.** `{% filter_bar filtered=... clear=... shown=... total=... %}` draws the page's

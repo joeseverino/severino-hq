@@ -24,6 +24,7 @@ from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import host_of, machines_index, observed_answers, points_at_host
 from .machine_aliases import same_machine
+from .projection import projected
 from .resources import BoundedQuery
 from .security import Capability
 from .services import CONTAINER_KIND
@@ -38,7 +39,6 @@ lazy from .entity_links import entity_link
 lazy from .facts import Subject, emptied_through, kept_by, snapshots_of
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
-lazy from .projection import read_once
 lazy from .reach import network_of
 lazy from .service_facets import connected_kinds
 lazy from .service_list import served_from
@@ -203,11 +203,12 @@ def _own(address: str) -> bool:
     return network_of(host) != "loopback" and host.lower() != "localhost"
 
 
+@projected
 def machine_catalog() -> tuple[Machine, ...]:
     """Every machine anything has reported, with what ties to it, read once
     per projection and shared by every caller in it."""
 
-    return read_once("machines.catalog", _catalog)
+    return _catalog()
 
 
 def _catalog() -> tuple[Machine, ...]:
@@ -511,33 +512,13 @@ class Serving:
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
+@projected
 def served_by() -> dict[tuple[str, str], Serving]:
     """``{(machine, container): Serving}``: which names each container answers
     for (``service_list.served_from``) and which it resolves or routes. Once
     per projection, so a page listing every container asks it once.
     """
 
-    return read_once("machines.served_by", _served_by)
-
-
-def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]]:
-    """``{(machine, container): connections}``: each reported connection whose
-    endpoint is a container, placed the way every address HQ holds is placed
-    (``whereabouts.locate``); a loopback endpoint is the controller's own machine."""
-
-    def build() -> dict[tuple[str, str], tuple[ProviderConnection, ...]]:
-        at = whereabouts()
-        found: dict[tuple[str, str], dict[str, ProviderConnection]] = {}
-        for row in connection_rows():
-            origin = locate(row.endpoint, at=at, loopback_on=row.controller_id) if row.endpoint else None
-            if origin is not None and origin.host and origin.container:
-                found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
-        return {key: tuple(rows.values()) for key, rows in found.items()}
-
-    return read_once("machines.connections_inside", build)
-
-
-def _served_by() -> dict[tuple[str, str], Serving]:
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
     through: dict[tuple[str, str], dict[str, set[str]]] = {}
@@ -558,6 +539,21 @@ def _served_by() -> dict[tuple[str, str], Serving]:
         )
         for key in names.keys() | through.keys()
     }
+
+
+@projected
+def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]]:
+    """``{(machine, container): connections}``: each reported connection whose
+    endpoint is a container, placed the way every address HQ holds is placed
+    (``whereabouts.locate``); a loopback endpoint is the controller's own machine."""
+
+    at = whereabouts()
+    found: dict[tuple[str, str], dict[str, ProviderConnection]] = {}
+    for row in connection_rows():
+        origin = locate(row.endpoint, at=at, loopback_on=row.controller_id) if row.endpoint else None
+        if origin is not None and origin.host and origin.container:
+            found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
+    return {key: tuple(rows.values()) for key, rows in found.items()}
 
 
 def _held_through(spec: dict[str, Any], provider: Any) -> str:

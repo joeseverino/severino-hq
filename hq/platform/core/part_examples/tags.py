@@ -325,7 +325,7 @@ STEPS_STATES = {
                 "Make token",
                 "example-mint --account example-01 --item example-token --permission example.read",
                 Why.TOUCH_ID,
-                notes=("HQ could not tell which example account holds it.", "Then press Refresh."),
+                notes=("Then press Refresh.",),
             ),
             "pin": Do(
                 "Pin example-app's image by its digest",
@@ -1155,6 +1155,14 @@ def _long_identifiers() -> DataTable:
     )
 
 
+def _runs(label: str, headings: tuple[str, str], rows: dict[str, tuple[Cell, ...]]) -> DataTable:
+    """A table whose second column runs each row's parts as far as its line holds."""
+
+    columns = (TableColumn(headings[0], kind="identifier"), TableColumn(headings[1]))
+    drawn = tuple(tables.Row((Cell(name), Cell(fit=True, parts=Listed(*parts)))) for name, parts in rows.items())
+    return DataTable(label, columns, drawn)
+
+
 DATA_TABLE_STATES = {
     # Every kind of absence, each saying why, beside cells that hold values.
     "absent": Example("{% data_table table %}", context=lambda: {"table": absences()}),
@@ -1179,6 +1187,38 @@ DATA_TABLE_STATES = {
     "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
     # A column of meters, each saying its label, so the column stands.
     "meter": Example("{% data_table table %}", context=lambda: {"table": _requirements()}),
+    # A run of parts in a cell (``Cell(fit=True)``): four that all show, two, and nine.
+    "runs": Example(
+        '{% section "Example stacks" %}{% data_table table %}{% endsection %}',
+        context=lambda: {
+            "table": _runs(
+                "Example stacks",
+                ("Name", "Parts"),
+                {
+                    "example-01": tuple(map(Cell.chip, ("Debian", "systemd", "Caddy", "Tailscale"))),
+                    "example-02": tuple(map(Cell.chip, ("Django", "SQLite"))),
+                    "example-03": tuple(Cell.chip(f"example-part-{at:02}") for at in range(1, 10)),
+                },
+            )
+        },
+    ),
+    # A run of readouts, two and four, the rest past the first three on the open line.
+    "runs-read": Example(
+        '{% section "Example reads" %}{% data_table table %}{% endsection %}',
+        context=lambda: {
+            "table": _runs(
+                "Example reads",
+                ("Connection", "Reads"),
+                {
+                    "example-main": tuple(Cell(read, readout=True) for read in ("example.read", "example.list")),
+                    "example-admin": tuple(
+                        Cell(read, readout=True)
+                        for read in ("example.read", "example.write", "example.admin", "example.audit")
+                    ),
+                },
+            )
+        },
+    ),
 }
 
 

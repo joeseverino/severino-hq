@@ -407,3 +407,15 @@ func TestTheRunningWebHoldsItsKeyAsHostJSONNamesNow(t *testing.T) {
 	h.webGone = true
 	h.says(h.check(CheckReady), "skip    the running web cannot be inspected here")
 }
+
+// A host.json this release does not read fails the check: each sign-in's
+// signer, a controller pass and the web's next start read it through this
+// release, and fail on it.
+func TestAHostJSONThisReleaseDoesNotReadFailsTheCheck(t *testing.T) {
+	h := newCheckHost(t)
+	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
+	if err := os.WriteFile(h.checker.HostConfig, []byte(later), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.says(h.check(CheckFailed), "a_later_release")
+}

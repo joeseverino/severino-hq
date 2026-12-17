@@ -6,6 +6,7 @@ finding reads here without being able to say an event happened.
 """
 
 import operator
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from django.db.models import Q
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
-from hq.domains.control_plane.inbound_spec import FACT_VALUES
+from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
@@ -29,7 +30,7 @@ from . import workers
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
-from .projection import read_once
+from .projection import projected
 from .record_errors import worded
 from .tone import Phrase, Tone
 lazy from .cadence import WorkerStanding, WorkerState, heard
@@ -86,7 +87,7 @@ class InboundArrival(TypedDict):
     ]
     fact: NotRequired[
         Annotated[
-            dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=512)]],
+            dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=FACT_TEXT)]],
             Field(max_length=FACT_VALUES, description="Each value of the fact, by its field."),
         ]
     ]
@@ -270,11 +271,16 @@ class RouteAnswers:
     proof: str
     secret: str
     accepted: int = 0
-    refused: int = 0
-    # Of those refused, the ones whose signature or token did not match.
+    # Those refused whose signature or token did not match, and the rest by
+    # the status each was answered with.
     unsigned: int = 0
+    otherwise: tuple[tuple[int, int], ...] = ()
     accepted_last_hour: int = 0
     unsigned_last_hour: int = 0
+
+    @property
+    def refused(self) -> int:
+        return self.unsigned + sum(count for _status, count in self.otherwise)
 
     @property
     def refusing(self) -> bool:
@@ -282,15 +288,17 @@ class RouteAnswers:
 
     @property
     def said(self) -> Answer:
-        """Its count over what was refused and for what, led by the refusals
-        while it is refusing."""
+        """Its accepted count over its refused one, the refused leading while
+        it is refusing, and what each refusal was for in its panel."""
 
-        unsigned = f"{self.unsigned} not matching {self.secret}" if self.unsigned else ""
-        return Answer.of(
-            f"{self.accepted} accepted",
-            Phrase(unsigned, Tone.ATTENTION if self.refusing else ""),
-            f"{self.refused} refused",
+        accepted, refused = f"{self.accepted:,} accepted", f"{self.refused:,} refused"
+        why = (
+            *((f"{self.unsigned:,} not matching {self.secret}",) if self.unsigned else ()),
+            *(f"{count:,} answered {status}" for status, count in self.otherwise),
         )
+        if self.refusing:
+            return Answer(Phrase(refused, Tone.ATTENTION), (accepted,), each=why)
+        return Answer(accepted, (refused,) if self.refused else (), each=why)
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,13 +340,10 @@ class EventsWorker:
         return bool(tags) and ("" in tags or tags != {inbound_worker.deploy_tag()})
 
 
+@projected
 def events_worker() -> EventsWorker:
     """The events Worker, by the name its configuration gives it."""
 
-    return read_once("inbound_events.worker", _events_worker)
-
-
-def _events_worker() -> EventsWorker:
     row = stored_snapshot(WORKER_KIND)
     spec = OBSERVATIONS[WORKER_KIND]
     found = standing(WORKER_KIND, row, label=spec.label, permissions=tuple(spec.requires))
@@ -367,6 +372,10 @@ def _routes(answers: list[dict[str, Any]]) -> tuple[RouteAnswers, ...]:
         mine = [answer for answer in answers if answer.get("route") == path]
         accepted = [answer for answer in mine if answer["status"] < 400]
         unsigned = [answer for answer in mine if answer["status"] == UNSIGNED]
+        otherwise = Counter[int]()
+        for answer in mine:
+            if answer["status"] >= 400 and answer["status"] != UNSIGNED:
+                otherwise[answer["status"]] += answer["requests"]
         found.append(
             RouteAnswers(
                 path=path,
@@ -375,8 +384,8 @@ def _routes(answers: list[dict[str, Any]]) -> tuple[RouteAnswers, ...]:
                 proof=proof,
                 secret=secret,
                 accepted=sum(answer["requests"] for answer in accepted),
-                refused=sum(answer["requests"] for answer in mine if answer["status"] >= 400),
                 unsigned=sum(answer["requests"] for answer in unsigned),
+                otherwise=tuple(sorted(otherwise.items())),
                 accepted_last_hour=sum(answer["last_hour"] for answer in accepted),
                 unsigned_last_hour=sum(answer["last_hour"] for answer in unsigned),
             )

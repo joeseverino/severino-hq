@@ -27,7 +27,7 @@ from .labels import Listed, dotted, lower_first, short_commit
 from .locate import host_of, split_endpoint
 from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
-from .projection import read_once
+from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
 lazy from . import machines, services
 lazy from .containers.running import container_on, container_watchers
@@ -132,13 +132,14 @@ def _declared(kind: str) -> dict[str, list[_Row]]:
     return found
 
 
+@projected
 def _rows(kind: str) -> dict[str, list[_Row]]:
     """Records of one routing kind by the hostname each names, read once.
 
     Swept records when a connection read the kind; its declarations otherwise.
     """
 
-    return read_once(f"paths.rows:{kind}", lambda: _declared(kind) if why_unread(kind) else _swept(kind))
+    return _declared(kind) if why_unread(kind) else _swept(kind)
 
 
 def routed_names() -> tuple[str, ...]:
@@ -208,9 +209,10 @@ def path_to(hostname: str) -> ServicePath:
     """Every route a request for ``hostname`` can take, from what HQ reads."""
 
     name = normalized_hostname(hostname)
-    return read_once(f"paths.to:{name}", lambda: _path(name))
+    return _path(name)
 
 
+@projected
 def _path(name: str) -> ServicePath:
     if not is_hostname(name):
         return ServicePath(name, (), ("Not a host name.",))

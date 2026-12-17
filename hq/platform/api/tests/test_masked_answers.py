@@ -82,3 +82,24 @@ class FieldMaskTests(SimpleTestCase):
                 validator.validate(answer)
         with self.assertRaises(ValidationError):
             validator.validate({"health": {"state": 1}})
+
+    def test_only_schema_references_reach_components(self):
+        components = Components()
+        literal = {"$ref": "#/$defs/Literal", "$defs": {"type": "integer"}}
+        components.add(
+            "Row",
+            components.hoist(
+                {
+                    "$defs": {"Name": {"type": "string"}},
+                    "properties": {"$defs": {"$ref": "#/$defs/Name"}, "data": {"default": literal}},
+                    "examples": [literal],
+                }
+            ),
+        )
+        components.mask("Row")
+        schemas = components.written()
+        for name in ("Row", "Row" + PARTIAL):
+            row = schemas[name]
+            self.assertEqual(row["properties"]["$defs"], {"$ref": "#/components/schemas/Name"})
+            self.assertEqual(row["properties"]["data"]["default"], literal)
+            self.assertEqual(row["examples"], [literal])

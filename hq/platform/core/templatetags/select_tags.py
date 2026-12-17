@@ -8,7 +8,7 @@ from django import template
 from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Part, Purpose, slotted
 
 register = template.Library()
 
@@ -57,6 +57,7 @@ def select(
 
 slotted(
     Part(
+        purpose=Purpose.FORMS,
         name="select",
         about="A choice of one, which may say what is chosen in a status tone.",
         rules="""

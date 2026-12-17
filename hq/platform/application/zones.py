@@ -39,13 +39,13 @@ from .entity_links import entity_link
 from .infrastructure import enabled_resources, resource_health
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
 from .labels import Listed
+from .projection import projected
 from .record_errors import PolicyError, RecordNotFound
 from .resources import BoundedQuery
 from .security import Capability, Principal
 from .ui import counted
 lazy from . import adoption, derived_reads, plugins
 lazy from .facts import snapshots_of, stored_snapshots
-lazy from .projection import read_once
 lazy from .resource_context import shared_names, value_summary
 
 if TYPE_CHECKING:
@@ -349,17 +349,13 @@ def _sort_key(record: ZoneRecord) -> tuple:
     return (len(labels), record.name, record.record_type, record.content)
 
 
+@projected
 def zone_catalog(pinned: frozenset[str] = frozenset()) -> tuple[Zone, ...]:
     """Every domain HQ has been told about, declared or merely seen.
 
     Undeclared zones are included so one can be adopted from the list. Read
     once per projection.
     """
-
-    return read_once(f"zones.catalog:{','.join(sorted(pinned))}", lambda: _zone_catalog(pinned))
-
-
-def _zone_catalog(pinned: frozenset[str]) -> tuple[Zone, ...]:
 
     declared: dict[str, ManagedResource] = {
         _zone_of(resource.spec): resource

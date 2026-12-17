@@ -69,8 +69,12 @@ func (g *githubRepository) images(ctx context.Context) ([]GitHubImage, error) {
 
 // errPrivateImage is the registry denying the app's token: GHCR admits a
 // GitHub App's installation token to a public image alone, whatever its
-// packages permission, so no grant HQ could ask for opens a private one.
-var errPrivateImage = &ProviderError{Message: "GitHub's registry takes no app token for a private image"}
+// packages permission, so no grant HQ could ask for opens a private one: the
+// registry does not offer it to an app.
+var errPrivateImage = &ProviderError{
+	Message: "GitHub's registry takes no app token for a private image",
+	Failure: runtime.FailureClassUnoffered,
+}
 
 // asRegistryRefusal is the registry's denial said as errPrivateImage, which
 // a permission refusal would otherwise send a person to grant.

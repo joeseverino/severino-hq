@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address, ip_network
 
 from .locate import host_of
+from .projection import projected
 from .reach import network_of, public_label
 lazy from . import machines
-lazy from .projection import read_once
 
 # A private network wide enough to hold one LAN, narrow enough not to join two.
 _LAN_PREFIX = 24
@@ -83,10 +83,8 @@ def sightings(presences) -> Sightings:
     return Sightings(tuple(routes), networks, public)
 
 
+@projected
 def tailnet_sightings() -> Sightings:
     """The sightings for the machine catalog, read once per projection."""
 
-    return read_once(
-        "machines.sightings",
-        lambda: sightings(machine.presence for machine in machines.machine_catalog() if machine.presence is not None),
-    )
+    return sightings(machine.presence for machine in machines.machine_catalog() if machine.presence is not None)

@@ -5,6 +5,7 @@ from django.test import TestCase
 
 from ..containers.running import containers
 from ..containers.standard import STANDARD
+from ..projection import projection_scope
 from .test_container_standard import KEPT, on_the_host_network, runtime
 from .test_containers import container, estate, inventory
 
@@ -161,7 +162,8 @@ class SeededFixTests(TestCase):
         from ..record_errors import PolicyError, RecordNotFound
 
         offered = []
-        with seeds.built(seed):
+        # One page offers all these controls from the same readings.
+        with seeds.built(seed), projection_scope():
             for item in containers():
                 for check in STANDARD:
                     with self.subTest(seed=seed, container=item.address, check=check.id):

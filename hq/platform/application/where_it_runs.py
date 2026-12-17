@@ -15,7 +15,7 @@ from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.domains.docs_index.models import DocumentationRecord
 
 from .entity_links import EntityLink, container_link, entity_link
-from .projection import read_once
+from .projection import projected
 lazy from . import services
 lazy from .containers.running import container_watchers
 lazy from .infrastructure import enabled_resources
@@ -51,20 +51,18 @@ def where_it_runs(public_url: str) -> RunsOn | None:
     )
 
 
+@projected
 def _named() -> dict[str, EntityLink]:
     """Every name a note can link, by the name as written, lower case."""
 
-    def load() -> dict[str, EntityLink]:
-        found: dict[str, EntityLink] = {}
-        for title, doc_id in DocumentationRecord.objects.values_list("title", "doc_id"):
-            found[str(title).casefold()] = entity_link("document", doc_id, label=title)
-        for resource in enabled_resources():
-            name = str(resource.spec.get("name") or "") if resource.kind == MACHINE_KIND else ""
-            if name:
-                found[name.casefold()] = entity_link("machine", name)
-        return found
-
-    return read_once("where_it_runs.named", load)
+    found: dict[str, EntityLink] = {}
+    for title, doc_id in DocumentationRecord.objects.values_list("title", "doc_id"):
+        found[str(title).casefold()] = entity_link("document", doc_id, label=title)
+    for resource in enabled_resources():
+        name = str(resource.spec.get("name") or "") if resource.kind == MACHINE_KIND else ""
+        if name:
+            found[name.casefold()] = entity_link("machine", name)
+    return found
 
 
 def named_links(text: str) -> tuple[EntityLink | str, ...]:

@@ -69,16 +69,13 @@ def serialized[T](work: Callable[[], T], using: str = DEFAULT_DB_ALIAS) -> T:
         return work()
 
 
-def writes(using: str = DEFAULT_DB_ALIAS) -> int | None:
-    """How many rows this thread's connection has changed, SQLite's own count
-    (``total_changes``), so a projection knows when what it read may have
-    changed under it; None where HQ cannot count them. A connection not yet
-    opened has changed nothing, and asking opens none."""
+def read_version(using: str = DEFAULT_DB_ALIAS) -> tuple[object, int] | None:
+    """This connection's writes and rollbacks, without opening a connection to ask."""
 
     connection = connections[using]
     if not isinstance(connection, sqlite.DatabaseWrapper):
         return None
-    return connection.connection.total_changes if connection.connection is not None else 0
+    return connection.read_epoch, connection.connection.total_changes if connection.connection is not None else 0
 
 
 def changed(using: str = DEFAULT_DB_ALIAS) -> bool:

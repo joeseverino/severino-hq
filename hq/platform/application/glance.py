@@ -35,6 +35,7 @@ from .integration_specs import Kept, keeps
 from .labels import dotted, human_bytes
 from .machines import machine_catalog
 from .moments import Span, clock
+from .projection import projected
 from .record_errors import PolicyError, RecordNotFound
 from .records.saves import as_sent, written
 from .security import Capability
@@ -44,7 +45,6 @@ lazy from .entity_links import record_name
 lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
-lazy from .projection import read_once
 
 # The National Weather Service API. The connection shows it and the glance plan
 # hands it to the controller, which states no address of its own.
@@ -193,11 +193,12 @@ def panel_specs(
     return tuple(specs)
 
 
+@projected
 def dashboard_machines() -> tuple[ManagedResource, ...]:
     """The machines chosen for the dashboard, read once per page: the panels and
     the first steps both ask."""
 
-    return read_once("glance.dashboard_machines", chosen_machines)
+    return chosen_machines()
 
 
 def chosen_machines() -> tuple[ManagedResource, ...]:

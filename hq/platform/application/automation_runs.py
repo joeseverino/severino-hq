@@ -43,6 +43,7 @@ from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAge
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, Named, command_adapter, refused_when
 from .process_caches import kept
+from .projection import projected
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
@@ -63,7 +64,6 @@ lazy from .labels import lower_first, say, short_run
 lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
-lazy from .projection import read_once
 lazy from .resource_operations import (
     Prepared,
     RunAsked,
@@ -372,25 +372,24 @@ def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = (
     return same or next((run for run in active if _machines(run) & set(hosts)), None)
 
 
+@projected
 def _active() -> tuple[OperationRequest, ...]:
     """Every run waiting or working, oldest first, read once for every press a
     page weighs; one whose lease ran out holds nothing, since the next ask ends
     it first (``controller.release_lapsed``)."""
 
-    return read_once(
-        "automation_runs.active",
-        lambda: tuple(
-            seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
-            .filter(
-                action=OperationRequest.Action.RUN,
-                state__in=UNENDED,
-            )
-            .exclude(OPERATION_LAPSE.q(timezone.now()))
-            .order_by("created_at", "pk")
-        ),
+    return tuple(
+        seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
+        .filter(
+            action=OperationRequest.Action.RUN,
+            state__in=UNENDED,
+        )
+        .exclude(OPERATION_LAPSE.q(timezone.now()))
+        .order_by("created_at", "pk")
     )
 
 
+@projected
 def _active_rows() -> dict[str, WorkRun]:
     return {row.id: row for row in run_rows(_active())}
 
@@ -409,7 +408,7 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     shared = [] if own else sorted(set(machines) & set(hosts))
     return {
         # Every run in the way is read as a row of work at once, however many presses a page weighs.
-        "holding": serialize_operation(holder, read_once("automation_runs.rows", _active_rows).get(str(holder.pk))),
+        "holding": serialize_operation(holder, _active_rows().get(str(holder.pk))),
         "playbook": str((holder.input or {}).get("operation", "")),
         "machines": machines,
         "shared": shared,
@@ -559,16 +558,30 @@ def queue_run(
     return operation_asked(operation, queued=queued)
 
 
-def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> bool:
-    """Queue a run HQ asks for itself, as ``principal``, once for ``once``;
-    none while another run holds its playbook or machines, or no worker would
-    take it, which the next ask tries again. Whether one was queued."""
+def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> str:
+    """Queue a run HQ asks for itself, as ``principal``, once for ``once``.
+    Why none was, as a page says it: another run holds its playbook or
+    machines, or no worker would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
-            return _enqueue_run(manifest, bound, principal, reason="", once=once)[1]
-    except PolicyError:
-        return False
+            _enqueue_run(manifest, bound, principal, reason="", once=once)
+    except PolicyError as refused:
+        held = held_words(refused.details)
+        return held.sentence if held is not None else str(refused)
+    return ""
+
+
+def queue_read(manifest: OperationManifest, *, principal: Principal, once: str) -> str:
+    """``queue_own`` of a run of the read ``manifest`` on every machine it
+    reaches now, which takes no input of its own; why none was, else ""."""
+
+    hosts = reachable(manifest)
+    if not hosts:
+        title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
+        return say(t"“{title}” reaches no machine now.")
+    bound = _bound(manifest, command_type(manifest)(hosts=hosts))
+    return queue_own(manifest, bound, principal=principal, once=once)
 
 
 # HQ's own work that runs each playbook stating a reading only a run takes
@@ -586,20 +599,6 @@ def readers(kind: str) -> tuple[OperationManifest, ...]:
         for _id, manifest in sorted(operation_registry().items())
         if kind in manifest.readings and manifest.effect == Effect.READ and asks_nothing(manifest)
     )
-
-
-def ask_reads(principal: Principal, kinds: Iterable[str], *, asked_in: str) -> dict[str, Any]:
-    """Queue a run of each playbook that reads one of ``kinds``, on every
-    machine it reaches, once for ``asked_in``, the job that asks; the machines
-    of each queued, by playbook. A read waits for no approval."""
-
-    asked: dict[str, list[str]] = {}
-    for manifest in {found.id: found for kind in kinds for found in readers(kind)}.values():
-        hosts = reachable(manifest)
-        bound = _bound(manifest, command_type(manifest)(hosts=hosts)) if hosts else None
-        if bound and queue_own(manifest, bound, principal=principal, once=f"{READS}:{manifest.id}:{asked_in}"):
-            asked[manifest.id] = bound["hosts"]
-    return {"asked": asked}
 
 
 @transaction.atomic
@@ -933,8 +932,9 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             PREVIEW_NOTE,
             *_reviewed_notes(manifest),
         ),
+        # Its playbook's title is what a press says, so no button says Run
+        # without saying what runs.
         label=run_title(manifest.id, titles),
-        verb=OperationRequest.Action.RUN.label,
         variants=(
             # On a run's page once it has ended: the same playbook on the same machines.
             (AGAIN, f"{OperationRequest.Action.RUN.label} again"),

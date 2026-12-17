@@ -7,7 +7,7 @@ returns, listed as its
 """
 
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from copy import copy
 from dataclasses import dataclass
 from typing import Any
@@ -15,7 +15,13 @@ from typing import Any
 from pydantic import BaseModel
 
 from hq.platform.application.access import Access
-from hq.platform.application.json_schemas import LOCAL, AnswerSchema, PublishedSchema, json_schema
+from hq.platform.application.json_schemas import (
+    LOCAL,
+    AnswerSchema,
+    PublishedSchema,
+    json_schema,
+    map_parts,
+)
 from hq.platform.application.refusal_status import RefusalEnvelope
 
 type Handler = Callable[..., Any]
@@ -26,34 +32,6 @@ type Requirement = Access
 
 # What a schema says in words: docs/API.md says what each field holds.
 _WORDS = frozenset({"title", "description", "examples", "$defs"})
-# The keywords whose value is a schema, a list of them, or a map of names to them.
-_ONE = frozenset({"items", "additionalProperties", "not", "contains"})
-_MANY = frozenset({"anyOf", "oneOf", "allOf", "prefixItems"})
-_NAMED = frozenset({"properties", "patternProperties"})
-
-
-def _bare(schema: Any, definitions: Mapping[str, Schema]) -> Any:
-    """``schema`` as a document of its own: each ``$ref`` written out where it is
-    used, without the words, and a type or null said as the one ``type`` list."""
-
-    if not isinstance(schema, dict):
-        return schema
-    if ref := schema.get("$ref"):
-        beside = {key: value for key, value in schema.items() if key != "$ref"}
-        return _bare({**definitions[ref.removeprefix(LOCAL)], **beside}, definitions)
-    kept: Schema = {}
-    for key, value in schema.items():
-        if key in _WORDS:
-            continue
-        if key in _ONE:
-            kept[key] = _bare(value, definitions)
-        elif key in _MANY:
-            kept[key] = [_bare(item, definitions) for item in value]
-        elif key in _NAMED:
-            kept[key] = {name: _bare(item, definitions) for name, item in value.items()}
-        else:
-            kept[key] = value
-    return _one_type(kept)
 
 
 # Keywords that hold whatever the type, so a branch carrying one cannot take null into its ``type``.
@@ -77,10 +55,22 @@ def _one_type(schema: Schema) -> Schema:
     return {**typed, "type": [typed["type"], "null"]}
 
 
-def _schema(kind: Any, generator: type[PublishedSchema]) -> Schema:
+def _schema(kind: Any, generator: type[PublishedSchema], *, defaults: bool = False) -> Schema:
+    """A self-contained tool schema, each reference expanded at its use before defaults are set."""
+
+    def bare(node: Schema, _suffix: str) -> Schema:
+        if ref := node.get("$ref"):
+            beside = {key: value for key, value in node.items() if key != "$ref"}
+            return bare({**definitions[ref.removeprefix(LOCAL)], **beside}, _suffix)
+        kept = {key: value for key, value in node.items() if key not in _WORDS}
+        result = _one_type(map_parts(kept, bare))
+        if defaults:
+            _defaults(result)
+        return result
+
     schema = json_schema(kind, mode="serialization", generator=generator)
-    bare: Schema = _bare(schema, schema.get("$defs", {}))
-    return bare
+    definitions = schema.get("$defs", {})
+    return bare(schema, "")
 
 
 def answer_schema(kind: Any) -> Schema:
@@ -89,8 +79,7 @@ def answer_schema(kind: Any) -> Schema:
     is closed, since a client validates each answer by it as it comes, and
     stating the default of each field an answer leaves out (``omitted``)."""
 
-    listed: Schema = _defaulted(_schema(kind, AnswerSchema))
-    return listed
+    return _schema(kind, AnswerSchema, defaults=True)
 
 
 class _Whole(PublishedSchema):
@@ -110,8 +99,7 @@ def omission_schema(kind: Any) -> Schema:
     """What ``omitted`` reads ``kind``'s answers by: its whole schema, each
     default stated."""
 
-    whole: Schema = _defaulted(whole_schema(kind))
-    return whole
+    return _schema(kind, _Whole, defaults=True)
 
 
 # What a field of each type holds when it says nothing: the default an answer
@@ -143,15 +131,9 @@ def _zero(field: Schema) -> Any:
     return zero
 
 
-def _defaulted(schema: Any) -> Any:
-    """``schema`` with each field that can be empty stating that empty value
-    as its ``default``, and none of them ``required``: an answer leaves a
-    field out that holds its default. A default the type declares stands."""
+def _defaults(schema: Schema) -> None:
+    """Make fields omitted at their default optional. A declared default takes precedence."""
 
-    if not isinstance(schema, dict):
-        return schema
-    for inner in _within(schema):
-        _defaulted(inner)
     fields = schema.get("properties") or {}
     for field in fields.values():
         if "default" not in field and (zero := _zero(field)) is not _NONE:
@@ -162,41 +144,15 @@ def _defaulted(schema: Any) -> Any:
             schema["required"] = kept
         else:
             del schema["required"]
-    return schema
 
 
-def _within(schema: Schema) -> list[Any]:
-    """Each schema ``schema`` holds directly."""
+def _choices(schema: Schema) -> Iterator[Schema]:
+    """The shape itself and each branch an answer can take."""
 
-    found: list[Any] = []
-    for key, value in schema.items():
-        if key in _ONE:
-            found.append(value)
-        elif key in _MANY:
-            found += value
-        elif key in _NAMED:
-            found += value.values()
-    return found
-
-
-def _shapes(schema: Schema) -> list[Schema]:
-    """Each object shape ``schema`` may be, through its choices."""
-
-    found = [schema] if "properties" in schema or isinstance(schema.get("additionalProperties"), dict) else []
-    for key in _MANY:
-        for branch in schema.get(key) or ():
-            found += _shapes(branch)
-    return found
-
-
-def _items(schema: Schema) -> list[Schema]:
-    """What each item of a list ``schema`` may be, through its choices."""
-
-    found = [schema["items"]] if isinstance(schema.get("items"), dict) else []
-    for key in _MANY:
-        for branch in schema.get(key) or ():
-            found += _items(branch)
-    return found
+    yield schema
+    for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+        for branch in schema.get(key, ()):
+            yield from _choices(branch)
 
 
 def _either(schemas: list[Schema]) -> Schema:
@@ -210,11 +166,15 @@ def omitted(value: Any, schema: Schema) -> Any:
     part (a record, a JSON Schema) is never read as having defaults."""
 
     if isinstance(value, list):
-        items = _items(schema)
+        items = [shape["items"] for shape in _choices(schema) if isinstance(shape.get("items"), dict)]
         return [omitted(item, _either(items)) for item in value] if items else value
     if not isinstance(value, dict):
         return value
-    shapes = _shapes(schema)
+    shapes = [
+        shape
+        for shape in _choices(schema)
+        if "properties" in shape or isinstance(shape.get("additionalProperties"), dict)
+    ]
     return _omitted_fields(value, shapes) if shapes else value
 
 

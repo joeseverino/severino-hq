@@ -455,6 +455,20 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
+def _restart_waits(owner: AbstractBaseUser) -> None:
+    """The example estate with the machine's restart waiting and none
+    scheduled, a playbook that restarts it adopted, and the first item its
+    owner may dismiss dismissed, so Needs you draws the restart's press, a
+    machine offered a Tailscale update it already runs, and its Dismissed fold."""
+
+    example_estate.infra.restart_unscheduled()
+    example_estate.automation.restarts(web_principal(owner))
+    with projection_scope():
+        queue = readable_queue(web_principal(owner))
+    dismissed = next(item for item in queue if not item.get("held") and not item["notice"])
+    set_aside(owner, [dismissed["key"]], aside=True, current=queue)
+
+
 def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
     """The example estate with the playbook that applies app updates
     adopted, and its app update approved and ended as ``ended`` says, so its
@@ -499,7 +513,7 @@ def _updates_out(_owner: AbstractBaseUser | None = None) -> None:
     (``example_estate.work.update_states``): one open, one merged, one held."""
 
     example_estate.docker.updates_out()
-    example_estate.work.update_states(example_estate.docker.UPDATES)
+    example_estate.work.update_states(example_estate.docker.OFFERED)
 
 
 def _updates(owner: AbstractBaseUser, on: str = "") -> None:
@@ -511,7 +525,7 @@ def _updates(owner: AbstractBaseUser, on: str = "") -> None:
     _updates_out()
     example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
     if not on:
-        update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
+        update = example_estate.work.resolver_update(example_estate.docker.OFFERED)
         example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 
@@ -574,9 +588,12 @@ def _fixing(at: str) -> Callable[[Any], None]:
     return seed
 
 
-def _checks_failed(owner: AbstractBaseUser) -> None:
-    _updates(owner)
-    update_steps.checks_failed()
+def _checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
+    def seed(owner: AbstractBaseUser) -> None:
+        _updates(owner)
+        update_steps.checks_failed(refused=refused)
+
+    return seed
 
 
 @contextmanager
@@ -678,6 +695,7 @@ SEEDS: dict[str, Seed] = {
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
+    "restart-waits": _on_estate(_restart_waits),
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
@@ -715,7 +733,9 @@ SEEDS: dict[str, Seed] = {
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
-    "app-update-checks-failed": _on_estate(_checks_failed),
+    "app-update-checks-failed": _on_estate(_checks_failed()),
+    # The open app update refused by its image scan: its new image brings a fixable vulnerability.
+    "app-update-scan-refused": _on_estate(_checks_failed(refused=True)),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # The open app update's approval held by another run working on its machine.

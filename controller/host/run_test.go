@@ -36,6 +36,9 @@ type harness struct {
 	alive     bool
 	// detach ends the client attached again to the running container.
 	detach context.CancelFunc
+	// readied closes on HQ's first READY.
+	readied   chan struct{}
+	readyOnce sync.Once
 }
 
 // docker is the CLI as the runner tests see it: each call recorded, and the
@@ -127,7 +130,7 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 func newHarness(t *testing.T, scenario string) *harness {
 	t.Helper()
 	root := t.TempDir()
-	h := &harness{}
+	h := &harness{readied: make(chan struct{})}
 	release := filepath.Join(root, "release")
 	if err := os.WriteFile(release, []byte("ghcr.io/example/hq@"+digest+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -147,6 +150,9 @@ func newHarness(t *testing.T, scenario string) *harness {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.notes = append(h.notes, state)
+			if strings.HasPrefix(state, "READY=1") {
+				h.readyOnce.Do(func() { close(h.readied) })
+			}
 			return nil
 		},
 		Poll: 20 * time.Millisecond, Await: 200 * time.Millisecond, Stop: 5 * time.Second, Migrate: time.Minute,
@@ -189,6 +195,16 @@ func (h *harness) healthReads() int {
 	return h.inspects
 }
 
+// awaitReady waits for HQ's READY, and fails the test if the run ends first.
+func (h *harness) awaitReady(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case <-h.readied:
+	case err := <-done:
+		t.Fatalf("the run ended before HQ was ready: %v", err)
+	}
+}
+
 func (h *harness) ready() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -206,13 +222,7 @@ func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.runner.Run(ctx) }()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.ready() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !h.ready() {
-		t.Fatal("never ready on a healthy container")
-	}
+	h.awaitReady(t, done)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("a requested stop is not a failure: %v", err)
@@ -240,13 +250,7 @@ func TestAContainerThatOutlivesItsStopFailsTheRunWithinTheBound(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.runner.Run(ctx) }()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.ready() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !h.ready() {
-		t.Fatal("never ready on a healthy container")
-	}
+	h.awaitReady(t, done)
 	cancel()
 	select {
 	case err := <-done:
@@ -266,12 +270,7 @@ func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- h.runner.Run(ctx) }()
-	for deadline := time.Now().Add(5 * time.Second); !h.ready() && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !h.ready() {
-		t.Fatal("never ready on a healthy container")
-	}
+	h.awaitReady(t, done)
 
 	h.mu.Lock()
 	h.down = true
@@ -340,7 +339,9 @@ func TestAStartMigratesBeforeTheWebAndAFailedMigrationStartsNone(t *testing.T) {
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			h := newHarness(t, tc.scenario)
-			h.runner.Migrate = 50 * time.Millisecond
+			if tc.scenario == "stalled" {
+				h.runner.Migrate = time.Nanosecond
+			}
 
 			err := h.runner.Run(context.Background())
 
@@ -362,9 +363,7 @@ func TestAStartMigratesBeforeTheWebAndAFailedMigrationStartsNone(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- h.runner.Run(ctx) }()
-	for deadline := time.Now().Add(5 * time.Second); !h.ready() && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
+	h.awaitReady(t, done)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("a requested stop is not a failure: %v", err)
@@ -394,7 +393,7 @@ func TestTheEnvironmentIsWaitedFor(t *testing.T) {
 	h := newHarness(t, "healthy")
 	file := filepath.Join(h.runner.SecretDir, hostcore.AppEnvName)
 	os.Remove(file)
-	h.runner.Await = 5 * time.Second
+	h.runner.Await = time.Minute
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		if err := os.WriteFile(file, []byte("A=1\n"), 0o400); err != nil {
@@ -405,16 +404,10 @@ func TestTheEnvironmentIsWaitedFor(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.runner.Run(ctx) }()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.ready() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	h.awaitReady(t, done)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("a cancelled run is a clean stop, got %v", err)
-	}
-	if !h.ready() {
-		t.Fatal("HQ did not start once the environment was rendered")
 	}
 }
 

@@ -37,7 +37,7 @@ from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
 from ..labels import capfirst, short_commit
-from ..projection import read_once
+from ..projection import projected
 from ..references import Kind
 from ..standards import Check
 from ..tone import Tone
@@ -70,14 +70,13 @@ def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
     """The detector of ``rule``: its findings among every image's."""
 
     def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
-        found = distinct(
-            finding for finding in read_once("container_findings.images", _image_findings) if finding.rule == rule
-        )
+        found = distinct(finding for finding in _image_findings() if finding.rule == rule)
         return tuple(sorted(found, key=lambda finding: finding.said))
 
     return detect
 
 
+@projected
 def _image_findings() -> tuple[Finding, ...]:
     """Each image's findings, on the machine they run on."""
 
@@ -98,7 +97,8 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan if state is not None else None
     if state is not None and has_update(lead):
-        if not _held_on_github(lead, state):
+        # One that waits on someone outside asks nothing of anyone here: its pages say why.
+        if not _held_on_github(lead, state) and not state.approval.waits:
             yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
@@ -132,12 +132,6 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
     said = _way_said(state) if asked and not under_way else state.words
-    # What the claim and its line say is not said again among its facts; a
-    # link opens a page, which no words say.
-    words = f"{claim} {said}".casefold()
-    upgrade["evidence"] = tuple(
-        fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
-    )
     # A merge not yet applied is looked into at the commit its host is asked to apply.
     merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
     return _found(

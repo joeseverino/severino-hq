@@ -19,7 +19,6 @@ from ..action_items import (
     FORGET_AFTER,
     RESTORE,
     SET_ASIDE,
-    by_source,
     item_key,
     item_revision,
     named_rows,
@@ -29,6 +28,7 @@ from ..action_items import (
     with_aside_state,
 )
 from ..dashboard import finding_rows, readable_queue
+from ..decisions import decision
 from ..findings.derived import finding_key
 from ..findings.model import Finding
 from ..findings.steps import Do
@@ -182,23 +182,50 @@ class AsideStateTests(TestCase):
 
         self.assertEqual(waiting_count([ITEM], self.user), 1)
 
-    def test_the_queue_is_grouped_under_the_domain_each_item_names(self):
-        elsewhere = {**ITEM, "key": "other:thing", "source_id": "other", "source": "Other"}
+    def test_the_queue_is_grouped_by_what_each_asks_the_urgent_first(self):
+        from ..action_items import by_doing
 
-        groups = by_source([ITEM, elsewhere, OTHER])
+        def press(capability, refusal=""):
+            link = {"name": "remedy", "label": "Do it", "effect": "remote_write", "url": f"/{capability}/"}
+            return [{"kind": "press", "link": {**link, "method": "POST", "capability": capability, "refusal": refusal}}]
+
+        def item(name, **fields):
+            return {**ITEM, "key": f"example:{name}", **fields}
+
+        # A rule may declare its remedy yours while each of its items carries
+        # a press to approve: what an item asks is read from the item.
+        approve = item("approve", steps=press("example.update.approve"))
+        held = item("held", held=True)
+        run = item("run", steps=press("example.thing.restart"))
+        refused = item("refused", steps=press("example.update.approve", refusal="Its checks are not passing."))
+        yours = item("yours")
+        waiting = item("waiting", steps=press("example.thing.restart"), under_way={"state": "running"})
+        # One that settles on its own at a time, with a press to call it off, waits too.
+        scheduled = item("scheduled", steps=press("example.thing.cancel"), until="2026-12-18T08:00:00+00:00")
+        urgent = item("urgent", status="serious")
+
+        groups = by_doing([yours, approve, waiting, refused, run, urgent, scheduled, held])
 
         self.assertEqual(
-            [(group["id"], group["label"]) for group in groups], [("example", "Example"), ("other", "Other")]
+            [(group["label"], [each["key"].partition(":")[2] for each in group["items"]]) for group in groups],
+            [
+                ("Urgent", ["urgent"]),
+                ("Run", ["run"]),
+                ("Approve", ["approve", "held"]),
+                ("Yours", ["yours", "refused"]),
+                ("Waiting", ["waiting", "scheduled"]),
+            ],
         )
-        self.assertEqual([item["key"] for item in groups[0]["items"]], [ITEM["key"], OTHER["key"]])
 
     def test_only_a_named_family_folds(self):
+        from ..action_items import whole
+
         # Items that share no family each stand on their own row, whatever
         # else they share; a fold is drawn under its family's name.
         twin = {**ITEM, "label": "Another widget"}
         named = [{**ITEM, "key": f"example:{n}", "family": "Widgets"} for n in range(2)]
 
-        (group,) = by_source([ITEM, twin, *named])
+        (group,) = whole([ITEM, twin, *named])
 
         self.assertEqual(
             [(entry["folded"], entry["family"], len(entry["items"])) for entry in group["entries"]],
@@ -206,6 +233,8 @@ class AsideStateTests(TestCase):
         )
 
     def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
+        from ..action_items import whole
+
         # Under a heading that says the claim, a row says it no more.
         items = finding_rows(
             "example",
@@ -225,11 +254,51 @@ class AsideStateTests(TestCase):
             ),
         )
 
-        (group,) = by_source(list(items))
+        (group,) = whole(list(items))
         (entry,) = group["entries"]
 
         self.assertEqual([item["label"] for item in entry["items"]], ["example.org", "2 services"])
         self.assertEqual(entry["summary"], "example.org, and 1 more")
+
+
+class RowTests(TestCase):
+    def test_a_row_says_each_fact_once(self):
+        def fact(label, value):
+            return {"label": label, "value": value, "code": False, "url": ""}
+
+        item = {
+            **ITEM,
+            "label": "app: Update available, v1.2.0 to v1.2.1",
+            "detail": "Checks failed at Gates.",
+            "facts": [
+                fact("Pin", "v1.2.0 to v1.2.1"),
+                fact("Checks", "Failed at Gates."),
+                fact("Checks", "compose.yaml: no such image"),
+                # A figure alone is never taken as one its title counts.
+                fact("Failing", "1"),
+            ],
+        }
+
+        said = decision(item)["facts"]
+
+        self.assertEqual(
+            [(each["label"], [value["text"] for value in each["values"]]) for each in said],
+            [("Checks", ["compose.yaml: no such image"]), ("Failing", ["1"])],
+        )
+
+    def test_a_row_with_a_press_opens_its_pages_below_it(self):
+        press = {"name": "remedy", "label": "Restart", "effect": "remote_write", "url": "/restart/", "method": "POST"}
+        item = {
+            **ITEM,
+            "action": "Open widgets",
+            "url": "/widgets/",
+            "steps": [{"kind": "press", "link": {**press, "capability": "example.widget.restart"}}],
+        }
+
+        decided = decision(item)
+
+        self.assertEqual([action.label for action in decided["actions"]], ["Restart"])
+        self.assertIn("/widgets/", [link.url for link in decided["links"]])
 
 
 class PageTests(TestCase):
@@ -252,6 +321,8 @@ class PageTests(TestCase):
         self.assertEqual(self.shown(page, "aside_groups"), [ITEM["label"]])
         self.assertEqual(page.context["profile_action_count"], 1)
         self.assertEqual(self.client.get(reverse("action_item_count")).context["profile_action_count"], 1)
+        # A dismissed item is not one the filters hid, so nothing is counted as hidden.
+        self.assertNotContains(page, "data-filter-bar-shown")
 
     def test_the_dashboard_counts_what_waits_and_items_not_the_numbers_they_carry(self):
         # ITEM stands for two widgets and still waits: one thing needs you.
@@ -387,10 +458,9 @@ class PageTests(TestCase):
         self.assertIn("1 thing needs you", plain(dashboard.content))
         self.assertIn("1 notice", plain(dashboard.content))
 
-    def test_the_page_is_one_section_per_domain(self):
+    def test_what_needs_doing_is_one_section(self):
         page = self.client.get(reverse("action_items"))
 
-        self.assertEqual([group["id"] for group in page.context["action_groups"]], ["example"])
         self.assertEqual(len(select(page, "data-queue")), 1)
 
 

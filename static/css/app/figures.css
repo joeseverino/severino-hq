@@ -148,16 +148,11 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .meter-mark { display: inline-block; vertical-align: middle; inline-size: 0.875rem; block-size: 0.6rem; margin-inline-end: var(--space-1); border-radius: var(--radius-sm); background: var(--line); }
 .meter-mark:not(.tone-neutral) { background: var(--tone-mark); }
 .meter-break { display: inline-block; inline-size: var(--space-3); }
-/* The Design page's gallery (core/design.html): its map and each entry's
-   name stand in the column each part is drawn in on its own page, which the
-   part's specimen draws inside its own tree (catalog.gallery_body). */
-.design-gallery > .page-nav,
-.design-gallery > [role="region"] > .specimen-name {
-  max-inline-size: var(--content-max);
-  margin-inline: auto;
-  padding-inline: var(--content-pad);
-}
-.design-gallery > [role="region"] > .specimen-name { margin-block-start: var(--stack-gap); }
+/* The Design page (core/design.html): its groups, and the entries in each, stand a stack gap apart,
+   each part drawn in a tree of its own (catalog._specimen) in the column
+   the page's content takes, which already holds its gutters. */
+.design-gallery > * + *, .design-gallery > div:not([role]) > * + * { margin-block-start: var(--stack-gap); }
+:host(.specimen) > .content { max-inline-size: none; padding: 0; }
 /* Block margins only: in a head's aside the legend sits at the row's end, by the aside's own inline margin, where the drawing under it ends. */
 .chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-block: 0; color: var(--muted); font-size: var(--text-xs); }
 /* A legend after the drawing it keys stands apart from it; one that opens what holds it (a figure's head, the row over a calendar's days) takes its place from that. */
@@ -473,7 +468,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band.is-small .fact-value { font-size: var(--text-xs); line-height: 1.3; }
 .facts-band.is-small .fact-detail { color: var(--accent); font-size: var(--text-3xs); font-weight: 600; }
 /* A value that opens a panel in place is the panel's button, drawn as the value it is, as a linked value is: its ink, its words wrapping as a value's do, and in a band its cell tinted while it is pointed at or its panel open. */
-.fact .fact-open { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; white-space: normal; cursor: pointer; }
+.fact .fact-open { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: normal; cursor: pointer; }
 .fact .fact-open:is(:hover, :focus-visible) { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .18em; }
 .facts-band > .fact:has(> .fact-value > .fact-shown > .fact-open:is(:hover, :focus-visible), :popover-open) { background: var(--bg-tint); }
 /* The panel: what the figure stands for, read in place, its head over it and its foot under it. */

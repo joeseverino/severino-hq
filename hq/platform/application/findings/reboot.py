@@ -125,6 +125,7 @@ _waiting = OnEachMachine(
     evidence=_evidence,
     fixes=_steps,
     remedy=lambda rows: _SCHEDULED if rows[0].scheduled else None,
+    until=lambda rows: moment(rows[0].scheduled_at) if rows[0].scheduled else None,
 )
 # The same, of each edge.
 _edge_waiting = replace(_waiting, row=EdgeRebootState)

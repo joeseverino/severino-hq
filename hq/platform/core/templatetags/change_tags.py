@@ -12,7 +12,7 @@ from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.tone import Phrase
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.application.approval_review import (
     CHANGE_KINDS,
     ChangeGroup,
@@ -39,6 +39,7 @@ def change_status(
 
 slotted(
     Part(
+        purpose=Purpose.VALUES,
         name="change_status",
         about=(
             "A row's kind of change as the status its Status column says, each kind in its own tone: what it "
@@ -127,6 +128,7 @@ def change_table(
 
 slotted(
     Part(
+        purpose=Purpose.RECORDS,
         name="change_table",
         about="What a change moves, each value before and after it, from an `approval_review.ChangePreview`.",
         rules="""

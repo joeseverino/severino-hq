@@ -16,9 +16,9 @@
   Refused rather than degraded. Storing a private key in the clear because a
   setting was missing is the one outcome nobody would have chosen.
   {% endcomment %}
-  {% notice tone="error" title="Can't take a private key" %}
+  {% notice tone="error" %}
     HQ has no sealing key from its controller. A release of HQ's host gives it one.
-  {% endnotice %}
+  {% title %}Can't take a private key{% endnotice %}
 {% else %}
   {% include "partials/_form.html" with form=form verb="Upload" cancel_url=resource.get_absolute_url %}
 {% endif %}

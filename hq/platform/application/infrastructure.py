@@ -36,7 +36,7 @@ from .command_fields import Checked, Choices, Describe, stored_in
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import Kept, command_adapter, keeps
 from .labels import capfirst
-from .projection import read_once
+from .projection import projected
 from .record_errors import PolicyError
 from .records.saves import Held, as_sent, found, held, row, written
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -54,7 +54,7 @@ lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
-lazy from .resource_operations import ResourceSaved, queue_reconcile
+lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
 lazy from .run_reads import OperationItem
 lazy from .sequences import record_way
 lazy from .ui import ended
@@ -134,10 +134,11 @@ class ManagedResourceCommand:
         return declared
 
 
+@projected
 def declared_resources() -> tuple[ManagedResource, ...]:
     """Every declaration, enabled or not, read once per projection and shared."""
 
-    return read_once("infrastructure.declared_resources", lambda: tuple(ManagedResource.objects.all()))
+    return tuple(ManagedResource.objects.all())
 
 
 def declaration(kind: str, key: str) -> ManagedResource | None:
@@ -147,13 +148,11 @@ def declaration(kind: str, key: str) -> ManagedResource | None:
     return next((each for each in declared_resources() if (each.kind, each.key) == (kind, key)), None)
 
 
+@projected
 def enabled_resources() -> tuple[ManagedResource, ...]:
     """Every enabled declaration, from the one read of them all."""
 
-    return read_once(
-        "infrastructure.enabled_resources",
-        lambda: tuple(resource for resource in declared_resources() if resource.enabled),
-    )
+    return tuple(resource for resource in declared_resources() if resource.enabled)
 
 
 def _declared(*kinds: str) -> dict[str, tuple[dict[str, Any], ...]]:
@@ -665,11 +664,8 @@ def _call_off_waiting(resource: ManagedResource) -> None:
 
     now = timezone.now()
     waiting = resource.operations.select_for_update().filter(state=OperationRequest.State.QUEUED)
-    for operation in waiting.exclude(action=OperationRequest.Action.DELETE):
-        operation.state = OperationRequest.State.CANCELLED
-        operation.completed_at = now
-        operation.result = dict(CALLED_OFF)
-        operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
+    for operation in waiting.exclude(action__in=WHILE_OFF):
+        cancel_waiting(operation, CALLED_OFF, now=now)
 
 
 SAVED_REASON = "HQ's copy of it changed."

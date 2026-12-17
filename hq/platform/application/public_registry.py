@@ -41,7 +41,7 @@ from .moments import moment
 from .reach import is_public, public_label
 from .security import Capability, Principal
 lazy from . import osv, services, zones
-lazy from .app_updates import app_updates, held_of
+lazy from .app_updates import app_updates, held_of, plan_for
 lazy from .attestations import reduce
 lazy from .containers.running import containers
 lazy from .dependency_updates import ring_runs
@@ -203,14 +203,16 @@ def wanted_upstreams() -> tuple[str, ...]:
 
 def wanted_digests() -> tuple[str, ...]:
     """``registry/repository@sha256:…`` for what runs, what its tag names now,
-    what an upgrade would pin, and what each open update or held branch of an
-    app pins: every digest a page compares."""
+    what its update moves it to, and what each open update or held branch of
+    an app pins: every digest a page compares."""
 
     found = set()
     for item in containers():
         standing = item.standing
         held = held_of(item)
-        for digest in (standing.digest, standing.moved_to, standing.target_digest, held[1].digest if held else ""):
+        plan = plan_for(item)
+        aimed = plan.target_digest if plan is not None else ""
+        for digest in (standing.digest, standing.moved_to, aimed, held[1].digest if held else ""):
             if digest and standing.image.name:
                 found.add(f"{standing.image.name}@{digest}")
     found.update(f"{pin.after.name}@{pin.digest}" for update in app_updates() for pin in update.pins if pin.digest)

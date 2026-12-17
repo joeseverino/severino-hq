@@ -2,8 +2,10 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
@@ -224,8 +226,14 @@ const webKeyShown = `{{range .Config.Env}}{{if eq (index (split . "=") 0) "` + C
 // signer named or removed after the start is taken up only by a restart.
 func (c *Checker) webKey(ctx context.Context) {
 	config, err := LoadConfig(c.HostConfig)
-	if err != nil {
+	if errors.Is(err, fs.ErrPermission) {
 		c.skip("%v, so the running web's key holder is not compared with it", err)
+		return
+	}
+	// Every reader of it is this release's hq-host: each sign-in's signer, a
+	// controller pass, the web's next start. One it does not read fails them all.
+	if err != nil {
+		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
 		return
 	}
 	shown, err := c.output(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container)

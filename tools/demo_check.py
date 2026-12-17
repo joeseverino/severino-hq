@@ -372,29 +372,34 @@ class DemoSiteTests(unittest.TestCase):
     def test_a_list_s_toolbar_filters_and_says_what_it_cannot_search(self):
         # A filter ticked in a list's toolbar, which sends the order the list
         # is drawn in with it, opens its saved copy with the box still ticked;
-        # typing in the list's own search says the demo can't, and leaves the
-        # page and what was typed where they are.
+        # typing in the list's own search or in a typed filter says the demo
+        # can't, and leaves the page and what was typed where they are.
         from playwright.sync_api import sync_playwright
 
         lists = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["sorts"]
         self.assertTrue(lists, "the demo has lists with a toolbar")
+
+        def opened(control):
+            # Each panel the control is folded into, outermost first: the
+            # bar's Filters, where its row has no room, then its own.
+            panels = control.locator("xpath=ancestor::*[@popover]")
+            for at in range(panels.count()):
+                opener = page.locator(f'[popovertarget="{panels.nth(at).get_attribute("id")}"]')
+                if opener.is_visible():
+                    opener.click()
+            return control
+
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
             page = browser.new_page(viewport={"width": 1360, "height": 900})
-            filtered = []
+            filtered, typed = [], []
             for path in sorted(lists):
                 with self.subTest(path=path):
                     page.goto(self.origin + path, wait_until="networkidle")
                     choice = page.locator("[data-table-toolbar] input[type=checkbox]").first
                     # A list that offers no filter (a log read newest first) is searched only.
                     if choice.count():
-                        # Each panel the choice is folded into, outermost first: the
-                        # bar's Filters, where its row has no room, then its own.
-                        panels = choice.locator("xpath=ancestor::*[@popover]")
-                        for at in range(panels.count()):
-                            opener = page.locator(f'[popovertarget="{panels.nth(at).get_attribute("id")}"]')
-                            if opener.is_visible():
-                                opener.click()
+                        opened(choice)
                         name, value = choice.get_attribute("name"), choice.get_attribute("value")
                         # Answered in place from the saved copy, the page busy until it lands.
                         with page.expect_response(lambda response: "/__q/" in response.url):
@@ -405,19 +410,21 @@ class DemoSiteTests(unittest.TestCase):
                         ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
                         self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
                         filtered.append(path)
-                    # A list read by its filters alone (an event log) draws no search.
-                    if not page.locator("[data-table-toolbar] input[type=search]").count():
-                        continue
-                    page.goto(self.origin + path, wait_until="networkidle")
-                    # The search the reader types in, not the unseen copy the bar measures its room with.
-                    search = page.locator("[data-table-toolbar] input[type=search] >> visible=true")
-                    search.press_sequentially("example", delay=40)
-                    page.wait_for_timeout(400)
-                    self.assertEqual(page.url, self.origin + path, "typing reloads nothing")
-                    self.assertEqual(search.input_value(), "example")
-                    self.assertIn("Find anything", page.locator("#content > .messages").inner_text())
+                    # Each field typed in, found by the name it is sent as: the list's
+                    # own search (q) and each typed filter (its filter's name).
+                    fields = page.locator("[data-table-toolbar] input[type=search][name]")
+                    for name in [fields.nth(at).get_attribute("name") for at in range(fields.count())]:
+                        page.goto(self.origin + path, wait_until="networkidle")
+                        field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
+                        field.press_sequentially("example", delay=40)
+                        page.wait_for_timeout(400)
+                        self.assertEqual(page.url, self.origin + path, f"typing in {name} reloads nothing")
+                        self.assertEqual(field.input_value(), "example")
+                        self.assertIn("Find anything", page.locator("#content > .messages").inner_text())
+                        typed += [path] if name != "q" else []
             browser.close()
         self.assertTrue(filtered, "a list's toolbar filters")
+        self.assertTrue(typed, "a list's toolbar has a typed filter")
 
     def test_what_a_page_or_its_copies_link_with_a_query_is_saved(self):
         # Each address with a query a page links (a day, a filter, a search

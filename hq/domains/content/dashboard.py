@@ -3,7 +3,7 @@
 from typing import Any
 
 from hq.platform.application.card_items import Counted
-from hq.platform.application.projection import iso, read_once
+from hq.platform.application.projection import iso, projected
 from hq.platform.application.routes import reverse
 from hq.platform.application.sections import CALENDAR_ROWS, Card, card
 
@@ -18,14 +18,12 @@ def published_content():
     return ContentItem.objects.filter(status=ContentItem.Status.PUBLISHED)
 
 
+@projected
 def content_reading() -> dict[str, int]:
-    return read_once(
-        "sections.content",
-        lambda: {
-            "drafts": draft_content().count(),
-            "published": published_content().count(),
-        },
-    )
+    return {
+        "drafts": draft_content().count(),
+        "published": published_content().count(),
+    }
 
 
 def content() -> tuple[Card, ...]:

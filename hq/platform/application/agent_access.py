@@ -46,7 +46,7 @@ from .command_fields import REGISTERED, Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
-from .projection import read_once
+from .projection import projected
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import Refusal
@@ -363,19 +363,17 @@ def applied(api: ManagedResource) -> PocketIDAPIStatus:
     return reported(api, PocketIDAPIStatus)
 
 
+@projected
 def client_names() -> Mapping[str, str]:
     """The name each agent named by a metadata document gives itself, by its
     client id, as the last apply found them; none where it cannot be read.
     Read once however many agents a page names."""
 
-    def load() -> Mapping[str, str]:
-        try:
-            record = declared()
-            return applied(record).names if record else {}
-        except DatabaseError, ValidationError:
-            return {}
-
-    return read_once("agent_access.client_names", load)
+    try:
+        record = declared()
+        return applied(record).names if record else {}
+    except DatabaseError, ValidationError:
+        return {}
 
 
 type GrantStanding = Literal["granted", "granting", "none", ""]
@@ -409,22 +407,20 @@ def machine_grant(client_id: str) -> tuple[str, ...]:
     return tuple((found[0].get(client_id) or {}).get("machine") or ()) if found else ()
 
 
+@projected
 def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
     """The grants HQ declares by client, the clients Pocket ID holds a grant
     for, and whether it admits metadata documents; None while HQ manages no
     API there. Read once however many agents a page names."""
 
-    def load() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
-        try:
-            record = declared()
-            if record is None:
-                return None
-            status = applied(record)
-            return record.spec.get("grants") or {}, frozenset(status.granted), status.documents
-        except DatabaseError, ValidationError:
+    try:
+        record = declared()
+        if record is None:
             return None
-
-    return read_once("agent_access.grants", load)
+        status = applied(record)
+        return record.spec.get("grants") or {}, frozenset(status.granted), status.documents
+    except DatabaseError, ValidationError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)

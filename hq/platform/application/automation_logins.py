@@ -36,6 +36,7 @@ from hq.platform.application.json_schemas import MESSAGE, Int64
 from .findings.model import FindingRule
 from .findings.steps import Do, Yours
 from .labels import dotted
+from .projection import projected
 from .reading_facts import OnEachMachine, ReadingRow
 from .record_errors import worded
 from .security import Principal
@@ -47,7 +48,6 @@ lazy from .cadence import ask, automation_standing
 lazy from .facts import inventory_records
 lazy from .inventory import keep
 lazy from .playbook_reach import login_profile, logins
-lazy from .projection import read_once
 lazy from .resource_operations import asked_fields, enqueue
 
 # HQ's own work that asks each profile's worker to try its logins.
@@ -67,22 +67,20 @@ class LoginsInput(TypedDict):
     """The machines whose logins it tries, by the names the worker's logins name them."""
 
 
+@projected
 def plays() -> dict[str, dict[str, tuple[str, ...]]]:
     """Each profile the adopted playbooks play as, to each machine they log
     in to as it, by the name the worker's login names it, to the ids of the
     playbooks that do, each A to Z."""
 
-    def build() -> dict[str, dict[str, tuple[str, ...]]]:
-        found: dict[str, dict[str, set[str]]] = {}
-        for manifest in operation_registry().values():
-            for machine in logins(manifest):
-                found.setdefault(login_profile(manifest), {}).setdefault(machine, set()).add(manifest.id)
-        return {
-            profile: {machine: tuple(sorted(ids)) for machine, ids in sorted(machines.items())}
-            for profile, machines in sorted(found.items())
-        }
-
-    return read_once("automation_logins.plays", build)
+    found: dict[str, dict[str, set[str]]] = {}
+    for manifest in operation_registry().values():
+        for machine in logins(manifest):
+            found.setdefault(login_profile(manifest), {}).setdefault(machine, set()).add(manifest.id)
+    return {
+        profile: {machine: tuple(sorted(ids)) for machine, ids in sorted(machines.items())}
+        for profile, machines in sorted(found.items())
+    }
 
 
 def ask_logins(principal: Principal, *, asked_in: str) -> dict[str, Any]:
@@ -179,14 +177,12 @@ class LoginRow(ReadingRow):
         return self.outcome == REFUSED and bool(self.blocks)
 
 
+@projected
 def _refusals() -> dict[tuple[str, str], LoginRow]:
     """Each login a machine refused, by its profile and the machine's name as the worker's login names it."""
 
-    def build() -> dict[tuple[str, str], LoginRow]:
-        rows = (LoginRow.record(dict(record), snapshot) for snapshot, record in inventory_records(LOGIN_KIND))
-        return {(row.profile, row.machine): row for row in rows if row.refused}
-
-    return read_once("automation_logins.refused", build)
+    rows = (LoginRow.record(dict(record), snapshot) for snapshot, record in inventory_records(LOGIN_KIND))
+    return {(row.profile, row.machine): row for row in rows if row.refused}
 
 
 def refused_logins(profile: str) -> Mapping[str, LoginRow]:

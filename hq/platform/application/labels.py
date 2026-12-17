@@ -163,13 +163,17 @@ def lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 
 
-def restates(said: str, word: str, *, opening: bool = False) -> bool:
+def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
     """Whether ``said`` is only ``word``'s words, case, stops and separators
-    aside ("Waiting…", ``get_resource`` and "Get resource"), or with
-    ``opening`` begins with them ("Waiting for checks"): the one test of a
-    line that says another again, so it is left out alike everywhere."""
+    aside ("Waiting…", ``get_resource`` and "Get resource"), with
+    ``opening`` begins with them ("Waiting for checks"), or with ``inside``
+    holds them in a run anywhere ("expired 3 days ago" in "example.com
+    expired 3 days ago"): the one test of a line that says another again, so
+    it is left out alike everywhere."""
 
     words, own = (re.findall(r"[^\W_]+", text.casefold()) for text in (said, word))
+    if inside:
+        return bool(own) and any(words[at : at + len(own)] == own for at in range(len(words) - len(own) + 1))
     return bool(own) and (words[: len(own)] if opening else words) == own
 
 

@@ -328,11 +328,12 @@
     });
   }
 
-  // "/" focuses search from anywhere on a list page, GitHub-style.
+  // "/" focuses the list's own search (sent as q, never a typed filter)
+  // from anywhere on a list page, GitHub-style.
   document.addEventListener("keydown", (event) => {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.closest("input, textarea, select, [contenteditable]")) return;
-    const search = document.querySelector("[data-table-toolbar] input[type=search]");
+    const search = document.querySelector("[data-table-toolbar] input[name=q]");
     if (!search) return;
     event.preventDefault();
     search.focus();

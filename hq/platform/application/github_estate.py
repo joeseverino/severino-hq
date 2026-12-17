@@ -41,13 +41,15 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRun,
     WorkflowRunRecord,
+    check_word,
 )
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
-from hq.platform.application.labels import capfirst, dotted, short_commit
+from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
+from .check_refusals import Refused, refused
 from .containers.image_findings import SERIOUS
 from .entity_links import web_url
 from .expiry import days_until
@@ -56,7 +58,7 @@ from .github_public import repository_key
 from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
-from .projection import read_once
+from .projection import projected, read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
@@ -90,27 +92,18 @@ class CheckState(NamedTuple):
         return Tone(asks.Standing(self.state, word=self.word).tone or Tone.NEUTRAL)
 
 
-# Each word GitHub says a check in: its conclusion once it completed, else its
-# status, or the head's combined state; one it adds stands idle in its own words.
-_FAILED_WORDS = {
-    "failure": "Failed",
-    "timed_out": "Timed out",
-    "action_required": "Action required",
-    "startup_failure": "Failed to start",
-}
-CHECK_STATES = {
-    "success": CheckState("Passed", asks.DONE),
-    **{name: CheckState(_FAILED_WORDS[name], asks.FAILED) for name in sorted(FAILING_CONCLUSIONS)},
-    "pending": CheckState("Running", asks.RUNNING),
-    "in_progress": CheckState("Running", asks.RUNNING),
-    "queued": CheckState("Queued", asks.QUEUED),
-    "waiting": CheckState("Waiting", asks.QUEUED),
-    "requested": CheckState("Queued", asks.QUEUED),
+# How each word GitHub says a check in stands as asked-for work, its words
+# ``check_word``'s; one it adds stands idle.
+_STANDS = {
+    "success": asks.DONE,
+    **dict.fromkeys(FAILING_CONCLUSIONS, asks.FAILED),
+    **dict.fromkeys(("pending", "in_progress"), asks.RUNNING),
+    **dict.fromkeys(("queued", "waiting", "requested"), asks.QUEUED),
 }
 
 
 def check_state(said: str) -> CheckState:
-    return CHECK_STATES.get(said) or CheckState(capfirst(said.replace("_", " ")), asks.IDLE)
+    return CheckState(check_word(said), _STANDS.get(said, asks.IDLE))
 
 
 # The one severity secret scanning reports: a credential found in the code.
@@ -189,6 +182,8 @@ class PullChecks(NamedTuple):
     failing: str
     why: str
     run: str
+    # What the failing checks refused, where every one states a refusal HQ knows (``check_refusals``).
+    refused: Refused | None = None
 
 
 def pull_checks(
@@ -202,7 +197,13 @@ def pull_checks(
     named = sorted(runs, key=lambda run: run.name not in checks.failing)
     failed = next((link for run in named if run.conclusion in FAILING_CONCLUSIONS and (link := web_url(run.url))), "")
     shown = web_url(url)
-    return PullChecks(badge, tone, failing, why or NO_CAUSE, failed or (f"{shown}/checks" if shown else ""))
+    known = (
+        None
+        if artifact_problem or not checks.failing or any(job not in checks.failures for job in checks.failing)
+        else _refused(*(checks.failures[job] for job in checks.failing))
+    )
+    run = failed or (f"{shown}/checks" if shown else "")
+    return PullChecks(badge, tone, failing, why or NO_CAUSE, run, known)
 
 
 def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
@@ -262,6 +263,8 @@ def failure_cause(said: JobFailure) -> str:
 
     if withheld := [line.strip() for each in said.withheld for line in each.log]:
         return _stated(withheld)
+    if (known := _refused(said)) is not None:
+        return known.line
     if annotated := _annotated(said):
         return annotated
     if said.error and not _EXITED.fullmatch(said.error):
@@ -282,12 +285,26 @@ def _stated(lines: Sequence[str]) -> str:
     return _said_failed(lines) or (lines[-1] if lines else "")
 
 
-def _annotated(said: JobFailure) -> str:
-    """What a job's failure annotations say, each message's first line once,
-    leaving out GitHub's own mark of an exit code: the first few, then a count."""
+def _failures(said: JobFailure) -> list[str]:
+    """Each of a job's failure annotations by its message's first line, once,
+    leaving out GitHub's own mark of an exit code."""
 
     messages = (each.message.strip().partition("\n")[0] for each in said.annotations if each.level == "failure")
-    shown = list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+    return list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+
+
+def _refused(*failed: JobFailure) -> Refused | None:
+    """What ``failed`` refused, where each job's every failure annotation
+    states a refusal HQ knows (``check_refusals``); None otherwise."""
+
+    lines = [_failures(each) for each in failed]
+    return refused(line for each in lines for line in each) if lines and all(lines) else None
+
+
+def _annotated(said: JobFailure) -> str:
+    """What a job's failure annotations say (``_failures``): the first few, then a count."""
+
+    shown = _failures(said)
     more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
     return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
 
@@ -310,7 +327,7 @@ class Repository:
         repository at once by a page that shows them, with the runs its
         events told since laid over them (``_told_runs``)."""
 
-        read = read_once("github_estate.runs", _runs).get(self.name, ())
+        read = _runs().get(self.name, ())
         return self._told_over("runs", read, partial(_told_runs, record=self.record))
 
     @property
@@ -319,7 +336,7 @@ class Repository:
         them, read for every repository at once by a page that shows them,
         with what its events told since laid over them (``_told_pulls``)."""
 
-        read = read_once("github_estate.pulls", _pulls).get(self.name, ())
+        read = _pulls().get(self.name, ())
         return self._told_over("pulls", read, partial(_told_pulls, record=self.record))
 
     def _told_over[T](self, part: str, read: T, lay: Callable[[T, _Said], T]) -> T:
@@ -353,7 +370,7 @@ class Repository:
         """What its events told since its read, by what each is about, in the order they were said:
         read for every repository at once, by a page that shows it (``inbound_events.told``)."""
 
-        return read_once("github_estate.told", _told).get(self.name, {})
+        return _told().get(self.name, {})
 
     @property
     def deployments(self) -> list[Deployment]:
@@ -733,10 +750,24 @@ class Repository:
         return found
 
 
+@projected
 def repositories() -> dict[str, Repository]:
     """Every repository the App reads, by ``owner/name``. Read once per projection."""
 
-    return read_once("github_estate.repositories", _load)
+    found: dict[str, Repository] = {}
+    for snapshot in snapshots_of(REPOSITORY_KIND):
+        refused_by_repo: dict[str, list[str]] = {}
+        for item in snapshot.refused_parts:
+            if isinstance(item, Mapping):
+                refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
+        for record in loaded(snapshot, RepositoryRecord):
+            if record.repository:
+                name = record.repository
+                # A record carried across sweeps holds what it held when it
+                # was read, so its age is that read's, never the sweep's.
+                read_at = record.read_at or snapshot.observed_at
+                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
+    return found
 
 
 def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
@@ -766,6 +797,7 @@ def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: t
     return found
 
 
+@projected
 def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
     return {
         name: tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
@@ -773,27 +805,12 @@ def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
     }
 
 
+@projected
 def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
     return {name: tuple(pulls) for name, pulls in _by_repository(PULL_REQUEST_KIND, PullRequestRecord).items()}
 
 
-def _load() -> dict[str, Repository]:
-    found: dict[str, Repository] = {}
-    for snapshot in snapshots_of(REPOSITORY_KIND):
-        refused_by_repo: dict[str, list[str]] = {}
-        for item in snapshot.refused_parts:
-            if isinstance(item, Mapping):
-                refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
-        for record in loaded(snapshot, RepositoryRecord):
-            if record.repository:
-                name = record.repository
-                # A record carried across sweeps holds what it held when it
-                # was read, so its age is that read's, never the sweep's.
-                read_at = record.read_at or snapshot.observed_at
-                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
-    return found
-
-
+@projected
 def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
     return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
 
@@ -828,7 +845,7 @@ def _told_head(record: RepositoryRecord, told: _Said) -> dict[str, Any]:
     if not pushed:
         return record.head
     sha, push = pushed[-1]
-    said = {"message": push.message.partition("\n")[0].rstrip("\r"), "author": push.author or push.author_name}
+    said = {"message": push.message, "author": push.author or push.author_name}
     return {"sha": sha, **said, "date": push.date, "url": push.url}
 
 

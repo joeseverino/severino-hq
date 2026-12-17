@@ -115,8 +115,8 @@ type GitHubDeployKey struct {
 // alerts is open alerts by severity, and each open Dependabot alert. A kind
 // the repository cannot answer is that part refused, never zero, and its
 // alerts nil.
-func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartName]map[string]int, []GitHubDependabotAlert) {
-	var dependabot []GitHubDependabotAlert
+func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartName]map[string]int, *[]GitHubDependabotAlert) {
+	var dependabot *[]GitHubDependabotAlert
 	found := map[runtime.ReadingPartName]map[string]int{}
 	count := func(name runtime.ReadingPartName, severities []string) { found[name] = severityCounts(severities) }
 	if alerts, ok := part(ctx, g, runtime.PartCodeScanning, func() ([]githubapi.CodeScanningAlertItems, error) { return g.codeScanning(ctx, nil) }); ok {
@@ -125,12 +125,12 @@ func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartN
 	if alerts, ok := part(ctx, g, runtime.PartDependabot, func() ([]githubapi.DependabotAlert, error) {
 		return json200(g.api.DependabotListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.DependabotListAlertsForRepoParams{State: new("open"), PerPage: new(githubListPage)}))
 	}); ok {
-		severities := []string{}
-		dependabot = []GitHubDependabotAlert{}
+		severities, read := []string{}, []GitHubDependabotAlert{}
 		for _, alert := range alerts {
 			severities = append(severities, string(alert.SecurityAdvisory.Severity))
-			dependabot = append(dependabot, dependabotAlert(alert))
+			read = append(read, dependabotAlert(alert))
 		}
+		dependabot = &read
 		count(runtime.PartDependabot, severities)
 	}
 	if alerts, ok := part(ctx, g, runtime.PartLeakedCredentials, func() ([]githubapi.SecretScanningAlert, error) {

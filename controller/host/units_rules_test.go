@@ -53,7 +53,30 @@ func unitRuleBreaks(t *testing.T, dir string) []string {
 	read := func(name, key string) string {
 		return unitValue(t, filepath.Join(dir, name), key)
 	}
-	return append(dropInCommandBreaks(read, shipped), numericAccountBreaks(read, shipped)...)
+	breaks := append(dropInCommandBreaks(read, shipped), numericAccountBreaks(read, shipped)...)
+	return append(breaks, uncollectedConnectionBreaks(t, dir, shipped)...)
+}
+
+// systemd keeps a failed unit loaded until it is reset, unless its
+// CollectMode= is inactive-or-failed (systemd.unit(5)). An Accept=yes
+// socket starts an instance of its template for each connection, so without
+// it every connection that failed counts as a failed unit for good.
+func uncollectedConnectionBreaks(t *testing.T, dir string, shipped []string) []string {
+	t.Helper()
+	var breaks []string
+	for _, socket := range shipped {
+		if !strings.HasSuffix(socket, ".socket") || strings.Contains(socket, "/") {
+			continue
+		}
+		if accept, _ := effective(t, dir, socket, "Accept"); !systemdTrue(accept) {
+			continue
+		}
+		template := strings.TrimSuffix(socket, ".socket") + "@.service"
+		if mode, _ := effective(t, dir, template, "CollectMode"); mode != "inactive-or-failed" {
+			breaks = append(breaks, fmt.Sprintf("%s starts %s for each connection, which ends with CollectMode=%q, not inactive-or-failed", socket, template, mode))
+		}
+	}
+	return breaks
 }
 
 // systemd resolves each account a unit names through the host's user
@@ -284,6 +307,11 @@ func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
 	}{
 		{name: "a drop-in that replaces the command", write: map[string]string{"severino-hq-web.service.d/20-exec.conf": "[Service]\nExecStart=\nExecStart=/bin/true\n"}},
 		{name: "an account by number", write: map[string]string{"severino-hq-unit.socket.d/10-owner.conf": "[Socket]\nSocketUser=10001\n"}},
+		{name: "a connection's instance kept once failed", write: map[string]string{"severino-hq-sign-web@.service.d/10-keep.conf": "[Unit]\nCollectMode=inactive\n"}},
+		{name: "a socket that accepts, with no collect mode", write: map[string]string{
+			"example.socket":   "[Socket]\nListenStream=/run/example.sock\nAccept=yes\n",
+			"example@.service": "[Service]\nExecStart=/bin/true\n",
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyUnits(t)

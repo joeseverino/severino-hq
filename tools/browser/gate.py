@@ -911,11 +911,11 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
 
     def left_out_on(self, path) -> tuple[str, ...]:
         """The axe rules the page at ``path`` declares it leaves out, beside
-        those every page does (probes/axe.py's LEFT_OUT): the gallery's on the
-        Design page, which draws it, and else none but where a page's class
+        those every page does (probes/axe.py's LEFT_OUT): the Design page's on
+        it and each page below it, and else none but where a page's class
         says."""
 
-        return catalog.left_out_on(catalog.GALLERY) if path == reverse("design") else ()
+        return tuple(catalog.DESIGN_LEAVES_OUT) if path.startswith(reverse("design")) else ()
 
     def premise_on(self, path):
         """The probe of what the page at ``path`` must draw to stand for the

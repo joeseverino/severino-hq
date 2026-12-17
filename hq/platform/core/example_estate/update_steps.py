@@ -380,10 +380,16 @@ def checks_running() -> None:
     )
 
 
-def checks_failed() -> None:
+def checks_failed(*, refused: bool = False) -> None:
     """The open app update's head checked again: validate passed, and scan
-    failed with nothing in its log that says why."""
+    failed with nothing in its log that says why, or, ``refused``, annotated
+    as an image scan words a new image that brings fixable findings its old
+    pin lacked."""
 
+    update = app_update(APPS)
+    (image,) = (each["after"] for app in update["apps"] for each in app["images"])
+    stated = f"{image} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
+    annotations = [{"level": "failure", "message": stated}] if refused else []
     failed = {
         "checks": {
             "state": "failure",
@@ -391,11 +397,18 @@ def checks_failed() -> None:
             "failing": ["scan"],
             "running": 0,
             "names": ["validate", "scan"],
-            "failures": {"scan": {"step": "Scan", "error": "Process completed with exit code 1.", "log": []}},
+            "failures": {
+                "scan": {
+                    "step": "Scan",
+                    "error": "Process completed with exit code 1.",
+                    "log": [],
+                    "annotations": annotations,
+                }
+            },
         },
         "check_runs": [
             check_run("validate", "success", timedelta(hours=1), seconds=58),
             check_run("scan", "failure", timedelta(hours=1), seconds=131),
         ],
     }
-    amend(PULL_REQUEST_KIND, change=failed, number=app_update(APPS)["number"])
+    amend(PULL_REQUEST_KIND, change=failed, number=update["number"])

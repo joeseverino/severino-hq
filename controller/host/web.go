@@ -263,12 +263,15 @@ func releasePhase(ctx context.Context, docker func(context.Context, ...string) *
 		fmt.Fprintf(log, "(%v)\n", err)
 		return "failed", 0
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- run.Wait() }()
+	// Closed rather than sent on, so every wait below sees an exit that
+	// came while an earlier one waited.
+	exited := make(chan struct{})
+	var err error
+	go func() { err = run.Wait(); close(exited) }()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
 	select {
-	case err := <-exited:
+	case <-exited:
 		if err != nil {
 			fmt.Fprintf(log, "(%v)\n", err)
 			return "failed", time.Since(started)
@@ -279,12 +282,12 @@ func releasePhase(ctx context.Context, docker func(context.Context, ...string) *
 	}
 	_ = docker(ended, "exec", name, "sh", "-c", stacksScript).Run()
 	select {
-	case <-exited: //nolint:errcheck // ended on purpose, so how it exited says nothing
+	case <-exited:
 	case <-time.After(grace):
 	}
 	_ = docker(ended, "rm", "--force", name).Run()
 	select {
-	case <-exited: //nolint:errcheck // removed on purpose
+	case <-exited:
 	case <-time.After(StopBound):
 	}
 	fmt.Fprintf(log, "(the release phase was ended, still running, after %s)\n", time.Since(started).Round(time.Second))

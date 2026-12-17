@@ -1,6 +1,6 @@
 from hq.platform.core.testing import declare
 
-from ....findings.steps import ByHand, Why
+from ....findings.steps import ByHand, Do, Why
 from ....tone import Tone
 from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
 from .health import EDGE, KIND as HEALTH, health, on_edge
@@ -14,6 +14,8 @@ FOREIGN = "example-upload.service"
 SECRETS = "severino-hq-secrets.service"
 OTHER = "severino-hq-example-other.service"
 OTHER_OFF = "severino-hq-example-other-off.timer"
+# One run of another package's template, named for the commit it applied.
+PULL = "example-apps-pull@3a0c140475e4f1a5bbb4c472afd3d06de8b28394.service"
 APPLY = "Apply example-apps at commit 3a0c140475e4f1a5bbb4c472afd3d06de8b28394 to example-controller"
 
 
@@ -109,6 +111,7 @@ def on_host(claim: str) -> tuple[str, str]:
 
 
 FAILED = on_host(f"{SERVICE} failed")
+READ_RUN = Do("Read the run's log on the machine, then reset its failure.", label="Read run log")
 STALLED = on_host(f"{TIMER} is not starting its job")
 LOOPING = on_host("“Example upload” keeps restarting")
 UNREAD = on_host("HQ cannot check its units")
@@ -236,10 +239,42 @@ EXAMPLES = (
             ),
             # One that failed before it could say so is its unit's to report.
             Example(readings={KIND: (failed(SECRETS),), RENDERED: (read(),)}, raises=(on_host(f"{SECRETS} failed"),)),
-            # A machine no controller reads, by the names the host health playbook found failed.
+            # A service another package installs that failed is started again
+            # by hand where HQ is not granted it, and serious.
+            Example(
+                readings={KIND: (looping(active="failed", sub="failed", result="start-limit-hit"),)},
+                raises=(
+                    Raised(
+                        on_host("“Example upload” failed"),
+                        steps=ByHand.on("example-controller", "Start", f"systemctl start {FOREIGN}", Why.NOT_GRANTED),
+                    ),
+                ),
+            ),
+            # One run of a template another package installs, named for its
+            # input, is no service to start: it is read, and waits on nothing urgent.
+            raising(
+                failed(PULL, foreign=True),
+                raises=(Raised(on_host(f"{PULL} failed"), severity=Tone.ATTENTION, steps=(READ_RUN,)),),
+            ),
+            # A machine no controller reads, by the names the host health
+            # playbook found failed: a service it restarts, said found failed
+            # as of the run that read it, since the names say nothing of when.
             on_edge(
-                health(units_failed=["example-agent-update.service"]),
-                raises=(on(EDGE, "example-agent-update.service failed"),),
+                health(units_failed=["example-agent-update.service"], read_at=ago(minutes=27)),
+                raises=(
+                    Raised(
+                        on(EDGE, "example-agent-update.service failed"),
+                        gist="Last read 27\N{NO-BREAK SPACE}minutes ago.",
+                        steps=ByHand.on(
+                            EDGE, "Restart", "systemctl restart example-agent-update.service", Why.NOT_GRANTED
+                        ),
+                    ),
+                ),
+            ),
+            # One run of a template there offers no restart, and is not urgent.
+            on_edge(
+                health(units_failed=[PULL]),
+                raises=(Raised(on(EDGE, f"{PULL} failed"), severity=Tone.ATTENTION, gist="", steps=(READ_RUN,)),),
             ),
             on_edge(
                 health(units_failed=["example-agent-update.service", "logrotate.service"]),
@@ -248,6 +283,8 @@ EXAMPLES = (
         ),
         quiet=(
             *QUIET,
+            # A unit whose file is gone is only systemd's memory of a run, with nothing to start.
+            units(failed(PULL, foreign=True, load="not-found")),
             # Where the controller reads the machine's units, its reading alone is judged.
             Example(
                 readings={

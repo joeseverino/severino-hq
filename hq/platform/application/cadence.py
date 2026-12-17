@@ -58,7 +58,7 @@ from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
 from .integration_specs import CapabilitySpec, requested
 from .labels import say
 from .moments import Age
-from .projection import read_once
+from .projection import projected
 from .read_requests import connection_providers, forced_kinds
 from .record_errors import Sentence, worded
 from .refusal_codes import Code
@@ -365,27 +365,25 @@ def note_automation(profile: str) -> None:
     readings.note(_automation(profile), every=_NOTED_EVERY)
 
 
+@projected
 def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
     """Each profile's worker's newest claim, and the last of its live leases
     to run out, read with every other profile's in one query a projection."""
 
-    def load() -> dict[str, tuple[datetime | None, datetime | None]]:
-        found: dict[str, tuple[datetime | None, datetime | None]] = {}
-        rows = (
-            OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
-            .values("resource__spec__privilege")
-            .annotate(
-                newest=Max("claimed_at"),
-                leased=Max("lease_expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
-            )
+    found: dict[str, tuple[datetime | None, datetime | None]] = {}
+    rows = (
+        OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
+        .values("resource__spec__privilege")
+        .annotate(
+            newest=Max("claimed_at"),
+            leased=Max("lease_expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
         )
-        for row in rows:
-            profile = claimant(row["resource__spec__privilege"])
-            held = found.get(profile, (None, None))
-            found[profile] = (_later(held[0], row["newest"]), _later(held[1], row["leased"]))
-        return found
-
-    return read_once("cadence.automation_claims", load)
+    )
+    for row in rows:
+        profile = claimant(row["resource__spec__privilege"])
+        held = found.get(profile, (None, None))
+        found[profile] = (_later(held[0], row["newest"]), _later(held[1], row["leased"]))
+    return found
 
 
 def _later(one: datetime | None, other: datetime | None) -> datetime | None:

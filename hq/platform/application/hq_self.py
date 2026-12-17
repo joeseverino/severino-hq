@@ -20,10 +20,10 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.core.network import is_address
 
 from .locate import Machines, host_of
+from .projection import projected
 lazy from . import machines
 lazy from .containers.running import container_on
 lazy from .entity_links import entity_link
-lazy from .projection import read_once
 lazy from .reach import TAILNET
 lazy from .request import path as request_path
 lazy from .service_list import served_where
@@ -227,6 +227,7 @@ def own_machine() -> Any | None:
     return next((item for item in machines.machine_catalog() if item.runs_hq), None)
 
 
+@projected
 def own_container() -> Any | None:
     """HQ's own running container (``containers.Container``), or None.
 
@@ -237,10 +238,6 @@ def own_container() -> Any | None:
     one, so two candidates are "not known", never the first of them.
     """
 
-    return read_once("hq_self.own_container", _own_container)
-
-
-def _own_container() -> Any | None:
     # Each candidate is derived alone, so finding HQ's container never costs
     # every container's standing or every name's path.
     here = request_path.own_container_id()

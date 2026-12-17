@@ -31,16 +31,17 @@ from .domains import (
 )
 from .findings.derived import finding_key
 from .findings.fold import said_beneath
-from .findings.model import ITS_KIND, PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
+from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import Press, WrittenStep
 from .json_schemas import as_written
 from .plugins import DashboardPlace, source_overview
 from .projection import iso, projection_scope
-from .security import Capability, Principal
+from .security import Capability, Principal, person_of
 from .workflows import WrittenAction
-lazy from .action_items import item_key, item_revision, waiting_count
+lazy from .action_items import item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
+lazy from .decisions import doing
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -170,6 +171,8 @@ class QueueItem(TypedDict):
     under_way: StandingAnswer | None
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
+    # ISO 8601 of when it settles on its own (``Finding.until``), or "".
+    until: str
     family: str
     # What was read and the bar it crossed (``attention.finding_why``).
     why: str
@@ -236,7 +239,6 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
     lead = primary or next((press for press in finding.presses if not press.refusal), None)
     steps = (step.label for step in finding.steps if not isinstance(step, Press))
     action = lead.label if lead else next(steps, "") if url else ""
-    pages = finding.pages
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {
@@ -258,12 +260,14 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}
         if finding.read_now
         else None,
-        "actions": [as_written(link) for link in pages if link.name == PLAYBOOK_INVESTIGATION],
+        # A finding's pages, a playbook that only looks into it among them, are reads: its presses are its steps.
+        "actions": [],
         "subject": as_written(finding.subject_link) if finding.subject_link else None,
         "notice": finding.notice is not None,
         "held": finding.held,
         "under_way": finding.under_way.as_json() if finding.under_way else None,
         "says_its_work": finding.says_its_work,
+        "until": iso(finding.until) or "",
         "family": family,
         "why": finding_why(finding, rule),
         "clears": finding.clears or (rule.clears if rule is not None else ""),
@@ -271,7 +275,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
         "facts": [written_fact(*fact) for fact in finding.evidence],
-        "links": [as_written(link) for link in pages if link.name != PLAYBOOK_INVESTIGATION],
+        "links": [as_written(link) for link in finding.pages],
         "read_capabilities": list(finding.read_capabilities),
         "consequences": [
             {
@@ -284,13 +288,28 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
     }
 
 
-def listed_item(item: QueueItem) -> ActionItem:
+class MarkedItem(QueueItem):
+    """A queue item with whether the person reading it dismissed it."""
+
+    aside: bool
+
+
+def marked(items: Iterable[QueueItem], principal: Principal) -> list[MarkedItem]:
+    """``items`` as ``principal``'s person stands with them, each saying
+    whether they dismissed it, so a machine read says what the page says."""
+
+    return cast("list[MarkedItem]", with_aside_state(list(items), person_of(principal)))
+
+
+def listed_item(item: MarkedItem) -> ActionItem:
     """``item`` as a machine reads it, by list or at a glance: every command
-    and address it acts on or points at, without what the page keeps for
-    itself (the revision a person sets it aside at, the capabilities the
-    queue was already filtered by, and the heading items are grouped under)."""
+    and address it acts on or points at, and whether it was dismissed,
+    without what the page keeps for itself (the revision a person sets it
+    aside at, the capabilities the queue was already filtered by, and the
+    heading items are grouped under)."""
 
     return {
+        "dismissed": item["aside"],
         "key": item["key"],
         "source_id": item["source_id"],
         "source": item["source"],
@@ -306,6 +325,7 @@ def listed_item(item: QueueItem) -> ActionItem:
         "subject": item["subject"],
         "notice": item["notice"],
         "since": item["since"],
+        "doing": doing(item),
         "observed_at": item["observed_at"],
         "facts": item["facts"],
         "links": item["links"],

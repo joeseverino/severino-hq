@@ -64,7 +64,7 @@ from hq.platform.application.ui import (
 from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading
-from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
@@ -568,6 +568,7 @@ def _cell_line_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 
 CELL_LINE = Part(
+    purpose=Purpose.VALUES,
     name="cell_line",
     rules="""
     A fact in a cell with a quiet line under it (a name over its kind, a change over its risk) is `{%
@@ -808,6 +809,7 @@ def rendered_copy() -> datetime | None:
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="outside_link",
         classes=("external-link",),
         draws=(FACT,),
@@ -833,6 +835,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="empty_value",
         about="The mark for a value that is not there, where there is no value to test; `|or_empty` tests one.",
         function=empty_value,
@@ -843,6 +846,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="dot",
         rules="""
         A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
@@ -863,6 +867,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="arrow",
         about="The arrow that ends a link onward, written after its last word.",
         function=arrow,
@@ -874,6 +879,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="entity",
         about="One thing named, as the link builder answered for it: a link to its page, or its name.",
         function=entity,
@@ -885,6 +891,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.VALUES,
         name="reference",
         about="The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see.",
         function=reference,
@@ -895,6 +902,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.PROBLEMS,
         name="open_problems",
         about="The open problems about the thing a page shows, found by the page's own address.",
         rules="""
@@ -912,6 +920,7 @@ slotted(
 slotted(
     library=register,
     part=Part(
+        purpose=Purpose.RECORDS,
         name="referenced_by",
         about="Everything that names a thing, for that thing's page, a card per kind of reference.",
         partial="partials/_related.html",
@@ -922,6 +931,7 @@ slotted(
 )
 # The template contract reads a tag's declaration from what it wraps.
 present_tag.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
+    purpose=Purpose.VALUES,
     name="present",
     about="What it encloses, drawn only when the value is there, else the mark for a missing value.",
     function=present,

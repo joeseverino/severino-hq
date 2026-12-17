@@ -110,6 +110,8 @@ KUMA = "kuma: Update available, 1 to 2"
 APP = "app: Update available, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
 MOVED = "app: Update available, v1.2.0 to v1.2.1"
+# A pull request that moves no pin names no release.
+UNMOVED = "app: Update available"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -243,12 +245,14 @@ def pulled_on_box(*apps: str) -> None:
     )
 
 
-def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
-    return (("Container", "app"), ("Machine", BOX), *pulled, brings)
+def facts(pulled, *brings) -> tuple[tuple[str, str], ...]:
+    return (("Container", "app"), ("Machine", BOX), *pulled, *brings)
 
 
-# The pull request, and what it fixes of what runs.
-PULLED = (("Pull request", "example/alpha#7"), ("Fixes", "None known"))
+# The pull request; what it fixes of what runs is said only where it fixes something.
+PULLED = (("Pull request", "example/alpha#7"),)
+# One that moves a pin says the move among its facts too, which only a row's line, naming it, leaves out (`decisions._facts`).
+REPINNED = (*PULLED, ("Pin", "v1.2.0 to v1.2.1"))
 
 
 def local(*pulls) -> Example:
@@ -307,6 +311,13 @@ GATES = {
 }
 
 
+# What an image scan states as it refuses a new pin, digest and all.
+SCAN_REFUSED = (
+    "ghcr.io/example/app:2.0@sha256:" + "0" * 64 + " adds fixable HIGH or CRITICAL findings its old pin lacked: "
+    "CVE-2026-0001 in libexample, CVE-2026-0002 in libexample."
+)
+
+
 def failing(*runs: dict, **failure) -> dict:
     """The update's pull request, its Gates check failing as ``failure`` says
     and its check runs ``runs``."""
@@ -316,12 +327,14 @@ def failing(*runs: dict, **failure) -> dict:
     return {**pull(moves=[moved()]), "checks": checks, "check_runs": list(runs)}
 
 
-def unpassed(why: str, primary: tuple[str, str]) -> Raised:
-    """The update, its approval held while its checks fail, saying ``why``."""
+def unpassed(primary: tuple[str, str], *evidence: tuple[str, str]) -> Raised:
+    """The update, its approval held while its checks fail, naming the failing
+    check once, with what it said among its ``evidence`` where it said anything."""
 
     return Raised(
         MOVED,
-        gist=f"Checks failed. {why}",
+        gist="Checks failed at Gates.",
+        evidence=(*facts(REPINNED), *evidence) if evidence else None,
         presses=(APPROVE,),
         steps=(),
         reason="Its checks are not passing. Approve it once they pass.",
@@ -334,7 +347,7 @@ STATES = (
     # An open pull request is approved in one press, which merges and applies it.
     update(
         pull(moves=[moved()]),
-        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(PULLED, ("New vulnerabilities", "Nothing serious"))),),
+        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(REPINNED)),),
     ),
     # Its new pin not checked yet, or never checkable: its publisher attached no package list.
     update(
@@ -345,7 +358,7 @@ STATES = (
                 MOVED,
                 presses=(APPROVE,),
                 evidence=facts(
-                    PULLED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
+                    REPINNED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
                 ),
             ),
         ),
@@ -358,7 +371,9 @@ STATES = (
             Raised(
                 MOVED,
                 presses=(APPROVE,),
-                evidence=facts(PULLED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")),
+                evidence=facts(
+                    REPINNED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")
+                ),
             ),
         ),
     ),
@@ -367,7 +382,7 @@ STATES = (
         pull(),
         raises=(
             Raised(
-                MOVED,
+                UNMOVED,
                 presses=(APPROVE,),
                 evidence=facts(PULLED, ("New vulnerabilities", "Not checked. It rebuilds on the host.")),
             ),
@@ -378,34 +393,31 @@ STATES = (
         pull() | {"branch": "hq/harden/app-app-not-root"},
         raises=(
             Raised(
-                MOVED,
+                UNMOVED,
                 presses=(APPROVE,),
-                evidence=facts(PULLED, ("New vulnerabilities", "None. It changes only its Compose file.")),
+                evidence=facts(PULLED),
             ),
         ),
     ),
     # Its press held back where no playbook applies it, or where the one that does never runs where
     # it runs: what holds it back is said beside it.
     update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
-    # Its checks failing: it names the failing check and why, and leads to the run that shows it,
-    # else to the pull request's checks, saying where nothing says why.
+    # Its image scan refused a new image that brings fixable vulnerabilities: nothing is anyone's
+    # here until its publisher builds a fixed one, so nothing is raised.
+    update(failing(GATES, annotations=[{"level": "failure", "message": SCAN_REFUSED}]), raises=()),
+    # Its checks failing: it names the failing check once, with what that said among its facts, and
+    # leads to the run that shows it, else to the pull request's checks.
     update(
         failing(GATES, annotations=[{"level": "failure", "message": "compose/app/compose.yaml: no such image"}]),
         raises=(
             unpassed(
-                "Failing check: Gates. compose/app/compose.yaml: no such image.", ("Open failing check", GATES["url"])
+                ("Open failing check", GATES["url"]),
+                ("Checks", "Failed at Gates."),
+                ("Checks", "compose/app/compose.yaml: no such image"),
             ),
         ),
     ),
-    update(
-        failing(),
-        raises=(
-            unpassed(
-                "Failing check: Gates. Cause unknown.",
-                ("Open failing check", "https://github.com/example/alpha/pull/7/checks"),
-            ),
-        ),
-    ),
+    update(failing(), raises=(unpassed(("Open failing check", "https://github.com/example/alpha/pull/7/checks")),)),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),

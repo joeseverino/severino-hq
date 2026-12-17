@@ -41,8 +41,11 @@ const (
 type rehearsal struct {
 	// notReady exits without answering ready; starting runs on unanswering.
 	notReady, starting, noSocket, damaged, runsAnyJob, killed, liveRestarts bool
-	// stalls is a release phase still migrating at its bound.
+	// stalls is a release phase still migrating at its bound, which ends
+	// when its stacks are asked for, as a container whose first process
+	// takes the signal does.
 	stalls   bool
+	stalled  *exec.Cmd
 	planExit int
 	// refused is what the stored-values check prints as it fails.
 	refused string
@@ -74,7 +77,10 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 		case call == `docker inspect --format {{index .Config.Labels "org.opencontainers.image.revision"}} `+next:
 			return answer(rehearsedRevision+"\n", false)
 		case r.stalls && strings.HasPrefix(call, migrateCall):
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "exec sleep 1")
+			r.stalled = exec.CommandContext(ctx, "/bin/sh", "-c", "exec sleep 60")
+			return r.stalled
+		case r.stalled != nil && call == "docker exec "+rehearsed+ReleaseSuffix+" sh -c "+stacksScript:
+			_ = r.stalled.Process.Kill()
 		case call == "docker exec "+rehearsed+" hq-controller ready http://127.0.0.1:8000/health/ready/":
 			return answer("", r.notReady || r.starting)
 		case call == "docker inspect --format {{.State.Running}} "+rehearsed:
@@ -117,6 +123,19 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 	}
 }
 
+// outlast gives the step r holds back the shortest bound: a stalled release
+// phase or a web process that never answers outlasts any, and every other
+// step keeps the host's own, which no load on the machine running the test
+// reaches.
+func (r rehearsal) outlast(bounds *Rehearsal) {
+	if r.stalls {
+		bounds.Migrate = time.Nanosecond
+	}
+	if r.starting {
+		bounds.Ready = time.Nanosecond
+	}
+}
+
 // What a rehearsal left: every docker run comes before the last removal of
 // its volumes, and its scratch directory is gone.
 func (f *fakeHost) rehearsalLeftNothing(t *testing.T) {
@@ -150,11 +169,15 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		fail       string
 		// env is the live application environment, appEnv when empty.
 		env string
+		// config is the live host.json, hostJSON when empty.
+		config string
 	}{
 		{name: "the web process never answers ready", says: "ready=exited", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=timeout", host: rehearsal{starting: true}},
 		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY copy=ok",
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
+		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
+			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
 		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
@@ -179,8 +202,14 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			d, _ := newDeployer(f)
 			host := tc.host
 			f.rehearses(&host)
+			host.outlast(&d.Rehearsal)
 			if tc.fail != "" {
 				f.fail = []string{tc.fail}
+			}
+			if tc.config != "" {
+				if err := os.WriteFile(f.machine.HostConfig, []byte(tc.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.env != "" {
 				if err := os.WriteFile(filepath.Join(d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), []byte(tc.env), 0o600); err != nil {
@@ -250,6 +279,14 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			if tc.host.stalls && !f.called("docker exec severino-hq-rehearsal-release sh -c kill -s ABRT 1 -1") {
 				t.Error("a stalled release phase was removed without printing its stacks")
 			}
+			// One that ended as its stacks were printed is not waited on
+			// for the whole stop bound after.
+			for _, check := range kept.Checks {
+				took, stalled := strings.CutPrefix(check.Outcome, "timeout,")
+				if seconds, _ := strconv.Atoi(took); stalled && time.Duration(seconds)*time.Second >= StopBound {
+					t.Errorf("a stalled release phase was waited on after it ended: %s=%s", check.Name, check.Outcome)
+				}
+			}
 			if tc.host.notReady && f.called(planCall) {
 				t.Error("the controller planned against a web process that never became ready")
 			}
@@ -278,6 +315,7 @@ func TestARehearsalThatGivesUpOnReadyKeepsWhereTheBootStood(t *testing.T) {
 			}
 			d, _ := newDeployer(f)
 			f.rehearses(&tc.host)
+			tc.host.outlast(&d.Rehearsal)
 
 			if err := d.Release(context.Background(), next); err == nil {
 				t.Fatal("a release that never answered ready deployed")
