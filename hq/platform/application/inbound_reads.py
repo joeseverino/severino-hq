@@ -1,7 +1,10 @@
 """The events HQ was told of, as a readable resource: the one list its page,
 the API and MCP's ``list_resource`` read."""
 
+import re
 from typing import Annotated, Any, TypedDict, override
+
+from django.db.models import Q
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
@@ -9,13 +12,15 @@ lazy from hq.platform.core.tracing import chain_of
 
 from .answer_fields import DateTime
 from .describe import Describe, listed
-from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
+from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ResourceSpec
+from .labels import field_label
 from .projection import guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
-from .resources import BoundedQuery, SearchText
+from .resources import BoundedQuery, several_like
 from .search_contracts import SearchDefinition
 from .security import Capability
+from .tone import words_and_tone
 from .ui import ended
 lazy from .entity_links import provider_label
 lazy from .history import chain_url
@@ -24,7 +29,17 @@ INBOUND_EVENTS = "inbound_events"
 
 
 class InboundEventQuery(BoundedQuery):
-    query: SearchText = None
+    """The events kept, narrowed by what sent them, what they are and are
+    about, and when they arrived, newest first: an event log is read by time,
+    so it is never ranked by a search."""
+
+
+# What each filter whose values are read takes, as the model's columns bound them.
+_PROVIDERS = several_like("[a-z0-9_-]", 64)
+_EVENTS = several_like("[A-Za-z0-9_.:-]", 120)
+_SUBJECTS = several_like("[^,]", 255)
+# One delivery, asked by its id; empty, as a filter never offered is sent, every one.
+_DELIVERY = r"^[^,]{0,128}$"
 
 
 class InboundEventItem(TypedDict):
@@ -99,6 +114,48 @@ def item_of(event: InboundEvent) -> dict[str, Any]:
     }
 
 
+def _providers() -> list[tuple[str, str]]:
+    """Each provider that tells HQ of events, by the name its pages give it."""
+
+    return sorted(((name, provider_label(name)) for name in INBOUND), key=lambda each: each[1])
+
+
+def _entry(provider: str, event: str) -> str:
+    """The name ``event`` is declared by, before its action; its name before
+    the last dot for one HQ does not take."""
+
+    spec = INBOUND.get(provider)
+    return (spec.declared(event) if spec is not None else "") or event.rpartition(".")[0] or event
+
+
+def _event_names() -> list[tuple[str, str]]:
+    """Each event kept, its actions as one, in its declaration's words."""
+
+    named: dict[str, str] = {}
+    for provider, event in InboundEvent.objects.order_by().values_list("provider", "event").distinct():
+        entry, spec = _entry(provider, event), INBOUND.get(provider)
+        if entry not in named:
+            named[entry] = (
+                str(words_and_tone(spec.named[entry])[0]) if spec and entry in spec.named else field_label(entry)
+            )
+    return sorted(named.items(), key=lambda each: each[1])
+
+
+def _named(names: list[str]) -> Q:
+    """The events of these names, each with any action after its name."""
+
+    either = "|".join(re.escape(name) for name in names)
+    return Q(event__regex=rf"^(?:{either})(?:\..*)?$")
+
+
+def _subjects() -> list[tuple[str, str]]:
+    """Each subject an event was about, in its provider's words."""
+
+    about = InboundEvent.objects.exclude(subject="").order_by().values_list("provider", "subject").distinct()
+    worded = {subject: subject_words(provider, subject) for provider, subject in about}
+    return sorted(worded.items(), key=lambda each: each[1])
+
+
 def list_events(*, limit: int = 50) -> dict[str, Any]:
     """The events kept, newest first."""
 
@@ -119,7 +176,8 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             INBOUND_EVENTS,
             "Events",
-            "What providers and HQ's host told HQ happened, each delivery once, and the readings each made due.",
+            "What providers and HQ's host told HQ happened, each delivery once, and the readings each made due, "
+            "newest first: narrowed by provider, event, subject and when HQ received it.",
             Capability.READ,
             listing=ListRead(
                 list_events,
@@ -127,9 +185,45 @@ def resources() -> tuple[ResourceSpec, ...]:
                 InboundEventItem,
                 sorts=ListSort.both("-applied_at", "Newest event", "Oldest event"),
                 filters=(
+                    ListFilter(
+                        "provider",
+                        "Provider",
+                        _providers,
+                        pattern=_PROVIDERS,
+                        description="Only the events these providers sent, by their names in HQ's declarations "
+                        "(`github`), comma-separated; absent, every provider's.",
+                    ),
+                    ListFilter(
+                        "event",
+                        "Event",
+                        _event_names,
+                        pattern=_EVENTS,
+                        narrows=_named,
+                        description="Only the events of these names, comma-separated, each with any action after "
+                        "it: `deployment_review` keeps `deployment_review.approved`; absent, every event.",
+                    ),
+                    ListFilter(
+                        "subject",
+                        "Subject",
+                        _subjects,
+                        pattern=_SUBJECTS,
+                        description="Only the events about these subjects, each as its provider names it "
+                        "(`example/site`, a repository's full name), comma-separated; absent, every subject.",
+                    ),
                     ListFilter("source", "Source", InboundSource.choices),
                     ListFilter("outcome", "Outcome", InboundOutcome.choices),
+                    # An event found by the delivery id in its provider's log, asked by that id, never offered.
+                    ListFilter(
+                        "delivery",
+                        "Delivery",
+                        lambda: (),
+                        lookup="delivery_id",
+                        pattern=_DELIVERY,
+                        description="Only the event of this delivery, by the provider's delivery id; "
+                        "absent, every delivery.",
+                    ),
                 ),
+                span=ListSpan("applied_at", "Received"),
             ),
             detail=DetailRead(get_event, InboundEventItem),
             identifier="id",

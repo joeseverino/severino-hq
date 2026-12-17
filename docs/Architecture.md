@@ -825,7 +825,7 @@ mise run manage --scratch -- rebuild_search_index
 
 `hq.platform.application.list_pages.ListPageMixin` draws a table page from
 one page of its resource's list read, which composes indexed search with
-multi-value filters, toggles, declared sorts and paging by page number, over
+multi-value filters, toggles, a span of time, declared sorts and paging by page number, over
 a queryset, a union of several (Runs) or a list derived whole. The browser enhances that GET contract with debounced, cancelable
 requests; plain links and forms remain the complete fallback.
 

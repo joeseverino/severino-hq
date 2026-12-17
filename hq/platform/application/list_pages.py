@@ -6,8 +6,10 @@ from typing import Any
 
 from django.core.exceptions import BadRequest, ImproperlyConfigured
 from django.db.models import QuerySet
+from django.utils import timezone
 
-from .integration_specs import SEARCH_FIELD, ListRead, ListSort, ResourceSpec, reversed_sort
+from .integration_specs import BEFORE_FIELD, SEARCH_FIELD, SINCE_FIELD, ListRead, ListSort, ResourceSpec, reversed_sort
+from .moments import moment
 from .page_reads import Remedy
 from .pages import PageMixin
 from .tables import Cell, DataTable, Row, TableColumn, typed
@@ -17,6 +19,17 @@ lazy from .security import web_principal
 
 # What a page's address calls the search its list reads as ``query``.
 _SEARCH = "q"
+
+
+def _local_field(value: str | None) -> str:
+    """``value``, a moment its list took, as a date-time field shows it: in
+    HQ's time zone, to the minute unless it names a second."""
+
+    found = moment(value, naive="keep") if value else None
+    if found is None:
+        return ""
+    local = timezone.localtime(found) if timezone.is_aware(found) else found
+    return local.replace(tzinfo=None).isoformat(timespec="seconds" if local.second else "minutes")
 
 
 class ListPageMixin(PageMixin):
@@ -196,6 +209,7 @@ class ListPageMixin(PageMixin):
             {"name": toggle.name, "label": toggle.label, "selected": bool(asked.get(toggle.name))}
             for toggle in listing.toggles
         ]
+        span = self.span(asked)
         query = self.request.GET.get(_SEARCH, "")
         # A list that searches its own way keeps its order when searched.
         relevance = [("", "Relevance")] if query.strip() and self.spec.search else []
@@ -207,6 +221,7 @@ class ListPageMixin(PageMixin):
             "search_placeholder": self.table_search_placeholder if SEARCH_FIELD in listing.query.model_fields else "",
             "filters": filters,
             "toggles": toggles,
+            "span": span,
             "sorts": offered,
             "sort_choices": [*relevance, *((sort.name, sort.label) for sort in offered)],
             "selected_sort": asked.get("sort", default),
@@ -215,6 +230,7 @@ class ListPageMixin(PageMixin):
             "identifier": self.spec.identifier,
             "active_count": sum(item["selected_count"] for item in filters)
             + sum(toggle["selected"] for toggle in toggles)
+            + (span["selected_count"] if span else 0)
             + bool(query.strip()),
             "empty": self.table_empty or ended(f"No {self.spec.label.lower()}"),
             "empty_why": self.table_empty_why,
@@ -222,6 +238,22 @@ class ListPageMixin(PageMixin):
             "empty_link": self.get_table_empty_remedy(),
             "clear": Remedy("Clear filters", "?"),
             "live": self.table_live,
+        }
+
+    def span(self, asked: dict[str, Any]) -> dict[str, Any] | None:
+        """The list's span as its menu draws it: its label, and each bound
+        asked, as a date-time field takes it, in HQ's time zone."""
+
+        if (span := self.listing.span) is None:
+            return None
+        bounds = [
+            {"name": name, "label": label, "value": _local_field(asked.get(name))}
+            for name, label in ((SINCE_FIELD, "Since"), (BEFORE_FIELD, "Before"))
+        ]
+        return {
+            "label": span.label,
+            "bounds": bounds,
+            "selected_count": sum(bool(bound["value"]) for bound in bounds),
         }
 
     def get_table_empty_remedy(self) -> Remedy | None:

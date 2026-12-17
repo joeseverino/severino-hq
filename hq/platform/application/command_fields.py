@@ -9,15 +9,17 @@ import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, TypeAliasType, get_args, get_origin, get_type_hints
 
 from django.core.exceptions import ValidationError
+lazy from django.utils import timezone
 lazy from pydantic_core import core_schema
 
 from .describe import Describe
 from .non_empty import NonEmpty, RequiredText
 from .reasons import Checked, Reason, checked
+lazy from . import moments
 
 # Lazy: it loads pydantic, which declaring a command does not.
 lazy from .json_schemas import choices
@@ -286,6 +288,24 @@ def _iso_day(value: object) -> object:
 # ``format: date`` says, since Pydantic would read a number, or a text of
 # digits, as a Unix time.
 Day = Annotated[date, Checked(_iso_day, Reason("iso_day", "must be an ISO 8601 date, YYYY-MM-DD"), mode="before")]
+
+
+def _iso_moment(value: object) -> object:
+    found = moments.moment(value, naive="keep") if isinstance(value, datetime | str) else None
+    if found is None:
+        raise ValueError
+    # One with no offset is a moment on HQ's own clock, as a page's date-time field sends it.
+    return found if timezone.is_aware(found) else timezone.make_aware(found)
+
+
+# The type of every moment a caller sends: an ISO 8601 date-time, or a day
+# for its first moment, one with no offset in HQ's time zone.
+Moment = Annotated[
+    datetime,
+    Checked(
+        _iso_moment, Reason("iso_moment", "must be an ISO 8601 date-time, such as 2026-01-05T09:30:00Z"), mode="before"
+    ),
+]
 
 
 # A delete's confirmation: the identifier of what it deletes, sent again, so
