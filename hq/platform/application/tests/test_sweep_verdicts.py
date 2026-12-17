@@ -28,10 +28,29 @@ from ..sweep_verdict import sweep_due
 GOLDEN = Path(settings.BASE_DIR) / "controller/runtime/testdata/golden/verdicts.json"
 CONTROLLER = "example-controller"
 HOUR = timedelta(hours=1)
+SOURCE = "https://github.com/example/hq"
 
 
 def _ask(**subject: str) -> None:
     ReadRequest.objects.create(requested_at=timezone.now(), **subject)
+
+
+def _release_ended_since_the_worker_was_read() -> None:
+    """HQ's live release, whose run, which deploys the events Worker as its
+    last job, ended after the Worker was last read."""
+
+    ended = (timezone.now() - timedelta(minutes=2)).isoformat()
+    run = {"connection_ref": "github", "repository": "example/hq", "url": f"{SOURCE}/actions/runs/9"}
+    release = {"environment": "production", "sha": "a" * 40, "state": "success", "outcome": "live", "run_id": 9}
+    store(
+        "github.repository",
+        {**run, "url": SOURCE, "default_branch": "main", "deployments": [{**release, "ended_at": ended}]},
+    )
+    store(
+        "github.workflow_run",
+        {**run, "name": "Deploy", "branch": "main", "id": 9, "status": "completed", "updated_at": ended},
+    )
+    store("cloudflare.worker", {"connection_ref": "example-cloudflare", "name": "hq-events"}, age=timedelta(minutes=5))
 
 
 # Each arrangement on an estate every sweep read a moment ago, with one SSH
@@ -68,6 +87,7 @@ ARRANGEMENTS: dict[str, Callable[[], None]] = {
         store("github.repository", age=HOUR),
         _ask(kind="github.repository", subject="example/app"),
     ),
+    "the release's run ended since the events Worker was read": _release_ended_since_the_worker_was_read,
 }
 
 
@@ -77,6 +97,7 @@ ARRANGEMENTS: dict[str, Callable[[], None]] = {
     SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=3600,
     SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600,
     SEVERINO_SSH_PROBE_INTERVAL_SECONDS=3600,
+    SEVERINO_HQ_SOURCE=SOURCE,
 )
 class SweepVerdictsGoldenTests(TestCase):
     def setUp(self):

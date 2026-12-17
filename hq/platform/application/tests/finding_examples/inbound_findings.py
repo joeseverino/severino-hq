@@ -7,8 +7,9 @@ from hq.platform.core.testing import declare
 from ... import readings
 from ...inbound_events import channel
 from ...inbound_findings import READERS
-from . import AT, Example, Examples, Raised, Says
+from . import AT, Example, Examples, Raised, Says, ago, stored
 from .findings.unit import KIND as UNITS, failed, service
+from .release_findings import CLEAN, SOURCE, hq
 
 SILENT = "The event listener stopped reporting"
 HOST_SILENT = "The host event reader stopped reporting"
@@ -69,6 +70,36 @@ def deployed(*tags: str, name: str = "hq-events", answers: list[dict] | None = N
     return Example(readings={WORKER: [record]}, raises=(BEHIND,) if name == "hq-events" and tags else ())
 
 
+def releasing(status: str, ended: timedelta, read: timedelta) -> Example:
+    """The events Worker deployed untagged and read ``read`` ago, while the
+    run that put the live release there stands at ``status``, ending
+    ``ended`` ago where it completed: its last job deploys the Worker."""
+
+    run = {
+        "connection_ref": "github",
+        "repository": "example/hq",
+        "name": "Deploy",
+        "branch": "main",
+        "id": 9,
+        "status": status,
+        "conclusion": "success" if status == "completed" else "",
+        "url": f"{SOURCE}/actions/runs/9",
+        "created_at": ago(hours=2, minutes=5),
+        "updated_at": ago(seconds=ended.total_seconds()),
+    }
+    worker = deployed("")
+    release = hq({**CLEAN, "run_id": 9})
+    return Example(
+        readings={
+            **release.readings,
+            "github.workflow_run": [run],
+            WORKER: stored(*worker.readings[WORKER], age=read),
+        },
+        settings=release.settings,
+        raises=worker.raises if status == "completed" and ended > read else (),
+    )
+
+
 def answered(*counts: tuple[str, int, int, int], raises: tuple[str, ...] = ()) -> Example:
     """The events Worker, deployed as HQ's routes make it, having answered each
     (route, status, requests over the day, of them in the last hour)."""
@@ -122,9 +153,20 @@ EXAMPLES = (
     Examples(
         "events-worker-behind",
         # Deployed without the tag HQ's routes give it, whole or as part of a split.
-        fires=(deployed(""), deployed("ffffffffffffffffffffffffffffffff", "")),
-        # Never deployed; another Worker deployed untagged.
-        quiet=(deployed(), deployed("", name="example-site")),
+        # So deployed after the release's run that deploys it ended and was read.
+        fires=(
+            deployed(""),
+            deployed("ffffffffffffffffffffffffffffffff", ""),
+            releasing("completed", ended=timedelta(minutes=10), read=timedelta(minutes=5)),
+        ),
+        # Never deployed; another Worker deployed untagged; the release's run
+        # that deploys it still running, or ended since the Worker was read.
+        quiet=(
+            deployed(),
+            deployed("", name="example-site"),
+            releasing("in_progress", ended=timedelta(minutes=1), read=timedelta(minutes=5)),
+            releasing("completed", ended=timedelta(minutes=2), read=timedelta(minutes=5)),
+        ),
     ),
     Examples(
         "events-worker-refusing",

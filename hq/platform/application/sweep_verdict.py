@@ -19,6 +19,7 @@ from pydantic import Field
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.observations import read_together
 from hq.platform.application.json_schemas import MESSAGE
+lazy from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
@@ -29,7 +30,7 @@ from .ui import counted, ended
 lazy from . import release_snapshots
 lazy from .facts import kinds_tried
 lazy from .freshness import unswept
-lazy from .inbound_events import covers
+lazy from .inbound_events import covers, events_worker
 lazy from .inventory import begin_pass, pass_began
 
 
@@ -111,13 +112,20 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
 def _forced() -> tuple[ForcedRead, ...]:
     """The reads asked for and not yet answered, with what a release's
     snapshot is taken from as though asked for once it settles
-    (``release_snapshots.settles_at``)."""
+    (``release_snapshots.settles_at``), and the events Worker once the
+    release's run that deploys it ended (``EventsWorker.read_due``)."""
 
-    at = release_snapshots.settles_at()
-    if at is None or not reached(at):
-        return forced_reads()
-    settling = unanswered(ForcedRead("", kind, at, forced_kinds("", kind)) for kind in release_snapshots.READS)
-    return (*forced_reads(), *settling)
+    derived = (
+        (release_snapshots.settles_at(), release_snapshots.READS),
+        (events_worker().read_due, (WORKER_KIND,)),
+    )
+    due = [
+        ForcedRead("", kind, at, forced_kinds("", kind))
+        for at, kinds in derived
+        if at and reached(at)
+        for kind in kinds
+    ]
+    return (*forced_reads(), *unanswered(due)) if due else forced_reads()
 
 
 def begin(controller_id: str) -> dict[str, object]:

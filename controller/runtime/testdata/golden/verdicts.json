@@ -285,5 +285,24 @@
     "due": true,
     "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
     "age_seconds": 3600
+  },
+  "the release's run ended since the events Worker was read": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-down",
+      "example-up"
+    ],
+    "steps": [],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "cloudflare.worker"
+      ],
+      "subjects": {}
+    },
+    "due": true,
+    "reason": "The oldest reading is 5\u00a0minutes old and everything is read every 1\u00a0hour: not due. A refresh was asked for cloudflare.worker.",
+    "age_seconds": 300
   }
 }

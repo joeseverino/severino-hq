@@ -20,6 +20,7 @@ from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
+from hq.domains.control_plane.observations.github import WorkflowRunRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
@@ -33,6 +34,7 @@ from .labels import capfirst
 from .projection import projected
 from .record_errors import worded
 from .tone import Phrase, Tone
+lazy from . import releases
 lazy from .cadence import WorkerStanding, WorkerState, heard
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
@@ -310,6 +312,29 @@ class EventsWorker:
     standing: Standing
     record: WorkerRecord | None = None
     routes: tuple[RouteAnswers, ...] | None = None
+    # The workflow run that put the live release there, whose last job
+    # deploys this Worker from it (``releases.live_run``).
+    release_run: WorkflowRunRecord | None = None
+
+    @property
+    def read_due(self) -> datetime | None:
+        """When the release's run ended, where this reading was taken before
+        it, so it cannot hold the version that run deployed: a pass reads it
+        again as though asked then (``sweep_verdict``)."""
+
+        run = self.release_run
+        if run is None or run.status != "completed" or run.updated_at is None:
+            return None
+        read = self.standing.sight.observed_at
+        return run.updated_at if read is None or read < run.updated_at else None
+
+    @property
+    def deploying(self) -> bool:
+        """Whether the release's run may still change what this reading holds:
+        it is running, or ended since the reading."""
+
+        run = self.release_run
+        return run is not None and (run.status != "completed" or self.read_due is not None)
 
     @property
     def connection_ref(self) -> str:
@@ -353,6 +378,7 @@ def events_worker() -> EventsWorker:
         standing=found,
         record=record,
         routes=None if answers is None else _routes([answer.model_dump() for answer in answers]),
+        release_run=releases.live_run(),
     )
 
 
