@@ -657,11 +657,11 @@ class ListRead:
     sorts: tuple[ListSort, ...] = ()
     filters: tuple[ListFilter, ...] = ()
     toggles: tuple[ListToggle, ...] = ()
-    span: ListSpan | None = None
     totals: Callable[[Any], Mapping[str, Any]] | None = None
     # False for a list too long to count on every read: its pages say whether
     # more follow, and no total.
     counted: bool = True
+    span: ListSpan | None = None
     # Whether the resource layer cuts the page: a list derived whole, whose
     # query names no ``limit``, takes ``limit`` and ``page`` as every list does.
     cut: bool = field(init=False, default=False)
