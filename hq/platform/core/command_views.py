@@ -286,6 +286,7 @@ class CommandView(View):
         facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
         trail = self._trail()
+        start = starting_page(self.spec)
         return {
             # The summary under the title, as search shows it beside the command.
             **page_context(self.spec.title, self.spec.summary, trail=trail),
@@ -308,7 +309,8 @@ class CommandView(View):
             "hydrates_target": bool(self.spec.target_initial_fields),
             "switch": self._switch(form),
             # A command that needs what one page hands it says to start there.
-            "starting_page": starting_page(self.spec),
+            "starting_page": start,
+            "start_open": f"Open {start[0]}" if start else "",
             "starts_on_its_page": self.spec.reached_from == ON_ITS_PAGE,
             "saves_blanks": self._saves_blanks(schema),
             # What the command says of itself beside its form, if it says anything.
