@@ -3114,6 +3114,44 @@
         ],
         "type": "object"
       },
+      "GitHubAppsHeld": {
+        "additionalProperties": false,
+        "description": "The Compose layout HQ holds, as read at the ``head`` commit, which fixes it.",
+        "properties": {
+          "head": {
+            "type": "string"
+          },
+          "compose": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updater": {
+            "type": "string"
+          },
+          "compose_images": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "builds": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "head",
+          "compose",
+          "updater",
+          "compose_images",
+          "builds"
+        ],
+        "type": "object"
+      },
       "GitHubDeliveryProduction": {
         "type": "string",
         "description": "What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.",
@@ -4248,6 +4286,38 @@
         "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
         "type": "string"
       },
+      "GitHubReleaseHeld": {
+        "additionalProperties": false,
+        "description": "One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log ``url`` names, which that run fixes.",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "approved_by": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "pull_request": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sha",
+          "url",
+          "approved_by",
+          "subject",
+          "pull_request"
+        ],
+        "type": "object"
+      },
       "GitHubRepositoriesPlan": {
         "additionalProperties": false,
         "description": "Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.",
@@ -4370,7 +4440,7 @@
       },
       "GitHubRepositoryHeld": {
         "additionalProperties": false,
-        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.",
+        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.",
         "properties": {
           "repository": {
             "description": "owner/name, as GitHubRepositoryRecord's repository.",
@@ -4393,6 +4463,28 @@
               "$ref": "#/components/schemas/GitHubPullHeld"
             },
             "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubRunHeld"
+            },
+            "type": "array"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubReleaseHeld"
+            },
+            "type": "array"
+          },
+          "apps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubAppsHeld"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4400,7 +4492,10 @@
           "fingerprint",
           "due",
           "failures",
-          "pulls"
+          "pulls",
+          "runs",
+          "releases",
+          "apps"
         ],
         "type": "object"
       },
@@ -4866,6 +4961,37 @@
         },
         "type": "object"
       },
+      "GitHubRunHeld": {
+        "additionalProperties": false,
+        "description": "One completed workflow run as HQ holds it: while GitHub lists it completed and last changed at ``updated_at``, its jobs and why each failing one failed are what they were.",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "updated_at",
+          "jobs",
+          "failures"
+        ],
+        "type": "object"
+      },
       "GitHubWebhookDelivery": {
         "description": "One delivery of the App's webhook, as GitHub's delivery log says it.",
         "properties": {
@@ -5088,6 +5214,13 @@
             "type": "string"
           },
           "created_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
             "default": null,
             "type": [
               "string",

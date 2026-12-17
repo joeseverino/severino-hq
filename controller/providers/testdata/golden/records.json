@@ -629,6 +629,7 @@
           "sha": "example",
           "url": "example",
           "created_at": "example",
+          "updated_at": "example",
           "environments": [
             "example"
           ]
@@ -834,6 +835,7 @@
       "sha": "example",
       "url": "example",
       "created_at": "example",
+      "updated_at": "example",
       "jobs": [
         {
           "name": "example",

@@ -83,7 +83,8 @@ func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment,
 // deployment is one deployment with its latest status, the outcome deploy/
 // outcomes.json declares that its newest status naming one reports and, for a
 // release, who approved its run, its commit's subject
-// and the pull request that merged it. A release keeps its
+// and the pull request that merged it, taken from HQ's record where it holds
+// them for the same commit, and the approver for the same run. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
 func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (GitHubDeployment, error) {
 	payload := payloadOf(deployment.Payload)
@@ -104,7 +105,15 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if !release {
 		return record, nil
 	}
-	if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
+	held, holds := g.released[record.SHA]
+	if holds && held.URL == record.URL {
+		record.ApprovedBy = held.ApprovedBy
+	} else if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
+		return record, err
+	}
+	if holds {
+		record.Subject = held.Subject
+		record.PullRequest, err = recast[*GitHubReleasePull](held.PullRequest)
 		return record, err
 	}
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.SHA))

@@ -231,6 +231,7 @@ type GitHubRun struct {
 	SHA        string `json:"sha"`
 	URL        string `json:"url"`
 	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // GitHubWaitingRun is a run held for a person's approval, and the
@@ -480,12 +481,20 @@ type githubRepository struct {
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
+	// What GitHub keeps as it was written, as HQ holds it: each completed
+	// run by its id, each release by its commit, and the Compose layout with
+	// the head it was read at.
+	ran      map[int]runtime.GitHubRunHeld
+	released map[string]runtime.GitHubReleaseHeld
+	laidOut  runtime.GitHubAppsHeld
 }
 
 // holding takes what HQ holds of the repository that a read need not ask
-// again: every failure of a job, and, for a read that was not only due, each
-// pull request's alerts. GitHub ties a conditional request's ETag to the
-// token that was answered (https://github.com/orgs/community/discussions/75228,
+// again: every failure of a job, what GitHub keeps as it was written (a
+// completed run's jobs, a release's commit and approver, the Compose layout
+// at a head), and, for a read that was not only due, each pull request's
+// alerts. GitHub ties a conditional request's ETag to the token that was
+// answered (https://github.com/orgs/community/discussions/75228,
 // https://github.com/github/docs/issues/34689), and each pass mints its own,
 // so HQ's own record is what spares a second request.
 func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
@@ -493,6 +502,13 @@ func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) 
 	g.failed = map[int]GitHubFailure{}
 	for _, failure := range failures {
 		g.failed[failure.Job] = failure
+	}
+	g.ran, g.released, g.laidOut = map[int]runtime.GitHubRunHeld{}, map[string]runtime.GitHubReleaseHeld{}, held.Apps
+	for _, run := range held.Runs {
+		g.ran[run.ID] = run
+	}
+	for _, release := range held.Releases {
+		g.released[release.Sha] = release
 	}
 	if !due {
 		g.alerted = map[int]runtime.GitHubPullHeld{}
@@ -511,6 +527,14 @@ func recast[T any](from any) (T, error) {
 		err = json.Unmarshal(data, &found)
 	}
 	return found, err
+}
+
+// sameInstant is whether two RFC 3339 times, GitHub's and HQ's spelling of
+// it, name one instant; never for one that does not parse.
+func sameInstant(a, b string) bool {
+	at, errA := time.Parse(time.RFC3339, a)
+	bt, errB := time.Parse(time.RFC3339, b)
+	return errA == nil && errB == nil && at.Equal(bt)
 }
 
 // githubRepositoryRead is what one repository's read reports: its record, its
@@ -791,7 +815,7 @@ func githubPulls(ref, repository string, pulls []githubapi.PullRequestSimple) []
 func githubRunOf(run githubapi.WorkflowRun) GitHubRun {
 	return GitHubRun{
 		ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event,
-		Branch: run.HeadBranch, SHA: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt,
+		Branch: run.HeadBranch, SHA: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 	}
 }
 

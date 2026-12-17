@@ -84,7 +84,17 @@ type githubLayout struct {
 	updater string
 }
 
+// apps is the layout at head: as HQ holds it where it was read at the same
+// head, which fixes every file it reads, else read.
 func (g *githubRepository) apps(ctx context.Context, branch, head string) (githubLayout, error) {
+	if held := g.laidOut; held.Head != "" && held.Head == head {
+		images, err := recast[[]GitHubComposeImage](held.ComposeImages)
+		if err != nil {
+			return githubLayout{}, err
+		}
+		builds, err := recast[[]GitHubBuild](held.Builds)
+		return githubLayout{compose: held.Compose, images: images, builds: builds, updater: held.Updater}, err
+	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
 		return githubLayout{}, err
