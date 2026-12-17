@@ -155,20 +155,13 @@ def _read_whole(read: SweepRead) -> list[str]:
     ]
 
 
-def read_in_full(kind: str) -> datetime | None:
-    """When the pass that last read ``kind`` in full began; None for never."""
-
-    found = readings.stored(_WHOLE + kind)
-    return found.observed_at if found is not None else None
-
-
 def _clock_due(kind: str) -> bool:
     """Whether ``kind``, on a clock of its own, is due by it: its clock has
     run out since a pass last read it in full, or none ever did."""
 
     clock = cadence.own_clock(kind)
-    whole = read_in_full(kind)
-    return clock is not None and (whole is None or reached(whole + clock))
+    whole = readings.stored(_WHOLE + kind)
+    return clock is not None and (whole is None or reached(whole.observed_at + clock))
 
 
 def step_tried(step: SweepStep) -> datetime | None:

@@ -18,7 +18,7 @@ lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIN
 
 from .derivations import derivation
 from .readings import HEARD, Heard, judged
-lazy from . import agent_access, first_seen
+lazy from . import agent_access, first_seen, github_findings
 lazy from .cadence import recently_used, silent_after
 lazy from .demo import showing_demo
 lazy from .domains import composition
@@ -148,6 +148,15 @@ def first_seen_at() -> tuple[tuple[str, datetime], ...]:
     return tuple(sorted(first_seen.stored_dates().items()))
 
 
+# Which of the attempts each App's delivery log holds HQ stored the event of,
+# which moves far less often than the events stored.
+@derivation("estate.delivered", reads=("control_plane.InboundEvent", "control_plane.ProviderInventory"), compared=True)
+def delivered() -> tuple[str, ...]:
+    """The guids of the logged attempts HQ stored an event of (``github_findings.stored_deliveries``)."""
+
+    return github_findings.stored_deliveries()
+
+
 # The findings: the estate, the reads asked, the workers heard, and each
 # record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str | Any, ...] = (
@@ -155,6 +164,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     judgment,
     runs_asked,
     first_seen_at,
+    delivered,
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
     # The operations filed in each workflow, whose steps raise its findings.

@@ -5,7 +5,9 @@ cover every repository HQ acts on.
 GitHub records nothing readable when a leaked App key is used for reads, so
 what others spent of the hour is the one sign there is (docs/Security.md).
 HQ is never dialed, so GitHub's delivery log is the one place a delivery the
-events Worker refused, or never received, shows.
+events Worker refused, or never received, shows: each attempt's guid is held
+against the events HQ stored. A missed event is repaired by the repository
+probe every sweep runs, so this only says what went missing.
 """
 
 from collections.abc import Mapping
@@ -14,33 +16,38 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import InboundEvent, ManagedResource
+from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     INSTALLATION_KIND,
     OTHERS_SPENT_ATTENTION,
     PROVIDER,
     WEBHOOK_KIND,
+    Delivery,
+    WebhookRecord,
     app_settings,
 )
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
-from . import dependency_updates, inbound_events
+from . import dependency_updates
 from .absence import NoneHeld
 from .action_links import ActionLink
+from .answer_clock import reached
 from .display_words import Code
 from .entity_links import web_url
-from .facts import records_for_connection
+from .facts import records_for_connection, stored_snapshot
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
-from .inbound_events import Missed
 from .labels import capfirst, lower_first, say
 from .moments import moment, when, when_at
 from .plugins import installed_plugins
 from .quoted import Quoted
 from .tone import Tone
 from .ui import counted, ended
+lazy from .derived_inputs import delivered
+lazy from .inbound_events import SILENT_AFTER
 lazy from .routes import reverse
 
 RULE = "github-others-spent"
@@ -146,32 +153,55 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     An App never pointed at HQ is not set up, which is nothing to raise."""
 
     subscribed = set(record.get("events") or ())
-    if not (record.get("newest") or {}).get("guid") and not subscribed & set(TAKEN):
+    if not record.get("deliveries") and not subscribed & set(TAKEN):
         return ()
     return tuple(event for event in TAKEN if event not in subscribed)
 
 
-def _lost(record: Mapping[str, Any]) -> list[Missed]:
-    """The events the App's log holds that HQ never stored, after every
-    attempt HQ had GitHub make at each."""
+def _gone(attempt: Delivery) -> bool:
+    """Whether an attempt can no longer reach HQ: it failed, or it was
+    answered long enough ago that a listener heard lately would have passed
+    it on, since the Worker's hub keeps an event for a listener that comes
+    back."""
 
-    logged = {str(each.get("guid", "")) for each in record.get("deliveries") or ()}
-    return [each for each in inbound_events.missed() if each.exhausted and each.newest.guid in logged]
+    return not attempt.answered or attempt.delivered_at is None or reached(attempt.delivered_at + SILENT_AFTER)
+
+
+def stored_deliveries() -> tuple[str, ...]:
+    """The guids of the attempts the App's delivery log holds that HQ stored an event of."""
+
+    stored = stored_snapshot(WEBHOOK_KIND)
+    logged = (
+        {each.get("guid") for record in stored.records for each in record.get("deliveries") or ()} if stored else ()
+    )
+    held = InboundEvent.objects.filter(provider=PROVIDER, delivery_id__in=logged)
+    return tuple(sorted(held.values_list("delivery_id", flat=True).distinct()))
+
+
+def _missed(record: Mapping[str, Any]) -> list[Delivery]:
+    """The newest attempt at each event the App's log holds that HQ stored
+    none of and that can no longer reach it, newest first."""
+
+    newest: dict[str, Delivery] = {}
+    for attempt in stored_record(WEBHOOK_KIND, record, WebhookRecord).deliveries:
+        newest.setdefault(attempt.guid, attempt)
+    stored = set(delivered())
+    return [attempt for guid, attempt in newest.items() if guid not in stored and _gone(attempt)]
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
-    lost = _lost(record)
+    missed = _missed(record)
     missing = _unsubscribed(record)
-    if not lost and not missing:
+    if not missed and not missing:
         return None
     settings = web_url(app_settings(record))
     events = get_text_list(list(missing), "and")
     facts: list[tuple[str, str]] = []
     gist = ""
-    if lost:
-        newest = lost[0].newest
+    if missed:
+        newest = missed[0]
         answer = f"{newest.status_code or ''} {newest.status}".strip()
-        claim = f"{counted(len(lost), 'webhook delivery', 'webhook deliveries')} never reached HQ"
+        claim = f"{counted(len(missed), 'webhook delivery', 'webhook deliveries')} never reached HQ"
         gist = say(
             t"The last attempt {t'returned {Quoted(answer)}' if answer else 'got no response'}"
             t" for {Code(newest.name)}, {when(newest.delivered_at)}."
@@ -180,7 +210,6 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
             ("Answer", answer or NoneHeld("answer").words),
             ("Event", newest.name),
             ("Delivered", when(newest.delivered_at)),
-            ("Attempts", str(len(lost[0].attempts))),
         ]
     else:
         claim = f"The GitHub App does not send {events}"
@@ -195,8 +224,8 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
         severity=Tone.ATTENTION,
         gist=gist,
         evidence=tuple(facts),
-        primary=opens("Open events", reverse("control_plane:events")) if lost else app,
-        investigations=(app,) if lost and app else (),
+        primary=opens("Open events", reverse("control_plane:events")) if missed else app,
+        investigations=(app,) if missed and app else (),
         fixes=(
             *((Do(f"Tick {events} under Subscribe to events, then save.", label="Tick events"),) if missing else ()),
             *(
@@ -206,7 +235,7 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
                         label="Read delivery",
                     ),
                 )
-                if lost
+                if missed
                 else ()
             ),
         ),
@@ -214,9 +243,8 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
 
 
 def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A GitHub App whose webhook delivered events HQ never stored, after
-    every redelivery HQ had GitHub make (``inbound_events.missed``), or that is
-    not subscribed to an event HQ takes from it (``INBOUND``)."""
+    """A GitHub App whose webhook delivered events HQ never stored, or that
+    is not subscribed to an event HQ takes from it (``INBOUND``)."""
 
     found = (
         _webhook(record, node.id)
@@ -317,17 +345,13 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Fix the error the lost delivery returned, and tick each event HQ takes in the App's settings.",
+                "Fix the error the missed delivery returned, and tick each event HQ takes in the App's settings.",
                 label="Fix delivery",
             ),
             "HQ reads the App's settings and never changes them.",
         ),
-        bars={
-            Tone.ATTENTION: "the App delivered an event HQ never stored after every redelivery, "
-            "or it is not sent an event HQ takes"
-        },
-        clears="HQ stores each event the App's log holds, or GitHub's log lets it go, "
-        "and the App is subscribed to every event HQ takes",
+        bars={Tone.ATTENTION: "the App's log holds an event HQ never stored, or it is not sent an event HQ takes"},
+        clears="the App's newest deliveries all reached HQ and it is subscribed to every event HQ takes",
     ),
     FindingRule(
         UNREACHED_RULE,

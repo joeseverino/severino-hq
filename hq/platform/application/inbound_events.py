@@ -6,14 +6,13 @@ finding reads here without being able to say an event happened.
 """
 
 import operator
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import reduce
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
-from django.utils import timezone
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
@@ -21,34 +20,22 @@ from hq.domains.control_plane.inbound_spec import FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
-from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
-lazy from hq.domains.control_plane.observations import OBSERVATIONS, stored_record
-lazy from hq.domains.control_plane.observations.github import (
-    DELIVERIES_KEPT_FOR,
-    PROVIDER as GITHUB,
-    WEBHOOK,
-    WEBHOOK_KIND,
-    Delivery,
-    WebhookRecord,
-)
+lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import workers
-from .answer_clock import reached
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
 from .projection import read_once
 from .record_errors import worded
 from .tone import Phrase, Tone
-lazy from .cadence import WorkerStanding, WorkerState, ask, heard
+lazy from .cadence import WorkerStanding, WorkerState, heard
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
-lazy from .moments import moment
-lazy from .sweep_verdict import read_in_full
 
 if TYPE_CHECKING:
     from .connections.credential_sight import Standing
@@ -174,23 +161,15 @@ def channel_standing(source: InboundSource) -> WorkerStanding:
     return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard(source))
 
 
-def kept_by_events(kind: str) -> bool:
-    """Whether a declaration's events keep ``kind`` current while their channel is heard."""
-
-    return any(kind in spec.complete for spec in INBOUND.values())
-
-
 def covers(kind: str) -> bool:
     """Whether events keep ``kind`` current now: a declaration is complete
-    for it, its channel was heard lately, and no delivery its provider logged
-    and HQ never stored would have made it due since it was last read in
-    full (``uncovers``). A channel gone silent, or never heard,
-    covers nothing, so its readings are swept as before."""
+    for it and its channel was heard lately. A channel gone silent, or never
+    heard, covers nothing, so its readings are swept as before."""
 
     for spec in INBOUND.values():
         if kind in spec.complete:
             standing = channel_standing(arrives_by(spec))
-            if standing.known and not standing.silent and not uncovers(kind):
+            if standing.known and not standing.silent:
                 return True
     return False
 
@@ -452,149 +431,3 @@ def told_of(provider: str, event: str, read_at: Mapping[str, datetime | None]) -
         if (since := read_at[subject]) is None or applied_at > since:
             found.setdefault(subject, set()).add(about or "")
     return found
-
-
-# Webhook deliveries GitHub logged that HQ never stored, and their recovery.
-#
-# GitHub's answer to a missed delivery is its own delivery log: list
-# ``GET /app/hook/deliveries`` and redeliver with
-# ``POST /app/hook/deliveries/{delivery_id}/attempts``, both under the App's
-# JWT. HQ holds each attempt's guid against the events it stored
-# (``InboundEvent.delivery_id``, which ``X-GitHub-Delivery`` fills), so an
-# attempt GitHub logged as answered that never reached the store is missed too,
-# not only one that failed. As an informer resyncs on a gap in its watch, a
-# missed delivery makes the readings its event would have made due, and while
-# it stands events keep none of them current (``covers``). The
-# controller redelivers each one, up to ``ATTEMPTS`` in all; one still missed
-# after them is the ``github-webhook`` finding's.
-#
-# Security: a redelivery is GitHub's own resend of the delivery it logged,
-# signed with the webhook's secret as the first was, so the Worker checks it as
-# it checks any request and stores it once, by its guid. HQ names only the id
-# GitHub's log gave an attempt, and the App's key that signs the request stays
-# in the controller.
-
-# The most attempts at one event HQ has GitHub make: the first and two
-# redeliveries, each of which GitHub logs beside it.
-ATTEMPTS = 3
-
-
-@dataclass(frozen=True, slots=True)
-class Missed:
-    """One event GitHub logged delivering that HQ stored no event of, with
-    every attempt at it the log holds, newest first."""
-
-    attempts: tuple[Delivery, ...]
-
-    @property
-    def newest(self) -> Delivery:
-        return self.attempts[0]
-
-    @property
-    def exhausted(self) -> bool:
-        """Whether HQ has had GitHub make every attempt it asks for."""
-
-        return len(self.attempts) >= ATTEMPTS
-
-
-def _held(guids: Iterable[str]) -> set[str]:
-    """Those of ``guids`` HQ stored an event of."""
-
-    return set(
-        InboundEvent.objects.filter(provider=GITHUB, delivery_id__in=set(guids)).values_list("delivery_id", flat=True)
-    )
-
-
-def _newest_first(attempt: Mapping[str, Any]) -> tuple[datetime, int]:
-    return moment(attempt.get("delivered_at")) or datetime.min.replace(tzinfo=UTC), int(attempt.get("id") or 0)
-
-
-def unsettled(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Those of ``attempts`` whose event HQ stored none of, within the days
-    GitHub keeps them, newest first."""
-
-    since = timezone.now() - DELIVERIES_KEPT_FOR
-    kept = [each for each in attempts if (at := moment(each.get("delivered_at"))) is None or at > since]
-    held = _held(str(each.get("guid", "")) for each in kept)
-    return sorted((each for each in kept if each.get("guid") not in held), key=_newest_first, reverse=True)
-
-
-def _webhook_records() -> list[WebhookRecord]:
-    stored = stored_snapshot(WEBHOOK_KIND)
-    held, _refused = WEBHOOK.clean(stored.records if stored else ())
-    return [stored_record(WEBHOOK_KIND, record, WebhookRecord) for record in held]
-
-
-def _gone(attempt: Delivery) -> bool:
-    """Whether an attempt can no longer reach HQ: it failed, or it was
-    answered long enough ago that a listener heard lately would have passed
-    it on, since the Worker's hub keeps an event for a listener that comes
-    back."""
-
-    at = attempt.delivered_at
-    return not attempt.answered or at is None or reached(at + SILENT_AFTER)
-
-
-def _missed() -> tuple[Missed, ...]:
-    events: dict[str, list[Delivery]] = {}
-    for record in _webhook_records():
-        for attempt in record.deliveries:
-            events.setdefault(attempt.guid, []).append(attempt)
-    return tuple(Missed(tuple(attempts)) for attempts in events.values() if _gone(attempts[0]))
-
-
-def missed() -> tuple[Missed, ...]:
-    """Each event GitHub logged that cannot reach HQ now and HQ had stored
-    none of when it last read the log, newest first: one stored since is
-    settled by the next read, which every event the App sends asks for."""
-
-    return read_once("missed-deliveries", _missed)
-
-
-def _missed_kinds(each: Missed) -> tuple[str, ...]:
-    """The readings a missed event would have made due."""
-
-    spec = INBOUND[GITHUB]
-    return spec.events.get(spec.declared(each.newest.name), ())
-
-
-def uncovers(kind: str) -> bool:
-    """Whether an event missed since a pass last read ``kind`` in full would
-    have made it due: until such a read, events do not keep it current."""
-
-    whole = read_in_full(kind)
-    return any(
-        kind in _missed_kinds(each) and (whole is None or (at := each.attempts[-1].delivered_at) is None or at > whole)
-        for each in missed()
-    )
-
-
-def ask_uncovered() -> None:
-    """Ask for each reading a missed event would have made due that no pass
-    has read in full since, as its delivery would have."""
-
-    if due := sorted({kind for each in missed() for kind in _missed_kinds(each) if uncovers(kind)}):
-        ask(reads=due)
-
-
-@MESSAGE
-class GitHubWebhookPlan(TypedDict):
-    """What the App's webhook reading reads and asks of GitHub: the delivery log back to ``since``, the newest attempt
-    HQ holds, or all of it where HQ holds none; and a redelivery of each attempt ``redeliver`` names, the newest of an
-    event GitHub logged that HQ stored none of.
-    """
-
-    since: str
-    redeliver: list[int]
-
-
-def webhook_plan() -> GitHubWebhookPlan:
-    """Where the webhook's next read stops, and what it redelivers."""
-
-    newest = [
-        record.newest.delivered_at for record in _webhook_records() if record.newest and record.newest.delivered_at
-    ]
-    return {
-        "since": max(newest).isoformat() if newest else "",
-        "redeliver": [each.newest.id for each in missed() if not each.exhausted],
-    }

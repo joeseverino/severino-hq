@@ -2484,10 +2484,7 @@ type ControllerRegistry struct {
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
 	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
-
-	// GithubWebhook What the App's webhook reading reads and asks of GitHub: the delivery log back to ``since``, the newest attempt HQ holds, or all of it where HQ holds none; and a redelivery of each attempt ``redeliver`` names, the newest of an event GitHub logged that HQ stored none of.
-	GithubWebhook GitHubWebhookPlan `json:"github_webhook"`
-	Locked        []LockedAction    `json:"locked"`
+	Locked             []LockedAction         `json:"locked"`
 
 	// LoggingIn Kinds read by logging in to a machine: the only readers the controller lets open a shell.
 	LoggingIn []ResourceKind `json:"logging_in"`
@@ -3107,25 +3104,16 @@ type GitHubWebhookDelivery struct {
 	DeliveredAt string `json:"delivered_at,omitempty"`
 	Event       string `json:"event"`
 	GUID        string `json:"guid"`
-	ID          int    `json:"id"`
-	Redelivery  bool   `json:"redelivery,omitempty"`
 	Status      string `json:"status,omitempty"`
 	StatusCode  int    `json:"status_code,omitempty"`
 }
 
-// GitHubWebhookPlan What the App's webhook reading reads and asks of GitHub: the delivery log back to “since“, the newest attempt HQ holds, or all of it where HQ holds none; and a redelivery of each attempt “redeliver“ names, the newest of an event GitHub logged that HQ stored none of.
-type GitHubWebhookPlan struct {
-	Redeliver []int  `json:"redeliver"`
-	Since     string `json:"since"`
-}
-
-// GitHubWebhookRecord What the App's webhook sends and what of it never reached HQ: the events the App is subscribed to, from “GET /app“, and its delivery log, from “GET /app/hook/deliveries“.
+// GitHubWebhookRecord What the App's webhook sends and what its newest attempts were: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
 type GitHubWebhookRecord struct {
 	App           string                  `json:"app"`
 	ConnectionRef string                  `json:"connection_ref"`
 	Deliveries    []GitHubWebhookDelivery `json:"deliveries,omitempty"`
 	Events        []string                `json:"events,omitempty"`
-	Newest        GitHubWebhookDelivery   `json:"newest,omitempty"`
 	Organization  bool                    `json:"organization,omitempty"`
 	Owner         string                  `json:"owner"`
 }

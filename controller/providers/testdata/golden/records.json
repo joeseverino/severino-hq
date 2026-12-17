@@ -814,8 +814,6 @@
           "delivered_at": "example",
           "event": "example",
           "guid": "example",
-          "id": 1,
-          "redelivery": true,
           "status": "example",
           "status_code": 1
         }
@@ -823,16 +821,6 @@
       "events": [
         "example"
       ],
-      "newest": {
-        "action": "example",
-        "delivered_at": "example",
-        "event": "example",
-        "guid": "example",
-        "id": 1,
-        "redelivery": true,
-        "status": "example",
-        "status_code": 1
-      },
       "organization": true,
       "owner": "example"
     }

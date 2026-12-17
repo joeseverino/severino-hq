@@ -20,7 +20,7 @@ from pydantic.json_schema import SkipJsonSchema
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
 from hq.platform.application.reasons import Checked
-lazy from hq.platform.application import dependency_updates, inbound_events
+lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.deploy_outcomes import AWAITING, DEPLOYING, ENDED_STATES, outcome, standing
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
@@ -685,21 +685,16 @@ class AllowanceRecord(ObservationRecord):
 
 
 WEBHOOK_KIND = "github.webhook"
-# How long GitHub's delivery log keeps an attempt, and so how far back a
-# redelivery reaches ("Redelivering webhooks").
-DELIVERIES_KEPT_FOR = timedelta(days=3)
-# The most attempts a record holds: a log of the days GitHub keeps, read whole
-# on a webhook's first read, a hundred to a page.
-DELIVERIES_KEPT = 10_000
+# The attempts a record holds: the delivery log's newest page, which the
+# controller reads a hundred to a page (``github_webhook.go``).
+DELIVERIES_READ = 100
 
 
 class Delivery(ObservationRecord):
     """One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it."""
 
-    # The attempt's id, which a redelivery names, and the event's guid, which
-    # every attempt at it shares and HQ stores the event by
-    # (``X-GitHub-Delivery``).
-    id: int
+    # The event's guid, which every attempt at it shares and HQ stores the
+    # event by (``X-GitHub-Delivery``, ``InboundEvent.delivery_id``).
     guid: str
     event: str
     action: str = ""
@@ -708,7 +703,6 @@ class Delivery(ObservationRecord):
     status: str = ""
     status_code: int = 0
     delivered_at: Stamp = None
-    redelivery: bool = False
 
     @property
     def answered(self) -> bool:
@@ -725,9 +719,9 @@ class Delivery(ObservationRecord):
 
 
 class WebhookRecord(ObservationRecord):
-    """What the App's webhook sends and what of it never reached HQ: the
-    events the App is subscribed to, from ``GET /app``, and its delivery log,
-    from ``GET /app/hook/deliveries``."""
+    """What the App's webhook sends and what its newest attempts were: the
+    events the App is subscribed to, from ``GET /app``, and its delivery log's
+    newest page, from ``GET /app/hook/deliveries``."""
 
     connection_ref: str
     app: str
@@ -736,29 +730,8 @@ class WebhookRecord(ObservationRecord):
     owner: str
     organization: bool = False
     events: list[str] = []
-    # The newest attempt GitHub logged, back to which the next read pages.
-    newest: Delivery | None = None
-    # Each attempt GitHub logged whose event HQ has stored none of, newest
-    # first. The read sends every attempt since the newest HQ held, and HQ,
-    # as it stores the reading, keeps those beside the ones it kept before,
-    # within the days GitHub keeps them (``with_unsettled``).
-    deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_KEPT)
-
-
-def with_unsettled(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each webhook record with the attempts the same App's last record kept,
-    and only those of both whose event HQ has stored none of, within the days
-    GitHub keeps them. A last record its schema refuses was stored under an
-    older contract, and keeps nothing."""
-
-    held, _refused = WEBHOOK.clean(last)
-    kept = {str(record["connection_ref"]): record.get("deliveries", ()) for record in held}
-    for record in records:
-        attempts = {
-            int(each["id"]): each for each in (*record.get("deliveries", ()), *kept.get(record["connection_ref"], ()))
-        }
-        record["deliveries"] = inbound_events.unsettled(list(attempts.values()))
-    return records
+    # The delivery log's newest page, newest first as GitHub orders it.
+    deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_READ)
 
 
 def app_settings(record: Mapping[str, Any]) -> str:
@@ -770,20 +743,6 @@ def app_settings(record: Mapping[str, Any]) -> str:
     if record.get("organization") and owner:
         return f"https://github.com/organizations/{owner}/settings/apps/{app}"
     return f"https://github.com/settings/apps/{app}"
-
-
-WEBHOOK = ObservationSpec(
-    WEBHOOK_KIND,
-    PROVIDER,
-    "GitHub App webhook",
-    WebhookRecord,
-    # The App's own calls, signed with its key: they need no permission and
-    # spend no installation's allowance.
-    title=lambda record: str(record.get("app", "")),
-    relation="Webhook of",
-    console=app_settings,
-    from_last=with_unsettled,
-)
 
 
 INSTALLATION_KIND = "github.installation"
@@ -985,7 +944,17 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         relation="Hourly allowance of",
         from_last=with_others_spent,
     ),
-    WEBHOOK,
+    ObservationSpec(
+        WEBHOOK_KIND,
+        PROVIDER,
+        "GitHub App webhook",
+        WebhookRecord,
+        # Two calls a sweep, each the App's own, signed with its key: they
+        # need no permission and spend no installation's allowance.
+        title=lambda record: str(record.get("app", "")),
+        relation="Webhook of",
+        console=app_settings,
+    ),
     ObservationSpec(
         INSTALLATION_KIND,
         PROVIDER,

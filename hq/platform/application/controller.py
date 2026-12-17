@@ -71,7 +71,7 @@ lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
-lazy from .inbound_events import told_since, webhook_plan as github_webhook
+lazy from .inbound_events import told_since
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
 
@@ -983,7 +983,6 @@ def controller_registry() -> dict[str, Any]:
         "extensions": [dict(source) for source in admitted_sources()],
         "github_profiles": github_profiles(),
         "github_repositories": github_repositories(),
-        "github_webhook": github_webhook(),
         "dependency_updates": dependency_updates(),
         **{
             key: host_sections.load(answer)()

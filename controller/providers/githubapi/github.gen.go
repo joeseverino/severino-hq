@@ -2986,12 +2986,6 @@ type HookDeliveryItem struct {
 	// GUID Unique identifier for the event (shared with all deliveries for all webhooks that subscribe to this event).
 	GUID string `json:"guid"`
 
-	// ID Unique identifier of the webhook delivery.
-	ID int `json:"id"`
-
-	// Redelivery Whether the webhook delivery is a redelivery.
-	Redelivery bool `json:"redelivery"`
-
 	// Status Describes the response returned after attempting the delivery.
 	Status string `json:"status"`
 
@@ -3574,9 +3568,6 @@ type WorkflowRun struct {
 type AppsListWebhookDeliveriesParams struct {
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
-
-	// Cursor Used for pagination: the starting delivery from which the page of deliveries is fetched. Refer to the `link` header for the next and previous page cursors.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // AppsListInstallationsParams defines parameters for AppsListInstallations.
@@ -4852,9 +4843,6 @@ type ClientInterface interface {
 	// AppsListWebhookDeliveries performs a GET /app/hook/deliveries (the `AppsListWebhookDeliveries` operationId) request.
 	AppsListWebhookDeliveries(ctx context.Context, params *AppsListWebhookDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AppsRedeliverWebhookDelivery performs a POST /app/hook/deliveries/{delivery_id}/attempts (the `AppsRedeliverWebhookDelivery` operationId) request.
-	AppsRedeliverWebhookDelivery(ctx context.Context, deliveryID string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// AppsListInstallations performs a GET /app/installations (the `AppsListInstallations` operationId) request.
 	AppsListInstallations(ctx context.Context, params *AppsListInstallationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5100,19 +5088,6 @@ func (c *Client) AppsGetAuthenticated(ctx context.Context, reqEditors ...Request
 // AppsListWebhookDeliveries performs a GET /app/hook/deliveries (the `AppsListWebhookDeliveries` operationId) request.
 func (c *Client) AppsListWebhookDeliveries(ctx context.Context, params *AppsListWebhookDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsListWebhookDeliveriesRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// AppsRedeliverWebhookDelivery performs a POST /app/hook/deliveries/{delivery_id}/attempts (the `AppsRedeliverWebhookDelivery` operationId) request.
-func (c *Client) AppsRedeliverWebhookDelivery(ctx context.Context, deliveryID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAppsRedeliverWebhookDeliveryRequest(c.Server, deliveryID)
 	if err != nil {
 		return nil, err
 	}
@@ -6098,18 +6073,6 @@ func NewAppsListWebhookDeliveriesRequest(server string, params *AppsListWebhookD
 
 		}
 
-		if params.Cursor != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -6117,40 +6080,6 @@ func NewAppsListWebhookDeliveriesRequest(server string, params *AppsListWebhookD
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewAppsRedeliverWebhookDeliveryRequest constructs an http.Request for the AppsRedeliverWebhookDelivery method
-func NewAppsRedeliverWebhookDeliveryRequest(server string, deliveryID string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "delivery_id", deliveryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/app/hook/deliveries/" + pathParam0 + "/attempts"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -9791,11 +9720,6 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	AppsListWebhookDeliveriesWithResponse(ctx context.Context, params *AppsListWebhookDeliveriesParams, reqEditors ...RequestEditorFn) (*AppsListWebhookDeliveriesReply, error)
 
-	// AppsRedeliverWebhookDeliveryWithResponse performs a POST /app/hook/deliveries/{delivery_id}/attempts (the `AppsRedeliverWebhookDelivery` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	AppsRedeliverWebhookDeliveryWithResponse(ctx context.Context, deliveryID string, reqEditors ...RequestEditorFn) (*AppsRedeliverWebhookDeliveryReply, error)
-
 	// AppsListInstallationsWithResponse performs a GET /app/installations (the `AppsListInstallations` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10213,47 +10137,6 @@ func (r AppsListWebhookDeliveriesReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AppsListWebhookDeliveriesReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type AppsRedeliverWebhookDeliveryReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON202 the response for an HTTP 202 `application/json` response
-	JSON202 *map[string]any
-}
-
-// GetJSON202 returns the response for an HTTP 202 `application/json` response
-func (r AppsRedeliverWebhookDeliveryReply) GetJSON202() *map[string]any {
-	return r.JSON202
-}
-
-// GetBody returns the raw response body bytes
-func (r AppsRedeliverWebhookDeliveryReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r AppsRedeliverWebhookDeliveryReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r AppsRedeliverWebhookDeliveryReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r AppsRedeliverWebhookDeliveryReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12815,17 +12698,6 @@ func (c *ClientWithResponses) AppsListWebhookDeliveriesWithResponse(ctx context.
 	return ParseAppsListWebhookDeliveriesReply(rsp)
 }
 
-// AppsRedeliverWebhookDeliveryWithResponse performs a POST /app/hook/deliveries/{delivery_id}/attempts (the `AppsRedeliverWebhookDelivery` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) AppsRedeliverWebhookDeliveryWithResponse(ctx context.Context, deliveryID string, reqEditors ...RequestEditorFn) (*AppsRedeliverWebhookDeliveryReply, error) {
-	rsp, err := c.AppsRedeliverWebhookDelivery(ctx, deliveryID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAppsRedeliverWebhookDeliveryReply(rsp)
-}
-
 // AppsListInstallationsWithResponse performs a GET /app/installations (the `AppsListInstallations` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13620,32 +13492,6 @@ func ParseAppsListWebhookDeliveriesReply(rsp *http.Response) (*AppsListWebhookDe
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseAppsRedeliverWebhookDeliveryReply parses an HTTP response from a AppsRedeliverWebhookDeliveryWithResponse call
-func ParseAppsRedeliverWebhookDeliveryReply(rsp *http.Response) (*AppsRedeliverWebhookDeliveryReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &AppsRedeliverWebhookDeliveryReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
-		var dest map[string]any
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON202 = &dest
 
 	}
 

@@ -17,7 +17,7 @@ from hq.platform.application.json_schemas import MESSAGE, POINTER
 from hq.platform.core import bindings
 from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
-lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND, WEBHOOK_KIND
+lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, RUNTIME_KIND
 lazy from hq.domains.control_plane.observations.public_registry import IMAGE_KIND as REGISTRY_IMAGE_KIND
@@ -37,7 +37,6 @@ lazy from . import (
     app_update_open,
     automation_adoption,
     host_sections,
-    inbound_events,
     problems,
     release_snapshots,
     sweep_verdict,
@@ -106,9 +105,6 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # as the person who pressed it.
     if PULL_REQUEST_KIND in payload:
         serialized(app_update_open.fixes_due)
-    # A delivery GitHub logged that HQ never stored makes due what it would have.
-    if WEBHOOK_KIND in payload:
-        serialized(inbound_events.ask_uncovered)
     # And everything already declared that the sweep just found unchanged, so
     # a declaration nothing touched still reads as observed.
     confirmed = serialized(partial(confirm_observed, payload))

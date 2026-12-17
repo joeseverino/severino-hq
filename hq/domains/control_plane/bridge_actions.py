@@ -52,7 +52,7 @@ from hq.platform.application.github_profile import GitHubProfilePlan
 from hq.platform.application.github_repositories import GitHubRepositoriesPlan
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
-from hq.platform.application.inbound_events import GitHubWebhookPlan, InboundBatch
+from hq.platform.application.inbound_events import InboundBatch
 from hq.platform.application.infrastructure import Contract, Resource, controller_contract
 from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.inventory import ConnectionRecord, StepFailure, record_connections, record_step_failures
@@ -502,7 +502,6 @@ class ControllerRegistry(TypedDict):
     """Each admitted extension the running image composes, which delivery follows."""
     github_profiles: GitHubProfilePlan
     github_repositories: GitHubRepositoriesPlan
-    github_webhook: GitHubWebhookPlan
     dependency_updates: DependencyUpdatesPlan
     calendar_feeds: CalendarFeedsPlan
 

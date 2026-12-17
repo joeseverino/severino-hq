@@ -447,20 +447,18 @@ def repositories():
         conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
     )
     store(delivery.KIND, {**deploys, "connection_ref": GITHUB, "extensions": []})
-    # A run's end the events Worker refused, its secret out of step with the
-    # App's, at the first attempt and both redeliveries HQ asked for.
+    # A run's end the events Worker refused at each attempt, its secret out
+    # of step with the App's.
     attempts = [
         {
-            "id": 9003 - index,
             "guid": "6f0c2a10-0000-4000-8000-000000000001",
             "event": "workflow_run",
             "action": "completed",
             "status": "Unauthorized",
             "status_code": 401,
             "delivered_at": iso(timedelta(minutes=12 + 5 * index)),
-            "redelivery": index < 2,
         }
-        for index in range(3)
+        for index in range(2)
     ]
     store(
         "github.webhook",
@@ -469,7 +467,6 @@ def repositories():
             "app": "severino-hq",
             "owner": "example",
             "events": list(TAKEN),
-            "newest": attempts[0],
             "deliveries": attempts,
         },
     )

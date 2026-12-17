@@ -11,17 +11,9 @@ from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
-from hq.domains.control_plane.models import (
-    ApprovalRequest,
-    InboundEvent,
-    InboundOutcome,
-    InboundSource,
-    OperationRequest,
-    OperationState,
-)
+from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, OperationState
 from hq.domains.control_plane.observations.cloudflare import EDGE_CERTIFICATE_KIND, WORKER_KIND
 from hq.domains.control_plane.observations.github import (
-    PROVIDER,
     REPOSITORY_KIND,
     WEBHOOK_KIND,
     WORKFLOW_RUN_KIND,
@@ -216,7 +208,10 @@ def _swept_since() -> None:
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
         EDGE_CERTIFICATE_KIND: lambda record: {**record, "expires_on": iso(-timedelta(days=90))},
         WORKER_KIND: _deployed_worker,
-        WEBHOOK_KIND: _redelivered,
+        WEBHOOK_KIND: lambda record: {
+            **record,
+            "deliveries": [{**each, **_DELIVERED} for each in record["deliveries"]],
+        },
         REPOSITORY_KIND: _repository,
         WORKFLOW_RUN_KIND: _run_passed,
     }
@@ -258,23 +253,6 @@ def _read_what_was_asked() -> None:
 
 # How GitHub's delivery log says an answered delivery.
 _DELIVERED = {"status": "OK", "status_code": 200, "delivered_at": iso(timedelta(minutes=2))}
-
-
-def _redelivered(record: dict) -> dict:
-    """The App's webhook once its secret is the Worker's: the event the
-    Worker refused, redelivered, answered and stored."""
-
-    (refused, *_attempts) = record["deliveries"]
-    InboundEvent.objects.create(
-        provider=PROVIDER,
-        event=f"{refused['event']}.{refused['action']}",
-        delivery_id=refused["guid"],
-        source=InboundSource.WORKER,
-        received_at=timezone.now(),
-        outcome=InboundOutcome.APPLIED,
-    )
-    newest = {**refused, "id": refused["id"] + 1, "redelivery": True, **_DELIVERED}
-    return {**record, "newest": newest, "deliveries": [newest]}
 
 
 def _deployed_worker(record: dict) -> dict:
