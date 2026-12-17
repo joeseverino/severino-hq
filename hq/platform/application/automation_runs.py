@@ -39,23 +39,20 @@ from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter, refused_when
 from .process_caches import kept
 from .quoted import Quoted
-from .record_errors import HostRefusal, PolicyError
+from .record_errors import HostRefusal
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .automation_verdict import (
-    IN_WAY,
-    OUTDATED,
     adopted_record,
+    applicable,
     apply_refused,
     held_words,
-    outdated,
-    passed_preview,
     run_in_way,
     run_refused,
-    run_verdict,
+    runnable,
 )
 lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
@@ -463,8 +460,7 @@ def _enqueue_run(
         # A claim whose lease ran out is ended or put back first, by the rule
         # a claim applies too, so a worker that went quiet holds nothing.
         release_lapsed(timezone.now())
-        if (in_way := run_verdict(manifest, bound["hosts"])) is not None:
-            raise PolicyError(IN_WAY, details=in_way.details)
+        runnable(manifest, bound["hosts"])
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = (*flows, *head_flows(manifest, bound))
@@ -511,10 +507,8 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     on the same machines with the same inputs, acting, filed where the
     preview was, once for the preview, as AWX runs a check job's template."""
 
-    preview = passed_preview(command.operation_id)
+    preview = applicable(command.operation_id)
     asked = preview.input or {}
-    if outdated(asked):
-        raise PolicyError(OUTDATED)
     manifest = operation_registry()[str(asked["operation"])]
     may_run(manifest, consent(consented).principal)
     bound = {

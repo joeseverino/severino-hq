@@ -62,13 +62,19 @@ OUTDATED = worded("The playbook changed after this preview, so it is not applied
 
 
 def run_verdict(
-    manifest: OperationManifest, hosts: Iterable[str], *, finding: str = "", asker: Principal | None = None
+    manifest: OperationManifest,
+    hosts: Iterable[str],
+    *,
+    finding: str = "",
+    asker: Principal | None = None,
+    own: Collection[OperationRequest] = (),
 ) -> Refused | None:
     """Why a run of ``manifest`` on ``hosts`` would be refused now, None
     where it would run: the one verdict its press, its held request, its
     Approve and its queueing each ask (docs/Architecture.md, "Running a
     playbook"). Raises every refusal but the run in its way, the one that
-    settles by itself; the finding, which ``asker`` must see offer it, is
+    settles by itself, where a run of the work it carries on (``own``) is
+    never in its own way; the finding, which ``asker`` must see offer it, is
     asked last, since its offer's own press, drawn with no asker, asks the rest."""
 
     asked = resolved_hosts(manifest, tuple(hosts))
@@ -80,11 +86,20 @@ def run_verdict(
         raise PolicyError(untaken)
     if not record.enabled:
         raise PolicyError("This playbook is switched off in HQ.")
-    if (holder := _holding(record.key, list(asked))) is not None:
+    if (holder := _holding(record.key, list(asked), own)) is not None:
         return Refused(IN_WAY, settles=True, details=_held_by(holder, record.key, list(asked)))
     if finding and asker is not None:
         finding_run(capability_name(manifest.id), finding, asker)
     return None
+
+
+def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
+    """Refuse what ``run_verdict`` refuses, the run in its way included: what
+    a handler asks again under its transaction before it queues what leads to
+    the run, so a press drawn offered and then raced still refuses."""
+
+    if (in_way := run_verdict(manifest, hosts)) is not None:
+        raise PolicyError(IN_WAY, details=in_way.details)
 
 
 def adopted_record(manifest: OperationManifest) -> ManagedResource:
@@ -266,17 +281,26 @@ def outdated(asked: Mapping[str, Any]) -> bool:
     return manifest is None or manifest.revision != asked.get("revision")
 
 
+def applicable(operation_id: str) -> OperationRequest:
+    """The passed preview ``operation_id`` names, refused once it is no longer
+    its playbook's (``outdated``): what its Apply's press and its handler,
+    under its transaction, each ask."""
+
+    preview = passed_preview(operation_id)
+    if outdated(preview.input or {}):
+        raise PolicyError(OUTDATED)
+    return preview
+
+
 def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
     """Why applying the preview ``named`` names would be refused now: one that
-    is no passed preview, one no longer its playbook's (``outdated``), and
+    is no passed preview or no longer its playbook's (``applicable``), and
     what its run's own verdict refuses (``run_verdict``)."""
 
     operation = named.get("operation_id") if isinstance(named, Mapping) else None
     if not operation:
         return None
-    asked = passed_preview(str(operation)).input or {}
-    if outdated(asked):
-        return Refused(OUTDATED, settles=False)
+    asked = applicable(str(operation)).input or {}
     return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or (), asker=asker)
 
 
