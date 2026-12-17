@@ -50,7 +50,7 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
-lazy from .automation_runs import held_words
+lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
@@ -170,7 +170,8 @@ def hold_for_approval(
         return _awaiting(existing, repeated=True)
     # A call its command would refuse now is refused now, as its handler
     # would refuse it, rather than held for an Approve that could not run.
-    if (refused := capabilities.declared_refusal(spec, capabilities.named_by(spec, command, target))) is not None:
+    named = capabilities.named_by(spec, command, target)
+    if (refused := capabilities.declared_refusal(spec, named, principal)) is not None:
         return cast(RefusalEnvelope, refused.answer())
     outstanding = ApprovalRequest.objects.filter(
         requested_actor=principal.actor,
@@ -539,7 +540,7 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     asked = {row.pk: row for row in rows}
     offered = {}
     for pk, refused in refusals(principal, rows).items():
-        if refused[APPROVE] is None and (unappliable := _unappliable(asked[pk])) is not None:
+        if refused[APPROVE] is None and (unappliable := _unappliable(asked[pk], principal)) is not None:
             refused = {**refused, APPROVE: unappliable}
         actions = tuple(_decision_link(pk, decision) for decision in DECISIONS if refused[decision] is None)
         withheld = next((refusal for refusal in refused.values() if refusal is not None), None)
@@ -547,19 +548,20 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     return offered
 
 
-def _unappliable(held: ApprovalRequest) -> Refusal | None:
-    """Why approving ``held`` now could not apply it, or None: its subject
-    moved since it was asked, so its press would settle it stale, as a call
-    that no longer validates or measures (a machine gone) does; or something
-    its command would refuse it now (``refused_when``), saying why: a run in
-    its way named and linked until it ends."""
+def _unappliable(held: ApprovalRequest, principal: Principal) -> Refusal | None:
+    """Why ``principal`` approving ``held`` now could not apply it, or None:
+    its subject moved since it was asked, so its press would settle it stale,
+    as a call that no longer validates or measures (a machine gone) does; or
+    something its command would refuse its asker now (``refused_when``),
+    saying why: a run in its way named and linked until it ends."""
 
     spec = capabilities.capability_spec(held.capability)
     try:
         command = validate_command(spec, held.payload, held.target or None)
         if moved(held, spec, command):
             return Refusal(MOVED)
-        refused = capabilities.declared_refusal(spec, capabilities.named_by(spec, command, held.target or None))
+        named = capabilities.named_by(spec, command, held.target or None)
+        refused = capabilities.declared_refusal(spec, named, _acting(held, principal))
     except HostRefusal, PydanticValidationError:
         return Refusal(MOVED)
     if refused is None:
@@ -702,6 +704,20 @@ class Approval:
 _seal, approval = sealer(Approved, Approval)
 
 
+def _acting(held: ApprovalRequest, principal: Principal) -> Principal:
+    """Who ``held`` runs as once ``principal`` approves it: its asker, approved by them."""
+
+    return Principal(
+        held.requested_actor,
+        held.requested_interface,
+        principal.capabilities,
+        approved_by=principal.actor,
+        approval=str(held.id),
+        person_key=held.requested_person_key,
+        device=held.requested_device,
+    )
+
+
 def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
     require_decidable(principal, held, APPROVE)
     spec = capabilities.capability_spec(held.capability)
@@ -715,15 +731,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
             principal=principal,
         )
         raise Settled(MOVED)
-    acting = Principal(
-        held.requested_actor,
-        held.requested_interface,
-        principal.capabilities,
-        approved_by=principal.actor,
-        approval=str(held.id),
-        person_key=held.requested_person_key,
-        device=held.requested_device,
-    )
+    acting = _acting(held, principal)
     with transaction.atomic():
         # Re-read under a lock. Two people can have this page open, and an
         # approval applied twice is the change made twice, which for a queued

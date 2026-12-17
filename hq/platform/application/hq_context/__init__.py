@@ -24,10 +24,11 @@ from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
 lazy from .. import automation_findings, hq_self, releases
 lazy from ..answers.estate import Problem
+lazy from ..attention import queue_findings
 lazy from ..controller_page import controller_keys
 lazy from ..entity_links import entity_link
 lazy from ..findings import backup as backup_findings
-lazy from ..findings.derived import estate_findings, finding_key
+lazy from ..findings.derived import finding_key
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..records import commands as records
@@ -149,8 +150,9 @@ def _problems(
     names = [entity_link("service", name).url for name in hq_hostnames()]
     # A controller has no page of its own, so its findings are found by key,
     # and so are those about HQ's own work: its playbook workers and its
-    # off-site backup.
-    found = estate_findings(principal=principal)
+    # off-site backup. They are the queue's own findings, which each item
+    # drawn is raised from and narrowed to ``principal`` by.
+    found = queue_findings()
     keys = controller_keys(found)
     work = (automation_findings.RULE, backup_findings.RULE)
     work_keys = [finding_key(finding) for finding in found if finding.rule in work]

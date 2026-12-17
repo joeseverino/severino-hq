@@ -24,7 +24,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
 from .conditions import DEGRADED, holding
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
-from .findings.steps import Do, Remedy
+from .findings.steps import Do, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
 from .tone import Tone
 from .ui import ended
@@ -39,7 +39,6 @@ lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
 lazy from .routes import reverse
 lazy from .url_query import with_query
-lazy from .work_runs import run_url
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
@@ -649,6 +648,13 @@ class SequenceSpec[Subject]:
         at = lines.step
         since = at.standing.since
         press = self.press(subject) if at.by == PERSON else ""
+        # A person's step no press here takes is decided on its page (a
+        # preview's apply): it waits for that person as a held request does,
+        # its lead the control its remedy names for that page.
+        waits = at.by == PERSON and not press
+        lead = self.leads(key, lines.sequence)
+        if waits and isinstance(finds.remedy, Yours):
+            lead = opens(finds.remedy.step.label, lead.url)
         return Finding(
             rule=finds.rule,
             **held.placed,
@@ -656,8 +662,9 @@ class SequenceSpec[Subject]:
             severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
             gist=lines.explanation,
             evidence=lines.facts,
-            primary=self.leads(key, lines.sequence),
+            primary=lead,
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
+            held=waits,
             since=since,
             under_way=lines.under_way,
             says_its_work=True,
@@ -752,18 +759,16 @@ def spoken_for(resource: ManagedResource) -> bool:
 
 
 def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
-    """The way of each subject whose workflow ``operation`` was filed in,
-    while one of its steps is that operation: a run that applies two updates
-    is a step of each."""
+    """The way of each subject whose workflow ``operation`` was filed in: a
+    run that applies two updates is a step of each, and a run a newer one
+    replaced shows the way whose step now opens that newer run."""
 
-    url = run_url(str(operation.pk))
     found: list[Sequence] = []
     for name, filed in operation.flows.values_list("sequence", "key"):
         spec = named(name)
         if spec is None or spec.filed_as is None:
             continue
-        ways = (spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
-        found.extend(way for way in ways if any(step.standing.url == url for step in way.steps))
+        found.extend(spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
     return tuple(found)
 
 

@@ -18,7 +18,7 @@ from hq.domains.expenses import dashboard as expense_figures
 from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
-from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
+from .attention import APPROVALS, devices_awaiting, finding_why, held_back, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -39,7 +39,7 @@ from .plugins import DashboardPlace, source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal, person_of
 from .workflows import WrittenAction
-lazy from .action_items import item_key, item_revision, waiting_count, with_aside_state
+lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
 lazy from .resources import list_resource
@@ -209,12 +209,18 @@ def finding_rows(source_id: str, source: str, findings: Iterable[Finding]) -> tu
 def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
     """The estate's ``findings`` as the queue's rows, each under the section
     that raises it (``attention.raising_section``), so a row drawn anywhere is the
-    queue's own item, by the same key."""
+    queue's own item, by the same key; one the queue holds back says why
+    (``attention.held_back``)."""
 
-    sections = [(raising_section(finding), finding) for finding in findings]
-    return tuple(
-        row for section, finding in sections for row in finding_rows(section, _section_label(section), (finding,))
-    )
+    return tuple(_estate_row(finding) for finding in findings)
+
+
+def _estate_row(finding: Finding) -> QueueItem:
+    section = raising_section(finding)
+    row = finding_rows(section, _section_label(section), (finding,))[0]
+    if why := held_back(finding):
+        row["facts"] = [*row["facts"], written_fact(AUDIT_LABEL, why)]
+    return row
 
 
 def _section_label(section: str) -> str:

@@ -510,6 +510,22 @@ class DerivationTests(TestCase):
             self.assertEqual((count(), len(calls)), (1, 2))
             self.assertEqual((count(), len(calls)), (1, 2))
 
+    def test_a_table_only_a_composition_that_was_read_keys_nothing_of_the_next(self):
+        """What a learning derivation read under one composition (an extension
+        since removed) is forgotten with it, so a write there derives nothing."""
+
+        composed = [True]
+        with declared("test.learner", reads=(), learns=True) as (register, calls):
+            learner = register(lambda: _readings() if composed[0] else 0)
+            learner()
+            composed[0] = False
+            derivations.forget()
+            learner()
+            derived = len(calls)
+
+            UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
+            self.assertEqual((learner(), len(calls)), (0, derived))
+
     def test_who_did_each_record_is_read_only_beside_the_records(self):
         """Who did each act is read from audit rows written with its record, so
         it moves with the record's table, and a derivation reading it declares that table."""
@@ -746,13 +762,16 @@ class DeclaredDerivationTests(TestCase):
         with uncached():
             for name in SAMPLES:
                 self._run(name)
-        # An installed extension's providers are derivations the host
-        # declares as it meets them (``test_provided`` holds those), and the
-        # extension declares its own from its package through the SDK.
+        # A section's providers and finding rules are derivations the host
+        # declares as it meets them, which learn what they read
+        # (``test_provided`` holds those), and an extension declares its own
+        # from its package through the SDK.
         host = {
             name
             for name, declared in DERIVATIONS.items()
-            if declared.compute.__module__.partition(".")[0] == "hq" and not name.startswith(("test.", "extension."))
+            if declared.compute.__module__.partition(".")[0] == "hq"
+            and not declared.learns
+            and not name.startswith("test.")
         }
 
         self.assertEqual(host, set(SAMPLES))

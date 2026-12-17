@@ -1477,7 +1477,7 @@ What an extension contributes to a page many domains share is derived once per
 change, by the host. HQ asks `dashboard`, `overview` and each calendar
 source's `events` through a derivation of its own,
 `extension.<plugin id>.<provider>`, and its finding rules through
-`extension.findings`, for each set of capabilities a reader holds
+`findings.<plugin id>`, for each set of capabilities a reader holds
 ([Architecture](Architecture.md#derived-once-per-change)).
 
 The answer is kept until a table the provider was seen to read is written.

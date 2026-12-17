@@ -6,7 +6,7 @@ the resource list read this instead of testing kinds.
 """
 
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
@@ -25,7 +25,7 @@ from hq.domains.control_plane.providers import (
 
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
 from .findings.steps import ByHand, Why
-from .integration_specs import Named
+from .integration_specs import Named, Refused, RefusedWhen
 from .projection import projected, read_once
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
@@ -52,12 +52,14 @@ class Allowed:
     enabled: bool
     reason: str = ""
     automatic: bool = False
+    # Whether what holds it back ends by itself (a removal in progress), rather than a person changing it.
+    settles: bool = False
 
     @property
-    def refused(self) -> str:
-        """Why its press is drawn unusable, or "" while it is offered: an offered renewal's reason is a note."""
+    def refused(self) -> Refused | None:
+        """Why its press is drawn unusable, or None while it is offered: an offered renewal's reason is a note."""
 
-        return "" if self.enabled else self.reason
+        return None if self.enabled else Refused(self.reason, settles=self.settles)
 
 
 class Offered(NamedTuple):
@@ -209,28 +211,28 @@ def resource_capabilities(
     )
 
 
-def refused_by_verb(verb: str) -> Callable[[Named], str]:
+def refused_by_verb(verb: str) -> RefusedWhen:
     """Why the record a press names cannot be asked for ``verb`` now, as its
-    own page draws it, "" where it can: what the command that asks for the
+    own page draws it, None where it can: what the command that asks for the
     verb declares (``refused_when``). A key HQ holds no record by is its
     handler's to answer."""
 
-    def why(named: Named) -> str:
+    def why(named: Named, _asker: object) -> Refused | None:
         if not isinstance(named, str) or not named:
-            return ""
+            return None
         # Read once for every press a page derives; a record switched off is read alone.
         resource = next((each for each in enabled_resources() if each.key == named), None)
         if resource is None and (resource := ManagedResource.objects.filter(key=named).first()) is None:
-            return ""
+            return None
         manages = read_once("resource_capabilities.manages", manages_through)
         # Whether its state allows a lifecycle verb is the last sweep's guess,
         # which the controller judges as it runs, so only the record is judged.
         allowed = resource_capabilities(resource, running=tuple(LIFECYCLE_VERBS), manages=manages).actions.get(verb)
-        if allowed is not None:
-            return allowed.refused
-        # Asked of a kind whose policy does not run it, it is refused as the controller refuses it.
-        runs, said = controller_action_policy(resource.kind, verb)
-        return "" if runs else str(said)
+        if allowed is None:
+            # Asked of a kind whose policy does not run it, it is refused as the controller refuses it.
+            runs, said = controller_action_policy(resource.kind, verb)
+            allowed = Allowed(enabled=runs, reason=str(said))
+        return allowed.refused
 
     return why
 
@@ -253,7 +255,7 @@ def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, .
 
 def _allowed(verb, policy, resource, provider, removal_pending, gap: WriteGap | None) -> Allowed:
     if removal_pending:
-        return Allowed(enabled=False, reason="A removal is in progress.", automatic=policy.automatic)
+        return Allowed(enabled=False, reason="A removal is in progress.", automatic=policy.automatic, settles=True)
     if not resource.enabled:
         return Allowed(enabled=False, reason="It is switched off in HQ.", automatic=policy.automatic)
     if gap is not None:

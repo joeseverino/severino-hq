@@ -6,14 +6,14 @@ an agent asked for that waits on a person. Each is a ``Finding`` and reaches a
 page worded by ``dashboard.finding_rows``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.application.routes import reverse
 from hq.platform.core.lapses import Lapse
@@ -22,7 +22,7 @@ from .asks import DONE, FAILED, RUNNING, Standing
 from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
-from .infrastructure import ResourceState, enabled_resources, resource_health
+from .infrastructure import ResourceState, declared_resources, resource_health
 from .labels import capfirst, dotted, lower_first, say
 from .projection import projected
 from .references import Kind
@@ -33,9 +33,9 @@ from .ui import counted, ended
 lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .answer_clock import reached
-lazy from .answers.managed import HealthPart
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
+lazy from .automation_runs import started_from
 lazy from .derivations import as_of
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
@@ -100,11 +100,10 @@ def infrastructure() -> tuple[Finding, ...]:
 
 @projected
 def _raised() -> dict[str, tuple[Finding, ...]]:
-    resources = enabled_resources()
-    health_by_key = {resource.key: resource_health(resource) for resource in resources}
     found: dict[str, list[Finding]] = {}
-    for finding in _findings_to_raise(resources, health_by_key):
-        found.setdefault(raising_section(finding), []).append(finding)
+    for finding in queue_findings():
+        if not held_back(finding):
+            found.setdefault(raising_section(finding), []).append(finding)
     return {domain: tuple(items) for domain, items in found.items()}
 
 
@@ -116,36 +115,54 @@ def raising_section(finding: Finding) -> str:
     return (rule.domain if rule is not None else "") or INFRASTRUCTURE
 
 
-def _findings_to_raise(
-    resources: Sequence[ManagedResource], health_by_key: Mapping[str, HealthPart]
-) -> tuple[Finding, ...]:
-    """The estate's findings whose subject HQ can speak for now."""
-
-    actionable_keys = {
-        resource.key
-        for resource in resources
-        if health_by_key[resource.key]["state"] not in {ResourceState.PENDING, ResourceState.DECLARED}
-    }
-    actionable_kinds = {resource.kind for resource in resources if resource.key in actionable_keys}
-    return tuple(
-        finding
-        for finding in estate_findings(principal=cli_principal())
-        if _subject_confirmed(finding, actionable_keys, actionable_kinds)
-    )
+# Why a finding that asks waits off the queue, by the state of the record it
+# is about: one whose change waits to apply (the normal state between its
+# declaration and its apply, ``resource_health``) may speak of what that apply
+# replaces, and one switched off is applied and checked by nothing. Every
+# other state, a record nothing converges or reads back included, is one the
+# queue speaks for, since it is where it stays.
+_HELD_BY = {ResourceState.PENDING: "Once its change applies", ResourceState.OFF: "Not while switched off"}
+# Why a finding about a kind waits: HQ checks none of its records, each one
+# waiting to apply, switched off, or of a kind it only records, so a claim
+# about reading the kind is one nobody can act on.
+_UNCHECKED = frozenset({*_HELD_BY, ResourceState.DECLARED})
+_KIND_HELD = "No record of its type is checked"
 
 
-def _subject_confirmed(finding: Any, actionable_keys: set[str], actionable_kinds: set[str]) -> bool:
-    """Whether HQ has confirmed what a finding is about.
+def held_back(finding: Finding) -> str:
+    """Why ``finding``, which asks someone to act, is not on Needs you, ""
+    where nothing holds it back: the one answer the queue raises by and
+    every other page that draws the finding says on its row. A note asks
+    nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
-    A resource subject waits until HQ has confirmed it; any other subject (a
-    connection, a domain, a machine) is a fact already observed. A finding
-    with no subject that names a kind waits until one of that kind is
-    confirmed.
-    """
-
+    if not finding.asks:
+        return ""
+    states = _record_states()
     if key := Kind.RESOURCE.identity_in(finding.subject):
-        return key in actionable_keys
-    return bool(finding.subject) or not finding.scope or finding.scope in actionable_kinds
+        return _HELD_BY.get(states[key][1], "") if key in states else ""
+    if finding.subject or not finding.scope:
+        return ""
+    spoken = {kind for (kind, state) in states.values() if state not in _UNCHECKED}
+    return "" if finding.scope in spoken else _KIND_HELD
+
+
+@projected
+def _record_states() -> dict[str, tuple[str, ResourceState]]:
+    """Each record's kind and the state its health reads, by its key."""
+
+    return {
+        resource.key: (resource.kind, ResourceState(resource_health(resource)["state"]))
+        for resource in declared_resources()
+    }
+
+
+def queue_findings() -> tuple[Finding, ...]:
+    """The estate's findings the queue is raised from, as HQ itself reads
+    them. A page that draws the queue asks these, never a reader's own, so
+    they are derived once in its request, asked at its top level, where they
+    may be served while refreshed."""
+
+    return estate_findings(principal=cli_principal())
 
 
 def _approval_entry(held: ApprovalRequest) -> str:
@@ -272,7 +289,55 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
         own = {row.pk for row in pending(principal=principal, limit=None)}
         items = [item for item in items if item.get("url") not in held or held[item["url"]].pk in own]
     offered = offers(principal, (held[item["url"]] for item in items if item.get("url") in held))
-    return [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
+    items = [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
+    return _asked_from(items, held)
+
+
+def _asked_from[Item: Mapping[str, Any]](items: list[Item], held: Mapping[str, ApprovalRequest]) -> list[Item]:
+    """``items`` with each held request started from a finding listed among
+    them (``automation_runs.started_from``) as that finding's row, the row
+    that says why: it carries the request's decisions in place of the press
+    already asked, and the request lists no row of its own."""
+
+    asked = {
+        key: (row, item)
+        for item in items
+        if (row := held.get(item.get("url", ""))) is not None
+        and item.get("held")
+        and (key := started_from(row.capability, row.payload or {}))
+    }
+    found = {key: asked[key] for item in items if (key := _finding_of(item)) in asked}
+    joined = {request["key"] for _row, request in found.values()}
+    return [
+        _joined(item, *found[key]) if (key := _finding_of(item)) in found else item
+        for item in items
+        if item["key"] not in joined
+    ]
+
+
+def _finding_of(item: Mapping[str, Any]) -> str:
+    """The key of the finding ``item`` is the row of (``dashboard.item_key``)."""
+
+    return str(item["key"]).removeprefix(f"{item['source_id']}:")
+
+
+def _joined[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, request: Mapping[str, Any]) -> Item:
+    asked = written_fact("Asked", EntityLink(request["label"], url=request["url"]))
+    return cast(
+        Item,
+        {
+            **item,
+            "held": True,
+            "action": "",
+            "actions": [*item.get("actions", ()), *request["actions"]],
+            "steps": [
+                step
+                for step in item.get("steps", ())
+                if not (step["kind"] == "press" and step["link"]["capability"] == row.capability)
+            ],
+            "facts": [*item.get("facts", ()), asked, *request.get("facts", ())],
+        },
+    )
 
 
 def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Item]:

@@ -335,6 +335,7 @@ class ApproveUpdateTests(TestCase):
     def test_only_renovates_own_change_to_the_apps_it_names_with_a_playbook_that_runs_there_is_offered_approve(self):
         from ..app_update_approval import approval_of
         from ..app_updates import app_updates
+        from ..automation_runs import resource_key
         from .procedures import APP as ELSEWHERE
 
         outside = {"path": ".github/workflows/ci.yml", "status": "modified", "additions": 1, "deletions": 1, "app": ""}
@@ -346,13 +347,16 @@ class ApproveUpdateTests(TestCase):
             ("a file outside its apps", {"files": [*renovates["files"], outside], "changed_files": 2}, None),
             ("more files than HQ read", {"changed_files": 101}, None),
             ("files HQ has not read", {"files": None, "changed_files": 0}, None),
+            ("its playbook switched off in HQ", {}, False),
             ("no playbook adopted to apply it", {}, ()),
             ("a playbook that never runs where the app does", {}, (applies(hosts=(ELSEWHERE,)),)),
         )
         for n, (case, changed, supplied) in enumerate(cases):
             with self.subTest(case):
                 store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[renovates | changed])
-                if supplied is not None:
+                if supplied is False:
+                    ManagedResource.objects.filter(key=resource_key(APPLY)).update(enabled=False)
+                elif supplied is not None:
                     self.supply(*supplied)
 
                 answer = self.press(key=f"example-refused-{n}")
@@ -361,7 +365,7 @@ class ApproveUpdateTests(TestCase):
                 # The card holds Approve back for the reason the press is
                 # refused, and sends it to Playbooks only when none is adopted.
                 approval = approval_of(app_updates()[0])
-                self.assertEqual((approval.held, approval.adopt), (answer["error"]["message"], supplied == ()))
+                self.assertEqual((approval.held.said, approval.adopt), (answer["error"]["message"], supplied == ()))
                 self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_playbook_written_for_more_machines_applies_only_where_the_app_runs(self):
@@ -491,7 +495,7 @@ class ApproveUpdateTests(TestCase):
                 page = self.container_page()
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
-                self.assertEqual(act.refusal, state.approval.held)
+                self.assertEqual(act.refusal, state.unoffered)
                 # Its Approve step says what clears it, linked to the run in its way.
                 (approve,) = [step for step in state.flow.steps if step.title == "Approve"]
                 self.assertEqual(approve.standing.label, state.approval.clears)

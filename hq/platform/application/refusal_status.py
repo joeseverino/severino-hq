@@ -23,7 +23,7 @@ from .record_errors import HostRefusal
 from .refusal_codes import Code, Door
 from .security import AuthorizationError, InsufficientScope, Principal
 lazy from .approvals import RefusedHold
-lazy from .automation_runs import held_words
+lazy from .automation_verdict import held_words
 lazy from .denials import record_denial
 lazy from .integration_specs import STALE_WRITE_KEYWORD, CapabilitySpec
 lazy from .refusal_pointers import RefusalPointers

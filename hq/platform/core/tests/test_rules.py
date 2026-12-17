@@ -19,7 +19,7 @@ from django.test import TestCase, TransactionTestCase
 from hq.domains.calendars.models import Entry
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.jobs.models import Job
-from hq.platform.core import revisions
+from hq.platform.core import database_copy, revisions
 from hq.platform.core.management.commands import constraint_preflight
 from hq.platform.core.rules import Rule, one_of
 
@@ -106,7 +106,7 @@ class PreflightTests(TestCase):
         folder = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, folder)
         cls.base = folder / "base.sqlite3"
-        with constraint_preflight.connected(cls.base):
+        with database_copy.connected(cls.base):
             call_command("migrate", verbosity=0)
             call_command("migrate", *cls.BEFORE, verbosity=0)
 
@@ -118,7 +118,7 @@ class PreflightTests(TestCase):
         self.addCleanup(shutil.rmtree, folder)
         path = folder / "copy.sqlite3"
         shutil.copyfile(self.base, path)
-        with constraint_preflight.connected(path):
+        with database_copy.connected(path):
             with connection.cursor() as cursor:
                 cursor.execute("PRAGMA ignore_check_constraints = ON")
             for index, row in enumerate(rows):
@@ -144,7 +144,7 @@ class PreflightTests(TestCase):
         self.assertNotIn("would be refused", report)
         # Reading a WAL database opens its shared-memory index; the data is the file.
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), before)
-        with constraint_preflight.connected(path):
+        with database_copy.connected(path):
             self.assertTrue(DocumentationRecord.objects.filter(doc_type="task").exists())
 
     def test_a_row_nothing_deletes_is_counted_and_fails_the_run(self):
@@ -158,7 +158,7 @@ class PreflightTests(TestCase):
 
     def test_a_database_with_nothing_pending_passes_and_counts_money(self):
         path = self.database()
-        with constraint_preflight.connected(path):
+        with database_copy.connected(path):
             call_command("migrate", verbosity=0)
 
         report = self.run_on(path)

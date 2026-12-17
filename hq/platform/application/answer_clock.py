@@ -34,6 +34,10 @@ class Frame:
     # The refusal of one of its reads, kept with the read's own stack so a
     # catch between the refusal and this frame still fails it (``derivations._refused``).
     refused: Exception | None = None
+    # Whether it read an answer served while the keeper refreshes it: built
+    # from what no longer stands, so served unstored, and the keeper's pass
+    # derives it anew (``derivations._answer``).
+    refreshed: bool = False
 
     def given_up(self) -> bool:
         """Whether its answer stands for no time (``unstored``), so is never

@@ -9,13 +9,13 @@ import os
 import re
 import unittest
 from html import unescape
-from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from demo.examples import examples, own
 from demo.serve import serving
 from hq.platform.core.source import REPOSITORY, in_repository
+from tools import demo_pages
 from tools.browser.in_flight import InFlight
 from tools.browser.uncaught import Uncaught
 from tools.browser.widths import PHONE_SCREEN, WIDTHS
@@ -39,69 +39,14 @@ _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answerin
 _ON_PURPOSE = OUT / "__fragments__" / "on-purpose.json"
 # Everything the estate raises, by the same anchors, as demo/build.py saves it.
 _RAISED = OUT / "__fragments__" / "raised.json"
-
-
-class _OpenItems(HTMLParser):
-    """The id of each queue item on a page outside the part that holds what was dismissed."""
-
-    def __init__(self):
-        super().__init__()
-        self.ids: list[str] = []
-        self._aside: list[str] = []
-        self._depth = 0
-
-    def handle_starttag(self, tag, attrs):
-        found = {name: value or "" for name, value in attrs}
-        if self._aside:
-            self._depth += tag == self._aside[0]
-        elif "data-set-aside" in found:
-            self._aside, self._depth = [tag], 1
-        elif "data-attention-item" in found:
-            self.ids.append(found.get("id", ""))
-
-    def handle_endtag(self, tag):
-        if self._aside and tag == self._aside[0]:
-            self._depth -= 1
-            if not self._depth:
-                self._aside = []
-
-
-def _open_items(page: str) -> list[str]:
-    parser = _OpenItems()
-    parser.feed(page)
-    return parser.ids
+# The one row the dashboard's Needs you holds: the agent's held change to this name.
+_DNS_CHANGE = "photos.example.com"
+_ROW_TITLE = re.compile(r"<a\b[^>]*\sdata-attention-title\b[^>]*>(.*?)</a>", re.DOTALL)
 
 
 _MARK = re.compile(r'\sclass="([^"]*)"|\s(data-[\w-]+)')
 # The one link the dialog makes outside the repository: who made it.
 _AUTHOR = "https://jseverino.com"
-
-
-class _Anchors(HTMLParser):
-    """Each link on a page, its attributes by name, and the ids of the
-    dialogs it sits in."""
-
-    def __init__(self):
-        super().__init__()
-        self.anchors: list[tuple[dict[str, str], tuple[str, ...]]] = []
-        self._dialogs: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        found = {name: value or "" for name, value in attrs}
-        if tag == "dialog":
-            self._dialogs.append(found.get("id", ""))
-        elif tag == "a":
-            self.anchors.append((found, tuple(self._dialogs)))
-
-    def handle_endtag(self, tag):
-        if tag == "dialog" and self._dialogs:
-            self._dialogs.pop()
-
-
-def _anchors(page: str) -> list[tuple[dict[str, str], tuple[str, ...]]]:
-    parser = _Anchors()
-    parser.feed(page)
-    return parser.anchors
 
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -234,24 +179,6 @@ def _exists(path: str) -> bool:
     return target.is_file() or (target / "index.html").is_file()
 
 
-def _visible_lines(page: str) -> list[str]:
-    """The text a reader sees in ``<main>``, one line per block."""
-
-    main = re.search(r"<main.*?</main>", page, re.DOTALL)
-    return _lines(main.group(0)) if main else []
-
-
-def _lines(markup: str) -> list[str]:
-    """The text a reader sees in ``markup``, one line per block."""
-
-    text = re.sub(r"<(script|style|template)[^>]*>.*?</\1>", "", markup, flags=re.DOTALL)
-    # A newline in the markup is a space on screen; only a block starts a line.
-    text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"</?(?:p|div|li|dd|dt|td|th|h\d|section|header|footer|ul|ol|dl)\b[^>]*>", "\n", text)
-    text = unescape(re.sub(r"<[^>]+>", "", text))
-    return [line for line in (re.sub(r"\s+", " ", raw).strip() for raw in text.split("\n")) if line]
-
-
 class DemoSiteTests(unittest.TestCase):
     maxDiff = None
     # Where the saved demo is served for the class, from setUpClass.
@@ -303,11 +230,21 @@ class DemoSiteTests(unittest.TestCase):
         on_purpose = json.loads(_ON_PURPOSE.read_text(encoding="utf-8"))
         self.assertTrue(on_purpose, "the demo leaves something to do on purpose")
         queue = (OUT / "action-items" / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(sorted(_open_items(queue)), sorted(on_purpose))
+        self.assertEqual(sorted(demo_pages.open_items(queue)), sorted(on_purpose))
         # Settled by its facts: nothing is dismissed that another page would show live.
         self.assertNotIn("data-set-aside", queue)
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'class="ladder-rung" data-state="(?!met")([\w-]+)"', connection), [])
+
+    def test_the_dashboard_waits_on_the_agent_s_dns_change_alone(self):
+        # Needs you may list more; what the dashboard opens with is this one row.
+        dashboard = (OUT / "index.html").read_text(encoding="utf-8")
+        rows = [" ".join(demo_pages.lines(title)) for title in _ROW_TITLE.findall(dashboard)]
+        self.assertTrue(
+            len(rows) == len(demo_pages.open_items(dashboard)) == 1 and _DNS_CHANGE in rows[0],
+            f"The dashboard's Needs you holds one row, the agent's change to {_DNS_CHANGE}, but drew {rows}: "
+            "settle each other in demo/first_glance.py; a row kept beside it is the maintainer's call alone.",
+        )
 
     def test_every_page_shows_only_what_is_left_on_purpose(self):
         # Each thing the estate raises that any saved page draws open, by the
@@ -320,7 +257,7 @@ class DemoSiteTests(unittest.TestCase):
         for page in OUT.rglob("*.html"):
             if page.relative_to(OUT).parts[0] == "design":
                 continue
-            for found in _open_items(page.read_text(encoding="utf-8")):
+            for found in demo_pages.open_items(page.read_text(encoding="utf-8")):
                 anchor = re.search(r"item-[0-9a-f]+$", found)
                 shown.setdefault(anchor.group(0) if anchor else found, set()).add(page.relative_to(OUT).as_posix())
         live = {anchor: sorted(pages)[:3] for anchor, pages in shown.items() if anchor in raised - kept}
@@ -494,12 +431,12 @@ class DemoSiteTests(unittest.TestCase):
         self.assertTrue(expenses, "the showcase has expenses")
         for page in expenses:
             with self.subTest(expense=page.parent.name):
-                lines = _visible_lines(page.read_text(encoding="utf-8"))
+                lines = demo_pages.visible_lines(page.read_text(encoding="utf-8"))
                 self.assertFalse([line for line in lines if line.startswith("No receipts.")])
 
     def test_each_thing_to_do_offers_a_way_to_do_it(self):
         queue = (OUT / "action-items" / "index.html").read_text(encoding="utf-8")
-        open_items = set(_open_items(queue))
+        open_items = set(demo_pages.open_items(queue))
         rows = [
             row
             for row in re.split(r"<tr\b", queue)
@@ -525,7 +462,7 @@ class DemoSiteTests(unittest.TestCase):
     def test_no_separator_is_left_with_nothing_after_it(self):
         dangling = set()
         for page in OUT.rglob("index.html"):
-            for line in _visible_lines(page.read_text(encoding="utf-8")):
+            for line in demo_pages.visible_lines(page.read_text(encoding="utf-8")):
                 if line.endswith("·"):
                     dangling.add(f"{page.parent.relative_to(OUT)}: {line[:80]}")
         self.assertEqual(sorted(dangling)[:20], [])
@@ -537,7 +474,7 @@ class DemoSiteTests(unittest.TestCase):
         # A moment is a line of its own: the last-seen cell, never an event's time beside its summary.
         lately = re.compile(r"\d+ (?:second|minute)s? ago|just now")
         self.assertTrue(
-            any(lately.fullmatch(line) for row in agents for line in _lines(row)),
+            any(lately.fullmatch(line) for row in agents for line in demo_pages.lines(row)),
             "an agent was seen within the hour",
         )
         # The count is the value of the fact its words label.
@@ -610,7 +547,7 @@ class DemoSiteTests(unittest.TestCase):
         dashboard = (OUT / "index.html").read_text(encoding="utf-8")
         about = re.search(r'<dialog[^>]*id="modal-demo-about".*?</dialog>', dashboard, re.DOTALL)
         self.assertTrue(about, "the About dialog is on the page")
-        anchors = _anchors(dashboard)
+        anchors = demo_pages.anchors(dashboard)
         marks = [found["href"] for found, _ in anchors if "demo-about" in found.get("class", "").split()]
         self.assertEqual(len(marks), 1, "the corner control is a link")
         inside = [found["href"] for found, dialogs in anchors if "modal-demo-about" in dialogs and "href" in found]

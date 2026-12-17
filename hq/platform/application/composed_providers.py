@@ -1,10 +1,11 @@
-"""An extension's part of a shared composition, derived once per change.
+"""A section's part of a shared composition, derived once per change.
 
 What an extension contributes to a page many domains share (the queue, the
-dashboard, the calendar) is asked for on every request that composes one. The
-host therefore asks through a derivation of its own, named for the plugin and
-the provider: the answer is kept until a table the provider was seen to read is
-written, and an extension is cached without knowing a cache exists.
+dashboard, the calendar), and what any section's finding rules find, is asked
+for on every request that composes one. The host therefore asks through a
+derivation of its own, named for the section and the provider: the answer is
+kept until a table the provider was seen to read is written, and an extension
+is cached without knowing a cache exists.
 
 What a provider reads is learned as it runs, and the clock it reads through
 ``hq_sdk.reads`` holds the answer until the moment it would change. It
@@ -128,11 +129,19 @@ def provided_under(plugin_id: str) -> str:
     return f"extension.{plugin_id}"
 
 
-def provided(name: str, provider: Callable[..., Any], *, ahead: int | None = None) -> Callable[..., Any]:
+def provided(
+    name: str,
+    provider: Callable[..., Any],
+    *,
+    ahead: int | None = None,
+    keyed: Callable[..., tuple[Any, ...]] | None = None,
+) -> Callable[..., Any]:
     """``provider`` asked through the derivation ``name``, declared on first use.
 
     The derivation outlives one composition: it answers with whichever
-    provider is registered under its name now.
+    provider is registered under its name now. ``keyed`` maps the arguments
+    to what the answer depends on, for a provider handed a value that is no
+    plain one; the arguments themselves without it.
     """
 
     _PROVIDERS[name] = provider
@@ -144,7 +153,7 @@ def provided(name: str, provider: Callable[..., Any], *, ahead: int | None = Non
             return answer
 
         def vary(*args: Any) -> tuple[Any, ...]:
-            return (*args, showing_demo(), _identity(_PROVIDERS[name]))
+            return (*(keyed(*args) if keyed else args), showing_demo(), _identity(_PROVIDERS[name]))
 
         def compute(*args: Any) -> Any:
             return _kept(_PROVIDERS[name](*args))

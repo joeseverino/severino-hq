@@ -90,6 +90,26 @@ class BuiltTests(TestCase):
         self.assertTrue(first[("control_plane.ApprovalRequest", "id")])
         self.assertEqual(ids(), first)
 
+    def test_a_run_asked_from_a_finding_waits_on_that_finding_s_row_alone(self):
+        """The agent's run held for a person, asked from a finding, is listed
+        on Needs you as that finding's one row, carrying its Approve and
+        Reject; the held request lists no row of its own."""
+
+        from hq.domains.control_plane.models import ApprovalRequest
+        from hq.platform.application.dashboard import readable_queue
+        from hq.platform.application.security import web_principal
+
+        found = "finding:reboot-pending:machine:docker-host-01"
+        with throwaway_media(), seeds.built("finding-asked") as owner, projection_scope():
+            queue = readable_queue(web_principal(owner))
+            asked = str(ApprovalRequest.objects.get(payload__finding=found).pk)
+        rows = [
+            (item["key"].endswith(f":{found}"), [action["capability"] for action in item["actions"]])
+            for item in queue
+            if asked in item["key"] or any(asked in action["url"] for action in item["actions"])
+        ]
+        self.assertEqual(rows, [(True, ["approval.approve", "approval.reject"])])
+
     def test_a_run_waiting_on_a_silent_playbook_worker_is_drawn_and_kept_on_the_dashboard(self):
         """The run's wait quotes how long the worker has been silent, kept as
         the moment it was, so the dashboard derived around it is stored."""

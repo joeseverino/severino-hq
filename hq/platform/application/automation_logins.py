@@ -43,7 +43,8 @@ from .security import Principal
 from .tone import Tone
 from .ui import ended
 lazy from .automation_adoption import playbook_titles
-lazy from .automation_runs import adopted_record, claimant, operation_registry
+lazy from .automation_runs import claimant, operation_registry
+lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
 lazy from .facts import inventory_records
 lazy from .inventory import keep

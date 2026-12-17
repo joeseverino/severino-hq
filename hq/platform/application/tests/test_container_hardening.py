@@ -186,7 +186,7 @@ class SeededFixTests(TestCase):
         from .finding_examples.containers.findings import NO_PLAYBOOK
 
         for press in self.walk("showcase"):
-            self.assertEqual(refusal(press.capability, press.target), NO_PLAYBOOK)
+            self.assertEqual(refusal(press.capability, press.target).said, NO_PLAYBOOK)
 
     def test_with_the_applier_adopted_each_fix_is_live(self):
         from ..capabilities import refusal

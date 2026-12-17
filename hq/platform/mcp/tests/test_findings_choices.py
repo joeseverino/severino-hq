@@ -11,6 +11,7 @@ from django.test import TestCase
 from django.utils import timezone
 from mcp import Client
 
+from hq.platform.application.action_links import read_link
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.findings.derived import derive_findings
 from hq.platform.application.findings.model import Finding
@@ -49,6 +50,8 @@ RAISED = Finding(
                 target="example-subject",
             )
         ),
+        # A press that opens its subject's page, where each of its commands is offered.
+        Press(read_link("open", "Open example", "/example/")),
     ),
 )
 
@@ -84,6 +87,9 @@ class FindingsChoicesTests(TestCase):
 
         self.assertFalse(answer.is_error)
         (finding,) = answer.structured_content["findings"]
+        # The page it opens is read as its subject's record, never handed out as a path.
+        self.assertEqual([call["arguments"]["identifier"] for call in finding["offers"]], [RAISED.subject])
+        self.assertEqual(list(paths(answer.structured_content)), [])
         # Every object the schema names closes over its fields, so the client's check
         # above refused any field it does not name; each named here was read.
         success = listed["get_findings"].output_schema["anyOf"][0]

@@ -187,9 +187,10 @@ class AsideStateTests(TestCase):
     def test_the_queue_is_grouped_by_what_each_asks_the_urgent_first(self):
         from ..action_items import by_doing
 
-        def press(capability, refusal=""):
+        def press(capability, refusal="", *, settles=False):
             link = {"name": "remedy", "label": "Do it", "effect": "remote_write", "url": f"/{capability}/"}
-            return [{"kind": "press", "link": {**link, "method": "POST", "capability": capability, "refusal": refusal}}]
+            asked = {"method": "POST", "capability": capability, "refusal": refusal, "settles": settles}
+            return [{"kind": "press", "link": {**link, **asked}}]
 
         def item(name, **fields):
             return {**ITEM, "key": f"example:{name}", **fields}
@@ -200,13 +201,15 @@ class AsideStateTests(TestCase):
         held = item("held", held=True)
         run = item("run", steps=press("example.thing.restart"))
         refused = item("refused", steps=press("example.update.approve", refusal="Its checks are not passing."))
+        # Refused only until what HQ watches ends (its checks running), it waits.
+        checking = item("checking", steps=press("example.update.approve", "Its checks are running.", settles=True))
         yours = item("yours")
         waiting = item("waiting", steps=press("example.thing.restart"), under_way={"state": "running"})
         # One that settles on its own at a time, with a press to call it off, waits too.
         scheduled = item("scheduled", steps=press("example.thing.cancel"), until="2026-12-18T08:00:00+00:00")
         urgent = item("urgent", status="serious")
 
-        groups = by_doing([yours, approve, waiting, refused, run, urgent, scheduled, held])
+        groups = by_doing([yours, approve, waiting, refused, checking, run, urgent, scheduled, held])
 
         self.assertEqual(
             [(group["label"], [each["key"].partition(":")[2] for each in group["items"]]) for group in groups],
@@ -215,7 +218,7 @@ class AsideStateTests(TestCase):
                 ("Run", ["run"]),
                 ("Approve", ["approve", "held"]),
                 ("Yours", ["yours", "refused"]),
-                ("Waiting", ["waiting", "scheduled"]),
+                ("Waiting", ["waiting", "checking", "scheduled"]),
             ],
         )
 

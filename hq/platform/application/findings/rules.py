@@ -192,11 +192,25 @@ def _raised_under(domain: str, rule: FindingRule) -> FindingRule:
 
 
 def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
-    """What ``declared`` finds in ``estate``: the one place a rule's detector
-    runs, so a rule that raises costs only its own findings, said in their
-    place as a finding of ``COULD_NOT_RUN``, and a finding about a name that
-    serves nothing is raised only by a rule that stands on one
-    (``FindingRule.unserved_names``)."""
+    """What ``declared`` finds in ``estate``."""
+
+    return served(declared, detected(declared, estate), estate)
+
+
+def served(declared: FindingRule, found: tuple[Finding, ...], estate: FindingEstate) -> tuple[Finding, ...]:
+    """``found``, a finding about a name that serves nothing left out unless
+    ``declared`` stands on one (``FindingRule.unserved_names``): the one read
+    of the topology a section's rule needs, made outside what it detects."""
+
+    if declared.unserved_names:
+        return found
+    return tuple(finding for finding in found if estate.serves(finding.subject))
+
+
+def detected(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
+    """What ``declared``'s detector finds, placed for its reader: the one
+    place a rule's detector runs, so a rule that raises costs only its own
+    findings, said in their place as a finding of ``COULD_NOT_RUN``."""
 
     try:
         # An extension's detector is typed by nothing HQ checks.
@@ -205,8 +219,6 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
         if len(found) != len(answered):
             stray = next(item for item in answered if not isinstance(item, Finding))
             raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
-        if not declared.unserved_names:
-            found = tuple(finding for finding in found if estate.serves(finding.subject))
         return _placed(found, estate.principal or cli_principal())
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)

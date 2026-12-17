@@ -6,10 +6,7 @@ first, so a copy is migrated as ``migrate`` would, counting just before each
 added check. Exit status 1 when a pending constraint would be refused by a row.
 """
 
-import sqlite3
-import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, TypeIs, override
@@ -21,9 +18,9 @@ from django.db import DEFAULT_DB_ALIAS, connection, connections, models
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.operations import AddConstraint
-from django.db.utils import load_backend
 
 from hq.platform.application.ui import counted
+from hq.platform.core.database_copy import on_a_copy
 
 # Amounts of money, counted for the owner and held by no constraint: whether a
 # negative amount means something (a refund) is not this command's to decide.
@@ -126,34 +123,6 @@ class _CountFirst(AddConstraint):
 
 # Through SQLite's backup API from a read-only handle, so the original file is
 # never written; the copy lives in a temporary folder and is deleted with it.
-def _copy(path: Path, to: Path) -> None:
-    source = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-    target = sqlite3.connect(to)
-    try:
-        source.backup(target)
-    finally:
-        target.close()
-        source.close()
-
-
-@contextmanager
-def connected(path: Path) -> Iterator[None]:
-    """The default database is the file at ``path`` while the block runs.
-
-    A migration's ``RunPython`` writes through the default database, as at boot,
-    so the copy has to be that database, not a second alias beside it."""
-
-    settings = {**connections[DEFAULT_DB_ALIAS].settings_dict, "NAME": str(path)}
-    replacement = load_backend(settings["ENGINE"]).DatabaseWrapper(settings, DEFAULT_DB_ALIAS)
-    original = connections[DEFAULT_DB_ALIAS]
-    connections[DEFAULT_DB_ALIAS] = replacement
-    try:
-        yield
-    finally:
-        replacement.close()
-        connections[DEFAULT_DB_ALIAS] = original
-
-
 def _migrate(found: list[Counted]) -> list[tuple[str, str]]:
     """Run the plan ``migrate`` runs with no arguments, counting before each
     added check, and name the migrations it applied."""
@@ -211,16 +180,10 @@ class Command(BaseCommand):
         if options["sql"]:
             self._print_sql()
             return
-        path = Path(options["path"] or connection.settings_dict["NAME"])
-        if not path.is_file():
-            raise CommandError(f"{path} is not a database file.")
         found: list[Counted] = []
-        with tempfile.TemporaryDirectory() as folder:
-            copy = Path(folder) / path.name
-            _copy(path, copy)
-            with connected(copy):
-                applied = _migrate(found)
-                refused = self._report(applied, found)
+        with on_a_copy(Path(options["path"] or connection.settings_dict["NAME"])):
+            applied = _migrate(found)
+            refused = self._report(applied, found)
         if refused:
             raise CommandError(
                 f"{counted(refused, 'pending constraint', 'pending constraints')} would be refused by a stored row."

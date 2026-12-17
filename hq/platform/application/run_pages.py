@@ -49,7 +49,7 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # Each workflow it is a step of, while it still is one.
+        # Each workflow it is filed in as a step, its step opening the run that replaced it.
         "sequences": ways_of_operation(OperationRequest(pk=operation)),
     }
 

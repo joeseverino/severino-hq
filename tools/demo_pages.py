@@ -1,0 +1,82 @@
+"""What a reader sees on a page the demo saved: its open queue items, its
+links, and its text line by line."""
+
+import re
+from html import unescape
+from html.parser import HTMLParser
+
+
+class _OpenItems(HTMLParser):
+    """The id of each queue item on a page outside the part that holds what was dismissed."""
+
+    def __init__(self):
+        super().__init__()
+        self.ids: list[str] = []
+        self._aside: list[str] = []
+        self._depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        found = {name: value or "" for name, value in attrs}
+        if self._aside:
+            self._depth += tag == self._aside[0]
+        elif "data-set-aside" in found:
+            self._aside, self._depth = [tag], 1
+        elif "data-attention-item" in found:
+            self.ids.append(found.get("id", ""))
+
+    def handle_endtag(self, tag):
+        if self._aside and tag == self._aside[0]:
+            self._depth -= 1
+            if not self._depth:
+                self._aside = []
+
+
+def open_items(page: str) -> list[str]:
+    parser = _OpenItems()
+    parser.feed(page)
+    return parser.ids
+
+
+class _Anchors(HTMLParser):
+    """Each link on a page, its attributes by name, and the ids of the
+    dialogs it sits in."""
+
+    def __init__(self):
+        super().__init__()
+        self.anchors: list[tuple[dict[str, str], tuple[str, ...]]] = []
+        self._dialogs: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        found = {name: value or "" for name, value in attrs}
+        if tag == "dialog":
+            self._dialogs.append(found.get("id", ""))
+        elif tag == "a":
+            self.anchors.append((found, tuple(self._dialogs)))
+
+    def handle_endtag(self, tag):
+        if tag == "dialog" and self._dialogs:
+            self._dialogs.pop()
+
+
+def anchors(page: str) -> list[tuple[dict[str, str], tuple[str, ...]]]:
+    parser = _Anchors()
+    parser.feed(page)
+    return parser.anchors
+
+
+def visible_lines(page: str) -> list[str]:
+    """The text a reader sees in ``<main>``, one line per block."""
+
+    main = re.search(r"<main.*?</main>", page, re.DOTALL)
+    return lines(main.group(0)) if main else []
+
+
+def lines(markup: str) -> list[str]:
+    """The text a reader sees in ``markup``, one line per block."""
+
+    text = re.sub(r"<(script|style|template)[^>]*>.*?</\1>", "", markup, flags=re.DOTALL)
+    # A newline in the markup is a space on screen; only a block starts a line.
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"</?(?:p|div|li|dd|dt|td|th|h\d|section|header|footer|ul|ol|dl)\b[^>]*>", "\n", text)
+    text = unescape(re.sub(r"<[^>]+>", "", text))
+    return [line for line in (re.sub(r"\s+", " ", raw).strip() for raw in text.split("\n")) if line]

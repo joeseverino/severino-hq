@@ -385,6 +385,18 @@ class RejectTests(AdoptionTestCase):
         self.assertIsNone(standing().pending)
         self.assertEqual(self.adopted(), [FIRST])
 
+    def test_a_rejection_asks_for_the_read_whose_sweep_previews_the_head(self):
+        from hq.domains.control_plane.models import ReadRequest
+        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+
+        self.adopt(self.proposed(catalog(procedure("check"))))
+        newer = self.proposed(catalog(procedure("other"), revision=SECOND))
+        ReadRequest.objects.all().delete()
+
+        self.reject(newer)
+
+        self.assertTrue(ReadRequest.objects.filter(kind=REPOSITORY_KIND).exists())
+
     def test_the_commit_hq_runs_from_is_not_rejected(self):
         adopted = self.proposed(catalog(procedure("check")))
         self.adopt(adopted)

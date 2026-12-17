@@ -47,8 +47,9 @@ controller reports HQ's own pages use. It:
   taking the time its playbook's runs in the estate do (`ENDS_WELL` in
   `hq/platform/core/example_estate/automation.py`);
 - adopts the playbook that applies app updates and has the open app update
-  approved, applied and live as a GitHub deployment, and each other app's
-  release the set puts out applied;
+  approved, applied and live as a GitHub deployment, each other app's
+  release the set puts out applied, and the privileged thumbnailer's Fix
+  pressed, its pull request merged and applied;
 - runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the
@@ -178,7 +179,10 @@ so Scalar does not offer GitHub Pages as one.
 - The first glance is healthy: no alarm on the dashboard, every control on
   the connection panel passing, and only the things left to do on purpose,
   each offering a way to do it, and nothing else waiting on Needs you or
-  dismissed there. No page draws anything else the estate raises.
+  dismissed there. No page draws anything else the estate raises. The
+  dashboard's Needs you holds one row, the agent's change to
+  photos.example.com: anything else the estate raises there is settled in
+  `first_glance.py`.
 - Playbooks and Jobs show no warning, error or failed scan, and a playbook
   Playbooks links has a run a person approved that finished, each task's
   outcome beside it.
@@ -235,3 +239,4 @@ repository's Pages settings. `demo/` is not copied into the Docker image.
 | `examples.py` | A page's own markup apart from the examples it draws in shadow roots, which the build never follows or saves. |
 | `tests/` | Each estate the demo is built from settles; fast and `lint:source` run it on a checkout. |
 | `../tools/demo_check.py` | The checks above; plain unittest, no Django. |
+| `../tools/demo_pages.py` | What a reader sees on a saved page, as the checks read it. |

@@ -246,10 +246,12 @@ class PageAction:
             url, answers_get = command_url(name, subject), True
         if query:
             url = with_query(url, query)
+        # Asked of every field the call carries, those it posts included, as the call itself is.
+        named = {**built.get("sends", {}), **(query or {})}
         return cls._built(
             label=spec.words(variant),
             url=url,
-            refusal=capability_refusal(name, target, query),
+            refusal=refused.said if (refused := capability_refusal(name, target, named)) else "",
             method="post" if (not answers_get if posts is None else posts) else "get",
             danger=destroys,
             **built,

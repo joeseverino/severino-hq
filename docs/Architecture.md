@@ -569,9 +569,13 @@ asked through a derivation the host declares as it meets the provider,
 `extension.<plugin id>.<provider>`. It declares no reads: its tables are
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
-Its finding rules run as the estate is gathered, through `extension.findings`,
-which learns the tables they read the same way, apart from the estate's own
-reads, and varies by the reader and by which function detects each.
+A section's finding rules, a host section's or an extension's, run as the
+estate is gathered, through `findings.<section id>`, which learns the tables
+they read the same way, apart from the estate's own reads and every other
+section's, and varies by the reader and the rules asked. They read their
+records and the reader, never the topology: which of their findings name a
+site that serves nothing is read after, so a change to the estate composes
+them as they stand.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
 (`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the
@@ -653,6 +657,15 @@ and only when all of these hold:
   plus the longest it gives way between questions, plus the longest a thread
   waits for another's answer. A stuck keeper holds no page to an old answer.
 
+A request whose stored answer qualifies takes it before it would wait on
+another thread deriving the same answer, so it never waits on the keeper's
+own derivation of it. An answer the request then derives from one it was
+served so (the queue from the findings, a count from the readable queue) is
+served the same way: neither stored nor handed to a thread waiting on it, so
+no answer built from what no longer stands is ever kept as current. The
+keeper's pass asks every question first asked while it runs as well, so the
+pass that is refreshing derives and stores it.
+
 An answer is only served to the variant it was derived for, since the variant
 is its key, and every reader-narrowed derivation's `vary` carries the reader's
 actor, door or capabilities. Anything else derives, as where no keeper runs (a
@@ -667,8 +680,9 @@ request records its row there. A process started afresh knows nobody's writes,
 so no answer stamped before its keeper's first pass is served this way.
 
 Each response's `Server-Timing` names, beside `app`, every derivation the
-request ran itself, as `ran` with its time, and every answer it was served
-while refreshed, as `refreshing`.
+request ran itself, as `ran` with its time, every answer it waited for another
+thread to derive, as `awaited` with the time it waited, and every answer it was
+served while refreshed, as `refreshing`.
 
 | Of the pass | Rule |
 |---|---|
@@ -1803,8 +1817,11 @@ so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flows`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while that preview's `host.recap` says a task would change,
-and raises a finding until the apply queued once for that preview runs. The preview's page draws what each
+stands at Approve while that preview's `host.recap` says a task would change
+and it is still a preview of the playbook as adopted now
+(`automation_verdict.outdated`), and raises a finding until the apply queued
+once for that preview runs. A preview of a playbook adopted anew since offers
+no Apply, anywhere it is drawn or asked, and says to preview it again. The preview's page draws what each
 machine would change and the press that applies it,
 `automation.run.apply`, which queues the same playbook as adopted then, on
 the same machines with the same inputs, acting, once for that preview, as
@@ -1847,6 +1864,15 @@ one capability checkpoint like any command (authority, retry key, validation,
 pause, approval) and queues an operation for the automation worker; nothing
 runs in the request, and the controller never claims one. How the worker
 holds its lease and reports: [The controller](#the-controller).
+
+Whether a run can be made now is one verdict,
+`automation_verdict.run_verdict`, the run command's `refused_when`: its
+machines and the logins that reach them, the playbook as adopted and switched
+on, a worker that will take it, the run in its way, and the finding it was
+started from, judged as its asker sees that finding. Its press asks it as it
+is drawn, its held request as it is asked, its Approve as it is drawn and the
+run as it is queued, under the record's lock, so none offers what the next
+refuses. It only withholds: authority stays with the runner.
 
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
@@ -1960,8 +1986,9 @@ than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
 denies it), a head that moved, an update open against any branch but the
 repository's default, an update whose diff GitHub did not give,
-checks that are not passing, and an approval at that head that is merging,
-applying or merged. Otherwise it writes the `github.pull_request` record at
+checks that are not passing, an approval at that head that is merging,
+applying or merged, and what would refuse the apply it leads to
+(`run_verdict`), which its press asks too as it is drawn. Otherwise it writes the `github.pull_request` record at
 that head and queues its merge as the person
 (`resource_operations.request_merge`), carrying the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply
@@ -2010,7 +2037,8 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-a step of (`sequences.ways_of_operation`), one per pull request an apply
+filed in as a step (`sequences.ways_of_operation`), whose step opens the newest
+run where a newer one replaced it, one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,

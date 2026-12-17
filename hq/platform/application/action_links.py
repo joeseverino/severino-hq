@@ -164,7 +164,8 @@ def command_action(
         # Why the command would be refused for ``target`` now, so every
         # renderer draws it unusable with that reason instead of offering a
         # press that fails.
-        refusal=capabilities.refusal(capability, target, query),
+        refusal=refused.said if (refused := capabilities.refusal(capability, target, query)) else "",
+        settles=bool(refused and refused.settles),
     )
 
 

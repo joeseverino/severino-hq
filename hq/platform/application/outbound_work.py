@@ -32,7 +32,7 @@ from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
 from .freshness import READ_AGAIN
-from .integration_specs import CapabilitySpec, Named, declared, refused_when, requested
+from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, declared, refused_when, requested
 from .process_caches import kept
 from .projection import read_once
 from .record_errors import RecordConflict
@@ -287,14 +287,16 @@ def _refusal(work: OutboundWork, subject: str) -> str:
     return (work.refuse(subject) if work.refuse else "") or ""
 
 
-def _refused(work: OutboundWork) -> Callable[[Named], str]:
-    """The work's ``refuse`` as its capability declares it (``refused_when``):
-    "" for work about one record asked of none, whose link chooses its record,
-    and the choice is answered when it is made."""
+def _refused(work: OutboundWork) -> RefusedWhen:
+    """The work's ``refuse`` as its capability declares it (``refused_when``),
+    which says what HQ holds that its reader changes, so never settles by
+    itself: None for work about one record asked of none, whose link chooses
+    its record, and the choice is answered when it is made."""
 
-    def why(named: Named) -> str:
+    def why(named: Named, _asker: object) -> Refused | None:
         subject = named if isinstance(named, str) else ""
-        return "" if work.takes_subject and not subject else _refusal(work, subject)
+        said = "" if work.takes_subject and not subject else _refusal(work, subject)
+        return Refused(said, settles=False) if said else None
 
     return why
 

@@ -14,6 +14,7 @@ from hq.platform.application.domains import (
     domain_attention_items,
     domain_dashboard_sections,
 )
+from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import (
@@ -108,6 +109,27 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
 
         self.assertEqual(ran["extension.example.alpha.calendar.example.alpha.reviews"], 1)
         self.assertNotIn("extension.example.alpha.dashboard", ran)
+
+    def test_a_write_to_a_table_one_sections_rules_read_runs_only_its_rules_again(self):
+        ran: list[str] = []
+
+        def detecting(name, reads):
+            def detect(_estate):
+                ran.append(name)
+                reads()
+                return ()
+
+            return replace(raising(name), detect=detect)
+
+        reading = sibling(identifier="example.reading", findings=(detecting("example-reading", _readings),))
+        still = sibling(identifier="example.still", name="Still", findings=(detecting("example-still", lambda: None),))
+        with installed(reading, still):
+            estate_findings(principal=cli_principal())
+            _write()
+            ran.clear()
+            estate_findings(principal=cli_principal())
+
+        self.assertEqual(ran, ["example-reading"])
 
     def test_the_kit_names_a_provider_whose_answer_cannot_be_kept(self):
         manifest, contribution = sibling(identifier="example.unkept", name="Unkept")

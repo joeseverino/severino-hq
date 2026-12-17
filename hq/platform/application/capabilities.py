@@ -31,6 +31,7 @@ from .integration_specs import (
     TARGET_KINDS,
     CapabilitySpec,
     Named,
+    Refused,
     capability_schema,
     command_adapter,
     kept_by,
@@ -88,16 +89,18 @@ def command_spec(name: str) -> CapabilitySpec:
     return spec
 
 
-def refusal(name: str, target: str | int | Mapping[str, str] = "", query: Mapping[str, Any] | None = None) -> str:
+def refusal(
+    name: str, target: str | int | Mapping[str, str] = "", query: Mapping[str, Any] | None = None
+) -> Refused | None:
     """Why a press of the command ``name`` on ``target``, its address
-    carrying ``query``, would be refused now, in the words a person reads; ""
-    where it would run or the command declares nothing (``refused_when``).
+    carrying ``query``, would be refused now, in the words a person reads;
+    None where it would run or the command declares nothing (``refused_when``).
     What every press asks before it is drawn, once per request however many
     rows draw it."""
 
     spec = capability_spec(name)
     if spec is None or refusal_declared(spec) is None:
-        return ""
+        return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
     named: Named = (
@@ -111,26 +114,36 @@ def refusal(name: str, target: str | int | Mapping[str, str] = "", query: Mappin
     )
     key = sorted(named.items()) if isinstance(named, Mapping) else named
 
-    def answer() -> str:
-        refused = declared_refusal(spec, named)
-        return refused.said if refused is not None else ""
+    def answer() -> Refused | None:
+        declared = _declared(spec, named, None)
+        return Refused(declared[0].said, settles=declared[1]) if declared is not None else None
 
     return read_once(f"capabilities.refusal:{name}:{key}", answer)
 
 
-def declared_refusal(spec: CapabilitySpec, named: Named) -> Refusal | None:
-    """The refusal ``spec``'s ``refused_when`` gives a call that names
-    ``named`` now: the one its handler would raise, its own sentence as a
-    precondition, or None where it would run."""
+def declared_refusal(spec: CapabilitySpec, named: Named, asker: Principal) -> Refusal | None:
+    """The refusal ``spec``'s ``refused_when`` gives a call ``asker`` makes
+    that names ``named`` now: the one its handler would raise, its own
+    sentence as a precondition, or None where it would run."""
+
+    declared = _declared(spec, named, asker)
+    return declared[0] if declared is not None else None
+
+
+def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tuple[Refusal, bool] | None:
+    """``declared_refusal``, and whether it settles by itself (``Refused.settles``)."""
 
     why = refusal_declared(spec)
     if why is None:
         return None
     try:
-        said = why(named)
+        refused = why(named, asker)
     except HostRefusal as exc:
-        return Refusal(exc.code, exc.reason, exc.details)
-    return Refusal(Code.PRECONDITION, said) if said else None
+        # The handler's own refusal of what it is named (a record not there), which nothing settles.
+        return Refusal(exc.code, exc.reason, exc.details), False
+    if refused is None:
+        return None
+    return Refusal(Code.PRECONDITION, refused.said, refused.details), refused.settles
 
 
 def named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Named:
@@ -726,9 +739,9 @@ def _run(
 
     # The decision every press of it was drawn by, asked again of the call
     # itself, so access or state that changed since the page drew refuses it.
-    if (refused := declared_refusal(spec, named_by(spec, command, target))) is not None:
-        return refused.answer()
     principal = consent(consented).principal
+    if (refused := declared_refusal(spec, named_by(spec, command, target), principal)) is not None:
+        return refused.answer()
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,
