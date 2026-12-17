@@ -176,23 +176,15 @@ def run_refused(manifest: OperationManifest, named: Named, asker: Principal | No
     if not isinstance(named, Mapping):
         return None
     again = named.get(AGAIN)
-    hosts = _hosts_of(str(again)) if again else named.get("hosts") or ()
+    hosts = (
+        tuple(run_again(capability_name(manifest.id), str(again)).get("hosts", ()))
+        if again
+        else named.get("hosts") or ()
+    )
     if not hosts:
         return None
     finding = str(named.get("finding") or "")
     return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,), finding=finding, asker=asker)
-
-
-def _hosts_of(run: str) -> tuple[str, ...]:
-    """The machines the run ``run`` was asked on, none for a run HQ does not hold."""
-
-    # An id that is no UUID names no run.
-    with suppress(DjangoValidationError):
-        asked = OperationRequest.objects.filter(pk=run, action=OperationRequest.Action.RUN).values_list(
-            "input", flat=True
-        )
-        return tuple(str(host) for host in ((asked.first() or {}).get("hosts") or ()))
-    return ()
 
 
 def run_in_way(
