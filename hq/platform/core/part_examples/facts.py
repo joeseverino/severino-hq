@@ -19,6 +19,7 @@ lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.estate import Estate, Expiry, figures
+lazy from hq.platform.application.inbound_events import RouteAnswers
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.pages import Page, PageVisit
 lazy from hq.platform.application.plugins import checked_cards
@@ -106,6 +107,13 @@ def _hours() -> tuple[Kpi, ...]:
         Kpi(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
         for hour in range(1, 13)
     )
+
+
+# How the events Worker answered an example route, as its band says it.
+def _route(accepted: int, unsigned: int, otherwise: tuple[tuple[int, int], ...], **hour: int) -> Answer:
+    return RouteAnswers(
+        "/example", "Example", "Example", "signature", "EXAMPLE_WEBHOOK_SECRET", accepted, unsigned, otherwise, **hour
+    ).said
 
 
 # Headline figures, the first a whole drawn as its parts in the tones of done,
@@ -618,7 +626,8 @@ FACTS_STATES = {
         '{% fact "Example version" value="14" %}{% fact "Example routes" value="Current" %}'
         '{% fact "Example invocations" value="1284" %}{% fact "Example errors" value="3" %}'
         '{% fact "Example bindings" value=bindings %}'
-        '{% fact "Example route" value=route %}{% fact "Example other route" value=other %}'
+        '{% fact "Example route" value=route %}{% fact "Example refusing route" value=refusing %}'
+        '{% fact "Example other route" value=other %}'
         '{% fact "Example reading" value="Last read just now" %}'
         "{% endfacts %}{% endcard %}",
         lambda: {
@@ -626,8 +635,9 @@ FACTS_STATES = {
                 "12 bindings",
                 each=tuple(f"EXAMPLE_BINDING_{number} (secret_text)" for number in range(1, 13)),
             ),
-            "route": Answer.of("12,340 accepted", "3 not matching EXAMPLE_WEBHOOK_SECRET", "4 refused"),
-            "other": Answer.of("2 accepted", "0 refused"),
+            "route": _route(12340, 3, ((413, 1),)),
+            "refusing": _route(0, 34, (), unsigned_last_hour=4),
+            "other": _route(2, 0, ()),
         },
     ),
     # A page's headline figures (`size="large"`), two drawn as well as said,

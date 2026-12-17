@@ -517,6 +517,14 @@ class EventsWorkerTests(TestCase):
         self.assertEqual((github.accepted_last_hour, github.unsigned_last_hour), (5, 1))
         self.assertEqual((routes["/socket"].accepted, routes["/tailscale"].refused), (4, 0))
         self.assertEqual(github.secret, "GITHUB_WEBHOOK_SECRET")
+        # Its tile's figure is a count and its line the other; what each
+        # refusal was for is in its panel, and a route nothing refused says
+        # only what it accepted.
+        self.assertEqual((github.said.short, github.said.because), ("40 accepted", ("5 refused",)))
+        self.assertEqual(len(github.said.each), 2)
+        self.assertIn("GITHUB_WEBHOOK_SECRET", github.said.each[0])
+        self.assertIn("413", github.said.each[1])
+        self.assertEqual((routes["/socket"].said.because, routes["/socket"].said.each), ((), ()))
 
     def test_a_worker_whose_answers_were_not_read_counts_no_route(self):
         from hq.platform.application.inbound_events import events_worker
