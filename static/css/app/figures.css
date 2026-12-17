@@ -5,8 +5,7 @@
 
 /* A band (`data-band`, drawn by the facts and insight parts): each cell draws its own left and top edge and the band clips the outer rim, so a wrapped row keeps its dividers at any width with no breakpoint. */
 [data-band] {
-  /* A band says its gaps (`--band-row-gap`, `--band-column-gap`: a band of facts in a frame, below) and whether it draws edges (`--band-rules`); its cells' least width is `--band-floor`. */
-  --band-floor: 11rem;
+  /* A band says its gaps (`--band-row-gap`, `--band-column-gap`: a band of facts in a frame, below), whether it draws edges (`--band-rules`), and its cells' least width (`--band-floor`, each kind its own: a band of facts below, an insight's in cards.css). */
   --band-gutter: var(--band-column-gap, 0px);
   --tracks-floor: var(--band-floor);
   --tracks-gutter: var(--band-gutter);
