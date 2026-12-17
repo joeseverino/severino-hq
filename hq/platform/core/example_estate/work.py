@@ -14,6 +14,7 @@ from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
+    IMAGES,
     INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
@@ -874,7 +875,8 @@ def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
     anonymous read and the GitHub App's token alike, so no signature on it is
-    read)."""
+    read, and its repository's images part is refused as the controller
+    reports that limit)."""
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -884,6 +886,16 @@ def hq_as_run() -> None:
         image=image.name,
     )
     amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
+    private = refused_part(
+        IMAGES.name,
+        refusal=UNOFFERED,
+        reason="GitHub's registry takes no app token for a private image",
+        scope=f"example/hq:{image.repository}",
+        connection_ref=GITHUB,
+    )
+    row = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    row.refused_parts = clean_refused_parts(REPOSITORY_KIND, [*row.refused_parts, private])
+    row.save(update_fields=["refused_parts"])
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 

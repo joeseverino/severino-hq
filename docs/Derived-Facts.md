@@ -100,8 +100,10 @@ Rules:
   "<part> not read: missing <permissions>". The sweep's result (`kinds`) uses
   the same words, and `Not connected` for a kind no connection reads. A part
   the service does not offer on its subject (a plan without the feature, a
-  setting that leaves it off) is refused as `unoffered`: a fact that hides
-  nothing, so the kind still reads **Readable** with the part said beneath.
+  setting that leaves it off, a registry that takes no app token for a private
+  image) is refused as `unoffered`: a limit no permission lifts, so the kind
+  still reads **Readable**, counts toward no connection's state, and says the
+  part beneath it.
 - **Join keys are declared.** `hostnames`, `machines`, `addresses` and
   `containers` are how a reading attaches to a machine, a service, a zone or a
   container. Nothing else parses records to join them. `hostnames` are DNS
