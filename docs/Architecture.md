@@ -655,7 +655,12 @@ and only when all of these hold:
 
 A request whose stored answer qualifies takes it before it would wait on
 another thread deriving the same answer, so it never waits on the keeper's
-own derivation of it.
+own derivation of it. An answer the request then derives from one it was
+served so (the queue from the findings, a count from the readable queue) is
+served the same way: neither stored nor handed to a thread waiting on it, so
+no answer built from what no longer stands is ever kept as current. The
+keeper's pass asks every question first asked while it runs as well, so the
+pass that is refreshing derives and stores it.
 
 An answer is only served to the variant it was derived for, since the variant
 is its key, and every reader-narrowed derivation's `vary` carries the reader's

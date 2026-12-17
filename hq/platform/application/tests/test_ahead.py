@@ -727,14 +727,14 @@ class ServedWhileRefreshedTests(TransactionTestCase):
         derivations.forget()
         self.addCleanup(derivations.forget)
 
-    def _asked_by(self, reader: tuple[str, str], read: Callable[[], int]) -> tuple[int, dict[str, int]]:
+    def _asked_by(self, reader: tuple[str, str], read: Callable[[], Any]) -> tuple[Any, dict[str, int]]:
         """What ``reader`` is answered from another thread, as a request reads
         it, and what that request derived for itself."""
 
         from hq.platform.application.request import context as request_context
         from hq.platform.core.bindings import operation_context
 
-        found: list[tuple[int, dict[str, int]]] = []
+        found: list[tuple[Any, dict[str, int]]] = []
 
         def ask():
             try:
@@ -833,6 +833,42 @@ class ServedWhileRefreshedTests(TransactionTestCase):
                     release.set()
 
         self.assertEqual(answered, (0, {}))
+
+    def test_an_answer_built_from_one_served_while_refreshed_is_never_kept_as_current(self):
+        # The shape of a page that asks a question and then one built on it:
+        # the findings and the queue built on them, the readable queue and
+        # its count.
+        started, release = threading.Event(), threading.Event()
+        reader = ("web", "reader")
+
+        def slow():
+            if derivations.asked_ahead():
+                started.set()
+                release.wait(30)
+            return _readings()
+
+        with (
+            declared("test.refresh.built.slow", reads=(READING,)) as (register_slow, _),
+            declared("test.refresh.built.inner", reads=(READING,)) as (register_inner, _),
+            declared("test.refresh.built.outer", reads=(READING,)) as (register_outer, _),
+        ):
+            first, inner = register_slow(slow), register_inner(_readings)
+            outer = register_outer(inner)
+            with projection_scope():
+                first()
+                inner()
+            with ahead.keeping():
+                try:
+                    _write()
+                    self.assertTrue(started.wait(30), "The pass never began.")
+                    during, _ran = self._asked_by(reader, lambda: (inner(), outer()))
+                finally:
+                    release.set()
+            # The pass derived what the request was served unstored.
+            after = self._asked_by(reader, outer)
+
+        self.assertEqual(during, (0, 0))
+        self.assertEqual(after, (1, {}))
 
     def test_a_reader_whose_own_write_outdated_the_answer_is_never_served_it(self):
         writer, other = ("web", "writer"), ("web", "other")

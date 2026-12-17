@@ -253,13 +253,14 @@ def derivation[**P, T](
         def answer(*args: P.args, **kwargs: P.kwargs) -> T:
             variant = repr(vary(*args, **kwargs) if vary else (args, sorted(kwargs.items())))
             _may_ask(declared)
-            value, until = read_once(
+            value, until, refreshed = read_once(
                 f"derivation:{name}:{variant}",
                 lambda: _asked(declared, answer, variant, args, kwargs),
             )
             # Told on every call, the first in a projection or not: whatever
-            # asks reads what this reads and stands no longer than it does.
-            _tell(declared, until)
+            # asks reads what this reads, stands no longer than it does, and
+            # is no more current than it is.
+            _tell(declared, until, refreshed=refreshed)
             return value
 
         answer.derivation = declared  # type: ignore[attr-defined]  # a function carries its declaration
@@ -366,10 +367,13 @@ def _computing(frame: Frame) -> Iterator[None]:
             raise _refused(frame.refused)
 
 
-def _tell(declared: Derivation, until: datetime | None) -> None:
-    """Pass what one derivation reads, and how long it stands, to the one asking."""
+def _tell(declared: Derivation, until: datetime | None, *, refreshed: bool) -> None:
+    """Pass what one derivation reads, how long it stands, and whether it was
+    served while refreshed, to the one asking."""
 
     parent = FRAME.get()
+    if parent is not None and refreshed:
+        parent.refreshed = True
     if parent is None or declared.name in parent.answers:
         # One whose answer keys the one asking moves its key, never its moment.
         return
@@ -384,9 +388,10 @@ def _tell(declared: Derivation, until: datetime | None) -> None:
 
 def _answer(
     declared: Derivation, variant: str, args: tuple, kwargs: dict
-) -> tuple[Any, datetime | None, datetime | None]:
-    """The answer, the moment it stops standing, and that moment again when
-    the answer is kept to be served (None when it is not)."""
+) -> tuple[Any, datetime | None, datetime | None, bool]:
+    """The answer, the moment it stops standing, that moment again when the
+    answer is kept to be served (None when it is not), and whether it is
+    served while the keeper refreshes it."""
 
     key = None if _UNCACHED.get() else _key(declared, variant)
     entry = _stored_for_the_page(declared, variant, key)
@@ -396,7 +401,7 @@ def _answer(
         # Outdated only by writes the keeper has in hand: served while it
         # refreshes it, never waiting on the keeper's own derivation of it.
         derived_flight.note("refreshing", declared.name)
-        return entry.value, entry.until, None
+        return entry.value, entry.until, None, True
     if not found and not holds_write_lock() and (handed := derived_flight.awaited(key, declared.name)) is not None:
         # Another thread derived this very answer and stores it under ``key``.
         (value, until), found = handed, True
@@ -404,7 +409,12 @@ def _answer(
         SERVED[declared.name] += 1
     else:
         with derived_flight.deriving(key) as derived, derived_flight.for_a_request(ahead=_AHEAD.get()):
-            value, until, learned = _compute(declared, args, kwargs)
+            value, until, learned, refreshed = _compute(declared, args, kwargs)
+            if refreshed:
+                # Built from an answer served while refreshed earlier in this
+                # request: served so too, never stored or handed on as current.
+                derived_flight.note("refreshing", declared.name)
+                return value, until, None, True
             derived(value, until)
             if learned and key is not None:
                 # Stored under a stamp that moves with what it was seen to read.
@@ -413,8 +423,8 @@ def _answer(
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
         read_once("derivation.answered", dict)[key] = until
-        return value, until, until
-    return value, until, None
+        return value, until, until, False
+    return value, until, None, False
 
 
 @dataclass(frozen=True, slots=True)
@@ -614,9 +624,10 @@ def _stored_for_the_page(declared: Derivation, variant: str, key: _Key | None) -
     return entry if entry is not None and entry.stamp == key.stamp else _stored(key.slot)
 
 
-def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool]:
-    """The value, how long it holds, and whether computing it showed a table
-    its key did not yet move with.
+def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool, bool]:
+    """The value, how long it holds, whether computing it showed a table its
+    key did not yet move with, and whether it read an answer served while
+    refreshed.
 
     A table read beyond ``reads``, the floor the host states, is learned (an
     extension's, which the host cannot name): whatever made it read one more
@@ -645,7 +656,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
             declared.name,
             ", ".join(sorted({*frame.undeclared, *(each.name for each in frame.unanswered)})),
         )
-    return value, frame.until, learned
+    return value, frame.until, learned, frame.refreshed
 
 
 def _keep(key: _Key | None, value: Any, until: datetime | None) -> bool:
@@ -728,13 +739,13 @@ def asked_ahead() -> bool:
 
 def _asked(
     declared: Derivation, answer: Callable[..., Any], variant: str, args: tuple, kwargs: dict
-) -> tuple[Any, datetime | None]:
-    """Answer, and remember how a request asked."""
+) -> tuple[Any, datetime | None, bool]:
+    """Answer, whether it is served while refreshed, and remember how a request asked."""
 
-    value, until, kept_until = _answer(declared, variant, args, kwargs)
+    value, until, kept_until, refreshed = _answer(declared, variant, args, kwargs)
     if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()):
         _remember(declared, variant, answer, args, kwargs, kept_until)
-    return value, until
+    return value, until, refreshed
 
 
 def _remember(
@@ -792,12 +803,17 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
     """
 
     asked: list[str] = []
-    for name, variant, ask in _remembered():
-        derived_flight.give_way()
-        between()
-        derived_flight.moved_on()
-        if _ask_once(name, variant, ask):
-            asked.append(name)
+    seen: set[tuple[str, str]] = set()
+    # A question first asked while the pass runs is asked in it too, so one a
+    # request was served unstored while refreshed is never left to the next.
+    while pending := [each for each in _remembered() if each[:2] not in seen]:
+        for name, variant, ask in pending:
+            seen.add((name, variant))
+            derived_flight.give_way()
+            between()
+            derived_flight.moved_on()
+            if _ask_once(name, variant, ask):
+                asked.append(name)
     return asked
 
 
