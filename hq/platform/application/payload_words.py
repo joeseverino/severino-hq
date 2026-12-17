@@ -17,7 +17,7 @@ from typing import Any
 from hq.platform.core.digests import canonical
 
 from .display_words import display
-from .labels import field_label, lower_first
+from .labels import field_label, lower_first, plural
 from .moments import moment
 from .printable import admitted
 from .quoted import Quoted
@@ -105,7 +105,8 @@ def _list_words(items: list[Any], schema: Mapping[str, Any] | None) -> str:
         said = ", ".join(names[:NAMED])
         return said if len(names) <= NAMED else f"{said} and {counted(len(names) - NAMED, 'more', 'more')}"
     noun = lower_first(_items_title(schema))
-    return counted(len(items), noun if noun and " " not in noun else "entry")
+    # A title of several words names the list, never one item of it.
+    return counted(len(items), noun, plural(noun)) if noun and " " not in noun else counted(len(items), "entry")
 
 
 def _entry_name(entry: Any) -> str:

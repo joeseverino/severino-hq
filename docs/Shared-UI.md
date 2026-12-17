@@ -221,6 +221,7 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `more_label` |  |  | The label of the aside's link to the whole of what it shows part of. |
 | `section` | `more_url` |  |  | Where that link leads, drawn only when there is somewhere to go. |
 | `section` | `noun` |  |  | What it counts, where the number alone would not say (3 images). |
+| `section` | `nouns` |  |  | Many of its noun, where a rule cannot spell them (3 key sets). |
 | `section` | `open` | `False` |  | A folded section drawn open. |
 | `section` | `remedy_label` |  |  | The label of the link the empty line offers. |
 | `section` | `remedy_url` |  |  | Where the empty line's link leads. |
@@ -1867,7 +1868,8 @@ is read under the name of what is missing; a closed fold keeps its 0.
 
 Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
 their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
-where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images").
+where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
+`nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
 
 `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
 shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a

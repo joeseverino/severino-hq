@@ -495,7 +495,7 @@ def _one(records: tuple[Any, ...]) -> Any:
 
 
 def _several(records: tuple[Any, ...], kind: str) -> str:
-    return f"{counted(len(records), f'{kind} record')}, so receivers apply none of them."
+    return f"{counted(len(records), f'{kind} record', f'{kind} records')}, so receivers apply none of them."
 
 
 def is_null_mx(mx: tuple[Any, ...]) -> bool:

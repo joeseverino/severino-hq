@@ -274,6 +274,14 @@ def _mail_unset(owner: AbstractBaseUser) -> None:
     example_estate.network.mail_unset()
 
 
+def _mail_doubled(owner: AbstractBaseUser) -> None:
+    """The example estate with its domain publishing two SPF and two DMARC
+    records, so its Email page, its form and every check of its mail count
+    the records where no one policy applies."""
+
+    example_estate.network.mail_doubled()
+
+
 def _mail_elsewhere(owner: AbstractBaseUser) -> None:
     """The domain publishing no SPF and no DMARC of its own beside a subdomain
     publishing all its mail records, so the domain's Email page draws each
@@ -663,6 +671,7 @@ SEEDS: dict[str, Seed] = {
     "neglected-domain": _on_estate(_neglected_domain),
     "mail-saved": _on_estate(_mail_saved),
     "mail-unset": _on_estate(_mail_unset),
+    "mail-doubled": _on_estate(_mail_doubled),
     "mail-elsewhere": _on_estate(_mail_elsewhere),
     "glance-aged": _on_estate(_glance_aged),
     "glance-asked": _on_estate(_glance_asked),

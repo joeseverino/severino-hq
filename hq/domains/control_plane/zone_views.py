@@ -263,10 +263,11 @@ class Policy:
         none of it, or holds several, so a save has nothing to rewrite and
         creating one would publish another."""
 
+        record = self.form.record
         if len(self.published) > 1:
-            return f"This domain publishes {counted(len(self.published), f'{self.form.record} record')}."
+            return f"This domain publishes {counted(len(self.published), f'{record} record', f'{record} records')}."
         if self.published and self.resource is None:
-            return f"HQ does not manage a {self.form.record} record for this domain."
+            return f"HQ does not manage a {record} record for this domain."
         return ""
 
 

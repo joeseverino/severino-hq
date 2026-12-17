@@ -22,7 +22,7 @@ from .derived_inputs import region
 from .display_words import display
 from .line_breaks import boxed_words
 from .tone import Tone
-lazy from .ui import button_classes, counted
+lazy from .ui import button_classes, counted, counted_forms
 
 # The arrow that ends a link onward, written inside its last word's box, so a
 # wrapped label never leaves it alone on a line.
@@ -69,6 +69,7 @@ class SectionPart:
     heading: str = field(default="", doc="Plain words; with none, the moment it names is the heading.")
     counts: Sized | None = field(default=None, doc="What it holds, whose number stands beside the heading.")
     noun: str = field(default="", doc="What it counts, where the number alone would not say (3 images).")
+    nouns: str = field(default="", doc="Many of its noun, where a rule cannot spell them (3 key sets).")
     lede: str = field(default="", doc="A line under the heading.")
     aside: str = field(default="", doc="A line, a link or a control beside the heading.")
     empty: str = field(default="", doc="With no body, what is missing.")
@@ -109,6 +110,8 @@ class SectionPart:
             )
         if self.noun and self.counts is None:
             raise ValueError("A section's noun says what it counts, and it counts nothing.")
+        if self.noun:
+            object.__setattr__(self, "nouns", counted_forms(self.noun, self.nouns or None)[1])
         if self.head not in HEADS:
             raise ValueError("A section's head stands above or inside its frame, or where the stylesheet puts it.")
         if not strip_tags(self.heading).strip() and self.moment is None:
@@ -137,7 +140,7 @@ class SectionPart:
         # keeps it, since its toggle is all a reader sees.
         if self.counts is None or not (self.counts or self.fold):
             return None
-        return counted(len(self.counts), self.noun) if self.noun else len(self.counts)
+        return counted(len(self.counts), self.noun, self.nouns) if self.noun else len(self.counts)
 
     @property
     def heading_id(self) -> str:

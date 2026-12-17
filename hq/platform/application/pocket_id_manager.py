@@ -229,7 +229,7 @@ def _row(client: PocketIDClient, role: str = "") -> Row:
         role or client.client,
         dotted(
             counted(len(client.keys), "key") if client.keys else None,
-            counted(len(client.addresses), "key set") if client.addresses else None,
+            counted(len(client.addresses), "key set", "key sets") if client.addresses else None,
             ("Replay protection on" if client.replay else "Replay protection off") if credential else None,
             counted(len(client.secrets), "secret") if client.secrets else "No secret",
             "Device code on" if client.device_code else "Device code off",
