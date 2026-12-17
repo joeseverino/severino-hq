@@ -1071,6 +1071,22 @@ def worker_image_missing() -> None:
             "sub": "dead",
             "read_at": stamp(),
         },
+        # One run of another package's template, named for the commit it
+        # applied, which failed too: its title names the commit in short.
+        {
+            "unit": "example-apps-pull@3a0c140475e4f1a5bbb4c472afd3d06de8b28394.service",
+            "load": "loaded",
+            "file_state": "static",
+            "active": "failed",
+            "sub": "failed",
+            "result": "exit-code",
+            "main_code": 1,
+            "main_status": 1,
+            "started_at": stamp(timedelta(minutes=9)),
+            "ended_at": stamp(timedelta(minutes=9) - timedelta(seconds=5)),
+            "foreign": True,
+            "read_at": stamp(),
+        },
     )
     units(*automation)
 

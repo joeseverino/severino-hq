@@ -184,6 +184,26 @@ def short_commit(sha: object) -> Code:
     return Code(str(sha or "")[:7])
 
 
+# A whole digest among words: a commit's 40 hex digits or a content digest's
+# 64, standing alone or inside a name ("pull@<commit>.service").
+_DIGEST = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9A-Za-z])")
+
+
+def short_digests(text: str) -> str:
+    """``text`` with each whole digest in it said as ``short_commit`` says a
+    commit, as GitHub abbreviates one written in prose: a title names it, and
+    the record's own page and evidence hold it whole. ``text`` keeps its kind."""
+
+    said = _DIGEST.sub(lambda found: short_commit(found[0]), text)
+    if said == text:
+        return text
+    if isinstance(text, Phrase):
+        made = Phrase(said, text.tone)
+        made.as_written = text.as_written
+        return made
+    return type(text)(said)
+
+
 def short_run(run_id: object) -> str:
     """A run as every page, answer and message names it in short: the last
     eight characters of its id, its random part, since a run id's lead is the

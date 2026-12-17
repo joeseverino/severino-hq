@@ -14,7 +14,7 @@ from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
-from ..labels import say
+from ..labels import say, short_digests
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
@@ -258,6 +258,10 @@ class Finding:
         # whenever a look first recorded it.
         if self.since is not None and self.observed_at is not None and self.observed_at < self.since:
             object.__setattr__(self, "since", self.observed_at)
+        # Its claim is every page's title for it, which names a digest in
+        # short (a unit named for the commit it applies): its evidence holds
+        # the whole name.
+        object.__setattr__(self, "claim", short_digests(self.claim))
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
         in_words(self.claim, "Finding.claim")
