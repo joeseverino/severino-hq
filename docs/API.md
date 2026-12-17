@@ -495,7 +495,10 @@ A list that declares its sorts (`ListRead.sorts`) takes `sort`, one of their
 names, which its schema lists; absent, it reads in the first. Each filter it
 declares (`ListRead.filters`) takes several values, comma-separated
 (`?status=active,idea`), each one its schema's pattern allows, and each
-toggle (`ListRead.toggles`) is a flag. A list that adds up what it matched
+toggle (`ListRead.toggles`) is a flag. A list that declares a span of time
+(`ListRead.span`, a `ListSpan` over one moment of its records) takes `since`
+and `before`, each an ISO 8601 date-time, one with no offset in HQ's time
+zone, keeping the records at or after the one and before the other. A list that adds up what it matched
 (`ListRead.totals`) answers that as `totals` beside its page. A kind that
 declares its search takes `query`, looked up in its search scope, the one the
 site's search uses, with the best match first unless a `sort` is asked. A

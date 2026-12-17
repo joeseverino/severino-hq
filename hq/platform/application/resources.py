@@ -132,6 +132,15 @@ def one_of(values: Iterable[str]) -> Any:
     return Literal[chosen]
 
 
+def several_like(character: str, longest: int) -> str:
+    """The pattern of values sent comma-separated, each of ``character`` and
+    up to ``longest`` of them: for a filter whose values are read, which
+    ``several_of`` cannot list."""
+
+    one = f"{character}{{1,{longest}}}"
+    return f"^{one}(?:,{one})*$"
+
+
 def several_of(values: Iterable[str]) -> str:
     """The pattern of a comma-separated text whose every part is one of
     ``values``: a query field held to it lists them in its schema and refuses

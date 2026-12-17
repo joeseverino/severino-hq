@@ -45997,11 +45997,50 @@
     },
     "/api/v2/resources/inbound_events/": {
       "get": {
-        "description": "What providers and HQ's host told HQ happened, each delivery once, and the readings each made due.",
+        "description": "What providers and HQ's host told HQ happened, each delivery once, and the readings each made due, newest first: narrowed by provider, event, subject and when HQ received it.",
         "operationId": "listInboundEventsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SearchText"
+            "description": "Only the events these providers sent, by their names in HQ's declarations (`github`), comma-separated; absent, every provider's.",
+            "explode": true,
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "pattern": "^[a-z0-9_-]{1,64}(?:,[a-z0-9_-]{1,64})*$",
+              "title": "Provider",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the events of these names, comma-separated, each with any action after it: `deployment_review` keeps `deployment_review.approved`; absent, every event.",
+            "explode": true,
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "pattern": "^[A-Za-z0-9_.:-]{1,120}(?:,[A-Za-z0-9_.:-]{1,120})*$",
+              "title": "Event",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the events about these subjects, each as its provider names it (`example/site`, a repository's full name), comma-separated; absent, every subject.",
+            "explode": true,
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "pattern": "^[^,]{1,255}(?:,[^,]{1,255})*$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "style": "form"
           },
           {
             "description": "Only the records whose source is one of these, comma-separated; absent, every one.",
@@ -46032,7 +46071,47 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else newest event.",
+            "description": "Only the event of this delivery, by the provider's delivery id; absent, every delivery.",
+            "explode": true,
+            "in": "query",
+            "name": "delivery",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "pattern": "^[^,]{0,128}$",
+              "title": "Delivery",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the records received at or after this moment, an ISO 8601 date-time (a day is its first moment, and one with no offset is in HQ's time zone); absent, any.",
+            "explode": true,
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Received since",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the records received before this moment, an ISO 8601 date-time (a day is its first moment, and one with no offset is in HQ's time zone); absent, any.",
+            "explode": true,
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Received before",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The order the records come in; absent, newest event.",
             "explode": true,
             "in": "query",
             "name": "sort",
@@ -46081,13 +46160,18 @@
               "listInboundEventsV2": {
                 "operationId": "listInboundEventsV2",
                 "parameters": {
+                  "query.before": "$request.query.before",
+                  "query.delivery": "$request.query.delivery",
+                  "query.event": "$request.query.event",
                   "query.fields": "$request.query.fields",
                   "query.limit": "$request.query.limit",
                   "query.outcome": "$request.query.outcome",
                   "query.page": "$response.body#/data/next",
-                  "query.query": "$request.query.query",
+                  "query.provider": "$request.query.provider",
+                  "query.since": "$request.query.since",
                   "query.sort": "$request.query.sort",
-                  "query.source": "$request.query.source"
+                  "query.source": "$request.query.source",
+                  "query.subject": "$request.query.subject"
                 }
               }
             }
