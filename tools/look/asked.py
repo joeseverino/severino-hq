@@ -424,7 +424,7 @@ def _on_the_estate(asked: tuple[str, ...], pages: list[str]) -> list[str]:
     set_off = [
         f"--{name} {given.text(name)}"
         for name in _ESTATE_ONLY
-        if name in flags and [given.text(name)] != flags[name].get("default")
+        if name in flags and given.given(name) and [given.text(name)] != flags[name].get("default")
     ]
     if not set_off or "all" in asked:
         return pages
