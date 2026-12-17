@@ -13,6 +13,7 @@ from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machine_context import (
+    band_counts,
     machine_links,
     problem_parts,
     sections_for as machine_sections,
@@ -489,6 +490,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             (len(section.records) for section in context["sections"] if section.id == "names"), 0
         )
         context.update(machine_links(record))
+        context.update(band_counts(found, context["serves_links"], context["reached_links"]))
         # Whether you are reading this on the machine it describes: HQ already
         # judged the caller's address for the network gate, and the record
         # carries every address the machine answers at.

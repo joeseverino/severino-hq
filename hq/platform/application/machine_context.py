@@ -18,7 +18,8 @@ lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
 from .absence import DoesNotApply
-from .entity_links import entity_link, kind_label, node_link, provider_label
+from .card_items import Answer
+from .entity_links import EntityLink, entity_link, kind_label, node_link, provider_label
 from .labels import Listed
 from .moments import Span
 from .projection import projection_scope
@@ -28,6 +29,7 @@ from .service_context import Cell, ServiceSection, recent_changes, recent_work
 lazy from .answers.machine import MachineRecord
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .findings.model import CONTAINERS_CARD, TAILNET_CARD
+lazy from .hq_self import LABEL as HQ_LABEL
 lazy from .locate import host_of
 lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
@@ -42,6 +44,7 @@ lazy from .service_list import listed_services, served_on
 lazy from .tailnet import TAILNET_KIND
 lazy from .topology import relation_graph
 lazy from .topology_model import RELATIONS
+lazy from .ui import counted
 lazy from .work_runs import runs_on
 
 
@@ -191,6 +194,30 @@ def serves_links(machine, relationships) -> tuple:
     group = relationships.group(RELATIONS["runs_on"].inverse)
     serves = tuple(item.entity for item in group.items) if group else ()
     return tuple(sorted(serves, key=lambda link: link.identity not in machine.hq_hostnames))
+
+
+def band_counts(
+    machine, serves: tuple[EntityLink, ...], reached: tuple[tuple[EntityLink, str], ...]
+) -> dict[str, Answer | None]:
+    """What a machine's band counts where it holds several, each listed whole
+    in the panel its count opens: the names it serves, HQ's page leading
+    where HQ runs here, the connections that read it with how each stands,
+    and its roles with what each does. One name or connection alone the band
+    draws as itself."""
+
+    runs_hq = any(link.identity in machine.hq_hostnames for link in serves)
+    hq = (EntityLink(HQ_LABEL, reverse("hq_self")),) if runs_hq else ()
+    connections = tuple(replace(link, detail=state) for link, state in reached)
+    roles = tuple(EntityLink(role.label, detail=role.detail) for role in machine.roles)
+    counts: dict[str, Answer | None] = dict.fromkeys(("served_counted", "reached_counted", "roles_counted"))
+    if len(serves) > 1:
+        counts["served_counted"] = Answer(counted(len(serves), "name"), each=hq + serves)
+    if len(connections) > 1:
+        counts["reached_counted"] = Answer(counted(len(connections), "connection"), each=connections)
+    # A role is named by a word and said by its sentence, so even one opens.
+    if roles:
+        counts["roles_counted"] = Answer(roles[0].label if len(roles) == 1 else counted(len(roles), "role"), each=roles)
+    return counts
 
 
 def machine_links(record: MachineRecord) -> dict[str, object]:
