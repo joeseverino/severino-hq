@@ -20,8 +20,7 @@ SCROLL_STATE = re.compile(r"\bscroll-state\b")
 RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 NOWRAP = re.compile(r"white-space\s*:\s*nowrap")
 WRAPS = re.compile(r"white-space\s*:\s*(?:normal|pre-wrap|pre-line|break-spaces)|text-wrap-mode\s*:\s*wrap")
-# A selector whose subject is a control: a `.btn` or a `button`, last in it.
-BUTTON = re.compile(r"(?:\.btn\b|(?<![\w.#-])button\b)[^\s>+~,]*\)?\s*(?:,|$)")
+CONTROL = re.compile(r"\.btn\b|(?<![\w.#-])button\b")
 CLIPPED = re.compile(r"overflow(?:-x)?\s*:\s*(?:hidden|clip)")
 # The push button's rule (page.css).
 PUSH_BUTTON = ".btn, :where(button:not([class]))"
@@ -29,6 +28,24 @@ PUSH_BUTTON = ".btn, :where(button:not([class]))"
 
 def _uncommented(css: str) -> str:
     return re.sub(r"/\*.*?\*/", " ", css, flags=re.DOTALL)
+
+
+def _styles_a_control(selector: str) -> bool:
+    """Whether a selector's subject, the last compound of any selector in
+    its list, is a `.btn` or a `button`. A control named inside `:has()` or
+    `:is()` only picks out its ancestor."""
+
+    subjects, compound, depth = [], "", 0
+    for char in f"{selector},":
+        depth += (char in "([") - (char in ")]")
+        if depth == 0 and char == ",":
+            subjects.append(compound)
+            compound = ""
+        elif depth == 0 and char in " >+~":
+            compound = ""
+        else:
+            compound += char
+    return any(CONTROL.search(subject) for subject in subjects)
 
 
 def _scroll_state_containers(css: str) -> set[str]:
@@ -114,7 +131,10 @@ class SheetTests(SimpleTestCase):
         restated = [
             f"{name}: {selector}"
             for name, selector, body in rules
-            if selector != PUSH_BUTTON and BUTTON.search(selector) and NOWRAP.search(body) and not CLIPPED.search(body)
+            if selector != PUSH_BUTTON
+            and _styles_a_control(selector)
+            and NOWRAP.search(body)
+            and not CLIPPED.search(body)
         ]
 
         # A control that spans its line has nothing left to give way, so a
@@ -124,7 +144,7 @@ class SheetTests(SimpleTestCase):
         wrapped = [
             f"{name}: {selector}"
             for name, selector, body in rules
-            if BUTTON.search(selector) and WRAPS.search(body) and f"{name}: {selector}" not in spans_the_line
+            if _styles_a_control(selector) and WRAPS.search(body) and f"{name}: {selector}" not in spans_the_line
         ]
 
         self.assertEqual(held, ["page.css"], "the button rule keeps a control's label on one line")
