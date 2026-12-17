@@ -88,6 +88,22 @@ CHOICE_LABEL = re.compile(r"get_\w+_display")
 # ``counted`` says a number with the words it is given, which a page's may be
 # anyone's: in a sentence, its words are held to be sentences too.
 COUNTED = "hq.platform.application.ui.counted"
+# What says a count's words, or holds them for a count said later, by the
+# parameters that hold them for one and for many. A rule spells many only for
+# one word written at the call (``ui.counted_forms``); any other words, a
+# value's above all, come with their plural, or a page that counts them raises.
+COUNTING = {
+    COUNTED: ("one", "many"),
+    "hq.platform.application.ui.agreed": ("one", "many"),
+    "hq.platform.application.card_items.Counted": ("one", "many"),
+    "hq.platform.application.card_items.Timeline": ("noun", "nouns"),
+    "hq.platform.application.page_parts.SectionPart": ("noun", "nouns"),
+}
+WORD = re.compile(r"[\w-]+")
+UNPLURAL = ErrorCode(
+    "counted-plural", "A count's words are one word written at the call, or come with their plural", "General"
+)
+UNPLURAL_WORDS = "Only one word written at the call is pluralized by a rule; these words come with their plural"
 # The one function a reader's sentence is said through, and the typed pieces
 # its t-string may say beside words HQ wrote: a value whose case and stops are
 # its own kind's, never guessed from a plain str.
@@ -147,6 +163,8 @@ class SentencePlugin(Plugin):
 
     def get_function_hook(self, fullname: str) -> Callable[[FunctionContext], Type] | None:
         judged = partial(self._judged, self._default.get_function_hook(fullname))
+        if fullname in COUNTING:
+            return partial(_pluralized, COUNTING[fullname], judged)
         return partial(_said, judged) if fullname == SAY else judged
 
     def get_method_hook(self, fullname: str) -> Callable[[MethodContext], Type] | None:
@@ -180,6 +198,27 @@ def _said(judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Ty
         for unsaid in _unsaid(expression, ctx, strict=False):
             ctx.api.fail(UNTYPED, unsaid, code=REFUSAL_TEXT)
     return judged(ctx)
+
+
+def _pluralized(forms: tuple[str, str], judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Type:
+    """A count's words refused where nothing but a rule would spell their plural."""
+
+    one, many = (ctx.callee_arg_names.index(name) for name in forms)
+    if not any(kind.is_star() for kind in ctx.arg_kinds[one]) and not ctx.args[many]:
+        for expression in ctx.args[one]:
+            if not all(_word(value, ctx) for value in _values(expression)):
+                ctx.api.fail(UNPLURAL_WORDS, expression, code=UNPLURAL)
+    return judged(ctx)
+
+
+def _word(expression: Expression, ctx: Call) -> bool:
+    if isinstance(expression, StrExpr):
+        return bool(WORD.fullmatch(expression.value.strip()))
+    kind = _type(expression, ctx)
+    written = kind.value if isinstance(kind, LiteralType) else getattr(kind, "last_known_value", None)
+    if isinstance(written, LiteralType):
+        written = written.value
+    return isinstance(written, str) and bool(WORD.fullmatch(written.strip()))
 
 
 def _opened(judged: Callable[[MethodContext], Type], ctx: MethodContext) -> Type:

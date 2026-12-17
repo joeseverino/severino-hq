@@ -113,7 +113,8 @@ class RecordRefusalTests(TestCase):
 
 ROOT = Path(__file__).resolve().parents[4]
 # A module that builds sentences every way HQ does, and refuses text every way
-# it could arrive; each line mypy must refuse ends in "# refused".
+# it could arrive, and each count whose words a rule cannot pluralize; each line
+# mypy must refuse ends in "# refused".
 REFUSING = """
 from dataclasses import dataclass, replace
 from typing import Final
@@ -122,7 +123,9 @@ from hq.platform.application.record_errors import InputError, PolicyError, Sente
 from hq.platform.application.record_errors import PolicyError as Renamed
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
-from hq.platform.application.ui import counted, ended
+from hq.platform.application.ui import agreed, counted, ended
+from hq.platform.application.card_items import Counted
+from hq.platform.application.page_parts import SectionPart
 
 OFF: Final = "It is switched off."
 
@@ -181,12 +184,23 @@ def handle(command: Command, flag: bool, untyped) -> None:  # type: ignore[no-un
     f"Runs {Code(command.name)} as {Code(command.name)}"
     f"{Code(command.name)} to {Code(command.name)}"  # refused
     Code(command.name) + " admitted"  # refused
+    counted(command.days, "key set")  # refused
+    counted(command.days, f"{command.name} record")  # refused
+    counted(command.days, command.name)  # refused
+    agreed(command.days, "it" if flag else command.name)  # refused
+    counted(command.days, "key" if flag else "secret")
+    counted(command.days, command.name, f"{command.name}s")
+    Counted(command.days, "draft")
+    Counted(command.days, command.name)  # refused
+    SectionPart(heading="Keys", counts=command.parts, noun="key set")  # refused
+    SectionPart(heading="Keys", counts=command.parts, noun="key set", nouns="key sets")
 """
 
 
 @tag("source")
 class SentenceTypeTests(SimpleTestCase):
-    """mypy, through tools/lint/mypy_sentence.py, refuses every way text HQ did not write could reach a refusal."""
+    """mypy, through tools/lint/mypy_sentence.py, refuses every way text HQ did not write could reach a refusal,
+    and every count of words given without the plural a rule cannot spell."""
 
     def test_mypy_refuses_each_line_that_carries_text_hq_did_not_write(self):
         from mypy import api

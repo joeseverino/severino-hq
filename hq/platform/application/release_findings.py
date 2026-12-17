@@ -88,7 +88,7 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
             gist=ended(
                 get_text_list(
                     [f"{counted(page['errors'], 'error')} on {page['path'] or 'HQ'}" for page in named]
-                    + ([counted(others, "other page")] if others else []),
+                    + ([counted(others, "other page", "other pages")] if others else []),
                     "and",
                 )
             ),
