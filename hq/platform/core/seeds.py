@@ -455,6 +455,20 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
+def _restart_waits(owner: AbstractBaseUser) -> None:
+    """The example estate with the machine's restart waiting and none
+    scheduled, a playbook that restarts it adopted, and the first item its
+    owner may dismiss dismissed, so Needs you draws the restart's press, a
+    machine offered a Tailscale update it already runs, and its Dismissed fold."""
+
+    example_estate.infra.restart_unscheduled()
+    example_estate.automation.restarts(web_principal(owner))
+    with projection_scope():
+        queue = readable_queue(web_principal(owner))
+    dismissed = next(item for item in queue if not item.get("held") and not item["notice"])
+    set_aside(owner, [dismissed["key"]], aside=True, current=queue)
+
+
 def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
     """The example estate with the playbook that applies app updates
     adopted, and its app update approved and ended as ``ended`` says, so its
@@ -681,6 +695,7 @@ SEEDS: dict[str, Seed] = {
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
+    "restart-waits": _on_estate(_restart_waits),
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (

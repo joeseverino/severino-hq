@@ -670,7 +670,7 @@ def tailnet():
             "public_key": hexed("node", name),
             "lock_key": lock_key(name),
             "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
-            # One Tailscale release out for every device, which the queue says once.
+            # A Tailscale release out for every device, which the queue says once.
             "update_available": True,
             "last_handshake": (at - timedelta(minutes=1)).isoformat(),
             **extra,
@@ -690,9 +690,12 @@ def tailnet():
             enabled_routes=[LAN_SUBNET],
             endpoints=[f"{LAN}:41641", f"{PUBLIC}:41641", "[2001:db8:4f1a:2e00:5054:ff:fe12:3456]:41641"],
         ),
+        # Offered an update on the release the edge runs with none offered,
+        # so it is not said to need one.
         device(
             LAPTOP_NAME,
             "macOS",
+            client_version="1.78.0-t4c2b7f3d5-g6f8a0b2c4",
             user=OWNER,
             active=True,
             direct_endpoint=f"{PUBLIC}:41641",

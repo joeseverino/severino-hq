@@ -383,7 +383,8 @@ def edge():
             "tags": ["tag:server"],
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
-            "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
+            # Updated already, so Tailscale offers it nothing.
+            "client_version": "1.78.0-t4c2b7f3d5-g6f8a0b2c4",
             "last_handshake": iso(timedelta(minutes=1)),
         },
     )
@@ -577,6 +578,13 @@ def proxy():
     )
     for kind in ("npm.redirect", "npm.stream", "npm.dead_host"):
         store(kind)
+
+
+def restart_unscheduled():
+    """The machine's waiting restart, with none scheduled for it."""
+
+    for kind in ("host.reboot", "host.edge_reboot"):
+        amend(kind, change={"scheduled_action": "", "scheduled_at": ""})
 
 
 def host():
