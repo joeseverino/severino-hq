@@ -408,7 +408,7 @@ def _events(scale: float) -> None:
             InboundEvent(
                 provider="example",
                 event=f"example.event.{index % 4}",
-                subject=f"example/repo-{index % 9}",
+                subject=f"example/repo-{index}",
                 delivery_id=f"delivery-{index}",
                 source=sources[index % len(sources)],
                 received_at=now - timedelta(hours=index),

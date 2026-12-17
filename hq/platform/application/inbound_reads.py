@@ -151,14 +151,6 @@ def _named(names: list[str]) -> Q:
     return named
 
 
-def _subjects() -> list[tuple[str, str]]:
-    """Each subject an event was about, in its provider's words."""
-
-    about = InboundEvent.objects.exclude(subject="").order_by().values_list("provider", "subject").distinct()
-    worded = {subject: subject_words(provider, subject) for provider, subject in about}
-    return sorted(worded.items(), key=lambda each: each[1])
-
-
 def list_events(*, limit: int = 50) -> dict[str, Any]:
     """The events kept, newest first."""
 
@@ -208,18 +200,16 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter(
                         "subject",
                         "Subject",
-                        _subjects,
                         pattern=_SUBJECTS,
                         description="Only the events about these subjects, each as its provider names it "
                         "(`example/site`, a repository's full name), comma-separated; absent, every subject.",
                     ),
                     ListFilter("source", "Source", InboundSource.choices),
                     ListFilter("outcome", "Outcome", InboundOutcome.choices),
-                    # An event found by the delivery id in its provider's log, asked by that id, never offered.
+                    # An event found by the delivery id in its provider's log.
                     ListFilter(
                         "delivery",
                         "Delivery",
-                        lambda: (),
                         lookup="delivery_id",
                         pattern=_DELIVERY,
                         description="Only the event of this delivery, by the provider's delivery id; "

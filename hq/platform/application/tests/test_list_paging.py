@@ -170,12 +170,18 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         self.assertTrue(narrowed)
         for name, spec in narrowed.items():
             read, key = spec.listing, spec.identifier
-            whole = {item[key] for page in walked(name, {}) for item in page["items"]}
+            items = [item for page in walked(name, {}) for item in page["items"]]
+            whole = {item[key] for item in items}
             for each in read.filters:
-                # An option may stand for several values, comma-separated, as the read takes them.
-                chosen = [value for option, _ in each.options()[:2] for value in option.split(",")]
+                # An option may stand for several values, comma-separated, as the read takes them;
+                # a typed filter named for a field is asked for values its records hold.
+                offered = each.options()
+                if offered is None:
+                    held = dict.fromkeys(str(item[each.name]) for item in items if item.get(each.name))
+                    offered = [(value, value) for value in held] if each.name in read.fields else []
+                chosen = [value for option, _ in offered[:2] for value in option.split(",")]
                 if not chosen:
-                    # A filter it offers no value of is asked by one read elsewhere, as a delivery's id.
+                    # A filter with no value to ask here is asked by one read elsewhere, as a delivery's id.
                     continue
                 with self.subTest(name=name, filter=each.name):
                     kept = [item for page in walked(name, {each.name: ",".join(chosen)}) for item in page["items"]]

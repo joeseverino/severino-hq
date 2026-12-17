@@ -1632,9 +1632,11 @@ the viewport). The browser dismisses it on an outside press or Escape, and the f
 shows it again after a swap that replaces it, found by its id, so a ticked box leaves its menu
 open. No script places or closes it.
 
-**A list's span is a filter of two moments.** A list that declares its span (`ListSpan`) draws one
-more menu, named for the moment it narrows by, whose panel holds a date-time field for each bound,
-`since` and `before`, in HQ's time zone.
+**A filter whose values grow with the records is typed.** A `ListFilter` with no `choices` (a
+subject, a delivery id) draws a panel holding one search field for its value, matched whole by the
+list, so the page weighs the same however many values the records hold. A list that declares its
+span (`ListSpan`) draws one more such menu, named for the moment it narrows by, with a date-time
+field for each bound, `since` and `before`, in HQ's time zone.
 
 ### partials/_toggle_set.html
 

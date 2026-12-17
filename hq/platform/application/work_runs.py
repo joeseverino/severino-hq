@@ -605,13 +605,6 @@ def asked_with(correlations: Iterable[str]) -> Q:
     return Q(pk__in=OperationRequest.objects.filter(input__correlation__in=list(correlations)).values("pk"))
 
 
-def run_correlations() -> list[str]:
-    """Each correlation id a run was asked with, A to Z."""
-
-    said = OperationRequest.objects.filter(action__in=AUTOMATION_WORK).values_list("input__correlation", flat=True)
-    return sorted({str(each) for each in said.distinct() if each})
-
-
 def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     """A page of ``work_rows`` as ``WorkRun`` rows, in its order, read with one query per source."""
 

@@ -1189,7 +1189,8 @@ its `resource` and its `table_columns`, and draws one page of that resource's
 list read, as `list_resource` answers the API and MCP, so a page and an
 agent read the same rows. Which rows is the `ListRead`'s alone
 (`hq_sdk.resources`): its `sorts` (`ListSort`, a column's two with
-`ListSort.both`), `filters` (`ListFilter`) and `toggles` (`ListToggle`, each
+`ListSort.both`), `filters` (`ListFilter`, offered as boxes to tick, or typed where it declares
+no `choices`, for values that grow with the records) and `toggles` (`ListToggle`, each
 with the example that shows what it keeps), and the spec's `search`
 (`hq_sdk.search.SearchDefinition`) for the page's `q`. The reader takes a
 `BoundedQuery` and answers `hq_sdk.resources.listing(rows, serialize)`, which

@@ -1,5 +1,6 @@
 """A table page drawn from one page of its resource's list read."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from math import ceil
 from typing import Any
@@ -8,7 +9,16 @@ from django.core.exceptions import BadRequest, ImproperlyConfigured
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from .integration_specs import BEFORE_FIELD, SEARCH_FIELD, SINCE_FIELD, ListRead, ListSort, ResourceSpec, reversed_sort
+from .integration_specs import (
+    BEFORE_FIELD,
+    SEARCH_FIELD,
+    SINCE_FIELD,
+    ListRead,
+    ListSort,
+    ListSpan,
+    ResourceSpec,
+    reversed_sort,
+)
 from .moments import moment
 from .page_reads import Remedy
 from .pages import PageMixin
@@ -30,6 +40,28 @@ def _local_field(value: str | None) -> str:
         return ""
     local = timezone.localtime(found) if timezone.is_aware(found) else found
     return local.replace(tzinfo=None).isoformat(timespec="seconds" if local.second else "minutes")
+
+
+def _menu(
+    name: str, label: str, *, options: Sequence[dict[str, Any]] = (), fields: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
+    """A filter as its toolbar menu draws it: the boxes it ticks among the
+    values offered, or the fields its values are typed in, and how many of
+    them are asked."""
+
+    asked = sum(each["selected"] for each in options) + sum(bool(each["value"]) for each in fields)
+    return {"name": name, "label": label, "selected_count": asked, "options": options, "fields": fields}
+
+
+def _spanned(span: ListSpan, asked: dict[str, Any]) -> dict[str, Any]:
+    """The list's span as its menu draws it: a date-time field for each
+    bound, holding what was asked in HQ's time zone."""
+
+    bounds = [
+        {"name": name, "label": label, "value": _local_field(asked.get(name)), "type": "datetime-local"}
+        for name, label in ((SINCE_FIELD, "Since"), (BEFORE_FIELD, "Before"))
+    ]
+    return _menu("span", span.label, fields=bounds)
 
 
 class ListPageMixin(PageMixin):
@@ -193,23 +225,27 @@ class ListPageMixin(PageMixin):
                 )
         filters, scope = [], self.scope()
         for each in listing.filters:
+            if (values := each.options()) is None:
+                # Its values grow with the records, so it is typed, never listed.
+                field = {"name": each.name, "label": each.label, "value": asked.get(each.name, ""), "type": "search"}
+                filters.append(_menu(each.name, each.label, fields=[field]))
+                continue
             chosen = set(asked.get(each.name, "").split(",")) - {""}
             options = [
                 {"value": value, "label": label, "selected": value in chosen}
-                for value, label in each.options()
+                for value, label in values
                 if each.name not in scope or value in scope[each.name]
             ]
             # A filter with nothing to choose (a year before any record has
             # one, a page scoped to one value) is left out.
             if len(options) > (each.name in scope):
-                filters.append(
-                    {"name": each.name, "label": each.label, "selected_count": len(chosen), "options": options}
-                )
+                filters.append(_menu(each.name, each.label, options=options))
+        if listing.span is not None:
+            filters.append(_spanned(listing.span, asked))
         toggles = [
             {"name": toggle.name, "label": toggle.label, "selected": bool(asked.get(toggle.name))}
             for toggle in listing.toggles
         ]
-        span = self.span(asked)
         query = self.request.GET.get(_SEARCH, "")
         # A list that searches its own way keeps its order when searched.
         relevance = [("", "Relevance")] if query.strip() and self.spec.search else []
@@ -221,7 +257,6 @@ class ListPageMixin(PageMixin):
             "search_placeholder": self.table_search_placeholder if SEARCH_FIELD in listing.query.model_fields else "",
             "filters": filters,
             "toggles": toggles,
-            "span": span,
             "sorts": offered,
             "sort_choices": [*relevance, *((sort.name, sort.label) for sort in offered)],
             "selected_sort": asked.get("sort", default),
@@ -230,7 +265,6 @@ class ListPageMixin(PageMixin):
             "identifier": self.spec.identifier,
             "active_count": sum(item["selected_count"] for item in filters)
             + sum(toggle["selected"] for toggle in toggles)
-            + (span["selected_count"] if span else 0)
             + bool(query.strip()),
             "empty": self.table_empty or ended(f"No {self.spec.label.lower()}"),
             "empty_why": self.table_empty_why,
@@ -238,22 +272,6 @@ class ListPageMixin(PageMixin):
             "empty_link": self.get_table_empty_remedy(),
             "clear": Remedy("Clear filters", "?"),
             "live": self.table_live,
-        }
-
-    def span(self, asked: dict[str, Any]) -> dict[str, Any] | None:
-        """The list's span as its menu draws it: its label, and each bound
-        asked, as a date-time field takes it, in HQ's time zone."""
-
-        if (span := self.listing.span) is None:
-            return None
-        bounds = [
-            {"name": name, "label": label, "value": _local_field(asked.get(name))}
-            for name, label in ((SINCE_FIELD, "Since"), (BEFORE_FIELD, "Before"))
-        ]
-        return {
-            "label": span.label,
-            "bounds": bounds,
-            "selected_count": sum(bool(bound["value"]) for bound in bounds),
         }
 
     def get_table_empty_remedy(self) -> Remedy | None:
