@@ -747,7 +747,9 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(_updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's passed preview of a head whose change to its playbook was adopted after the preview was queued.
+    # A head whose change to its playbook waits for a person, which HQ has not previewed.
+    "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
+    # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.
     "head-previewed-then-adopted": _on_estate(
         lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner))
     ),

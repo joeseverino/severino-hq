@@ -807,6 +807,7 @@ def adopt(command: AdoptProposal, *, principal: Principal) -> Adopted:
     )
     derive_records(principal=principal)
     held = _read_again(chosen, row.digest, principal=principal)
+    automation_sources.preview_decided(proposal)
     # Every caller's commands moved: this process builds its own anew once
     # the row commits, every other at its next request (``generation``), and
     # a stream is told.
@@ -911,6 +912,7 @@ def reject(command: RejectProposal, *, principal: Principal) -> Rejected:
     else:
         proposal.rejected_at = timezone.now()
         proposal.save(update_fields=("rejected_at", "updated_at"))
+    automation_sources.preview_decided(proposal)
     return {"ok": True, "rejected": True, "message": "Rejected."}
 
 

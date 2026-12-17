@@ -39,6 +39,7 @@ from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationR
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models
+lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
@@ -656,7 +657,7 @@ class HeadWay:
 
         if not self.manifest:
             return ""
-        return _previewed(self.record.key) or read_once("automation_sources.head", source_head)
+        return _previewed(self.record.key)[0] or read_once("automation_sources.head", source_head)
 
     @property
     def key(self) -> str:
@@ -767,9 +768,10 @@ def head_flows(manifest: OperationManifest, bound: Mapping[str, Any]) -> tuple[F
     return (HEAD.flow(_at(resource_key(manifest.id), str(revision))),)
 
 
-def _previewed(key: str) -> str:
-    """The revision the newest preview of the playbook whose record is
-    ``key`` ran at, however asked; "" before any."""
+def _previewed(key: str) -> tuple[str, str]:
+    """The head the newest preview of the playbook whose record is ``key``
+    ran at, however asked, and the playbook's revision it ran as; both ""
+    before any."""
 
     newest = max(
         (
@@ -782,7 +784,10 @@ def _previewed(key: str) -> str:
         key=lambda run: run.created_at,
         default=None,
     )
-    return str(((newest.input or {}).get("parameters") or {}).get(REVISION, "")) if newest else ""
+    if newest is None:
+        return "", ""
+    asked = newest.input or {}
+    return str((asked.get("parameters") or {}).get(REVISION, "")), str(asked.get("revision", ""))
 
 
 def _objects(revision: str) -> dict[str, str] | None:
@@ -796,12 +801,14 @@ def _objects(revision: str) -> dict[str, str] | None:
 
 def _due(manifest: OperationManifest, head: str) -> bool:
     """Whether ``head`` changes a path of ``manifest`` since the head it was
-    last previewed at, as the scans of the two read them. A head not yet
-    scanned waits for its scan; one with no preview or scan before it is due."""
+    last previewed at, as the scans of the two read them, or the playbook
+    was adopted anew since its preview of ``head``: one preview for each
+    head and each revision of its playbook. A head not yet scanned waits
+    for its scan; one with no preview or scan before it is due."""
 
-    since = _previewed(resource_key(manifest.id))
+    since, revision = _previewed(resource_key(manifest.id))
     if since == head:
-        return False
+        return revision != manifest.revision
     after = _objects(head)
     if after is None:
         return False
@@ -815,15 +822,19 @@ def _due(manifest: OperationManifest, head: str) -> bool:
 def preview_heads(*, principal: Principal) -> None:
     """Queue, as HQ, ``principal``, a preview of each adopted playbook that
     previews each head, at the head of its repository's default branch,
-    once for each head that changes one of its paths. Asked once a reading
-    of the repositories is stored, which a push makes due, and once the
-    scan of a head is, so a merge is previewed with nobody asking."""
+    once for each head that changes one of its paths and each revision of
+    the playbook it runs as. Asked once a reading of the repositories is
+    stored, which a push makes due, once the scan of a head is, and once a
+    playbook change is adopted or rejected, so a merge is previewed with
+    nobody asking. None of a playbook whose change waits for a person
+    (``waiting_changes``): adopting or rejecting it would replace it."""
 
     head = source_head()
     if not head:
         return
+    waiting = waiting_changes()
     for manifest in operation_registry().values():
-        if not manifest.previews_head or not _due(manifest, head):
+        if not manifest.previews_head or manifest.id in waiting or not _due(manifest, head):
             continue
         parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
         bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}
@@ -831,8 +842,17 @@ def preview_heads(*, principal: Principal) -> None:
             manifest,
             {**bound, "hosts": list(manifest.hosts), CHECK: True},
             principal=principal,
-            once=f"{manifest.id}:check:{head}",
+            once=f"{manifest.id}:check:{head}:{manifest.revision}",
         )
+
+
+def preview_decided(proposal: SourceProposal) -> None:
+    """Ask for a read of ``proposal``'s repository once a person adopted or
+    rejected a change it waits with, as its scan's settle asks once it is
+    stored: the sweep that answers previews the head as HQ, at the
+    playbook's revision as it stands now (``preview_heads``)."""
+
+    ask(reads=(REPOSITORY_KIND,), subject=proposal.repository)
 
 
 WAITS = Finds(
@@ -862,8 +882,11 @@ HEAD = SequenceSpec(
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
-        # HQ's passed preview of a head, its playbook adopted anew since: no Apply, and its finding not raised.
-        "outdated": Example("head-previewed-then-adopted", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
+        # A head whose change to its playbook waits for a person: HQ previews it once that is decided.
+        "waits": Example("head-change-waits", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
+        # A person's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook
+        # as adopted now, passed with changes: yours to approve.
+        "adopted": Example("head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE),
     },
 )
 RULES = HEAD.rules()
