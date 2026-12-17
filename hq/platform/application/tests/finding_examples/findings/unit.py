@@ -17,6 +17,9 @@ OTHER_OFF = "severino-hq-example-other-off.timer"
 # One run of another package's template, named for the commit it applied.
 PULL = "example-apps-pull@3a0c140475e4f1a5bbb4c472afd3d06de8b28394.service"
 APPLY = "Apply example-apps at commit 3a0c140475e4f1a5bbb4c472afd3d06de8b28394 to example-controller"
+# Each one as a title names it, its commit in short; its evidence holds it whole.
+PULL_SAID = "example-apps-pull@3a0c140.service"
+APPLY_SAID = "Apply example-apps at commit 3a0c140 to example-controller"
 
 
 def service(unit: str = SERVICE, **said) -> dict:
@@ -209,7 +212,7 @@ EXAMPLES = (
                 failed(title=APPLY),
                 raises=(
                     Raised(
-                        on_host(f"“{APPLY}” failed"),
+                        on_host(f"“{APPLY_SAID}” failed"),
                         steps=ByHand.on("example-controller", "Start", f"systemctl start {SERVICE}", Why.NOT_GRANTED),
                     ),
                 ),
@@ -254,7 +257,18 @@ EXAMPLES = (
             # input, is no service to start: it is read, and waits on nothing urgent.
             raising(
                 failed(PULL, foreign=True),
-                raises=(Raised(on_host(f"{PULL} failed"), severity=Tone.ATTENTION, steps=(READ_RUN,)),),
+                raises=(
+                    Raised(
+                        on_host(f"{PULL_SAID} failed"),
+                        severity=Tone.ATTENTION,
+                        steps=(READ_RUN,),
+                        evidence=(
+                            ("Job", PULL),
+                            ("How it ended", "exit-code, status 3"),
+                            ("Failed", "30\N{NO-BREAK SPACE}minutes ago"),
+                        ),
+                    ),
+                ),
             ),
             # A machine no controller reads, by the names the host health
             # playbook found failed: a service it restarts, said found failed
@@ -274,7 +288,7 @@ EXAMPLES = (
             # One run of a template there offers no restart, and is not urgent.
             on_edge(
                 health(units_failed=[PULL]),
-                raises=(Raised(on(EDGE, f"{PULL} failed"), severity=Tone.ATTENTION, gist="", steps=(READ_RUN,)),),
+                raises=(Raised(on(EDGE, f"{PULL_SAID} failed"), severity=Tone.ATTENTION, gist="", steps=(READ_RUN,)),),
             ),
             on_edge(
                 health(units_failed=["example-agent-update.service", "logrotate.service"]),

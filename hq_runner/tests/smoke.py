@@ -88,21 +88,31 @@ ESCALATING_FILES = {
 }
 
 
-# A read given a template as a parameter. Ansible reads an extra var's text as
-# a template and runs its lookups on the worker, so the run ends well, and
-# leaves no marker, only while the worker hands each parameter over as data.
+# A read given texts YAML would read as another type, and templates, each as a
+# parameter of its own and nested in a list and a mapping. Ansible reads an
+# extra var's text as a template and runs its lookups on the worker, so the run
+# leaves no marker and hands back each text as sent, a text, only while the
+# worker hands its parameters over as data.
 TEMPLATED = "playbooks/templated_input.yml"
+TEXTS = ("14:00", "24:00", "1.10", "yes", "null", "2026-12-17", "0x10", "{{ lookup('pipe', 'id') }}")
+_SENT = [*(f"text{index}" for index in range(len(TEXTS))), "said"]
+_EACH = f"[{', '.join(_SENT)}] + listed + (mapped.values() | list)"
 TEMPLATED_FILES = {
-    TEMPLATED: """\
-- name: Take a parameter that holds a template
+    TEMPLATED: f"""\
+- name: Take parameters that read as other types or as templates
   hosts: all
   gather_facts: false
   vars:
     ansible_connection: local
   tasks:
-    - name: The parameter is the text sent
+    - name: Each parameter is a text
       ansible.builtin.assert:
-        that: said is ansible.builtin.search('lookup')
+        that: ({_EACH}) | reject('string') | list == []
+    - name: Hand back what each parameter is
+      ansible.builtin.copy:
+        dest: "{{{{ heard }}}}"
+        content: "{{{{ {{'sent': [{", ".join(_SENT)}], 'listed': listed, 'mapped': mapped}} | to_json }}}}"
+        mode: "0600"
 """,
 }
 
@@ -483,7 +493,11 @@ def main() -> int:
         delegated["resource"]["spec"]["delegates_to"] = [DELEGATE]
         delegate_port = _closed_port()
         evaluated = root / "evaluated"
-        templated["input"]["parameters"] = {"said": _templated(evaluated)}
+        heard = root / "heard.json"
+        texts = [*TEXTS, _templated(evaluated)]
+        mapped = dict(zip(_SENT, texts, strict=True))
+        handed = {"sent": texts, "listed": texts, "mapped": mapped}
+        templated["input"]["parameters"] = {**mapped, "listed": texts, "mapped": mapped, "heard": str(heard)}
         written = root / "written"
         said = root / "said.log"
         said.write_text(PREVIEW_SAID, encoding="utf-8")
@@ -516,6 +530,8 @@ def main() -> int:
             wrong.append("the project's own ansible.cfg loaded a callback of the project's")
         if evaluated.exists():
             wrong.append("a parameter's template was evaluated on the worker")
+        if (got := json.loads(heard.read_text(encoding="utf-8")) if heard.exists() else None) != handed:
+            wrong.append(f"a run's parameters reached its playbook as {got}, not the texts sent, {handed}")
         if written.exists():
             wrong.append("a preview wrote the file its playbook writes")
     reports = 9 + len(STOPPED)
@@ -566,7 +582,7 @@ def main() -> int:
         ):
             wrong.append(f"the scan said {problems} of {sidecar}, not a problem naming each of {modules}")
     if given.get("success") is not True:
-        wrong.append(f"a run given a template as a parameter did not take it as text: {given.get('outcome')}")
+        wrong.append(f"a run given texts as parameters did not take each as text: {given.get('outcome')}")
     specs = {
         found["role"]: found["argument_spec"]
         for procedure in scanned.get("catalog", {}).get("procedures", [])

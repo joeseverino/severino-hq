@@ -538,6 +538,7 @@ _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 # the role host.yml plays.
 RELEASED = "compose/photos/compose.yaml"
 HOST_ROLE = "roles/host/tasks/main.yml"
+DISK_ROLE = "roles/disk/tasks/main.yml"
 
 
 def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
@@ -748,6 +749,24 @@ def health_unread_until_adopted(person: Principal) -> None:
     _scanned(
         "example-scan-health-read", catalog(procedures, _commit("State host health again.")), "Read the playbooks."
     )
+
+
+def read_changed(person: Principal) -> None:
+    """A commit after the estate's that changes how a mount's use is read,
+    adopted by ``person`` once the runs on each server ended, so the read is
+    asked again on every machine it reaches."""
+
+    for machine in machine_catalog():
+        if machine.is_server:
+            _freed(machine.name)
+    found = catalog(revision=_commit("Read a mount's use another way."))
+    found["files"] = [
+        {**entry, "object": hexed("playbooks", entry["path"], "read again", length=40)}
+        if entry["path"] == DISK_ROLE
+        else entry
+        for entry in found["files"]
+    ]
+    _adopt(_scanned("example-scan-read-changed", found, "Read the playbooks.", timedelta(hours=1)), person)
 
 
 def rescanned() -> None:

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, override
 # A day with its year, in the layout moments declares and config.formats hands
 # Django: ui stays below moments, which reaches the workflow engine.
 from django.utils.formats import date_format
+from django.utils.html import strip_tags
 
 from .card_items import Kpi, TimelineItem
 from .chart_numbers import (
@@ -182,13 +183,15 @@ def ended(text: str | Listed[str]) -> str:
     For sentences that end on a value HQ did not write, which may carry its
     own period ("Example, Inc."). ``tests/test_sentence_ends.py`` holds every
     page sentence that closes on a value to it. A ``Code`` or ``Quoted`` value
-    alone is a value, never a sentence, so it is left as written.
+    alone is a value, never a sentence, so it is left as written. Markup is
+    judged by the words it draws, never by the tag it closes on.
     """
 
     if isinstance(text, Code | Quoted):
         return text
     stripped = str(text or "").rstrip()
-    if not stripped or stripped[-1] in ".!?":
+    said = strip_tags(stripped).rstrip() if hasattr(text, "__html__") else stripped
+    if not said or said[-1] in ".!?":
         return stripped
     return f"{stripped}."
 

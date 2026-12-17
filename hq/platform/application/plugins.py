@@ -28,8 +28,9 @@ from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview
-lazy from .action_items import item_key
+lazy from .action_items import item_key, with_aside_state
 lazy from .action_links import open_link, read_link
+lazy from .dashboard import work_queue
 lazy from .domains import domain_attention_items
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
@@ -40,12 +41,15 @@ lazy from .references import Kind
 lazy from .security import Capability, Principal, host_capabilities
 
 if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.contrib.auth.models import AnonymousUser
+
     from .findings.model import Finding, FindingRule
     from .freshness import ReadCadence
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 49
+PLUGIN_API_VERSION = 50
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -807,19 +811,31 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
     return tuple(sorted(entries, key=order))
 
 
-def plugin_attention_items(source_id: str | None = None) -> tuple[dict[str, Any], ...]:
-    """What the installed extensions' finding rules raise on the queue now, or
-    the one ``source_id`` names: the queue's own entries
-    (``domains.domain_attention_items``), so an extension draws its rows, or
-    its siblings', as the queue does.
+def plugin_attention_items(
+    source_id: str | None = None, *, reader: AbstractBaseUser | AnonymousUser
+) -> tuple[dict[str, Any], ...]:
+    """What the installed extensions' finding rules raise on ``reader``'s
+    queue now, or the one ``source_id`` names: the queue's own entries
+    (``domains.domain_attention_items``) less what ``reader`` dismissed, so a
+    page lists what Needs you shows them, and an item dismissed there is gone
+    here too until it comes back there (``action_items.with_aside_state``).
 
     A notice reports something and asks for nothing, so it is not a
     decision: it is in the queue's own section and nowhere under this name.
     """
 
     sources = {plugin.id for plugin in installed_plugins()} if source_id is None else {source_id}
+    dismissed = {
+        row["key"]
+        for row in with_aside_state([row for row in work_queue() if row["source_id"] in sources], reader)
+        if row["aside"]
+    }
     return tuple(
-        entry for entry in domain_attention_items() if entry["source_id"] in sources and not entry["finding"].notice
+        entry
+        for entry in domain_attention_items()
+        if entry["source_id"] in sources
+        and not entry["finding"].notice
+        and item_key(entry["source_id"], finding_key(entry["finding"])) not in dismissed
     )
 
 

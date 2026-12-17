@@ -5,8 +5,7 @@
 
 /* A band (`data-band`, drawn by the facts and insight parts): each cell draws its own left and top edge and the band clips the outer rim, so a wrapped row keeps its dividers at any width with no breakpoint. */
 [data-band] {
-  /* A band says its gaps (`--band-row-gap`, `--band-column-gap`: a band of facts in a frame, below) and whether it draws edges (`--band-rules`); its cells' least width is `--band-floor`. */
-  --band-floor: 11rem;
+  /* A band says its gaps (`--band-row-gap`, `--band-column-gap`: a band of facts in a frame, below), whether it draws edges (`--band-rules`), and its cells' least width (`--band-floor`, each kind its own: a band of facts below, an insight's in cards.css). */
   --band-gutter: var(--band-column-gap, 0px);
   --tracks-floor: var(--band-floor);
   --tracks-gutter: var(--band-gutter);
@@ -537,12 +536,11 @@ a:not(.btn) > .icon:first-child { vertical-align: -0.15em; }
 
 /* A list read down (`{% list %}`): items read down, each its parts inline. */
 .stack-list { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; }
-/* In a table's cell its items are the cell's own lines, read at the row's rhythm: one that opens the cell starts on the row's first line. A link on one is a target tall by its padding (cuts.css), so its words keep their line height wherever it wraps, and an item holding something to press stands from its neighbors by what a target stands past its line, so links one to a line are a target apart; the cell's padding holds it at the list's ends. Each wraps as its cell does, so a state's lines keep theirs as the state does (tables.css), where a list's items in a cell otherwise wrap. */
+/* In a table's cell its items are the cell's own lines, read at the row's rhythm: one that opens the cell starts on the row's first line. A link on one is a target tall by its padding (cuts.css), so its words keep their line height wherever it wraps, and an item holding something to press stands from its neighbors by what a target stands past its line, so links one to a line are a target apart; the cell's padding holds it at the list's ends. */
 .data-table :is(td, th) .stack-list { gap: 0; margin: 0; }
 .data-table :is(td, th) .stack-list > li:has(a[href], [tabindex]) { margin-block: calc((var(--target-min) - 1lh) / 2); }
 .data-table :is(td, th) .stack-list > li:first-child { margin-block-start: 0; }
 .data-table :is(td, th) .stack-list > li:last-child { margin-block-end: 0; }
-.data-table :is(td, th) .stack-list > li { text-wrap-mode: inherit; }
 /* A block moved to the open line whole (`row-below`) keeps the rhythm its parts are drawn at elsewhere: an item holding something to press is a target tall. */
 .data-table .row-below .stack-list > li:has(a[href], [tabindex]) { line-height: var(--target-min); }
 /* A raw answer kept for the open row scrolls inside it rather than lengthening it. */

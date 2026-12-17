@@ -49,7 +49,9 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
     worker = events_worker()
-    if not worker.behind:
+    # A release's own run deploys the Worker after it goes live, so the
+    # Worker is judged once that run ended and was read after it.
+    if not worker.behind or worker.deploying:
         return ()
     subject = estate.connections.get(worker.connection_ref, "")
     return (

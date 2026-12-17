@@ -31,9 +31,6 @@ body {
      not change how wide a table cell asks to be. */
   overflow-wrap: break-word;
 }
-/* Prose is broken into lines the way a typesetter would, so a paragraph does
-   not end on one stranded word. */
-p, li, dd, blockquote, figcaption { text-wrap: pretty; }
 /* A list drawn as a part (rows, chips, a strip, a ladder) draws no markers
    and sits flush, set once here; a part with an inset or a margin of its own
    sets it in its rule, which outranks this one. A list of prose
@@ -143,6 +140,8 @@ code :is(.token, .whole) { --share: initial; }
 .joined { display: contents; white-space: nowrap; }
 /* A link held to the dot after it (`labels.dot_after`) wraps inside as it does anywhere: only the break before the dot is held. */
 .joined > a { white-space: normal; }
+/* A code chip held to the sentence's mark after it (`line_breaks.code_spans`) wraps at its seams as it does anywhere. */
+.joined > code { white-space: normal; }
 /* Words that lead a name (`{% entity lead=... %}`, "at" before a commit) stay on its line: the
    break between them is the lead's, and the name wraps as it does anywhere. */
 .led { white-space: nowrap; }

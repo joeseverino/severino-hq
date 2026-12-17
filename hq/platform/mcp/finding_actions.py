@@ -29,7 +29,7 @@ from hq.platform.application.security import Principal
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 7
+AGENT_FINDINGS_SCHEMA_VERSION = 8
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -61,6 +61,14 @@ class CapabilityCall(TypedDict):
     label: Label
     tool: Literal["execute_capability"]
     arguments: CapabilityArguments
+    effect: Annotated[
+        str,
+        Describe(
+            "What running it does, in its command's own terms: `read`, `read_request`, `remote_write` or "
+            "`infrastructure_change`. A `destructive` one is never offered. Any but `read` takes an "
+            "`idempotency_key` in its payload."
+        ),
+    ]
 
 
 @with_config(_CLOSED)
@@ -112,24 +120,11 @@ type Call = CapabilityCall | TopologyCall | RecordCall | FindingsCall
 
 
 @with_config(_CLOSED)
-class RemedyCall(CapabilityCall):
-    """A command that would fix it."""
-
-    effect: Annotated[
-        str,
-        Describe(
-            "What running it does, in its command's own terms: `read`, `remote_write` or "
-            "`infrastructure_change`. A `destructive` one is never offered."
-        ),
-    ]
-
-
-@with_config(_CLOSED)
 class AgentPress(TypedDict):
     """A command HQ runs, as the call that runs it."""
 
     kind: Annotated[Literal["press"], Describe("A command HQ runs, through `call`.")]
-    call: RemedyCall
+    call: CapabilityCall
 
 
 type AgentStep = AgentPress | Annotated[dict[str, Any], Written(ByHand)] | Annotated[dict[str, Any], Written(Do)]
@@ -172,9 +167,10 @@ class AgentFindings(TypedDict):
 
 def _command(label: str, capability: str, target: str, payload: dict[str, Any] | None = None) -> CapabilityCall:
     # A target where the capability takes one, or execute_capability refuses the call.
-    takes = bool(target) and bool(command_spec(capability).target_kind)
+    spec = command_spec(capability)
+    takes = bool(target) and bool(spec.target_kind)
     arguments: CapabilityArguments = {"name": capability, "target": target if takes else None, "payload": payload or {}}
-    return {"label": label, "tool": "execute_capability", "arguments": arguments}
+    return {"label": label, "tool": "execute_capability", "arguments": arguments, "effect": spec.effect}
 
 
 def _trace(link: ActionLink, finding: Finding) -> TopologyCall | None:
@@ -224,7 +220,7 @@ def _unique[T: Call](calls: list[T | None]) -> list[T]:
 def _step(step: Press | ByHand | Do) -> AgentStep:
     if isinstance(step, Press):
         link = step.link
-        return {"kind": "press", "call": {**_command(link.label, link.capability, link.target), "effect": link.effect}}
+        return {"kind": "press", "call": _command(link.label, link.capability, link.target)}
     return as_written(step)
 
 

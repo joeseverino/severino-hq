@@ -410,7 +410,8 @@ def _words(value, *, sole: bool | None = None) -> list[str]:
 # A Markdown code span: the text between a pair of backticks.
 _CODE_SPAN = re.compile(r"`([^`]+)`")
 # The punctuation a sentence puts straight after a code span, which
-# ``code_spans`` holds to the span as ``breakable`` holds its mark.
+# ``code_spans`` holds to the span's chip, as ``labels.dot_after`` holds a dot
+# to a painted box.
 _TRAILING_MARK = re.compile(r"[.,;:!?)\]]+")
 
 
@@ -433,12 +434,14 @@ def code_spans(value):
             # A word of a sentence, never a name standing alone.
             drawn.append("".join(_line(piece, sole=False)))
             continue
-        # The punctuation after the span goes inside it, so it never starts a
-        # line alone; the span's words are a sentence's too.
+        # The span's words are a sentence's too. The punctuation after it is
+        # the sentence's, drawn once after the chip and held to it
+        # (``.joined``, base.css), so it never starts a line alone.
         after = _TRAILING_MARK.match(pieces[index + 1])
         mark = after.group() if after else ""
         pieces[index + 1] = pieces[index + 1][len(mark) :]
-        drawn.append(f"<code>{''.join(_marked(_words(piece, sole=False), mark))}</code>")
+        code = f"<code>{''.join(_words(piece, sole=False))}</code>"
+        drawn.append(f'<span class="joined">{code}{conditional_escape(mark)}</span>' if mark else code)
     return mark_safe("".join(drawn).replace(DOT, DOT_MARKUP))  # noqa: S308 - each word is escaped as it is drawn
 
 

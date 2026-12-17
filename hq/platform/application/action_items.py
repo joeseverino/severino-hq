@@ -8,7 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -98,14 +98,14 @@ def item_revision(finding: Finding) -> str:
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:REVISION_LENGTH]
 
 
-def sortable(item: dict[str, Any]) -> bool:
+def sortable(item: Mapping[str, Any]) -> bool:
     """Whether a reader may set ``item`` aside: a held request is decided,
     never set aside, so it waits until decided and no mark hides it."""
 
     return not item.get("held")
 
 
-def with_aside_state(items: list[dict[str, Any]], user) -> list[dict[str, Any]]:
+def with_aside_state(items: Sequence[Mapping[str, Any]], user) -> list[dict[str, Any]]:
     """The items, each with whether ``user`` set it aside. One query.
 
     A mark hides the revision it was made at, and only while the item stands
@@ -122,7 +122,7 @@ def with_aside_state(items: list[dict[str, Any]], user) -> list[dict[str, Any]]:
     return [{**item, "aside": sortable(item) and _hidden(item, marks.get(item["key"]))} for item in items]
 
 
-def _hidden(item: dict[str, Any], mark: tuple[str, datetime] | None) -> bool:
+def _hidden(item: Mapping[str, Any], mark: tuple[str, datetime] | None) -> bool:
     if mark is None or mark[0] != item["revision"]:
         return False
     since = moment(item.get("since") or "")

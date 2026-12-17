@@ -15,7 +15,7 @@ from datetime import datetime
 from functools import cached_property
 from typing import Annotated, Any, TypedDict
 
-from hq.domains.control_plane.observations.github import Deployment
+from hq.domains.control_plane.observations.github import Deployment, WorkflowRunRecord
 from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
@@ -255,6 +255,14 @@ def live() -> Deployment | None:
 
     found = repository(hq_self.own_container())
     return found.running if found is not None else None
+
+
+def live_run() -> WorkflowRunRecord | None:
+    """The workflow run that put the release production runs there, as read
+    or told since; None where HQ holds none (``github_estate.Repository.running_run``)."""
+
+    found = repository(hq_self.own_container())
+    return found.running_run if found is not None else None
 
 
 def link(deployment: Deployment) -> ReleaseLink:

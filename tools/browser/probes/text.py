@@ -422,7 +422,7 @@ IDENTIFIER = "code, kbd, samp, time, .token, [data-entity]"
 # of what it says that ends with room for the next word was broken short. The
 # room is the words' own box, to its edge: a table's column is every row's,
 # so the room a later column leaves beside one row's words is not theirs
-# (WebKit's `pretty`, a balanced rag, breaks inside the box). A run with no space in it (a name, a path) is one word,
+# (a balanced rag breaks inside the box). A run with no space in it (a name, a path) is one word,
 # however its pieces are drawn, as is a run joined by a no-break space (a
 # count and its noun) or held whole by its box (`nowrap`), and its width
 # holds the edges of the inline
@@ -844,7 +844,7 @@ CHECKS = {
             # line opens on it; a path ("/api") opening a line is a value.
             Plant(
                 "".join(
-                    f'<dd style="{_MONO}; inline-size: 13ch; text-wrap: wrap">{words}</dd>'
+                    f'<dd style="{_MONO}; inline-size: 13ch">{words}</dd>'
                     for words in ("example cccc /dddd", "example aaaa / bbbb")
                 ),
                 finds=('"/ bbbb"',),

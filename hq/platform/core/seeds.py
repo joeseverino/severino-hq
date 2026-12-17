@@ -316,6 +316,14 @@ def _reading_awaits_adoption(owner: AbstractBaseUser) -> None:
     example_estate.automation.health_unread_until_adopted(web_principal(owner))
 
 
+def _read_changed(owner: AbstractBaseUser) -> None:
+    """The example estate once the owner adopted a commit that changes how a
+    mount's use is read, so that read waits on each machine it reaches,
+    asked by the owner's adoption."""
+
+    example_estate.automation.read_changed(web_principal(owner))
+
+
 def _events_unread(owner: AbstractBaseUser) -> None:
     """The example estate with an event whose read is still to come and one
     whose read never came, so each way an event stands in is drawn."""
@@ -665,6 +673,7 @@ SEEDS: dict[str, Seed] = {
     "policy-change": _on_estate(_policy_change),
     "readings-aged": _on_estate(_readings_aged),
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
+    "read-changed": _on_estate(_read_changed),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
     "connections-unused": _on_estate(_connections_unused),

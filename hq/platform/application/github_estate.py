@@ -666,6 +666,15 @@ class Repository:
         return self.releases[line.index(found)] if found is not None else None
 
     @property
+    def running_run(self) -> WorkflowRunRecord | None:
+        """The workflow run that put ``running`` there, as read or told since:
+        it ends after its last job, so a step that follows the deploy (the
+        events Worker's) is under way until it does. None where none is held."""
+
+        run_id = self.running.run_id if self.running is not None else 0
+        return next((run for run in self.runs if run_id and run.id == run_id), None)
+
+    @property
     def deployed_sha(self) -> str:
         """The commit production runs, which every page and answer about a release names."""
 

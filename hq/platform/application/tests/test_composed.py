@@ -31,6 +31,7 @@ from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
 from hq.platform.application.ui import DomainOverview
 from hq.platform.core.models import UpstreamReading
+from hq.platform.core.testing import operator
 
 from .test_derivations import MOMENT
 
@@ -82,6 +83,7 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
     def setUp(self):
         super().setUp()
         self.enterContext(frozen())
+        self.reader = operator()
 
     def _compose(self):
         with projection_scope():
@@ -90,7 +92,7 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
             domain_dashboard_sections(cli_principal())
             dashboard_highlights(cli_principal())
             gather(*WINDOW)
-            plugin_attention_items()
+            plugin_attention_items(reader=self.reader)
 
     def test_every_installed_plugin_is_answered_from_what_is_stored(self):
         for plugin in installed_plugins():

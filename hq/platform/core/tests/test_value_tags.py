@@ -3,11 +3,13 @@ page gives are drawn as text, and a figure is rounded where it is written,
 the same in a template as in Python."""
 
 from decimal import Decimal
+from html import unescape
 
 from django.template import Context, Template
 from django.test import SimpleTestCase
+from django.utils.html import strip_tags
 
-from hq.platform.application.markup_testing import select
+from hq.platform.application.markup_testing import select, texts
 from hq.platform.core.templatetags.value_tags import breakable, cell_line, code_spans, readout
 
 # Words a page gives, drawn as markup only where a filter fails to escape them.
@@ -32,6 +34,26 @@ class WordsGivenAreTextTests(SimpleTestCase):
         ):
             with self.subTest(written):
                 self.assertEqual(select(str(written), "data-hostile"), [])
+
+
+class CodeInASentenceTests(SimpleTestCase):
+    def test_a_code_name_holds_the_name_alone_and_the_sentence_its_punctuation_once(self):
+        for written, said in (
+            ("A titled part is a `{% section %}`.", "A titled part is a {% section %}."),
+            ("A titled part is a `{% section %}`", "A titled part is a {% section %}."),
+            (
+                "From `hq_sdk.ui.line_chart`, or a spatial `ui.PathChart`.",
+                "From hq_sdk.ui.line_chart, or a spatial ui.PathChart.",
+            ),
+        ):
+            with self.subTest(written):
+                line = drawn("{{ line|code_spans|ended }}", line=written)
+                # A code name holds its words with no-break spaces.
+                self.assertEqual(unescape(strip_tags(line)).replace("\xa0", " "), said)
+                self.assertEqual(
+                    [name.replace("\xa0", " ") for name in texts(line, "code")],
+                    [piece for index, piece in enumerate(written.split("`")) if index % 2],
+                )
 
 
 class MeasuredTests(SimpleTestCase):

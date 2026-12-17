@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
+lazy from hq.platform.application.labels import short_digests
+
 from ..names import normalized_hostname, organization_name
 from .contract import ObservationRecord, ObservationSpec, Stamp
 
@@ -239,7 +241,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "image_registry",
         "Image signatures",
         DigestRecord,
-        title=lambda record: str(record.get("digest", "")),
+        title=lambda record: short_digests(str(record.get("digest", ""))),
         relation="Attested as",
         read_by="hq",
         every=_DAY,
@@ -249,7 +251,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "osv",
         "Known vulnerabilities",
         VulnerabilitiesRecord,
-        title=lambda record: str(record.get("digest", "")),
+        title=lambda record: short_digests(str(record.get("digest", ""))),
         relation="Checked against",
         read_by="hq",
         every=_DAY,
