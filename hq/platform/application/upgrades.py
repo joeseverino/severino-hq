@@ -92,22 +92,23 @@ class Plan:
 
     @property
     def data_said(self) -> Answer:
-        """The data it keeps, each mount named, in attention: a new version may rewrite it."""
+        """The data it keeps, its mounts listed, in attention: a new version may rewrite it."""
 
         if not self.data:
             return Answer("Keeps no data", ("It has no writable mount",))
         sources = tuple(Code(str(mount.get("source", ""))) for mount in self.data)
         return Answer(
-            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it", *sources)
+            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
         )
 
     @property
     def verified_said(self) -> Answer:
-        """What would show the new version works: the first over the rest, or nothing, in attention."""
+        """What would show the new version works: the one, or their count listing them, or nothing, in attention."""
 
         if not self.verified_by:
             return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only check that it keeps running",))
-        return Answer(capfirst(self.verified_by[0]), tuple(capfirst(what) for what in self.verified_by[1:]))
+        checks = tuple(capfirst(what) for what in self.verified_by)
+        return Answer(checks[0]) if len(checks) == 1 else Answer(counted(len(checks), "check"), each=checks)
 
     @property
     def risk(self) -> str:
@@ -344,9 +345,10 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
 
 
 def fixes_said(fixes: tuple[Mapping[str, Any], ...]) -> Answer:
-    """What a move fixes, counted, over the first two it names."""
+    """What a move fixes, counted, listing each."""
 
-    return Answer(Phrase(counted(len(fixes), "known vulnerability", "known vulnerabilities"), Tone.GOOD), named(fixes))
+    fixed = counted(len(fixes), "known vulnerability", "known vulnerabilities")
+    return Answer(Phrase(fixed, Tone.GOOD), each=named(fixes))
 
 
 def plans() -> list[Plan]:

@@ -15,7 +15,7 @@ from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
-from ..labels import capfirst
+from ..labels import capfirst, dotted
 from ..tone import Phrase
 from ..ui import counted, ended
 lazy from ..upgrades import weigh
@@ -116,14 +116,15 @@ class ImageStandingWords:
 
     @property
     def vulnerabilities_said(self: ImageStanding) -> Answer:
-        """``vulnerabilities`` as a fact says it, over its sentence and the
-        first of what is known against it, in its tone."""
+        """``vulnerabilities`` as a fact says it, over its sentence, listing
+        what is known against it, in its tone."""
 
         minor = {str(item.get("id", "")) for item in self.findings if item not in self.serious_findings}
         lower = (f"{len(minor)} of lower severity",) if minor and not self.urgent else ()
         return Answer(
             Phrase(capfirst(self.vulnerabilities), self.vulnerability_tone),
-            (*lower, self.vulnerabilities_note, *named(self.known_vulnerabilities)),
+            (dotted(*lower, self.vulnerabilities_note),),
+            each=named(self.known_vulnerabilities),
         )
 
     @property
@@ -185,8 +186,8 @@ class ImageStandingWords:
 
 
 def named(advisories: tuple[Mapping[str, Any], ...]) -> tuple[EntityLink, ...]:
-    """The first two of ``advisories``, each linked by its id with its
-    severity and package beside it: a fact's reasons."""
+    """Each of ``advisories``, linked by its id with its severity and
+    package beside it: what a fact's count lists."""
 
     return tuple(
         replace(
@@ -196,5 +197,5 @@ def named(advisories: tuple[Mapping[str, Any], ...]) -> tuple[EntityLink, ...]:
             )
             or "advisory",
         )
-        for each in advisories[:2]
+        for each in advisories
     )

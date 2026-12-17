@@ -180,7 +180,7 @@ class AppUpdate:
             return Answer(Phrase(known.counted, Tone.SERIOUS), known.found)
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
-            return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
+            return Answer(Phrase(counts, Tone.SERIOUS), each=named(self.brings))
         if self.scanned:
             return Answer(Phrase("Nothing serious", Tone.GOOD))
         if self.proposed:

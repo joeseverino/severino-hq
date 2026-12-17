@@ -197,7 +197,7 @@ def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:
     if not acted_on or not isinstance(tile.value, Answer):
         return tile
     counted_here = Phrase(counted(len(acted_on), "problem"), Tone.worst(acted_on))
-    return replace(tile, value=Answer.of(counted_here, tile.value.lead, because=tile.value.because))
+    return replace(tile, value=Answer.of(counted_here, tile.value.lead, *tile.value.worded))
 
 
 def _runs_tile(found: HQContext) -> Kpi | None:
@@ -216,7 +216,7 @@ def _reach_tile(found: HQContext) -> Kpi | None:
     path = found.request_path
     if path is None:
         return None
-    said = Answer.of(path.connection.channel.label, path.disagreeing, because=(path.confirmed,))
+    said = Answer.of(path.connection.channel.label, path.disagreeing, path.confirmed)
     return Kpi("Reached through", said, icon="network")
 
 

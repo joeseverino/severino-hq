@@ -1,6 +1,7 @@
 """Facts: every label and its value a page shows, drawn by one part, its
 ``{% facts %}`` around each ``{% fact %}``."""
 
+import hashlib
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple, override
@@ -89,6 +90,12 @@ class FactTakes(Part):
             if given.get("detail"):
                 raise ValueError("A fact given an Answer takes its detail from the answer's `because`.")
             given = {**given, "value": answer.lead, "detail": answer.because}
+            if answer.each:
+                listed = tuple(
+                    Line(each, code=isinstance(each, Code)) if isinstance(each, str) else Line(links=(each,))
+                    for each in answer.each
+                )
+                given = {**given, "each": listed, "id": given.get("id") or _panel_id(given["label"], answer)}
         # A tone is only ever its own words': the value's and the detail's.
         value, tone = _toned(given.get("value"))
         given = {
@@ -105,6 +112,14 @@ class FactTakes(Part):
             return {**given, "detail": "", "lines": _lines(unflattened(line) for line in detail if line)}
         unflattened(detail)
         return given
+
+
+def _panel_id(label: object, answer: Answer) -> str:
+    """The id of the panel listing what an answer counts, the same wherever
+    the same fact is drawn, so a page's markup never moves between draws."""
+
+    said = "\n".join((str(label), *(str(getattr(each, "label", each)) for each in answer.each)))
+    return f"fact-each-{hashlib.blake2s(said.encode(), digest_size=6).hexdigest()}"
 
 
 def _toned(given: object) -> tuple[object, str]:
@@ -319,10 +334,17 @@ FACT = FactTakes(
     **A value is the short answer.** A state, a count, a version: never a sentence, never its label's
     or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
     and a tone other than neutral or good says why there. A value a domain object words is an
-    `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's lines
-    (words, a link, or `Code`). So a sentence has nowhere to go but the detail: an `Answer` whose
-    short is a sentence, or whose attention or serious tone has no reason, is refused where it is
-    built, and a reason that opens with the short answer again is dropped.
+    `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's one
+    line (words, a run of parts, a link, or `Code`). So a sentence has nowhere to go but the detail:
+    an `Answer` whose short is a sentence, or whose attention or serious tone has no reason, is
+    refused where it is built, and a reason that opens with the short answer again is dropped.
+
+    **What a figure counts is a click deeper.** A list that grows with what it counts (a Worker's
+    bindings, the mounts a container keeps, the advisories a move fixes) never stands under the
+    figure: an `Answer`'s `because` holds one line at most, by its type, and the things its short
+    answer counts are its `each`, which the fact draws as the value's button opening its panel, the
+    list whole in it under the fact's label. So a cell is never taller than its neighbors for how
+    many things it counts.
 
     **A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
     drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and

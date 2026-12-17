@@ -516,8 +516,8 @@ FACTS_STATES = {
     # card's counts do.
     # Values a domain object words (``Answer``), as a container's Upgrade card
     # draws them: a state over what it waits on and when it was asked, a
-    # reason a check cannot run, a count in attention over why with each
-    # thing it counts as code, a count over the links it names, and a thing
+    # reason a check cannot run, a count in attention over why, opening each
+    # thing it counts as code, a count opening the links it names, and a thing
     # said in phrases led by the one that asks something of a reader.
     "answered": Example(
         '{% card element="div" %}{% facts layout="band" %}'
@@ -538,11 +538,12 @@ FACTS_STATES = {
             ),
             "data": Answer(
                 Phrase("2 mounts", Tone.ATTENTION),
-                ("An example new version may rewrite it", Code("example_data"), Code("/srv/example")),
+                ("An example new version may rewrite it",),
+                each=(Code("example_data"), Code("/srv/example")),
             ),
             "fixes": Answer(
                 Phrase("2 known vulnerabilities", Tone.GOOD),
-                (
+                each=(
                     EntityLink("GHSA-example-0001", "https://example.com/a", external=True),
                     EntityLink("GHSA-example-0002", "https://example.com/b", external=True),
                 ),
@@ -607,18 +608,25 @@ FACTS_STATES = {
         '{% fact "Example uptime" icon="clock" value="12 days" detail="Since Nov 5" %}'
         "{% endfacts %}{% endcard %}"
     ),
-    # Seven counts, as the events Worker's band draws them, one a figure held
-    # to its counted word that is wider than the narrowest cell: it stands
-    # whole on its line, the band counting its rows on a floor as wide as it.
+    # Counts as the events Worker's band draws them, one a figure held to its
+    # counted word that is wider than the narrowest cell: it stands whole on
+    # its line, the band counting its rows on a floor as wide as it. One
+    # counts many things, which its value opens as a list, so its cell is
+    # no taller than the cells beside it however many there are.
     "band-counted": Example(
         '{% card element="div" %}{% facts layout="band" %}'
         '{% fact "Example version" value="14" %}{% fact "Example routes" value="Current" %}'
         '{% fact "Example invocations" value="1284" %}{% fact "Example errors" value="3" %}'
+        '{% fact "Example bindings" value=bindings %}'
         '{% fact "Example route" value=route %}{% fact "Example other route" value=other %}'
         '{% fact "Example reading" value="Last read just now" %}'
         "{% endfacts %}{% endcard %}",
         lambda: {
-            "route": Answer.of("12,340 accepted", "3 not matching", "4 refused"),
+            "bindings": Answer(
+                "12 bindings",
+                each=tuple(f"EXAMPLE_BINDING_{number} (secret_text)" for number in range(1, 13)),
+            ),
+            "route": Answer.of("12,340 accepted", "3 not matching EXAMPLE_WEBHOOK_SECRET", "4 refused"),
             "other": Answer.of("2 accepted", "0 refused"),
         },
     ),

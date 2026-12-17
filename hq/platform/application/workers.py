@@ -5,8 +5,6 @@ page of the events Worker, a service page of the Worker answering at its name.""
 from collections.abc import Sequence
 from datetime import datetime
 
-from django.utils.text import get_text_list
-
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerDeploymentRecord, WorkerRecord
 lazy from hq.domains.control_plane.observations import stored_record
 
@@ -61,7 +59,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
         _fact(
             "Version",
             str(dotted(*(version.number for version in deployment.versions))) if deployment else NoneHeld("deployment"),
-            *((say(t"Deployed {when(deployment.created_on)}"),) if deployment and deployment.created_on else ()),
+            say(t"Deployed {when(deployment.created_on)}") if deployment and deployment.created_on else "",
         ),
         _fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
         _fact("Errors this month", REFUSED if worker.errors is None else f"{worker.errors:,}"),
@@ -69,24 +67,39 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
         _fact(
             "CPU time, p50",
             REFUSED if worker.requests is None else _ms(worker.cpu_time_p50_us),
-            *((f"p99 {_ms(worker.cpu_time_p99_us)}",) if worker.cpu_time_p99_us is not None else ()),
+            f"p99 {_ms(worker.cpu_time_p99_us)}" if worker.cpu_time_p99_us is not None else "",
         ),
-        _fact("Custom domains", get_text_list(list(worker.domains), "and") or NoneHeld("custom domain")),
+        _counting(
+            "Custom domains",
+            worker.domains,
+            counted(len(worker.domains), "custom domain", "custom domains"),
+            NoneHeld("custom domain"),
+        ),
         _fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
-        _fact(
+        _counting(
             "Bindings",
-            counted(len(worker.bindings), "binding") if worker.bindings else NoneHeld("bindings"),
-            *(f"{binding.name} ({binding.type})" for binding in worker.bindings),
+            tuple(f"{each.name} ({each.type})" for each in worker.bindings),
+            counted(len(worker.bindings), "binding"),
+            NoneHeld("bindings"),
         ),
         _fact("Logs", _on(worker.logs)),
         _fact("Traces", _on(worker.traces)),
     )
 
 
-def _fact(label: str, value: str | Absent, *lines: str | Listed[str]) -> Kpi:
-    """One fact, the lines beneath its value its answer's reasons."""
+def _fact(label: str, value: str | Absent, line: str | Listed[str] = "") -> Kpi:
+    """One fact, the line beneath its value its answer's reason."""
 
-    return Kpi(label, Answer(value, lines) if lines and isinstance(value, str) else value)
+    return Kpi(label, Answer(value, (line,)) if line and isinstance(value, str) else value)
+
+
+def _counting(label: str, each: Sequence[str], count: str, none: Absent) -> Kpi:
+    """A fact of the things it counts: none, the one alone, or their count
+    opening the list of them."""
+
+    if len(each) < 2:
+        return Kpi(label, each[0] if each else none)
+    return Kpi(label, Answer(count, each=tuple(each)))
 
 
 def _ms(micros: float | None) -> str:
