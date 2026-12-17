@@ -31,7 +31,7 @@ from .domains import (
 )
 from .findings.derived import finding_key
 from .findings.fold import said_beneath
-from .findings.model import ITS_KIND, PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
+from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import Press, WrittenStep
 from .json_schemas import as_written
@@ -41,6 +41,7 @@ from .security import Capability, Principal, person_of
 from .workflows import WrittenAction
 lazy from .action_items import item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
+lazy from .decisions import doing
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -236,7 +237,6 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
     lead = primary or next((press for press in finding.presses if not press.refusal), None)
     steps = (step.label for step in finding.steps if not isinstance(step, Press))
     action = lead.label if lead else next(steps, "") if url else ""
-    pages = finding.pages
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {
@@ -258,7 +258,8 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}
         if finding.read_now
         else None,
-        "actions": [as_written(link) for link in pages if link.name == PLAYBOOK_INVESTIGATION],
+        # A finding's pages, a playbook that only looks into it among them, are reads: its presses are its steps.
+        "actions": [],
         "subject": as_written(finding.subject_link) if finding.subject_link else None,
         "notice": finding.notice is not None,
         "held": finding.held,
@@ -271,7 +272,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
         "facts": [written_fact(*fact) for fact in finding.evidence],
-        "links": [as_written(link) for link in pages if link.name != PLAYBOOK_INVESTIGATION],
+        "links": [as_written(link) for link in finding.pages],
         "read_capabilities": list(finding.read_capabilities),
         "consequences": [
             {
@@ -321,6 +322,7 @@ def listed_item(item: MarkedItem) -> ActionItem:
         "subject": item["subject"],
         "notice": item["notice"],
         "since": item["since"],
+        "doing": doing(item),
         "observed_at": item["observed_at"],
         "facts": item["facts"],
         "links": item["links"],

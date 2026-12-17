@@ -196,13 +196,14 @@ class AppUpdate:
     @property
     def evidence(self) -> tuple[Fact, ...]:
         """The update as a card's evidence: where it is open, each pin's move,
-        and what it fixes and brings."""
+        and what it fixes and brings, each only where it has something to say."""
 
+        brings = self.brings_said
         return (
             ("Pull request", EntityLink(f"{self.repository}{self.label}", self.url, external=True)),
             *(("Pin", pin.said) for pin in self.pins),
-            ("Fixes", self.fixes_said.short),
-            (BRINGS, self.brings_said.said),
+            *((("Fixes", self.fixes_said.short),) if self.fixes else ()),
+            *(((BRINGS, brings.said),) if brings.tone != Tone.GOOD else ()),
         )
 
     @property

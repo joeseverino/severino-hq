@@ -132,12 +132,6 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
     said = _way_said(state) if asked and not under_way else state.words
-    # What the claim and its line say is not said again among its facts; a
-    # link opens a page, which no words say.
-    words = f"{claim} {said}".casefold()
-    upgrade["evidence"] = tuple(
-        fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
-    )
     # A merge not yet applied is looked into at the commit its host is asked to apply.
     merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
     return _found(

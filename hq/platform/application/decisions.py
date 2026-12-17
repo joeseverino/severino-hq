@@ -7,7 +7,8 @@ sentence for why it cannot be done from here. Each action renders once.
 """
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from enum import StrEnum
 from typing import Any
 
 from .tone import Urgency
@@ -15,10 +16,43 @@ lazy from .action_links import read_link, revived, with_lead
 lazy from .entity_links import EntityLink, web_url
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
+lazy from .labels import restates
 lazy from .moments import moment
 lazy from .routes import reverse
 lazy from .ui import ended
 lazy from .workflow_contracts import ActionLink
+
+
+class Doing(StrEnum):
+    """What an action item asks of the person it waits on, the group Needs
+    you lists it under, in that order: `run` a command HQ carries out,
+    `approve` a change, `yours` to do outside HQ, or `waiting` on work under way."""
+
+    RUN = "run"
+    APPROVE = "approve"
+    YOURS = "yours"
+    WAITING = "waiting"
+
+    @property
+    def label(self) -> str:
+        return self.value.capitalize()
+
+
+# The verb of a command that says yes to a change someone else proposed.
+_APPROVES = "approve"
+
+
+def doing(item: Mapping[str, Any]) -> Doing:
+    """What ``item`` asks of its reader, from its own fields: a press its
+    rule's remedy declares elsewhere never decides it, and a refused press
+    asks nothing."""
+
+    if item.get("under_way"):
+        return Doing.WAITING
+    usable = [action for action in _buttons(item) if not action.refusal]
+    if item.get("held") or any(action.capability.rpartition(".")[2] == _APPROVES for action in usable):
+        return Doing.APPROVE
+    return Doing.RUN if usable else Doing.YOURS
 
 
 def _link(action: ActionLink | Mapping[str, Any]) -> ActionLink:
@@ -71,14 +105,26 @@ def _one_primary(actions: list[ActionLink], named: list[ActionLink]) -> list[Act
     return [with_lead(action, leads=index == lead) for index, action in enumerate(actions)]
 
 
-def _facts(facts: Any) -> list[dict[str, Any]]:
+def _said(said: str, value: str) -> bool:
+    """Whether ``said`` already says ``value``: each of its listed parts in a
+    run of its words. A figure alone is never taken as said, since a count
+    in a title counts something else as often as the same."""
+
+    parts = value.split(", ")
+    return all(restates(said, part, inside=True) and not part.strip().isdigit() for part in parts)
+
+
+def _facts(facts: Iterable[Mapping[str, Any]], said: str) -> list[dict[str, Any]]:
     """Facts by label, in the order first given: each label once, with every
-    value it was given, one that names a page as its link to it, the kind of
-    thing it is said by its label."""
+    value it was given that ``said`` (the row's title and gist) does not
+    already say, one that names a page as its link to it, the kind of thing
+    it is said by its label."""
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for fact in facts:
         label, text, url = fact["label"], fact["value"], fact["url"]
+        if _said(said, text):
+            continue
         link = EntityLink(text, url, external=bool(web_url(url)), kind_label=label) if url else None
         grouped.setdefault(label, []).append({"text": text, "link": link, "code": fact["code"]})
     return [{"label": label, "values": values} for label, values in grouped.items()]
@@ -137,29 +183,45 @@ def _buttons(item: Any) -> list[ActionLink]:
     return actions
 
 
+def _steps(item: Mapping[str, Any], said: set[str]) -> Iterable[Mapping[str, Any]]:
+    """An item's steps but its presses, each without the words a control
+    beside it says: a command under it stands alone, and an instruction it
+    says whole keeps only its value and notes, else goes."""
+
+    for step in item.get("steps", ()):
+        if step["kind"] == "run" and step["label"] in said:
+            yield {**step, "label": ""}
+        elif step["kind"] == "do" and step["text"] in said:
+            if step.get("value") or step.get("notes"):
+                yield {**step, "text": ""}
+        elif step["kind"] != "press":
+            yield step
+
+
 def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
     actions = _buttons(item)
     subject = item.get("subject") or {}
     links, advice = _next_step(item, actions, here=here)
     anchor = item_anchor(str(item.get("key", "")))
-    # A command under a control that says what it does stands alone.
     said = {action.label for action in actions + links} | {item.get("action", "")}
-    steps = [
-        {**step, "label": ""} if step["kind"] == "run" and step["label"] in said else step
-        for step in item.get("steps", ())
-        if step["kind"] != "press"
-    ]
+    # A row offers one thing to do: the owner's named page leads it only
+    # where no press would run, and otherwise is a read among its links.
+    pressable = any(not action.refusal for action in actions)
+    named = [] if pressable else links
+    title = " ".join(str(item.get(field) or "") for field in ("label", "claim", "detail"))
     return {
         **item,
         "href": subject.get("url") or item.get("url") or "",
         "anchor": anchor,
         "page": _own_page(item, subject, anchor),
         "urgency": Urgency.of(item["status"], notice=bool(item.get("notice"))),
-        "actions": _one_primary(actions + links, links),
+        "actions": _one_primary(actions + named, named),
+        "links": [*(links if pressable else ()), *map(_link, item.get("links", ()))],
+        "doing": doing(item),
         "late": _late(item),
-        "facts": _facts(item.get("facts", ())),
+        "facts": _facts(item.get("facts", ()), title),
         "origin": _origin(item),
         "advice": advice,
         "reason": item.get("no_help_reason", ""),
-        "steps": steps,
+        "steps": list(_steps(item, said)),
     }

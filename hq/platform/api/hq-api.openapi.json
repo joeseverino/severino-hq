@@ -34,6 +34,7 @@
               "action",
               "url",
               "since",
+              "doing",
               "dismissed",
               "key",
               "source_id",
@@ -5135,6 +5136,9 @@
           "dismissed": {
             "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
           },
+          "doing": {
+            "$ref": "#/components/schemas/ActionItemRow/properties/doing"
+          },
           "facts": {
             "description": "The evidence read for it, one labeled line each.",
             "items": {
@@ -5207,6 +5211,7 @@
           "action",
           "url",
           "since",
+          "doing",
           "dismissed",
           "key",
           "source_id",
@@ -5274,6 +5279,9 @@
           },
           "dismissed": {
             "$ref": "#/components/schemas/ActionItemRowPartial/properties/dismissed"
+          },
+          "doing": {
+            "$ref": "#/components/schemas/ActionItemRowPartial/properties/doing"
           },
           "facts": {
             "description": "The evidence read for it, one labeled line each.",
@@ -5382,6 +5390,9 @@
             "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Needs you keeps it under Dismissed.",
             "type": "boolean"
           },
+          "doing": {
+            "$ref": "#/components/schemas/Doing"
+          },
           "label": {
             "description": "What needs doing, in a line.",
             "type": "string"
@@ -5410,6 +5421,7 @@
           "action",
           "url",
           "since",
+          "doing",
           "dismissed"
         ],
         "type": "object"
@@ -5425,6 +5437,9 @@
           },
           "dismissed": {
             "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
+          },
+          "doing": {
+            "$ref": "#/components/schemas/Doing"
           },
           "label": {
             "$ref": "#/components/schemas/ActionItemRow/properties/label"
@@ -14476,6 +14491,16 @@
           "target"
         ],
         "type": "object"
+      },
+      "Doing": {
+        "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under way.",
+        "enum": [
+          "run",
+          "approve",
+          "yours",
+          "waiting"
+        ],
+        "type": "string"
       },
       "DomainRecord": {
         "additionalProperties": false,

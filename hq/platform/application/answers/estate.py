@@ -4,6 +4,7 @@ items and HQ's own problems."""
 from typing import Annotated, TypedDict
 
 from ..answer_fields import Since
+from ..decisions import Doing
 from ..describe import Describe, listed
 from ..findings.model import FindingEvidence
 from ..findings.steps import WrittenReason, WrittenSteps
@@ -34,6 +35,7 @@ class ActionItemRow(TypedDict):
     ]
     url: Annotated[str, Describe("The page where it is dealt with.")]
     since: Since
+    doing: Doing
     dismissed: Annotated[
         bool,
         Describe(
