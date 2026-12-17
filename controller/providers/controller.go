@@ -326,8 +326,7 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 }
 
 // Inventory is what each provider holds of the kinds read names, each of its
-// carry kinds reported as carried, as a reader not due reports itself, and
-// each of its subjects read only for what was asked of it.
+// subjects read only for what was asked of it.
 // Providers are read at once, one provider's kinds in turn, so a credential it
 // refuses is refused once and not by every kind asking at the same moment.
 // An unreachable provider reports as unreachable rather than failing the sweep.
@@ -356,10 +355,6 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 	slices.SortStableFunc(ordered, func(a, b string) int { return cmp.Compare(c.turns[a], c.turns[b]) })
 	for _, kind := range ordered {
 		if !read.EveryKind && !wanted[kind] {
-			continue
-		}
-		if slices.Contains(read.CarryKinds, runtime.ResourceKind(kind)) {
-			found[kind] = runtime.KindReport{OK: true, Records: []any{}, Carried: true}
 			continue
 		}
 		if !c.hasSource(kind, connected) {

@@ -323,17 +323,14 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	for i, repository := range r.Repositories.Held {
 		held[repository.Repository], order[repository.Repository] = repository, i
 	}
-	// A pass an event asked for reads in full the repositories it names, and
-	// any HQ holds no record of, and carries the rest unprobed.
-	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
-	reads := func(name string) bool { _, isHeld := held[name]; return !isHeld || slices.Contains(asked, name) }
-	probed := names
-	if told {
-		probed = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !reads(name) })
-	}
+	// Every pass probes every repository, so one whose event never arrived
+	// is read at the next. A pass told what to read, which is every pass of
+	// a kind events keep current that HQ's clock has not made due, reads in
+	// full what it names and what moved, and leaves the rest to that clock.
 	// A query that failed leaves every repository unknown, so each is read
 	// in full, as far as the fuse allows.
-	fingerprints, _ := r.githubFingerprints(ctx, c, probed)
+	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
+	fingerprints, _ := r.githubFingerprints(ctx, c, names)
 	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
@@ -355,18 +352,12 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	}
 	moved, due := []int{}, []int{}
 	for i, name := range names {
-		if told {
-			if reads(name) {
-				moved = append(moved, i)
-			}
-			continue
-		}
 		standing, isHeld := held[name]
-		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
+		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint || slices.Contains(asked, name) {
 			moved = append(moved, i)
 			continue
 		}
-		if standing.Due {
+		if standing.Due && !told {
 			due = append(due, i)
 		}
 	}

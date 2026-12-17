@@ -106,15 +106,6 @@ class MissedDeliveryTests(TestCase):
 
         self.assertEqual(plan()["redeliver"], [])
 
-    def test_a_read_in_full_since_the_missed_event_lets_events_keep_its_readings_again(self):
-        self.read(attempt(1, "example-a"))
-        self.assertFalse(covers(REPOSITORY_KIND))
-
-        begin("")
-
-        self.assertTrue(covers(REPOSITORY_KIND))
-        self.assertEqual(plan()["redeliver"], [1], "it is still redelivered")
-
     def test_the_next_read_pages_back_to_the_newest_attempt_held(self):
         self.assertEqual(plan()["since"], "")
 

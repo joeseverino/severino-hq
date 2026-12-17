@@ -4529,9 +4529,6 @@ type StepFailure struct {
 
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
-	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
-	CarryKinds []ResourceKind `json:"carry_kinds"`
-
 	// EveryKind The pass reads every kind it has a reader for; when false, it reads kinds.
 	EveryKind bool `json:"every_kind"`
 

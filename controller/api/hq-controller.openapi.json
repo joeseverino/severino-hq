@@ -9622,13 +9622,6 @@
             },
             "type": "array"
           },
-          "carry_kinds": {
-            "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider.",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "type": "array"
-          },
           "subjects": {
             "additionalProperties": {
               "items": {
@@ -9644,7 +9637,6 @@
         "required": [
           "every_kind",
           "kinds",
-          "carry_kinds",
           "subjects"
         ],
         "type": "object"

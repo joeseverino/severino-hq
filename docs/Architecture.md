@@ -1132,10 +1132,14 @@ follow, each held by `controller/providers/github_spend_test.go`:
   a repository whose answer moved from the fingerprint its held record was
   read under, or one HQ's clock makes due. The clock is
   `observations.github.FULL_READ_EVERY`, at a point in the hour of its own for
-  each repository (`hq/platform/application/github_repositories.py`). An
-  event read of its repository (`ReadRequest.subject`) reads that one in
-  full and only that one, whatever the query says. Any
-  other repository is sent carried, and HQ keeps its record
+  each repository (`hq/platform/application/github_repositories.py`). Every
+  pass asks the query, so a repository whose event never arrived is read at
+  the next one, as an informer relists. A pass read only in part (an event
+  read of a repository, `ReadRequest.subject`, or any pass while events keep
+  the repositories current and their idle-interval clock has not run out)
+  reads in full what it names and what moved, and leaves the rest to the
+  pass that reads the kind in full. Any other repository is sent carried,
+  and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
 - A full read spends on what moved, not on how many pull requests are open.

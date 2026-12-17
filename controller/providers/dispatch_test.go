@@ -224,23 +224,6 @@ func TestOnlyReadsTheKindsAsked(t *testing.T) {
 	}
 }
 
-// A kind HQ says events keep current is reported carried, its reader never
-// called, while the rest of the sweep reads as usual.
-func TestACarriedKindIsNotRead(t *testing.T) {
-	controller := inventoryController("alpha.one", "beta.one")
-	called := map[string]bool{}
-	for _, kind := range []string{"alpha.one", "beta.one"} {
-		controller.readers[kind] = func(context.Context) ([]any, error) {
-			called[kind] = true
-			return []any{kind}, nil
-		}
-	}
-	found, _ := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true, CarryKinds: []runtime.ResourceKind{"beta.one"}})
-	if called["beta.one"] || !found["beta.one"].Carried || !called["alpha.one"] || found["alpha.one"].Carried {
-		t.Fatalf("%+v, readers called %v", found, called)
-	}
-}
-
 // A reader of a kind HQ does not declare to log in is refused a shell before
 // anything is dialed; host_reboot_test holds that a declared one reaches it.
 func TestAnUndeclaredKindIsRefusedAShell(t *testing.T) {

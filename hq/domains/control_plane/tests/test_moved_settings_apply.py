@@ -407,9 +407,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
                 report_connections(list(held), controller_id=CONTROLLER)
             told = verdict["read"]
             read = [kind for kind in sorted(STORED_KINDS) if told["every_kind"] or kind in told["kinds"]]
-            nothing = {"ok": True, "records": []}
-            carried = {**nothing, "carried": True}
-            report = {kind: carried if kind in told["carry_kinds"] else nothing for kind in read if cadence.swept(kind)}
+            report = {kind: {"ok": True, "records": []} for kind in read if cadence.swept(kind)}
             bridged("inventory", report, controller_id=CONTROLLER)
         schedule_automatic_operations(CONTROLLER)
         return self.drain() or taken
