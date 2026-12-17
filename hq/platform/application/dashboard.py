@@ -42,7 +42,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
-lazy from .instances import evidence
+lazy from .instances import Evidence, evidence
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -105,8 +105,11 @@ def work_queue() -> list[QueueItem]:
     a change to one composes the rest from what is stored.
     """
 
-    entries = domain_attention_items()
-    return [_carrying(row, entry["finding"]) for entry, row in zip(entries, gathered_rows(entries), strict=True)]
+    url = reverse("control_plane:findings")
+    return [
+        _queue_item(entry["source_id"], entry["source"], entry["finding"], url, evidence(entry["finding"]))
+        for entry in domain_attention_items()
+    ]
 
 
 def _reader(principal: Principal) -> tuple[Any, ...]:
@@ -241,17 +244,13 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     return [row for entry in entries for row in finding_rows(entry["source_id"], entry["source"], (entry["finding"],))]
 
 
-def _carrying(row: QueueItem, finding: Finding) -> QueueItem:
-    """``row`` on Needs you, carrying what it carries of the workflow
-    instance it is the row of (``instances.evidence``); a page's problems
-    are rows of their own."""
+def _queue_item(
+    source_id: str, source: str, finding: Finding, findings_url: str, carried: Evidence | None = None
+) -> QueueItem:
+    """``finding`` as a row, carrying on Needs you what it carries of the
+    workflow instance it is the row of (``instances.evidence``); a page's
+    problems are rows of their own."""
 
-    carried = evidence(finding)
-    under_way = carried.under_way.as_json() if carried.under_way else None
-    return {**row, "instance": carried.instance, "asked": list(carried.asked), "under_way": under_way}
-
-
-def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str) -> QueueItem:
     rule = rule_for(finding.rule)
     primary = finding.primary
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
@@ -287,9 +286,11 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "subject": as_written(finding.subject_link) if finding.subject_link else None,
         "notice": finding.notice is not None,
         "held": finding.held,
-        "instance": "",
-        "asked": [],
-        "under_way": finding.under_way.as_json() if finding.under_way else None,
+        "instance": carried.instance if carried else "",
+        "asked": list(carried.asked) if carried else [],
+        "under_way": under_way.as_json()
+        if (under_way := carried.under_way if carried else finding.under_way)
+        else None,
         "says_its_work": finding.says_its_work,
         "until": iso(finding.until) or "",
         "family": family,

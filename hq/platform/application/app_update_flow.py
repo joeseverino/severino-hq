@@ -366,19 +366,19 @@ def _row_of(finding: Finding) -> str:
     by the identity its work is filed under: the update of the container
     the finding leads with, on the machine it is about."""
 
-    if finding.rule != IMAGE_UPDATE:
-        return ""
+    return _moving().get((finding.subject, finding.part), "") if finding.rule == IMAGE_UPDATE else ""
+
+
+@projected
+def _moving() -> dict[tuple[str, str], str]:
+    """The identity of each update HQ moves, by its container's machine node and name."""
+
     machine = machine_nodes()
-    item = next(
-        (
-            each
-            for each in containers()
-            if each.running.name == finding.part and machine(each.machine.name) == finding.subject
-        ),
-        None,
-    )
-    state = update_state(item) if item is not None else None
-    return state.identity if state is not None and _moved(state) else ""
+    return {
+        (machine(item.machine.name), item.running.name): state.identity
+        for item in containers()
+        if (state := update_state(item)) is not None and _moved(state)
+    }
 
 
 def _about(state: UpdateState) -> str:
