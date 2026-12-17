@@ -26,7 +26,7 @@ from .labels import lower_first, plural
 from .locate import host_of, split_endpoint
 from .naming import name_context
 from .path_model import Forward
-from .projection import read_once
+from .projection import projected
 from .published_sites import published_projects
 from .reach import is_documentation
 from .service_declarations import Claim, declarations, runtime_claim
@@ -303,6 +303,7 @@ def ordered_services(found: tuple[Service, ...], favorites: tuple[str, ...]) -> 
     )
 
 
+@projected
 def service_catalog(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     """Every derived service, the operator's favorites first.
 
@@ -312,10 +313,7 @@ def service_catalog(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     a property of a Service: it is a fact about a person, not a hostname.
     """
 
-    return read_once(
-        f"services.catalog:{'|'.join(favorites)}",
-        lambda: ordered_services(_service_catalog(), favorites),
-    )
+    return ordered_services(_service_catalog(), favorites)
 
 
 def home_url(resource: ManagedResource) -> str:
@@ -328,16 +326,14 @@ def home_url(resource: ManagedResource) -> str:
     return service.url if service is not None else resource_home(resource)
 
 
+@projected
 def _services_by_resource() -> dict[str, Service]:
-    def load() -> dict[str, Service]:
-        found: dict[str, Service] = {}
-        for service in service_catalog():
-            for facet in service.facets:
-                for claim in facet.claims:
-                    found.setdefault(claim.resource_key, service)
-        return found
-
-    return read_once("services.by_resource", load)
+    found: dict[str, Service] = {}
+    for service in service_catalog():
+        for facet in service.facets:
+            for claim in facet.claims:
+                found.setdefault(claim.resource_key, service)
+    return found
 
 
 def find_service(hostname: str) -> Service | None:

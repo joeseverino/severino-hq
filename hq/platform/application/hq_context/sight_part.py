@@ -13,7 +13,7 @@ from ..absence import NotRead
 from ..card_items import Answer, Kpi
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import capfirst, dotted
-from ..projection import iso, read_once
+from ..projection import iso, projected
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone
 from ..ui import counted
@@ -232,14 +232,11 @@ _SEES_COLUMNS = (
 )
 
 
+@projected
 def sight() -> HqSight:
     """Every kind the controller reads, by provider, as last read: what the
     Controller page lists and HQ's page counts."""
 
-    return read_once("hq_context.sight", _sight)
-
-
-def _sight() -> HqSight:
     stored = {kind: rows[0] for kind, rows in stored_snapshots().items() if rows}
     reported = {CONNECTION_LABELS.get(row.provider) for row in connection_rows()}
     groups: dict[str, list[Standing]] = {}

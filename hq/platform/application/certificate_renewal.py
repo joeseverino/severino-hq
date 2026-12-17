@@ -26,7 +26,7 @@ from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Yours
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
-from .projection import read_once
+from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 lazy from .work_runs import run_url, seen_as_runs, standings
 
@@ -69,7 +69,7 @@ class Certificate:
         """The renewal last asked of it, by the controller inside its window
         or by a person, and its run."""
 
-        return read_once("certificate_renewal.renewals", _renewals).get(self.record.pk)
+        return _renewals().get(self.record.pk)
 
     @property
     def renewal(self) -> OperationRequest | None:
@@ -91,6 +91,7 @@ class Certificate:
         )
 
 
+@projected
 def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 

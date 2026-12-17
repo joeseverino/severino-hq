@@ -25,7 +25,7 @@ from .containers.words import UPDATE_AVAILABLE, named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef, version
-from .projection import projection_scope, read_once
+from .projection import projected, projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
@@ -220,11 +220,30 @@ class AppUpdate:
         return _pin_of(item, self.pins)
 
 
+@projected
 def app_updates() -> tuple[AppUpdate, ...]:
     """Every open update of an app, by repository and then newest first."""
 
-    with projection_scope():
-        return read_once("app_updates.app_updates", _app_updates)
+    running = containers()
+    found = []
+    updating = {name: repository for name, repository in sorted(repositories().items()) if repository.update_pulls}
+    told = pull_check_runs(updating)
+    for name, repository in updating.items():
+        checks = told.get(name, {})
+        for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
+            for change in pull.apps or ():
+                app = str(change.get("app") or "")
+                files = {
+                    _tail(path)
+                    for path in (
+                        *repository.compose,
+                        *(each.path for each in pull.files or ()),
+                    )
+                    if _app(path) == app
+                }
+                if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
+                    found.append(_update(repository, pull, change, files, running, checks))
+    return tuple(found)
 
 
 def update_of(item: Container) -> AppUpdate | None:
@@ -263,10 +282,11 @@ def managed_by(item: Container) -> Managed | None:
     update of it is open."""
 
     with projection_scope():
-        held = read_once("app_updates.managed", _managed)
+        held = _managed()
     return next((held[end] for end in map(_tail, item.compose_files) if end in held), None)
 
 
+@projected
 def _managed() -> dict[str, Managed]:
     found: dict[str, Managed] = {}
     for name, repository in sorted(repositories().items()):
@@ -280,10 +300,11 @@ def builds(files: tuple[str, ...], service: str) -> bool:
     ``files`` as one that builds its image on its host."""
 
     with projection_scope():
-        built = read_once("app_updates.builds", _builds)
+        built = _builds()
     return any((_tail(path), service) in built for path in files)
 
 
+@projected
 def _builds() -> frozenset[tuple[str, str]]:
     return frozenset(
         (_tail(str(each.get("path") or "")), str(each.get("service") or ""))
@@ -302,29 +323,6 @@ def _tail(path: str) -> str:
 
 def _app(path: str) -> str:
     return _tail(path).partition("/")[0]
-
-
-def _app_updates() -> tuple[AppUpdate, ...]:
-    running = containers()
-    found = []
-    updating = {name: repository for name, repository in sorted(repositories().items()) if repository.update_pulls}
-    told = pull_check_runs(updating)
-    for name, repository in updating.items():
-        checks = told.get(name, {})
-        for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
-            for change in pull.apps or ():
-                app = str(change.get("app") or "")
-                files = {
-                    _tail(path)
-                    for path in (
-                        *repository.compose,
-                        *(each.path for each in pull.files or ()),
-                    )
-                    if _app(path) == app
-                }
-                if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
-                    found.append(_update(repository, pull, change, files, running, checks))
-    return tuple(found)
 
 
 def _based_off(repository: Repository, files: set[str], image: Mapping[str, Any]) -> bool:

@@ -24,7 +24,7 @@ from .answers.service import (
 )
 from .contracts import Effect
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
-from .projection import page_of, projection_scope, read_once
+from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
 from .resources import EmptyQuery
 from .security import Capability
@@ -49,6 +49,7 @@ lazy from .records.saves import row
 lazy from .service_context import service_summary
 
 
+@projected
 def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     """Every service a page lists: the declared ones, HQ's own, and observed names.
 
@@ -57,10 +58,6 @@ def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     is a service marked observed, so a link to it lands on its page.
     """
 
-    return read_once(f"services.listed:{'|'.join(favorites)}", lambda: _listed(favorites))
-
-
-def _listed(favorites: tuple[str, ...]) -> tuple[Service, ...]:
     catalog = service_catalog()
     own = hq_service(catalog=machines.machine_catalog())
     own_names = frozenset(own.hostnames) if own is not None else frozenset()
@@ -75,16 +72,13 @@ def _listed(favorites: tuple[str, ...]) -> tuple[Service, ...]:
     return ordered_services(tuple(sorted(marked + unlisted, key=lambda service: service.hostname)), favorites)
 
 
+@projected
 def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
     """``{(machine, container): names}``: every listed name by where it runs
     (``Service.answers``), the machine as the catalog names it and the
     container "" where none is placed. A machine's and a container's Serves and
     the topology's edges are this one grouping."""
 
-    return read_once("services.served_from", _served_from)
-
-
-def _served_from() -> dict[tuple[str, str], tuple[str, ...]]:
     found: dict[tuple[str, str], list[str]] = {}
     for where, service in _placed(listed_services()):
         found.setdefault(where, []).append(service.hostname)

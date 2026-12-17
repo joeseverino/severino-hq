@@ -22,7 +22,7 @@ from .infrastructure import (
     resolved_spec,
 )
 from .locate import index_of, join_endpoint, split_endpoint
-from .projection import projection_scope, read_once
+from .projection import projected, projection_scope, read_once
 lazy from .connections.lifecycle import WORKING, connection_standing
 lazy from .connections.rows import connection_rows
 
@@ -55,55 +55,22 @@ def name_context(hostname: str) -> NameContext:
         )
 
 
+@projected
 def public_zones_declared() -> tuple[str, ...]:
     """Zones an enabled declaration of a public, record-holding provider manages."""
 
-    def load() -> tuple[str, ...]:
-        found = set()
-        for resource in enabled_resources():
-            provider = PROVIDERS.get(resource.kind)
-            if provider is not None and provider.contains and provider.public_effect:
-                zone = normalized_hostname(resource.spec.get("zone"))
-                if zone:
-                    found.add(zone)
-        return tuple(sorted(found))
-
-    return read_once("naming.public_zones_declared", load)
+    found = set()
+    for resource in enabled_resources():
+        provider = PROVIDERS.get(resource.kind)
+        if provider is not None and provider.contains and provider.public_effect:
+            zone = normalized_hostname(resource.spec.get("zone"))
+            if zone:
+                found.add(zone)
+    return tuple(sorted(found))
 
 
+@projected
 def _reported_zones() -> tuple[tuple[str, ...], bool]:
-    return read_once("naming.reported_zones", _load_reported_zones)
-
-
-def _enabled_resolved() -> tuple[tuple[ManagedResource, ProviderSpec, dict[str, Any] | Exception], ...]:
-    """Every enabled resource with a provider, its spec resolved once.
-
-    `(resource, provider, spec)`, where spec is the exception resolving raised
-    when it did, so a reader raises it only for a row it reads. Resolution
-    falls back to the authored spec on what a provider hook raises, so what
-    arrives here is HQ's own failure.
-    """
-
-    def load():
-        targets = delivery_targets()
-        rows = []
-        for resource in enabled_resources():
-            provider = PROVIDERS.get(resource.kind)
-            if provider is None or provider.hostnames is None:
-                continue
-            if provider.origin is None and not provider.covers:
-                continue
-            try:
-                spec = resolved_spec(resource, targets)
-            except Exception as exc:  # noqa: BLE001 - re-raised or skipped by the reader
-                spec = exc
-            rows.append((resource, provider, spec))
-        return tuple(rows)
-
-    return read_once("naming.enabled_resolved", load)
-
-
-def _load_reported_zones() -> tuple[tuple[str, ...], bool]:
     """Zones a connected credential last said it could edit, and whether asked.
 
     The second half matters as much as the first. Nothing having swept and
@@ -125,6 +92,32 @@ def _load_reported_zones() -> tuple[tuple[str, ...], bool]:
     ]
     zones = {normalized_hostname(zone) for connection in reported for zone in connection.reaches if zone}
     return tuple(sorted(zones)), bool(reported)
+
+
+@projected
+def _enabled_resolved() -> tuple[tuple[ManagedResource, ProviderSpec, dict[str, Any] | Exception], ...]:
+    """Every enabled resource with a provider, its spec resolved once.
+
+    `(resource, provider, spec)`, where spec is the exception resolving raised
+    when it did, so a reader raises it only for a row it reads. Resolution
+    falls back to the authored spec on what a provider hook raises, so what
+    arrives here is HQ's own failure.
+    """
+
+    targets = delivery_targets()
+    rows = []
+    for resource in enabled_resources():
+        provider = PROVIDERS.get(resource.kind)
+        if provider is None or provider.hostnames is None:
+            continue
+        if provider.origin is None and not provider.covers:
+            continue
+        try:
+            spec = resolved_spec(resource, targets)
+        except Exception as exc:  # noqa: BLE001 - re-raised or skipped by the reader
+            spec = exc
+        rows.append((resource, provider, spec))
+    return tuple(rows)
 
 
 def _names(provider, spec) -> frozenset[str]:

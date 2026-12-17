@@ -8,7 +8,7 @@ from hq.domains.control_plane.providers import PROVIDERS, read_spec
 from hq.domains.projects.models import Project
 
 from .entity_links import entity_link
-from .projection import read_once
+from .projection import projected
 
 
 def published_projects() -> dict[str, dict[str, str]]:
@@ -29,6 +29,7 @@ def published_projects() -> dict[str, dict[str, str]]:
     }
 
 
+@projected
 def projects_by_hostname() -> dict[str, Project]:
     """The project publishing each name, keyed by that name.
 
@@ -38,10 +39,6 @@ def projects_by_hostname() -> dict[str, Project]:
     modules is two answers to one question.
     """
 
-    return read_once("published_sites.projects_by_hostname", _load_projects_by_hostname)
-
-
-def _load_projects_by_hostname() -> dict[str, Project]:
     found: dict[str, Project] = {}
     for project in Project.objects.exclude(public_url=""):
         hostname = urlparse(project.public_url).hostname

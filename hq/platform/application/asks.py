@@ -30,7 +30,7 @@ from .derived_inputs import region
 from .describe import Describe, listed
 from .labels import restates
 from .moments import Elapsed, Span
-from .projection import read_once
+from .projection import projected
 from .quoted import Quoted
 from .record_errors import Sentence, worded
 from .routes import reverse
@@ -433,7 +433,7 @@ def read_now_standing(url: str) -> Standing:
             return not ref and not kind
         return (not kind and ref in refs) or (not ref and kind in kinds)
 
-    asked = max((at for ref, kind, at in read_once(_ASKED, _asked) if asks_for(ref, kind)), default=None)
+    asked = max((at for ref, kind, at in _asked() if asks_for(ref, kind)), default=None)
     if asked is None:
         return Standing()
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
@@ -445,9 +445,7 @@ def kind_read_standing(kind: str) -> Standing:
     """How the last ask for a read of ``kind`` stands, as a Read now control
     of that kind draws it (``read_now_standing``)."""
 
-    asked = max(
-        (at for ref, asked_kind, at in read_once(_ASKED, _asked) if not ref and asked_kind == kind), default=None
-    )
+    asked = max((at for ref, asked_kind, at in _asked() if not ref and asked_kind == kind), default=None)
     return Standing() if asked is None else _drawn(read_standing((kind,), asked))
 
 
@@ -458,9 +456,7 @@ def _drawn(standing: Standing) -> Standing:
     return standing if standing.live or standing.state == FAILED else Standing()
 
 
-_ASKED = "asks.read_now"
-
-
+@projected
 def _asked() -> list[tuple[str, str, datetime]]:
     """Every read a person asked for that the controller's sweep has not
     settled, read once for every control a page draws: one past its wait

@@ -29,14 +29,11 @@ from .entity_links import kind_label
 from .freshness import freshness
 from .locate import host_of
 from .moments import moment
-from .projection import read_once
+from .projection import projected, read_once
 from .ui import ended
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
-
-_INVENTORY_KEY = "facts.inventory"
-_READINGS_KEY = "facts.readings"
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,41 +365,40 @@ def record_read_at(record: Mapping[str, Any]) -> datetime | None:
     return moment(record.get("read_at"), naive="keep")
 
 
+@projected
 def readings() -> Readings:
     """Every connected reading kind, indexed once per projection."""
 
-    def build() -> Readings:
-        entries: list[_Entry] = []
-        unread: list[Unread] = []
-        for spec in OBSERVATIONS.values():
-            for snapshot in _inventory(spec.kind):
-                if not snapshot.reachable:
-                    unread.append(Unread(spec, snapshot.error))
-                    continue
-                # Stored records are already schema-filtered at ingest.
-                entries.extend(
-                    _Entry(
-                        spec=spec,
-                        snapshot=snapshot,
-                        record=_frozen(record),
-                        connection_ref=str(record.get("connection_ref", "") or ""),
-                        hostnames=_keys(spec.hostnames(record)),
-                        machines=_keys(spec.machines(record)),
-                        addresses=tuple(
-                            dict.fromkeys(
-                                address for address in (host_of(item) for item in spec.addresses(record)) if address
-                            )
-                        ),
-                        containers=tuple(dict.fromkeys(spec.containers(record))),
-                        keys=tuple(dict.fromkeys(key for key in spec.keys(record) if key)),
-                    )
-                    for record in snapshot.records
+    entries: list[_Entry] = []
+    unread: list[Unread] = []
+    for spec in OBSERVATIONS.values():
+        for snapshot in _inventory(spec.kind):
+            if not snapshot.reachable:
+                unread.append(Unread(spec, snapshot.error))
+                continue
+            # Stored records are already schema-filtered at ingest.
+            entries.extend(
+                _Entry(
+                    spec=spec,
+                    snapshot=snapshot,
+                    record=_frozen(record),
+                    connection_ref=str(record.get("connection_ref", "") or ""),
+                    hostnames=_keys(spec.hostnames(record)),
+                    machines=_keys(spec.machines(record)),
+                    addresses=tuple(
+                        dict.fromkeys(
+                            address for address in (host_of(item) for item in spec.addresses(record)) if address
+                        )
+                    ),
+                    containers=tuple(dict.fromkeys(spec.containers(record))),
+                    keys=tuple(dict.fromkeys(key for key in spec.keys(record) if key)),
                 )
-        return Readings(entries, unread, fronted_names)
+                for record in snapshot.records
+            )
+    return Readings(entries, unread, fronted_names)
 
-    return read_once(_READINGS_KEY, build)
 
-
+@projected
 def fronted_names(kind: str) -> frozenset[str]:
     """Hostnames a swept record of ``kind`` puts its provider in front of.
 
@@ -418,14 +414,11 @@ def fronted_names(kind: str) -> frozenset[str]:
             return ()
         return tuple(provider.hostnames(spec))
 
-    def build() -> frozenset[str]:
-        found: set[str] = set()
-        for _snapshot, record in inventory_records(kind):
-            names = read_record(kind, record, fronted) or ()
-            found.update(name for name in (normalized_hostname(str(n)) for n in names) if name)
-        return frozenset(found)
-
-    return read_once(f"facts.fronted:{kind}", build)
+    found: set[str] = set()
+    for _snapshot, record in inventory_records(kind):
+        names = read_record(kind, record, fronted) or ()
+        found.update(name for name in (normalized_hostname(str(n)) for n in names) if name)
+    return frozenset(found)
 
 
 def reading_could_join(spec: ObservationSpec, subject: Subject) -> bool:
@@ -653,16 +646,14 @@ def every_snapshot() -> Iterator[Any]:
         yield from rows
 
 
+@projected
 def _stored() -> dict[str, tuple[Any, ...]]:
     """One read of every stored snapshot, shared by the joins and credential sight."""
 
-    def load() -> dict[str, tuple[Any, ...]]:
-        grouped: dict[str, list[Any]] = {}
-        for snapshot in ProviderInventory.objects.all():
-            grouped.setdefault(snapshot.kind, []).append(snapshot)
-        return {name: tuple(rows) for name, rows in grouped.items()}
-
-    return read_once(_INVENTORY_KEY, load)
+    grouped: dict[str, list[Any]] = {}
+    for snapshot in ProviderInventory.objects.all():
+        grouped.setdefault(snapshot.kind, []).append(snapshot)
+    return {name: tuple(rows) for name, rows in grouped.items()}
 
 
 def _inventory(kind: str) -> tuple[Any, ...]:
@@ -732,20 +723,10 @@ class Emptied:
     listed_at: datetime
 
 
+@projected
 def emptied() -> tuple[Emptied, ...]:
     """Every emptied part, read once per projection."""
 
-    return read_once("emptied.parts", _emptied)
-
-
-def emptied_through(kind: str, connection_ref: str) -> tuple[Emptied, ...]:
-    """The parts a listing of ``kind`` emptied through ``connection_ref``, or
-    through any connection for a blank one."""
-
-    return tuple(found for found in emptied() if found.kind == kind and connection_ref in ("", found.connection_ref))
-
-
-def _emptied() -> tuple[Emptied, ...]:
     listings = {}
     for kind, provider in PROVIDERS.items():
         part = provider.listed_whole
@@ -776,3 +757,10 @@ def _emptied() -> tuple[Emptied, ...]:
         for (kind, ref, within), resources in sorted(held.items())
         if (ref, within) not in listings[kind][2]
     )
+
+
+def emptied_through(kind: str, connection_ref: str) -> tuple[Emptied, ...]:
+    """The parts a listing of ``kind`` emptied through ``connection_ref``, or
+    through any connection for a blank one."""
+
+    return tuple(found for found in emptied() if found.kind == kind and connection_ref in ("", found.connection_ref))

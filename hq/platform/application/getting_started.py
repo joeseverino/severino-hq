@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 lazy from django.utils.text import slugify
 
-from .projection import read_once
+from .projection import projected
 from .routes import reverse
 from .security import Principal
 lazy from . import cadence
@@ -33,19 +33,12 @@ class SetupStep:
     icon: str = ""
 
 
+@projected
 def steps(principal: Principal) -> tuple[SetupStep, ...]:
     """Every step offered, done or not; ``remaining`` is what a page shows.
     A step is offered once what it needs exists, and done by the fact the
     figure it leads to counts."""
 
-    return read_once("getting_started.steps", lambda: _steps(principal))
-
-
-def remaining(principal: Principal) -> tuple[SetupStep, ...]:
-    return tuple(step for step in steps(principal) if not step.done)
-
-
-def _steps(principal: Principal) -> tuple[SetupStep, ...]:
     machines = bool(machine_catalog())
     manager = registration()
     found = (
@@ -88,6 +81,10 @@ def _steps(principal: Principal) -> tuple[SetupStep, ...]:
         *_pocket_id_steps(),
     )
     return tuple(step for step in found if step is not None)
+
+
+def remaining(principal: Principal) -> tuple[SetupStep, ...]:
+    return tuple(step for step in steps(principal) if not step.done)
 
 
 def _pocket_id_steps() -> tuple[SetupStep, ...]:

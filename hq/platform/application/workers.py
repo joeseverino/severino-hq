@@ -14,7 +14,7 @@ from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
 from .labels import Listed, dotted, say
 from .moments import when
-from .projection import read_once
+from .projection import projected
 from .tables import Cell
 from .tone import Phrase, Tone
 from .ui import counted, measured
@@ -26,13 +26,10 @@ REFUSED = Unreadable("refused")
 DEPLOYMENT_COLUMNS = ("Version", "Source", "By", "Deployed")
 
 
+@projected
 def workers() -> tuple[WorkerRecord, ...]:
     """Every Worker every connection read, as its stored records say it."""
 
-    return read_once("workers.all", _workers)
-
-
-def _workers() -> tuple[WorkerRecord, ...]:
     return tuple(record for row in stored_snapshots().get(WORKER_KIND, ()) for record in loaded(row, WorkerRecord))
 
 

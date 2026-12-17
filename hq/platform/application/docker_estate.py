@@ -31,7 +31,7 @@ from .findings.model import (
 from .findings.steps import ByHand, Do, Does, Why, Yours
 from .images import ImageRef
 from .labels import human_bytes
-from .projection import read_once
+from .projection import projected
 from .tone import Tone
 from .ui import counted, ended
 lazy from .adoption import unmanaged
@@ -92,16 +92,13 @@ def image_names(record: Mapping[str, Any]) -> frozenset[str]:
     )
 
 
+@projected
 def kept_names() -> frozenset[str]:
     """The images HQ keeps on its machine with nothing running them: its own,
     whose earlier releases a deploy prunes itself, and each image its release
     pins (``PINNED``), which the worker and the dependency run start only from
     the copy the host holds."""
 
-    return read_once("docker_estate.kept_names", _kept_names)
-
-
-def _kept_names() -> frozenset[str]:
     own = own_container()
     references = (*((own.running.image,) if own is not None else ()), *release_pins())
     return frozenset(parsed.name for reference in references if (parsed := ImageRef.parse(reference)) is not None)

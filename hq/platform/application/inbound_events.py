@@ -29,7 +29,7 @@ from . import workers
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
-from .projection import read_once
+from .projection import projected
 from .record_errors import worded
 from .tone import Phrase, Tone
 lazy from .cadence import WorkerStanding, WorkerState, heard
@@ -332,13 +332,10 @@ class EventsWorker:
         return bool(tags) and ("" in tags or tags != {inbound_worker.deploy_tag()})
 
 
+@projected
 def events_worker() -> EventsWorker:
     """The events Worker, by the name its configuration gives it."""
 
-    return read_once("inbound_events.worker", _events_worker)
-
-
-def _events_worker() -> EventsWorker:
     row = stored_snapshot(WORKER_KIND)
     spec = OBSERVATIONS[WORKER_KIND]
     found = standing(WORKER_KIND, row, label=spec.label, permissions=tuple(spec.requires))

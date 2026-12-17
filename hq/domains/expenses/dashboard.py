@@ -7,7 +7,7 @@ from django.conf import settings
 from hq.platform.application.cost_sums import cost_totals
 from hq.platform.application.moments import today as local_today
 from hq.platform.application.money import money
-from hq.platform.application.projection import read_once
+from hq.platform.application.projection import projected
 from hq.platform.application.routes import reverse
 from hq.platform.application.sections import Card, card
 
@@ -29,14 +29,11 @@ def fiscal_year_start(today=None):
     return start
 
 
-def _expenses_reading() -> dict[str, Any]:
+@projected
+def expenses_reading() -> dict[str, Any]:
     today = local_today()
     totals = cost_totals(Expense.objects.filter(date__range=(fiscal_year_start(today), today)))
     return {"count": totals.count, "total": totals.total, "deductible": totals.deductible, "year": today.year}
-
-
-def expenses_reading() -> dict[str, Any]:
-    return read_once("sections.expenses", _expenses_reading)
 
 
 def expenses() -> tuple[Card, ...]:

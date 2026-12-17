@@ -17,7 +17,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 from ..freshness import OUT_OF_DATE, freshness
 from ..labels import say
 from ..moments import moment, when
-from ..projection import read_once
+from ..projection import projected
 from ..references import Kind
 from ..tone import Phrase, Tone, TonedChoices
 lazy from ..automation_logins import refusing_machines
@@ -112,19 +112,17 @@ def _use(provider: str) -> Use | None:
     return Use(beat.at, "heard", stopped=beat.overdue) if beat else None
 
 
+@projected
 def connection_uses() -> Mapping[tuple[str, str], Use]:
     """HQ's last use of each reported connection its controller has no probe
     for, by ``(controller id, connection ref)``, read once per projection."""
 
-    def build() -> dict[tuple[str, str], Use]:
-        uses = {provider: _use(provider) for provider in {row.provider for row in connection_rows() if not row.probed}}
-        return {
-            (row.controller_id, row.connection_ref): used
-            for row in connection_rows()
-            if not row.probed and (used := uses[row.provider]) is not None
-        }
-
-    return read_once("connections.uses", build)
+    uses = {provider: _use(provider) for provider in {row.provider for row in connection_rows() if not row.probed}}
+    return {
+        (row.controller_id, row.connection_ref): used
+        for row in connection_rows()
+        if not row.probed and (used := uses[row.provider]) is not None
+    }
 
 
 def connection_use(connection: Any) -> Use | None:
@@ -168,30 +166,28 @@ def standing(
     return Lifecycle.READ_FAILED if unread and found is Lifecycle.REACHABLE else found
 
 
+@projected
 def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
     """How each reported connection stands, by ``(controller id, connection ref)``,
     read once per projection. A permission it lacks is said beside its state,
     since the credential still reads the rest, and one no probe reads is as
     HQ's last use of it proves (``Use``)."""
 
-    def build() -> dict[tuple[str, str], Lifecycle]:
-        refused, logins = credential_refusals(), _refusing_logins()
-        sights, uses = sight_by_connection()[0], connection_uses()
-        return {
-            (row.controller_id, row.connection_ref): standing(
-                used.proves
-                if row.reachable and (used := uses.get((row.controller_id, row.connection_ref)))
-                else probed(reachable=row.reachable, was_probed=row.probed),
-                stale=freshness(row.provider, last_seen(row)).stale or bool(stale_readings(found)),
-                unreported=row.unreported_at is not None,
-                refused=row.provider in refused or row.connection_ref in logins,
-                unread=bool(unread(found)),
-            )
-            for row in connection_rows()
-            for found in (sights.get(row.connection_ref),)
-        }
-
-    return read_once("connections.standings", build)
+    refused, logins = credential_refusals(), _refusing_logins()
+    sights, uses = sight_by_connection()[0], connection_uses()
+    return {
+        (row.controller_id, row.connection_ref): standing(
+            used.proves
+            if row.reachable and (used := uses.get((row.controller_id, row.connection_ref)))
+            else probed(reachable=row.reachable, was_probed=row.probed),
+            stale=freshness(row.provider, last_seen(row)).stale or bool(stale_readings(found)),
+            unreported=row.unreported_at is not None,
+            refused=row.provider in refused or row.connection_ref in logins,
+            unread=bool(unread(found)),
+        )
+        for row in connection_rows()
+        for found in (sights.get(row.connection_ref),)
+    }
 
 
 def last_seen(row: Any) -> datetime:

@@ -26,7 +26,7 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told
 from ..moments import moment
-from ..projection import read_once
+from ..projection import projected
 from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
@@ -365,14 +365,12 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     return replace(fix, command=command, gaps=gaps, by_hand=kind.create)
 
 
+@projected
 def credential_fixes() -> dict[str, CredentialFix]:
     """Each reported connection's credential fix, by connection ref."""
 
-    def load() -> dict[str, CredentialFix]:
-        sights, _ = sight_by_connection()
-        return {row.connection_ref: _fix(row, sights.get(row.connection_ref)) for row in connection_rows()}
-
-    return read_once("credential_fixes", load)
+    sights, _ = sight_by_connection()
+    return {row.connection_ref: _fix(row, sights.get(row.connection_ref)) for row in connection_rows()}
 
 
 # What a credential's edit in place does, by whether it lacks a permission

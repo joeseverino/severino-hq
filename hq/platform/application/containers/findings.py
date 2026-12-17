@@ -37,7 +37,7 @@ from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
 from ..labels import capfirst, short_commit
-from ..projection import read_once
+from ..projection import projected
 from ..references import Kind
 from ..standards import Check
 from ..tone import Tone
@@ -70,14 +70,13 @@ def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
     """The detector of ``rule``: its findings among every image's."""
 
     def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
-        found = distinct(
-            finding for finding in read_once("container_findings.images", _image_findings) if finding.rule == rule
-        )
+        found = distinct(finding for finding in _image_findings() if finding.rule == rule)
         return tuple(sorted(found, key=lambda finding: finding.said))
 
     return detect
 
 
+@projected
 def _image_findings() -> tuple[Finding, ...]:
     """Each image's findings, on the machine they run on."""
 

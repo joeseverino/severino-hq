@@ -24,7 +24,7 @@ from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
 from ..labels import capfirst, lower_first, say
 from ..moments import since_when
-from ..projection import projection_scope, read_once
+from ..projection import projected, projection_scope
 from ..tone import Phrase, Tally, Tone, TonedChoices
 lazy from ..facts import emptied_through, records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
@@ -431,11 +431,8 @@ def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> str:
     )
 
 
+@projected
 def _inventory() -> dict[str, ProviderInventory]:
-    return read_once("credential_inventory", _stored_inventory)
-
-
-def _stored_inventory() -> dict[str, ProviderInventory]:
     return {row.kind: row for rows in stored_snapshots().values() for row in rows}
 
 
@@ -540,50 +537,43 @@ def _fed(provider: str) -> tuple[Read, ...]:
     return provider_reads().get(provider, ())
 
 
+@projected
 def read_through(provider: str, label: str) -> ProviderSight | None:
     """What came through a connection HQ reaches itself, with no credential:
     each reading taken through it, as stored. None when none is."""
 
-    def load() -> ProviderSight | None:
-        inventory = _inventory()
-        sights = [
-            sight(read.kind, read.label, "reading", inventory.get(read.kind))
-            for read in keyless_reads().get(provider, ())
-        ]
-        return ProviderSight(provider, label, tuple(sorted(sights, key=lambda seen: seen.label))) if sights else None
-
-    return read_once(f"credential_sight.through:{provider}", load)
+    inventory = _inventory()
+    sights = [
+        sight(read.kind, read.label, "reading", inventory.get(read.kind)) for read in keyless_reads().get(provider, ())
+    ]
+    return ProviderSight(provider, label, tuple(sorted(sights, key=lambda seen: seen.label))) if sights else None
 
 
+@projected
 def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight, ...]]:
     """What each reported connection sees, by ref, and the providers with no
     connection, once per projection. With nothing connected at all no
     controller has reported, so no provider is said to be missing one."""
 
-    def load() -> tuple[dict[str, ProviderSight], tuple[ProviderSight, ...]]:
-        connections = {row.connection_ref: row.provider for row in connection_rows()}
-        inventory = _inventory()
-        by_ref = {
-            connection_ref: found
-            for connection_ref, provider in connections.items()
-            for found in credential_sight(connection_ref, inventory=inventory)
-            if found.provider == provider
-        }
-        connected = set(connections.values())
-        return (
-            by_ref,
-            tuple(found for found in credential_sight(inventory=inventory) if found.provider not in connected)
-            if connected
-            else (),
-        )
-
-    return read_once("credential_sight.by_connection", load)
+    connections = {row.connection_ref: row.provider for row in connection_rows()}
+    inventory = _inventory()
+    by_ref = {
+        connection_ref: found
+        for connection_ref, provider in connections.items()
+        for found in credential_sight(connection_ref, inventory=inventory)
+        if found.provider == provider
+    }
+    connected = set(connections.values())
+    return (
+        by_ref,
+        tuple(found for found in credential_sight(inventory=inventory) if found.provider not in connected)
+        if connected
+        else (),
+    )
 
 
+@projected
 def credential_refusals() -> Mapping[str, str]:
     """Each provider whose service refused its credential, with the service's reason."""
 
-    return read_once(
-        "connections.refusals",
-        lambda: {found.provider: found.credential_refusal for found in credential_sight() if found.credential_refusal},
-    )
+    return {found.provider: found.credential_refusal for found in credential_sight() if found.credential_refusal}

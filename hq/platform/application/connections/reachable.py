@@ -28,6 +28,7 @@ from ..entity_links import entity_link, record_names
 from ..integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
+from ..projection import projected
 from ..record_errors import RecordNotFound
 from ..references import Kind
 from ..resources import BoundedQuery, EmptyQuery, one_of
@@ -55,7 +56,6 @@ lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, Recor
 lazy from ..infrastructure import enabled_resources
 lazy from ..locate import index_of
 lazy from ..machines import machine_catalog
-lazy from ..projection import read_once
 lazy from ..resource_refusals import READINGS
 lazy from ..zones import zone_names
 lazy from . import context as connection_context
@@ -187,6 +187,7 @@ def _depends(reading: ConnectionReading) -> tuple[tuple[ConnectionLink, ...], tu
     return tuple(merged), dependencies
 
 
+@projected
 def connection_names() -> Mapping[str, str]:
     """What a person calls each reported connection, by its ref.
 
@@ -195,18 +196,15 @@ def connection_names() -> Mapping[str, str]:
     one place it tells them apart.
     """
 
-    def build() -> dict[str, str]:
-        refs: dict[str, set[str]] = {}
-        for row in connection_rows():
-            if row.provider in CONNECTION_LABELS:
-                refs.setdefault(row.provider, set()).add(row.connection_ref)
-        return {
-            ref: CONNECTION_LABELS[provider] if len(shared) == 1 else f"{CONNECTION_LABELS[provider]} ({ref})"
-            for provider, shared in refs.items()
-            for ref in shared
-        }
-
-    return read_once("connections.names", build)
+    refs: dict[str, set[str]] = {}
+    for row in connection_rows():
+        if row.provider in CONNECTION_LABELS:
+            refs.setdefault(row.provider, set()).add(row.connection_ref)
+    return {
+        ref: CONNECTION_LABELS[provider] if len(shared) == 1 else f"{CONNECTION_LABELS[provider]} ({ref})"
+        for provider, shared in refs.items()
+        for ref in shared
+    }
 
 
 def connection_readings() -> tuple[ConnectionReading, ...]:

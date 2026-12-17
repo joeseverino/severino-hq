@@ -25,7 +25,7 @@ from .containers.running import Container, containers
 from .github_estate import NO_CAUSE, check_state, check_step
 from .labels import capfirst, dotted
 from .moments import when
-from .projection import read_once
+from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
@@ -82,9 +82,10 @@ def _asked(state: UpdateState) -> _Asked:
     if not state.identity:
         return _Asked()
     head = state.update.head if state.update else ""
-    return read_once(f"app_update_flow.{state.identity}@{head}", lambda: _of(state.identity, head))
+    return _of(state.identity, head)
 
 
+@projected
 def _of(identity: str, head: str) -> _Asked:
     asked = UPDATE.filed().get(identity, ())
     applies = (each for each in asked if each.action == "run")

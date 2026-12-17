@@ -3,7 +3,7 @@
 from typing import Any
 
 from hq.platform.application.card_items import Counted
-from hq.platform.application.projection import iso, read_once
+from hq.platform.application.projection import iso, projected
 from hq.platform.application.routes import reverse
 from hq.platform.application.sections import CALENDAR_ROWS, Card, card
 from hq.platform.application.ui import counted
@@ -17,29 +17,25 @@ def active_projects():
     return Project.objects.filter(status=Project.Status.ACTIVE)
 
 
+@projected
 def projects_reading() -> dict[str, int]:
-    return read_once(
-        "sections.projects",
-        lambda: {
-            "active": active_projects().count(),
-        },
-    )
+    return {
+        "active": active_projects().count(),
+    }
 
 
+@projected
 def updates_reading() -> dict[str, int]:
     """The update pull requests open across the projects HQ updates, and the
     alerts none of them answers."""
 
-    def load() -> dict[str, int]:
-        opted = list(Project.objects.filter(UPDATES_ON.keeps).exclude(repository_url="").only("repository_url"))
-        read = [repo for project in opted if (repo := repository_for(project.repository_url)) is not None]
-        return {
-            "projects": len(opted),
-            "open": sum(len(repo.update_pulls) for repo in read),
-            "unmatched": sum(len(repo.unmatched_alerts) for repo in read),
-        }
-
-    return read_once("sections.updates", load)
+    opted = list(Project.objects.filter(UPDATES_ON.keeps).exclude(repository_url="").only("repository_url"))
+    read = [repo for project in opted if (repo := repository_for(project.repository_url)) is not None]
+    return {
+        "projects": len(opted),
+        "open": sum(len(repo.update_pulls) for repo in read),
+        "unmatched": sum(len(repo.unmatched_alerts) for repo in read),
+    }
 
 
 def projects() -> tuple[Card, ...]:

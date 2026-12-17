@@ -31,7 +31,7 @@ from ..path_model import ServicePath
 from ..paths import hq_path
 from ..posture import estate_inputs, posture
 from ..problems import problem_counts
-from ..projection import iso, page_of, projection_scope, read_once
+from ..projection import iso, page_of, projected, projection_scope
 from ..read_requests import forced_reads
 from ..record_errors import RecordNotFound
 from ..records import saves as record_saves
@@ -487,6 +487,7 @@ def _rows(
     return tuple(sorted(rows, key=lambda row: order[row.used_for])), unconnected
 
 
+@projected
 def _used_for() -> dict[str, str]:
     """The part of HQ that declares each connection type, by the type's name.
 
@@ -495,17 +496,14 @@ def _used_for() -> dict[str, str]:
     connections fall under the extension without the host naming it.
     """
 
-    def load() -> dict[str, str]:
-        found: dict[str, str] = {}
-        for domain in domains.all_domains():
-            if domain.integration.connections is None:
-                continue
-            named = next((item.group for item in domain.navigation if item.group), "") or domain.label
-            for spec in domain.integration.connections():
-                found[spec.name] = named
-        return found
-
-    return read_once("connections.used_for", load)
+    found: dict[str, str] = {}
+    for domain in domains.all_domains():
+        if domain.integration.connections is None:
+            continue
+        named = next((item.group for item in domain.navigation if item.group), "") or domain.label
+        for spec in domain.integration.connections():
+            found[spec.name] = named
+    return found
 
 
 def connections_context(*, principal: Principal, request: Any = None) -> ConnectionsContext:

@@ -23,12 +23,12 @@ from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first
 from .moments import expiry_words, moment
+from .projection import projected
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import ended
 lazy from .infrastructure import enabled_resources
-lazy from .projection import read_once
 lazy from .topology_estate import machine_nodes, readers_of
 
 # A provider that renews on its own does so with thirty days left; a
@@ -266,9 +266,10 @@ def _renewed_here(finding: Finding, _node: object) -> str:
     certificate serves, the last of its part; "" where it issues none."""
 
     names = finding.part.rpartition("|")[2]
-    return read_once("certificate_expiry.issued", _issued_here).get(frozenset(names.split(",")), "") if names else ""
+    return _issued_here().get(frozenset(names.split(",")), "") if names else ""
 
 
+@projected
 def _issued_here() -> dict[frozenset[str], str]:
     """Each certificate HQ issues, by the names it covers."""
 

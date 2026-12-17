@@ -57,7 +57,7 @@ from .github_public import repository_key
 from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
-from .projection import read_once
+from .projection import projected, read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
@@ -335,7 +335,7 @@ class Repository:
         repository at once by a page that shows them, with the runs its
         events told since laid over them (``_told_runs``)."""
 
-        read = read_once("github_estate.runs", _runs).get(self.name, ())
+        read = _runs().get(self.name, ())
         return self._told_over("runs", read, partial(_told_runs, record=self.record))
 
     @property
@@ -344,7 +344,7 @@ class Repository:
         them, read for every repository at once by a page that shows them,
         with what its events told since laid over them (``_told_pulls``)."""
 
-        read = read_once("github_estate.pulls", _pulls).get(self.name, ())
+        read = _pulls().get(self.name, ())
         return self._told_over("pulls", read, partial(_told_pulls, record=self.record))
 
     def _told_over[T](self, part: str, read: T, lay: Callable[[T, _Said], T]) -> T:
@@ -378,7 +378,7 @@ class Repository:
         """What its events told since its read, by what each is about, in the order they were said:
         read for every repository at once, by a page that shows it (``inbound_events.told``)."""
 
-        return read_once("github_estate.told", _told).get(self.name, {})
+        return _told().get(self.name, {})
 
     @property
     def deployments(self) -> list[Deployment]:
@@ -758,10 +758,24 @@ class Repository:
         return found
 
 
+@projected
 def repositories() -> dict[str, Repository]:
     """Every repository the App reads, by ``owner/name``. Read once per projection."""
 
-    return read_once("github_estate.repositories", _load)
+    found: dict[str, Repository] = {}
+    for snapshot in snapshots_of(REPOSITORY_KIND):
+        refused_by_repo: dict[str, list[str]] = {}
+        for item in snapshot.refused_parts:
+            if isinstance(item, Mapping):
+                refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
+        for record in loaded(snapshot, RepositoryRecord):
+            if record.repository:
+                name = record.repository
+                # A record carried across sweeps holds what it held when it
+                # was read, so its age is that read's, never the sweep's.
+                read_at = record.read_at or snapshot.observed_at
+                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
+    return found
 
 
 def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
@@ -791,6 +805,7 @@ def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: t
     return found
 
 
+@projected
 def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
     return {
         name: tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
@@ -798,27 +813,12 @@ def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
     }
 
 
+@projected
 def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
     return {name: tuple(pulls) for name, pulls in _by_repository(PULL_REQUEST_KIND, PullRequestRecord).items()}
 
 
-def _load() -> dict[str, Repository]:
-    found: dict[str, Repository] = {}
-    for snapshot in snapshots_of(REPOSITORY_KIND):
-        refused_by_repo: dict[str, list[str]] = {}
-        for item in snapshot.refused_parts:
-            if isinstance(item, Mapping):
-                refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
-        for record in loaded(snapshot, RepositoryRecord):
-            if record.repository:
-                name = record.repository
-                # A record carried across sweeps holds what it held when it
-                # was read, so its age is that read's, never the sweep's.
-                read_at = record.read_at or snapshot.observed_at
-                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
-    return found
-
-
+@projected
 def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
     return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
 

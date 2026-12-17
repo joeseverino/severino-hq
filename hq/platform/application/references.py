@@ -24,6 +24,7 @@ from django.db.models.functions import Cast
 
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
+from .projection import projected
 from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
@@ -33,7 +34,6 @@ lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
 lazy from .findings.steps import Do, Yours
 lazy from .labels import capfirst, plural
-lazy from .projection import read_once
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology
 
@@ -320,6 +320,7 @@ def reference_fields() -> tuple[ReferenceField, ...]:
     )
 
 
+@projected
 def _estate(principal: Principal) -> Mapping[str, Mapping[str, str]]:
     """Every infrastructure thing by kind and identity, with its name.
 
@@ -328,16 +329,13 @@ def _estate(principal: Principal) -> Mapping[str, Mapping[str, str]]:
     its key, which is what ``entity_link`` takes for one.
     """
 
-    def read() -> Mapping[str, Mapping[str, str]]:
-        found: dict[str, dict[str, str]] = defaultdict(dict)
-        for node in derive_topology(principal=principal).nodes:
-            if node.kind in ESTATE_KINDS:
-                found[node.kind][node.label] = node_name(node)
-            for record in node.held:
-                found[record.kind_key][record.label] = node_name(record)
-        return found
-
-    return read_once("references.estate", read)
+    found: dict[str, dict[str, str]] = defaultdict(dict)
+    for node in derive_topology(principal=principal).nodes:
+        if node.kind in ESTATE_KINDS:
+            found[node.kind][node.label] = node_name(node)
+        for record in node.held:
+            found[record.kind_key][record.label] = node_name(record)
+    return found
 
 
 def _certificate_kinds() -> tuple[str, ...]:

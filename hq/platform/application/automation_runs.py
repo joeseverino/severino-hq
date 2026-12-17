@@ -43,6 +43,7 @@ from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAge
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, Named, command_adapter, refused_when
 from .process_caches import kept
+from .projection import projected
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
@@ -63,7 +64,6 @@ lazy from .labels import lower_first, say, short_run
 lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
-lazy from .projection import read_once
 lazy from .resource_operations import (
     Prepared,
     RunAsked,
@@ -372,25 +372,24 @@ def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = (
     return same or next((run for run in active if _machines(run) & set(hosts)), None)
 
 
+@projected
 def _active() -> tuple[OperationRequest, ...]:
     """Every run waiting or working, oldest first, read once for every press a
     page weighs; one whose lease ran out holds nothing, since the next ask ends
     it first (``controller.release_lapsed``)."""
 
-    return read_once(
-        "automation_runs.active",
-        lambda: tuple(
-            seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
-            .filter(
-                action=OperationRequest.Action.RUN,
-                state__in=UNENDED,
-            )
-            .exclude(OPERATION_LAPSE.q(timezone.now()))
-            .order_by("created_at", "pk")
-        ),
+    return tuple(
+        seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
+        .filter(
+            action=OperationRequest.Action.RUN,
+            state__in=UNENDED,
+        )
+        .exclude(OPERATION_LAPSE.q(timezone.now()))
+        .order_by("created_at", "pk")
     )
 
 
+@projected
 def _active_rows() -> dict[str, WorkRun]:
     return {row.id: row for row in run_rows(_active())}
 
@@ -409,7 +408,7 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     shared = [] if own else sorted(set(machines) & set(hosts))
     return {
         # Every run in the way is read as a row of work at once, however many presses a page weighs.
-        "holding": serialize_operation(holder, read_once("automation_runs.rows", _active_rows).get(str(holder.pk))),
+        "holding": serialize_operation(holder, _active_rows().get(str(holder.pk))),
         "playbook": str((holder.input or {}).get("operation", "")),
         "machines": machines,
         "shared": shared,

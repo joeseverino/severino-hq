@@ -34,7 +34,7 @@ from .asks import DONE, FAILED, LIVE, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
-from .projection import Combined, read_once
+from .projection import Combined, projected, read_once
 from .quoted import Quoted
 from .run_evidence import STOPPED_REPORTING, RunEvidence, TaskOutcome, run_events, run_said, stated
 from .run_outcome import OUTCOME, Ending
@@ -284,11 +284,12 @@ def verbs() -> Case:
     )
 
 
+@projected
 def _records() -> dict[object, str]:
     """``record_words`` of each record any operation was asked of, read once for a page."""
 
     asked = ManagedResource.objects.filter(pk__in=OperationRequest.objects.values("resource"))
-    return read_once("work_runs.operation_records", lambda: {resource.pk: record_words(resource) for resource in asked})
+    return {resource.pk: record_words(resource) for resource in asked}
 
 
 def operation_titles() -> Collate:
@@ -449,6 +450,7 @@ def on_hosts(hosts: Iterable[str]) -> Q:
     return Q(pk__in=OperationHost.objects.filter(host__in=hosts).values("operation"))
 
 
+@projected
 def work_kinds() -> list[WorkKind]:
     """Each kind of work that has run, once by what it is called, A to Z, by
     its latest run: what the list is filtered by, and what failed on its last
@@ -459,10 +461,6 @@ def work_kinds() -> list[WorkKind]:
     named by all their kinds as the filter takes several, in the worse of
     their states."""
 
-    return read_once("work_runs.kinds", _titled)
-
-
-def _titled() -> list[WorkKind]:
     kinds: dict[str, list[WorkKind]] = {}
     for found in sorted(_kinds(), key=lambda found: found.kind):
         kinds.setdefault(found.title, []).append(found)
@@ -699,9 +697,7 @@ class Followed:
     settling: bool = False
 
 
-_ASKED = "work_runs.asked_operations"
-
-
+@projected
 def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest]]:
     """The newest operation of each record and followed verb asked for while
     a read it asks for stands, read once for every control a page draws.
@@ -721,7 +717,7 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
 def asked_operation(key: str, action: str) -> Followed:
     """How the operation last asked of the record ``key`` for ``action`` stands."""
 
-    found = read_once(_ASKED, _asked_operations).get((key, action))
+    found = _asked_operations().get((key, action))
     if found is None:
         return Followed(Standing())
     run, operation = found

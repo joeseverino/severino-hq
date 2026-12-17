@@ -18,7 +18,7 @@ lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 from .absence import NOT_CHECKED
 from .facts import Subject, readings
 from .path_model import Route
-from .projection import read_once
+from .projection import projected, read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
 from .tone import Tone, TonedChoices
 lazy from . import paths
@@ -270,9 +270,10 @@ def exposure_of_name(hostname: str) -> Exposure:
     """Every route to ``hostname``, worst first."""
 
     name = normalized_hostname(hostname)
-    return read_once(f"exposure.name:{name}", lambda: _exposure_of_name(name))
+    return _exposure_of_name(name)
 
 
+@projected
 def _exposure_of_name(name: str) -> Exposure:
     found = []
     for route in path_to(name).routes:
@@ -317,6 +318,7 @@ def exposure_of_container(item) -> Exposure:
     return read_once(f"exposure.container:{item.address}", lambda: _exposure_of_container(item))
 
 
+@projected
 def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
     """``{(machine, container): names}``: every container a walked route ends at.
 
@@ -324,10 +326,6 @@ def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
     declared) counts as much as one it declares.
     """
 
-    return read_once("exposure.routed_containers", _routed_containers)
-
-
-def _routed_containers() -> dict[tuple[str, str], frozenset[str]]:
     found: dict[tuple[str, str], set[str]] = {}
     for name in routed_names():
         for route in path_to(name).routes:
@@ -374,14 +372,11 @@ def _binds_every_address(host_ip: str) -> bool:
         return False
 
 
+@projected
 def published_ports() -> dict[str, frozenset[int]]:
     """``{machine: ports}``: what Docker publishes on every address of each
     machine for its containers; without a runtime read, every port it lists."""
 
-    return read_once("exposure.published_ports", _published_ports)
-
-
-def _published_ports() -> dict[str, frozenset[int]]:
     found: dict[str, set[int]] = {}
     for item in containers():
         if _on_host_network(item):

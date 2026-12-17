@@ -36,7 +36,7 @@ from .command_fields import Checked, Choices, Describe, stored_in
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import Kept, command_adapter, keeps
 from .labels import capfirst
-from .projection import read_once
+from .projection import projected
 from .record_errors import PolicyError
 from .records.saves import Held, as_sent, found, held, row, written
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -134,10 +134,11 @@ class ManagedResourceCommand:
         return declared
 
 
+@projected
 def declared_resources() -> tuple[ManagedResource, ...]:
     """Every declaration, enabled or not, read once per projection and shared."""
 
-    return read_once("infrastructure.declared_resources", lambda: tuple(ManagedResource.objects.all()))
+    return tuple(ManagedResource.objects.all())
 
 
 def declaration(kind: str, key: str) -> ManagedResource | None:
@@ -147,13 +148,11 @@ def declaration(kind: str, key: str) -> ManagedResource | None:
     return next((each for each in declared_resources() if (each.kind, each.key) == (kind, key)), None)
 
 
+@projected
 def enabled_resources() -> tuple[ManagedResource, ...]:
     """Every enabled declaration, from the one read of them all."""
 
-    return read_once(
-        "infrastructure.enabled_resources",
-        lambda: tuple(resource for resource in declared_resources() if resource.enabled),
-    )
+    return tuple(resource for resource in declared_resources() if resource.enabled)
 
 
 def _declared(*kinds: str) -> dict[str, tuple[dict[str, Any], ...]]:

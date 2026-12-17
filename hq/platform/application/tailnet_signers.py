@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 
 from .facts import readings
-from .projection import read_once
+from .projection import projected
 lazy from .machines import machine_catalog
 lazy from .tailnet import policy
 
@@ -36,34 +36,32 @@ class Signer:
         return self.machine or UNKNOWN_SIGNER
 
 
+@projected
 def signers() -> tuple[Signer, ...]:
     """Every key the last lock reading trusts to sign, in its order; none while lock is off."""
 
-    def build() -> tuple[Signer, ...]:
-        lock = policy().lock
-        if not lock.get("enabled"):
-            return ()
-        index = readings()
-        held = {}
-        for machine in machine_catalog():
-            for joined in index.about(machine.subject, kinds=(TAILNET_LOCK_KIND,)):
-                for key in joined.keys:
-                    held.setdefault(key, machine)
-        found = []
-        for signer in lock.get("signers") or ():
-            key = str(signer.get("key", ""))
-            holder = held.get(key)
-            found.append(
-                Signer(
-                    key=key,
-                    votes=int(signer.get("votes") or 0),
-                    machine=holder.name if holder is not None else "",
-                    server=holder is not None and holder.is_server,
-                )
+    lock = policy().lock
+    if not lock.get("enabled"):
+        return ()
+    index = readings()
+    held = {}
+    for machine in machine_catalog():
+        for joined in index.about(machine.subject, kinds=(TAILNET_LOCK_KIND,)):
+            for key in joined.keys:
+                held.setdefault(key, machine)
+    found = []
+    for signer in lock.get("signers") or ():
+        key = str(signer.get("key", ""))
+        holder = held.get(key)
+        found.append(
+            Signer(
+                key=key,
+                votes=int(signer.get("votes") or 0),
+                machine=holder.name if holder is not None else "",
+                server=holder is not None and holder.is_server,
             )
-        return tuple(found)
-
-    return read_once("tailnet.signers", build)
+        )
+    return tuple(found)
 
 
 def signer_of(machine: str) -> Signer | None:

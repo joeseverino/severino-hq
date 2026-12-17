@@ -133,6 +133,16 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
         self.assertTrue(steps["connection"])
         provider.assert_not_called()
 
+    def test_the_first_steps_only_count_connections_visible_to_each_principal(self):
+        from .. import getting_started
+        from ..projection import projection_scope
+
+        with offering(_finance_spec()), projection_scope():
+            for principal, expected in ((FINANCE_READER, True), (NOBODY, False), (FINANCE_READER, True)):
+                with self.subTest(principal.actor):
+                    steps = {step.id: step.done for step in getting_started.steps(principal)}
+                    self.assertEqual(steps["connection"], expected)
+
     def test_an_ability_without_provider_scopes_is_capability_authorized(self):
         spec = _finance_spec()
         ability = replace(spec.abilities[0], required_scopes=())

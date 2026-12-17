@@ -19,7 +19,7 @@ from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
 from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
-from .projection import read_once
+from .projection import projected
 from .reading_facts import by_node, stands
 from .thresholds import Threshold
 from .tone import Tone
@@ -86,13 +86,10 @@ def _row(presence: Presence, newest: str) -> TailnetDevice:
     )
 
 
+@projected
 def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     """Each device's row, by the name of the machine it belongs to, read once per projection."""
 
-    return read_once("tailnet_device_findings.rows", _read_rows)
-
-
-def _read_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     present = tailnet_presence()
     reported = [presence.client_version for presence in present.values() if version(presence.client_version)]
     newest = _release(max(reported, key=_BY_RELEASE, default=""))

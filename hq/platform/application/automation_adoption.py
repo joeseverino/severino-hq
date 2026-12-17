@@ -41,7 +41,7 @@ from .automation_sources import ProcedureDeclaration
 from .command_fields import Describe, RequiredText
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec
-from .projection import projection_scope, read_once
+from .projection import projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
@@ -199,11 +199,12 @@ def _newest_digest() -> str:
         return ""
 
 
+@projected
 def adopted() -> AdoptedCatalog | None:
     """The catalog HQ runs from now, or None before any adoption: read once
     for every part of a page that names it."""
 
-    return read_once("automation.adopted", AdoptedCatalog.objects.first)
+    return AdoptedCatalog.objects.first()
 
 
 def scan_result(pk: int | None = None) -> SourceProposal | None:

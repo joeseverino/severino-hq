@@ -35,7 +35,7 @@ from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..labels import say
 from ..moments import Age, moment, when
-from ..projection import projection_scope, read_once
+from ..projection import projected, projection_scope
 from ..standards import Check, Examples
 from ..tone import Phrase, Tone
 from ..ui import counted
@@ -590,6 +590,7 @@ class Container:
         return self.machine.url
 
 
+@projected
 def containers() -> list[Container]:
     """Every container the sweep found on every machine, worst standing first.
 
@@ -597,11 +598,6 @@ def containers() -> list[Container]:
     each reading however many run; a caller already in one shares that.
     """
 
-    with projection_scope():
-        return read_once("containers.containers", _containers)
-
-
-def _containers() -> list[Container]:
     found = [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
     order = (VULNERABLE, BEHIND, UNKNOWN, CURRENT)
     return sorted(
@@ -712,6 +708,7 @@ def _built_here(host: str, container: str, pulled: Mapping[str, Any]) -> bool:
     return builds(_compose_files().get((host, stack), ()), str(user.get("service", "") or ""))
 
 
+@projected
 def stacks() -> dict[tuple[str, str], str]:
     """The Compose project each container belongs to, by ``(machine, container)``."""
 
@@ -719,10 +716,7 @@ def stacks() -> dict[tuple[str, str], str]:
         for record in _on_machines(CONTAINER_KIND):
             yield str(record.get("name", "")), record
 
-    return read_once(
-        "containers.stacks",
-        lambda: {key: str(record.get("stack", "")) for key, record in _by_container(records()).items()},
-    )
+    return {key: str(record.get("stack", "")) for key, record in _by_container(records()).items()}
 
 
 def published_digest(image: ImageRef) -> str:
@@ -789,6 +783,7 @@ def _release(tag: str, upstream: Mapping[str, Any] | None) -> Mapping[str, Any] 
     return None
 
 
+@projected
 def _pulled() -> dict[tuple[str, str], Mapping[str, Any]]:
     """The machine's copy of the image each container runs, by ``(machine, container)``."""
 
@@ -797,9 +792,10 @@ def _pulled() -> dict[tuple[str, str], Mapping[str, Any]]:
             for user in record.get("containers") or ():
                 yield str(user.get("container", "")), record
 
-    return read_once("containers.pulled", lambda: _by_container(records()))
+    return _by_container(records())
 
 
+@projected
 def _runtimes() -> dict[tuple[str, str], Mapping[str, Any]]:
     """How each container is run, by ``(machine, container)``."""
 
@@ -807,58 +803,52 @@ def _runtimes() -> dict[tuple[str, str], Mapping[str, Any]]:
         for record in _on_machines(RUNTIME_KIND):
             yield str(record.get("container", "")), record
 
-    return read_once("containers.runtimes", lambda: _by_container(records()))
+    return _by_container(records())
 
 
+@projected
 def _mounts_from_volumes() -> dict[tuple[str, str], tuple[Mapping[str, Any], ...]]:
     """Each container's mounts as the data-mount reading records them, keyed
     ``(machine, container)``: every volume and bind, and who uses it how."""
 
-    def load() -> dict[tuple[str, str], tuple[Mapping[str, Any], ...]]:
-        found: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-        for record in _on_machines(VOLUME_KIND):
-            source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-            for user in record.get("used_by") or ():
-                found.setdefault((str(record.get("host", "")), str(user.get("container", ""))), []).append(
-                    {
-                        "type": str(record.get("type", "")),
-                        "source": source,
-                        "destination": str(user.get("destination", "")),
-                        "read_only": bool(user.get("read_only")),
-                    }
-                )
-        return {key: tuple(value) for key, value in found.items()}
-
-    return read_once("containers.mounts", load)
+    found: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for record in _on_machines(VOLUME_KIND):
+        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
+        for user in record.get("used_by") or ():
+            found.setdefault((str(record.get("host", "")), str(user.get("container", ""))), []).append(
+                {
+                    "type": str(record.get("type", "")),
+                    "source": source,
+                    "destination": str(user.get("destination", "")),
+                    "read_only": bool(user.get("read_only")),
+                }
+            )
+    return {key: tuple(value) for key, value in found.items()}
 
 
+@projected
 def _mount_users() -> dict[str, dict[str, set[str]]]:
     """``{machine: {source: container names}}`` from the data-mount reading."""
 
-    def load() -> dict[str, dict[str, set[str]]]:
-        found: dict[str, dict[str, set[str]]] = {}
-        for record in _on_machines(VOLUME_KIND):
-            source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-            names = {str(user.get("container", "")) for user in record.get("used_by") or ()} - {""}
-            found.setdefault(str(record.get("host", "")), {}).setdefault(source, set()).update(names)
-        return found
-
-    return read_once("containers.mount_users", load)
+    found: dict[str, dict[str, set[str]]] = {}
+    for record in _on_machines(VOLUME_KIND):
+        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
+        names = {str(user.get("container", "")) for user in record.get("used_by") or ()} - {""}
+        found.setdefault(str(record.get("host", "")), {}).setdefault(source, set()).update(names)
+    return found
 
 
+@projected
 def _compose_files() -> dict[tuple[str, str], tuple[str, ...]]:
-    def load() -> dict[tuple[str, str], tuple[str, ...]]:
-        return {
-            # A compose file under a runtime directory was a copy made to start
-            # it (a deploy works from one), gone once it has: not where it is
-            # defined, and not a path anyone can open.
-            (str(record.get("host", "")), str(record.get("name", ""))): tuple(
-                path for path in record.get("config_files") or () if not runtime_path(str(path))
-            )
-            for record in _on_machines(STACK_KIND)
-        }
-
-    return read_once("containers.compose_files", load)
+    return {
+        # A compose file under a runtime directory was a copy made to start
+        # it (a deploy works from one), gone once it has: not where it is
+        # defined, and not a path anyone can open.
+        (str(record.get("host", "")), str(record.get("name", ""))): tuple(
+            path for path in record.get("config_files") or () if not runtime_path(str(path))
+        )
+        for record in _on_machines(STACK_KIND)
+    }
 
 
 def _on_machines(kind: str):
@@ -874,47 +864,44 @@ def _by_container(pairs) -> dict[tuple[str, str], Mapping[str, Any]]:
     return {(str(record.get("host", "")), container): record for container, record in pairs if container}
 
 
+@projected
 def _published() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.published", lambda: _by(IMAGE_KIND, "image"))
+    return _by(IMAGE_KIND, "image")
 
 
+@projected
 def _upstreams() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.upstreams", lambda: _by(UPSTREAM_KIND, "repository"))
+    return _by(UPSTREAM_KIND, "repository")
 
 
+@projected
 def _digests() -> dict[str, Mapping[str, Any]]:
-    return read_once("containers.digests", lambda: _by(DIGEST_KIND, "digest"))
+    return _by(DIGEST_KIND, "digest")
 
 
+@projected
 def _checked() -> dict[str, Mapping[str, Any]]:
-    def load() -> dict[str, Mapping[str, Any]]:
-        return {
-            key: {**record, "findings": grouped(record.get("findings") or ())}
-            for key, record in _by(VULNERABILITY_KIND, "digest").items()
-        }
-
-    return read_once("containers.checked", load)
+    return {
+        key: {**record, "findings": grouped(record.get("findings") or ())}
+        for key, record in _by(VULNERABILITY_KIND, "digest").items()
+    }
 
 
+@projected
 def _declared_sources() -> dict[tuple[str, str], str]:
     """``owner/repository`` a container's declaration names as its source, by
     ``(machine, container)``: the operator's word, for an image that names none."""
 
-    def load() -> dict[tuple[str, str], str]:
-        found = {}
-        for resource in enabled_resources():
-            named = (
-                github_repository(str(resource.spec.get("source", "") or ""))
-                if resource.kind == CONTAINER_KIND
-                else None
-            )
-            if named:
-                host = str(resource.spec.get("host", ""))
-                on = machine_named(host)
-                found[(on.name if on else host, str(resource.spec.get("name", "")))] = "/".join(named)
-        return found
-
-    return read_once("containers.declared_sources", load)
+    found = {}
+    for resource in enabled_resources():
+        named = (
+            github_repository(str(resource.spec.get("source", "") or "")) if resource.kind == CONTAINER_KIND else None
+        )
+        if named:
+            host = str(resource.spec.get("host", ""))
+            on = machine_named(host)
+            found[(on.name if on else host, str(resource.spec.get("name", "")))] = "/".join(named)
+    return found
 
 
 def _by(kind: str, key: str) -> dict[str, Mapping[str, Any]]:

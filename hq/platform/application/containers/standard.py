@@ -14,11 +14,11 @@ from django.utils.text import get_text_list
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from ..findings.steps import Do
+from ..projection import projected
 from ..standards import Check, Measurement, Reading, measure
 lazy from ..exposure import listening_ports
 lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources
-lazy from ..projection import read_once
 lazy from ..ui import ended
 
 # Host paths whose write access is the machine's, not the container's: the
@@ -384,28 +384,24 @@ def holds_root_posture(runtime: Mapping[str, Any]) -> bool:
 CHECK_IDS = frozenset(check.id for check in STANDARD)
 
 
+@projected
 def socket_holders() -> frozenset[tuple[str, str]]:
     """``(machine, container)`` for each container declared to hold the Docker socket."""
 
-    def load() -> frozenset[tuple[str, str]]:
-        return frozenset(
-            (str(resource.spec.get("host", "")), str(resource.spec.get("name", "")))
-            for resource in enabled_resources()
-            if resource.kind == CONTAINER_KIND and resource.spec.get("holds_docker_socket")
-        )
-
-    return read_once("containers.socket_holders", load)
+    return frozenset(
+        (str(resource.spec.get("host", "")), str(resource.spec.get("name", "")))
+        for resource in enabled_resources()
+        if resource.kind == CONTAINER_KIND and resource.spec.get("holds_docker_socket")
+    )
 
 
+@projected
 def by_design() -> dict[tuple[str, str], dict[str, str]]:
     """``(machine, container)`` to the checks its declaration says its job
     requires it to fail, each with why."""
 
-    def load() -> dict[tuple[str, str], dict[str, str]]:
-        return {
-            (str(resource.spec.get("host", "")), str(resource.spec.get("name", ""))): dict(resource.spec["by_design"])
-            for resource in enabled_resources()
-            if resource.kind == CONTAINER_KIND and resource.spec.get("by_design")
-        }
-
-    return read_once("containers.by_design", load)
+    return {
+        (str(resource.spec.get("host", "")), str(resource.spec.get("name", ""))): dict(resource.spec["by_design"])
+        for resource in enabled_resources()
+        if resource.kind == CONTAINER_KIND and resource.spec.get("by_design")
+    }

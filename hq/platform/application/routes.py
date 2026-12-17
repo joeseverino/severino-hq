@@ -21,7 +21,7 @@ from django.urls import (
     reverse as _reverse,  # noqa: TID251 - the one caller of Django's
 )
 
-from .projection import read_once
+from .projection import projected
 
 
 # Keyed by everything Django's answer depends on, including the script prefix
@@ -38,6 +38,7 @@ def _resolved(
     return _reverse(viewname, urlconf=urlconf, args=args or None, kwargs=dict(kwargs) or None, current_app=current_app)
 
 
+@projected
 def _in_force() -> tuple[Any, str]:
     """The URL configuration and script prefix this projection is served under.
 
@@ -45,7 +46,7 @@ def _in_force() -> tuple[Any, str]:
     lookup they key, so a projection asks once.
     """
 
-    return read_once("routes.in_force", lambda: (get_urlconf(), get_script_prefix()))
+    return (get_urlconf(), get_script_prefix())
 
 
 def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) -> str:

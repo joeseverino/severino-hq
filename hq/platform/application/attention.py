@@ -24,7 +24,7 @@ from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import capfirst, dotted, lower_first, say
-from .projection import read_once
+from .projection import projected
 from .references import Kind
 from .security import Principal, cli_principal, internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
@@ -89,7 +89,7 @@ def raised(domain: str) -> tuple[Finding, ...]:
     its records, and under Infrastructure, each finding about the estate that
     HQ can speak for now."""
 
-    return read_once("attention.raised", _raised).get(domain, ())
+    return _raised().get(domain, ())
 
 
 def infrastructure() -> tuple[Finding, ...]:
@@ -98,6 +98,7 @@ def infrastructure() -> tuple[Finding, ...]:
     return raised(INFRASTRUCTURE)
 
 
+@projected
 def _raised() -> dict[str, tuple[Finding, ...]]:
     resources = enabled_resources()
     health_by_key = {resource.key: resource_health(resource) for resource in resources}

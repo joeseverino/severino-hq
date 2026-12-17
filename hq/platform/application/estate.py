@@ -27,7 +27,7 @@ from .entity_links import entity_link
 from .expiry import days_until
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
-from .projection import read_once
+from .projection import projected
 from .resources import EmptyQuery
 from .security import Capability, Principal
 from .tone import Phrase, Tone
@@ -136,11 +136,8 @@ class Estate:
         return tuple(sorted((*renewed, *self.missed), key=lambda item: item.expires))
 
 
+@projected
 def estate_reading() -> Estate:
-    return read_once("estate.reading", _estate)
-
-
-def _estate() -> Estate:
     listed = listed_services()
     domains = zones.zone_names()
     hostnames = {service.hostname for service in listed}
@@ -155,11 +152,8 @@ def _estate() -> Estate:
     )
 
 
+@projected
 def connection_states() -> tuple[ConnectionState, ...]:
-    return read_once("estate.connections", _connections)
-
-
-def _connections() -> tuple[ConnectionState, ...]:
     """Connections that did not answer, whose provider refused the credential, or that their controller stopped reporting."""
 
     found = []

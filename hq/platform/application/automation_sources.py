@@ -52,6 +52,7 @@ from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
 from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted, short_commit
+from .projection import projected, read_once
 from .security import Capability, Principal, internal_principal
 from .sequences import PERSON, Example, Finds, Flow, Read, SequenceSpec, StepSpec
 from .titled import Titled
@@ -76,7 +77,6 @@ lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .playbook_reach import reachable
-lazy from .projection import read_once
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
@@ -410,17 +410,15 @@ def _moved_by(changes: tuple[PlaybookChange, ...]) -> frozenset[str]:
     return frozenset(change.key for change in changes if change.change != "added" and not change.problems)
 
 
+@projected
 def waiting_changes() -> frozenset[str]:
     """Each playbook adopting the scan that waits for a person moves, by id,
     so a held run of one ends once it is adopted; none while nothing waits."""
 
-    def read() -> frozenset[str]:
-        found = automation_adoption.scan_result()
-        if found is None or found.rejected_at is not None:
-            return frozenset()
-        return _moved_by(automation_adoption.judged(found.pk).changes)
-
-    return read_once("automation.waiting_changes", read)
+    found = automation_adoption.scan_result()
+    if found is None or found.rejected_at is not None:
+        return frozenset()
+    return _moved_by(automation_adoption.judged(found.pk).changes)
 
 
 # Derived from what the queue's cards are, which say these same requests, so

@@ -17,7 +17,7 @@ from ..findings.backup import OffSiteCopy, off_site_copies
 from ..labels import capfirst
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
-from ..projection import iso, read_once
+from ..projection import iso, projected
 from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
 lazy from .. import outbound_work
@@ -158,13 +158,10 @@ _SCHEDULED_COLUMNS = (
 )
 
 
+@projected
 def work() -> Work:
     """The units HQ ships and its credentials renderers, as last read."""
 
-    return read_once("hq_context.work", _work)
-
-
-def _work() -> Work:
     stored = stored_snapshots()
     units = next(iter(stored.get(UNIT_KIND, ())), None)
     renders = next(iter(stored.get(RENDER_STATUS_KIND, ())), None)
