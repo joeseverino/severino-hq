@@ -115,6 +115,25 @@ class AppUpdateTests(TestCase):
         self.assertEqual([item["id"] for item in found.brings], ["CVE-new"])
         self.assertEqual(found.brings_said.tone, "serious")
 
+    def test_an_update_its_image_scan_refused_says_what_it_brings_never_the_digest(self):
+        from ..app_updates import update_state
+
+        stated = f"{PINNED} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
+        failure = {"step": "Scan", "annotations": [{"level": "failure", "message": stated}]}
+        checks = {"state": "failure", "total": 1, "failing": ["Gates"], "running": 0, "failures": {"Gates": failure}}
+        arranged(pull(moves=[moved()]) | {"checks": checks})
+
+        state = update_state(self.update().containers[0])
+        checked = next(step for step in state.flow.steps if step.title == "Checks")
+
+        # Its version, how many and in what, never the digest the scan named.
+        self.assertIn("v1.2.1 brings 1 fixable vulnerability", checked.standing.note)
+        self.assertIn("libexample", checked.standing.note)
+        self.assertNotIn("sha256", checked.detail)
+        # What it brings reads from the same refusal, each id named.
+        self.assertEqual(state.update.brings_said.short, "1 fixable vulnerability")
+        self.assertIn("CVE-2026-0001 in libexample", state.update.brings_said.because)
+
     def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
         from django.urls import reverse
 

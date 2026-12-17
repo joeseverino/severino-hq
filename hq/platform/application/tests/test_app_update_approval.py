@@ -932,7 +932,7 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Checks").standing.state, "failed")
         self.assertEqual(self.step("Approve").standing.state, "failed")
-        self.assertContains(self.container_page(), "Failing check: scan")
+        self.assertContains(self.container_page(), "Failed at scan")
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0})
 

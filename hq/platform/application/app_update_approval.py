@@ -619,6 +619,8 @@ class _Refused(NamedTuple):
     why: Sentence
     clears: str
     run: ActionLink | None = None
+    # Whether it waits on someone outside, so nothing about it is anyone's here now.
+    waits: bool = False
 
 
 def _unapprovable(update: AppUpdate) -> _Refused:
@@ -642,6 +644,9 @@ def _unapprovable(update: AppUpdate) -> _Refused:
         return _Refused(worded("Its checks are running. Approve it once they pass."), "Wait for its checks")
     if checks != "success":
         failed = update.checks_said.run
+        # A refusal that waits on someone outside clears once a newer head passes, with nothing to open now.
+        if (known := update.checks_said.refused) is not None and known.waits:
+            return _Refused(known.waits, known.waits.removesuffix("."), waits=True)
         return _Refused(
             worded("Its checks are not passing. Approve it once they pass."),
             "Open its checks",
@@ -869,7 +874,7 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identi
     except PolicyError as refusal:
         return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
     if refused.why:
-        return Approval(refused.why, clears=refused.clears, run=refused.run)
+        return Approval(refused.why, clears=refused.clears, run=refused.run, waits=refused.waits)
     try:
         hosts = applied_on(manifest, items)
     except ReleasedElsewhere as refusal:

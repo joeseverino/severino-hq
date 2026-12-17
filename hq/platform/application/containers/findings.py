@@ -98,7 +98,8 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan if state is not None else None
     if state is not None and has_update(lead):
-        if not _held_on_github(lead, state):
+        # One that waits on someone outside asks nothing of anyone here: its pages say why.
+        if not _held_on_github(lead, state) and not state.approval.waits:
             yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)

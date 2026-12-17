@@ -59,6 +59,7 @@ module = [
     "hq.platform.application.asks",
     "hq.platform.application.automation_logins",
     "hq.platform.application.cadence",
+    "hq.platform.application.check_refusals",
     "hq.platform.application.forms",
     "hq.platform.application.labels",
     "hq.platform.application.moments",

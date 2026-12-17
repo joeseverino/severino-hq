@@ -42,11 +42,9 @@ def _opened() -> Step:
 def _checking(*checks: Step) -> dict[str, Sequence]:
     passed = f"{sum(check.done for check in checks)} of {len(checks)} passed"
     failed = next((check for check in checks if check.standing.state == FAILED), None)
-    # A failure names its check and why; the check's own line leads to its run.
+    # A failure names its check once; the check's own line leads to its run.
     standing = (
-        Standing(FAILED, f"Failing check: {failed.title}. Cause unknown", word="Failed")
-        if failed
-        else Standing(RUNNING, passed, word="Running")
+        Standing(FAILED, word=f"Failed at {failed.title}") if failed else Standing(RUNNING, passed, word="Running")
     )
     steps = (
         _opened(),

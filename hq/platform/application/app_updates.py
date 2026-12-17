@@ -175,6 +175,9 @@ class AppUpdate:
 
     @property
     def brings_said(self) -> Answer:
+        # Its checks' own scan refused what it brings, as their refusal names it.
+        if (known := self.checks_said.refused) is not None and known.found:
+            return Answer(Phrase(known.counted, Tone.SERIOUS), known.found)
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
@@ -470,6 +473,9 @@ class Approval:
     login: bool = False
     # The run in its way, where one holds it back.
     run: ActionLink | None = None
+    # Held by what waits on someone outside (a fixed image), so nothing is
+    # anyone's here until its pull request's head moves: no finding raises it.
+    waits: bool = False
 
 
 @dataclass(frozen=True)

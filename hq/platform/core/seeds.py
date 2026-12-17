@@ -574,9 +574,12 @@ def _fixing(at: str) -> Callable[[Any], None]:
     return seed
 
 
-def _checks_failed(owner: AbstractBaseUser) -> None:
-    _updates(owner)
-    update_steps.checks_failed()
+def _checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
+    def seed(owner: AbstractBaseUser) -> None:
+        _updates(owner)
+        update_steps.checks_failed(refused=refused)
+
+    return seed
 
 
 @contextmanager
@@ -715,7 +718,9 @@ SEEDS: dict[str, Seed] = {
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
-    "app-update-checks-failed": _on_estate(_checks_failed),
+    "app-update-checks-failed": _on_estate(_checks_failed()),
+    # The open app update refused by its image scan: its new image brings a fixable vulnerability.
+    "app-update-scan-refused": _on_estate(_checks_failed(refused=True)),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # The open app update's approval held by another run working on its machine.

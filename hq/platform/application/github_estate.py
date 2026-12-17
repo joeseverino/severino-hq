@@ -48,6 +48,7 @@ from hq.platform.application.labels import capfirst, dotted, short_commit
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
+from .check_refusals import Refused, refused
 from .containers.image_findings import SERIOUS
 from .entity_links import web_url
 from .expiry import days_until
@@ -189,6 +190,8 @@ class PullChecks(NamedTuple):
     failing: str
     why: str
     run: str
+    # What the failing checks refused, where every one states a refusal HQ knows (``check_refusals``).
+    refused: Refused | None = None
 
 
 def pull_checks(
@@ -202,7 +205,13 @@ def pull_checks(
     named = sorted(runs, key=lambda run: run.name not in checks.failing)
     failed = next((link for run in named if run.conclusion in FAILING_CONCLUSIONS and (link := web_url(run.url))), "")
     shown = web_url(url)
-    return PullChecks(badge, tone, failing, why or NO_CAUSE, failed or (f"{shown}/checks" if shown else ""))
+    known = (
+        None
+        if artifact_problem or not checks.failing or any(job not in checks.failures for job in checks.failing)
+        else _refused(*(checks.failures[job] for job in checks.failing))
+    )
+    run = failed or (f"{shown}/checks" if shown else "")
+    return PullChecks(badge, tone, failing, why or NO_CAUSE, run, known)
 
 
 def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
@@ -262,6 +271,8 @@ def failure_cause(said: JobFailure) -> str:
 
     if withheld := [line.strip() for each in said.withheld for line in each.log]:
         return _stated(withheld)
+    if (known := _refused(said)) is not None:
+        return known.line
     if annotated := _annotated(said):
         return annotated
     if said.error and not _EXITED.fullmatch(said.error):
@@ -282,12 +293,26 @@ def _stated(lines: Sequence[str]) -> str:
     return _said_failed(lines) or (lines[-1] if lines else "")
 
 
-def _annotated(said: JobFailure) -> str:
-    """What a job's failure annotations say, each message's first line once,
-    leaving out GitHub's own mark of an exit code: the first few, then a count."""
+def _failures(said: JobFailure) -> list[str]:
+    """Each of a job's failure annotations by its message's first line, once,
+    leaving out GitHub's own mark of an exit code."""
 
     messages = (each.message.strip().partition("\n")[0] for each in said.annotations if each.level == "failure")
-    shown = list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+    return list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+
+
+def _refused(*failed: JobFailure) -> Refused | None:
+    """What ``failed`` refused, where each job's every failure annotation
+    states a refusal HQ knows (``check_refusals``); None otherwise."""
+
+    lines = [_failures(each) for each in failed]
+    return refused(line for each in lines for line in each) if lines and all(lines) else None
+
+
+def _annotated(said: JobFailure) -> str:
+    """What a job's failure annotations say (``_failures``): the first few, then a count."""
+
+    shown = _failures(said)
     more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
     return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
 
