@@ -114,11 +114,13 @@ def _unkeyed_forms(text: str) -> Iterator[tuple[int, str]]:
             yield _line(text, form.start()), _said(f"<form{form['attributes']}>")
 
 
-# The script that answers `pagereveal`, which fires before the new page's
-# first frame and so before a deferred script runs: it loads in the head
-# without `defer`.
+# The scripts that act before a page's first frame, and so before a deferred
+# script runs: each loads in the head without `defer`. One answers every
+# page's transition (`pagereveal`), the other styles the Design page's parts
+# before they are first drawn.
 TRANSITION = "js/transitions.js"
-BEFORE_DRAWING = (TRANSITION,)
+SPECIMENS = "js/specimens.js"
+BEFORE_DRAWING = (TRANSITION, SPECIMENS)
 _SCRIPT = re.compile(r"<script\b[^>]*\bsrc=[^>]*>")
 
 
@@ -354,7 +356,7 @@ RULES: dict[str, Rule] = {
         skips=("partials/_outside_link.html",),
     ),
     "script-deferred": Rule(
-        "Defer the script: only the one answering before the first frame (BEFORE_DRAWING) loads without waiting",
+        "Defer the script: only one acting before the first frame (BEFORE_DRAWING) loads without waiting",
         ("**/*.html",),
         _blocking,
         refuses=("<script src=\"{% static 'js/app.js' %}\" {% csp_nonce_attr %}></script>",),

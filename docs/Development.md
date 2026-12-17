@@ -1420,12 +1420,13 @@ A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
 `Part`'s examples and its families' modules) is drawn by the
 catalog gate's own `catalog.page`, so a look and that gate never
-draw an entry apart. `gallery` is every entry on one page, each in a region
-named for it under its name, after a map of its families, each part in a
-shadow root of its own, so no entry reaches another: the gate holds the
-page around them to the survey. HQ's System > Design page draws the same
-gallery as its content, drawn by a checkout's server from the catalog it runs on each request, and
-read from the image build's copy in the image. An entry is answered from memory as a gate page is, with no
+draw an entry apart. HQ's System > Design page draws each part's default
+entry once, under the part's name, which opens a page of its own below it
+(`/design/facts/`) drawing that part's every entry, as each family's page
+draws the family's. Each entry stands in a region named for it, its part in a
+shadow root of its own, so no entry reaches another. A checkout's server
+draws them from the catalog it runs on each request, and the image reads its
+build's copy. An entry is answered from memory as a gate page is, with no
 server or estate behind it, so a look at one entry is the quick way to see a
 change to a shared part, ahead of the catalog's whole browser class. A name that begins entries
 (`part/notice`, `table`) is each of them, in the catalog's order. An

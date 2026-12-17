@@ -9,18 +9,22 @@ below."""
 
 import functools
 import re
+from dataclasses import dataclass
 
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.html import escape
 
 from hq.domains.control_plane import inbound_worker
+from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.labels import capfirst
-from hq.platform.application.ui import PageNavigation, PageSection
+from hq.platform.application.line_breaks import code_spans
+from hq.platform.application.ui import counted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Example, Part
-from hq.platform.core.templatetags.stylesheet_tags import stylesheets
-from hq.platform.core.tests.browser.catalog.common import alone, head_of, page as entry_page, part_page
+from hq.platform.core.templatetags.stylesheet_tags import sheet_links
+from hq.platform.core.tests.browser.catalog.common import alone, page as entry_page
 from hq.platform.core.tests.browser.catalog.families import chart, form, graph, status, table, value
 lazy from hq.platform.core.tests.browser.serving import NONCE
 
@@ -40,61 +44,85 @@ def _defaults() -> dict[str, Part]:
     return {default_name(each): each for each in parts()}
 
 
-def _assembled(*families) -> dict[str, Example]:
+def words_of(name) -> str:
+    """An entry's name as a reader says it: ``part/allocation-legend`` is
+    "Allocation legend"."""
+
+    return capfirst(name.partition("/")[2].replace("-", " "))
+
+
+@dataclass(frozen=True, slots=True)
+class Shelf:
+    """The entries one page of the Design page's draws, in the catalog's
+    order: a part's default and each of its states, or a family's. ``part``
+    is the part whose entries they are, None for a family."""
+
+    title: str
+    entries: tuple[str, ...]
+    part: Part | None = None
+
+
+def _assembled(*families) -> tuple[dict[str, Example], dict[str, Shelf]]:
     """Each part's default under its name and each of its states under the
     default's name and the state's, then every family's ``ENTRIES``, each in
-    its module's own order, every name its family's prefix."""
+    its module's own order, every name its family's prefix; and the shelf
+    each is drawn on, under the address it has below the Design page. An
+    entry of the frame holds to a page's edge, so no shelf draws one."""
 
     catalog: dict[str, Example] = {}
+    shelves: dict[str, Shelf] = {}
+
+    def shelved(address, title, entries, part=None):
+        if drawn := tuple(name for name in entries if not catalog[name].frame):
+            shelves[address] = Shelf(title, drawn, part)
+
     for name, each in sorted(_defaults().items()):
-        catalog[name] = each.default()
-        catalog |= {f"{name}-{state}": example for state, example in each.states.items()}
+        states = {f"{name}-{state}": example for state, example in each.states.items()}
+        catalog |= {name: each.default(), **states}
+        shelved(name.removeprefix("part/"), words_of(name), (name, *states), each)
     for family in families:
         prefix = family.__name__.rpartition(".")[2]
         if strays := [name for name in family.ENTRIES if not name.startswith(f"{prefix}/")]:
             raise ImportError(f"families/{prefix}.py holds entries of another family: {strays}")
         catalog |= family.ENTRIES
+        shelved(f"families/{prefix}", capfirst(prefix), family.ENTRIES)
     # Each example's context is built as it is drawn, on the clock its drawer holds.
-    return catalog
+    return catalog, shelves
 
 
-CATALOG = _assembled(chart, form, graph, status, table, value)
+CATALOG, SHELVES = _assembled(chart, form, graph, status, table, value)
 
-# Every entry on one page (`gallery_body`), held by the survey as each entry
-# is (`layout.CatalogLayoutTests`).
-GALLERY = "gallery"
 # The events Worker's static pages, which HQ draws for no request
 # (`inbound_worker.pages`), each held by the survey as an entry is.
 WORKER = {f"worker/{file.removesuffix('.html')}": file for file in (inbound_worker.ROOT, inbound_worker.MISSING)}
 # The pages the catalog draws.
-PAGES = (*CATALOG, GALLERY, *WORKER)
-# The axe rules the gallery leaves out, with why, held everywhere else.
-GALLERY_LEAVES_OUT = {
-    "landmark-unique": "each entry is held to it on its own page; the gallery repeats parts by design",
+PAGES = (*CATALOG, *WORKER)
+# The axe rules the Design page and each page below it leave out, with why,
+# held everywhere else.
+DESIGN_LEAVES_OUT = {
+    "landmark-unique": "each entry is held to it on its own page; a page of many parts repeats their landmarks by design",
 }
-# The gallery's title, as a page names itself.
-GALLERY_TITLE = "Shared parts"
-# The map of the gallery's families, as a page draws its own.
-NAVIGATION = "partials/_page_navigation.html"
 # An entry's name over it, as a section heads itself.
 NAME = "partials/_section_head.html"
+# The families, as a page lists places to go.
+LISTED = "partials/_record_list.html"
 # The column an entry is drawn in on a page of its own.
 COLUMN = '<div class="content">{}</div>'
 # A control's autofocus, as a tag draws it. A part takes the focus of the page
-# it stands on; in the gallery that page is every part's, which the first
-# such part would scroll to on load, so the gallery draws none.
+# it stands on; on the Design page that page is many parts', which the first
+# such part would scroll to on load, so it draws none.
 AUTOFOCUS = re.compile(r"(<[a-zA-Z][^<>]*?)\s+autofocus(?:=(?:\"[^\"]*\"|'[^']*'|[^\s>]*))?(?=[\s/>])")
 # A link of a part to an address of HQ's, as a tag draws it. An example's
-# addresses are made up, so in the gallery each such link points at one
+# addresses are made up, so on the Design page each such link points at one
 # fragment no element of the page holds, which keeps the reader where they
 # are and costs a new entry nothing (a shadow root's ids are never looked up).
 OWN_LINK = re.compile(r'(<a\b[^<>]*?\shref=")/(?!/)[^"]*(")')
 NOWHERE = "#example"
 # A start tag, and where its form would send a press. An example shows a
 # part and never acts, and the page's scripts, which would answer a press,
-# never reach a shadow root, so in the gallery each form loses its address
-# and method and submits as `method="dialog"`, which outside a dialog does
-# nothing and inside one closes it.
+# never reach a shadow root, so on the Design page each form loses its
+# address and method and submits as `method="dialog"`, which outside a dialog
+# does nothing and inside one closes it.
 TAG = re.compile(r"<[a-zA-Z][^<>]*>")
 SENDS = re.compile(r"\s(?:action|formaction|method|formmethod)=(?:\"[^\"]*\"|'[^']*'|[^\s>]*)")
 FORM = re.compile(r"^<form\b", re.IGNORECASE)
@@ -105,63 +133,77 @@ def _inert(tag: re.Match) -> str:
     return FORM.sub('<form method="dialog"', kept)
 
 
-def words_of(name) -> str:
-    """An entry's name as a reader says it: ``part/allocation-legend`` is
-    "Allocation legend"."""
+def _specimen(name, heading, *, lede="", aside="") -> str:
+    """The entry ``name`` in a region named for it, under ``heading``.
 
-    return capfirst(name.partition("/")[2].replace("-", " "))
+    Its part is drawn in a shadow root of its own, written in the markup
+    (`<template shadowrootmode>`), in the column it stands in on its own page.
+    Its ids, and what points at them (a label, a popover, a dialog, a
+    button's form), are the part's alone there, so no example meets another
+    or the page around it, and the page's scripts, which read the document,
+    never act on one. Focus does cross a shadow root, so no part keeps its
+    autofocus (``AUTOFOCUS``), a link does leave the page, so each of HQ's
+    addresses points nowhere on it (``OWN_LINK``), and a form would send a
+    press, so none does (``SENDS``).
 
+    Every root adopts the one copy of HQ's sheets the page builds as it is
+    first drawn (js/specimens.js); without script, each links the sheets."""
 
-def gallery_body() -> str:
-    """Every entry but the frame's own, in the catalog's order, each in a
-    region named for it under its name, after a map that opens each family at
-    its first entry: the Design page's content.
-
-    Each part is drawn in a shadow root of its own, written in the markup
-    (`<template shadowrootmode>`), with HQ's sheets and the column it stands in
-    on its own page. Its ids, and what points at them (a label, a popover, a
-    dialog, a button's form), are the part's alone there, so no example meets
-    another or the page around it, and the page's scripts, which read the
-    document, never act on one. Focus does cross a shadow root, so no part
-    keeps its autofocus (``AUTOFOCUS``), a link does leave the page, so
-    each of HQ's addresses points nowhere on it (``OWN_LINK``), and
-    a form would send a press, so none does (``SENDS``)."""
-
-    drawn: list[str] = []
-    families: list[str] = []
-    sheets = stylesheets()
-    for name, entry in CATALOG.items():
-        if entry.frame:
-            continue
-        anchor = f"design-{name}"
-        if (family := name.partition("/")[0]) not in families:
-            families.append(family)
-            anchor = f"design-{family}"
-        heading = render_to_string(
-            NAME, {"heading": escape(words_of(name)), "aside": format_html("<code>{}</code>", name)}
-        )
-        markup = TAG.sub(_inert, OWN_LINK.sub(rf"\g<1>{NOWHERE}\g<2>", alone(entry, name)))
-        part = COLUMN.format(AUTOFOCUS.sub(r"\1", markup))
-        drawn.append(
-            f'<div id="{escape(anchor)}" role="region" aria-label="{escape(name)}">'
-            f'<div class="specimen-name">{heading}</div>'
-            f'<div class="specimen"><template shadowrootmode="open">{sheets}{part}</template></div></div>'
-        )
-    navigation = PageNavigation(
-        tuple(PageSection(f"design-{family}", capfirst(family)) for family in families), label="Families"
-    )
+    head = render_to_string(NAME, {"heading": heading, "lede": lede, "aside": aside})
+    markup = TAG.sub(_inert, OWN_LINK.sub(rf"\g<1>{NOWHERE}\g<2>", alone(CATALOG[name], name)))
+    part = COLUMN.format(AUTOFOCUS.sub(r"\1", markup))
     return (
-        f'<div class="design-gallery">{render_to_string(NAVIGATION, {"navigation": navigation})}{"".join(drawn)}</div>'
+        f'<div role="region" aria-label="{escape(name)}">'
+        f"{head}"
+        f'<div class="specimen"><template shadowrootmode="open"><noscript>{sheet_links()}</noscript>{part}'
+        "</template></div></div>"
     )
 
 
-def _gallery_page() -> str:
-    """The gallery on a page of its own: the document the survey judges, as
-    the Design page draws it. The frame's parts (the site header, the demo's
-    foot) hold to a page's edge, so each is judged on its page alone and the
-    gallery draws none of them."""
+def shelf_body(address) -> str:
+    """The page of the shelf at ``address``: each of its entries under its
+    name, in the catalog's order."""
 
-    return part_page(GALLERY_TITLE, head_of(GALLERY_TITLE) + gallery_body())
+    return _drawn(
+        _specimen(name, escape(words_of(name)), aside=format_html("<code>{}</code>", name))
+        for name in SHELVES[address].entries
+    )
+
+
+def index_body() -> str:
+    """The Design page: each part's default entry under the part's name,
+    which opens the page of its states, and what the part is; then each
+    family, which draws several parts together, as a place to go."""
+
+    def at(address):
+        return reverse("design", args=[address])
+
+    drawn = []
+    for address, shelf in SHELVES.items():
+        if shelf.part is None:
+            continue
+        states = len(shelf.entries) - 1
+        drawn.append(
+            _specimen(
+                shelf.entries[0],
+                format_html('<a href="{}">{}</a>', at(address), shelf.title),
+                lede=code_spans(shelf.part.about),
+                aside=format_html('<a href="{}">{}</a>', at(address), counted(states, "state")) if states else "",
+            )
+        )
+    families = [
+        ListRow(RowTitle(shelf.title, at(address)), meta=counted(len(shelf.entries), "entry"))
+        for address, shelf in SHELVES.items()
+        if shelf.part is None
+    ]
+    listed = render_to_string(NAME, {"heading": "Families"}) + render_to_string(
+        LISTED, {"rows": families, "whole_rows": True}
+    )
+    return _drawn([*drawn, f"<div>{listed}</div>"])
+
+
+def _drawn(regions) -> str:
+    return f'<div class="design-gallery">{"".join(regions)}</div>'
 
 
 def page(name) -> str:
@@ -169,7 +211,7 @@ def page(name) -> str:
 
     if name in WORKER:
         return _worker_pages()[WORKER[name]]
-    return _gallery_page() if name == GALLERY else entry_page(CATALOG[name], name)
+    return entry_page(CATALOG[name], name)
 
 
 @functools.cache
@@ -177,12 +219,6 @@ def _worker_pages() -> dict[str, str]:
     """The Worker's pages, with the nonce a page a test puts together carries."""
 
     return inbound_worker.pages(csp_nonce=NONCE)
-
-
-def left_out_on(name) -> tuple[str, ...]:
-    """The axe rules the page ``name`` of ``PAGES`` leaves out."""
-
-    return tuple(GALLERY_LEAVES_OUT) if name == GALLERY else ()
 
 
 def part_of(name):

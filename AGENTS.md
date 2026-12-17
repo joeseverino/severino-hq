@@ -203,8 +203,8 @@ than styling a page.
   (`hq/platform/core/speculation.py`).
 - Avoid N+1 queries. Prefetch relation panels and add a query-budget regression
   test for a projection that can grow with data or plugins.
-- Scripts are deferred and respect `prefers-reduced-motion`; only the one
-  `file_rules.BEFORE_DRAWING` names runs before the first frame. Nothing moves
+- Scripts are deferred and respect `prefers-reduced-motion`; only those
+  `file_rules.BEFORE_DRAWING` names run before the first frame. Nothing moves
   once a page is drawn: a script fills space the server's HTML already holds.
 
 ## Structural checks

@@ -1,6 +1,6 @@
 """The catalog under the whole survey. It lives apart from the catalog itself,
-which the Design page draws on a server, so a draw of the gallery imports none
-of the browser harness."""
+which the Design page draws on a server, so a draw of the Design page imports
+none of the browser harness."""
 
 from dataclasses import replace
 from typing import override
@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.test import tag
 
-from hq.platform.core.tests.browser.catalog import PAGES, left_out_on, page, premise_of
+from hq.platform.core.tests.browser.catalog import PAGES, page, premise_of
 from hq.platform.core.tests.shards import sweep
 from tools.browser import survey
 from tools.browser.gate import BrowserGate
@@ -28,11 +28,7 @@ class EntryLayoutTests(LayoutBrowserTests):
     """Every catalog entry under the whole survey, in one of the two states
     its page is read in (`widths.ENTRY`, `widths.SCRIPTED_ENTRY`): as the
     server drew it, and once HQ's scripts have run, which every entry's page
-    loads as base.html does.
-
-    The gallery is held to the same: each part there is in a shadow root of
-    its own, which no neighbor reaches, so the survey judges the page around
-    them, its map and each entry's name."""
+    loads as base.html does."""
 
     @classmethod
     @override
@@ -56,10 +52,6 @@ class EntryLayoutTests(LayoutBrowserTests):
                 self.hold_opened(name, width, popovers=width in judged.popovers_at, **where)
                 if judged.every_width and not at and self.draws_a_table():
                     self.hold(name, width, [self.a_table_fits_its_box_at_every_width], **where)
-
-    @override
-    def left_out_on(self, path):
-        return left_out_on(path)
 
     @override
     def premise_on(self, path):
