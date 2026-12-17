@@ -694,6 +694,16 @@ class SequenceSpec[Subject]:
 
         return self.filed_as(subject) if self.filed_as is not None else key
 
+    def subject_of(self, instance: str) -> tuple[str, Subject] | None:
+        """The subject whose work is filed under the key ``instance``, with its
+        own key; None where none is now. One read for every reader in a
+        projection scope."""
+
+        def filed() -> dict[str, tuple[str, Subject]]:
+            return {self.instance(key, subject): (key, subject) for key, subject in self.now().items()}
+
+        return read_once(f"sequences.{self.name}.instances", filed).get(instance)
+
     def presses(self, capability: str) -> bool:
         """Whether a press of ``capability`` may be a step of this workflow:
         one its steps take, or any where it offers its own (``offering``)."""

@@ -125,9 +125,8 @@ def instances() -> tuple[Instance, ...]:
 def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
     if not keys:
         return
-    subjects = {spec.instance(key, subject): (key, subject) for key, subject in spec.now().items()}
     for key in sorted(keys):
-        own, subject = subjects.get(key, (key, None))
+        own, subject = spec.subject_of(key) or (key, None)
         sequence = spec.of(subject, own) if subject is not None else _left(spec, key)
         if sequence is None or not sequence.steps:
             continue
@@ -160,9 +159,8 @@ def way(name: str) -> Sequence | None:
     """The way of the instance ``<workflow>:<key>`` names, listed or not; None where its subject is gone."""
 
     workflow, _, key = name.partition(":")
-    spec = named_spec(workflow)
-    subjects = spec.now().items() if spec is not None else ()
-    return next((spec.of(subject, own) for own, subject in subjects if spec.instance(own, subject) == key), None)
+    found = spec.subject_of(key) if (spec := named_spec(workflow)) is not None else None
+    return spec.of(found[1], found[0]) if spec is not None and found is not None else None
 
 
 @dataclass(frozen=True, slots=True)

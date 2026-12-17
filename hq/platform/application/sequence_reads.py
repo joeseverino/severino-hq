@@ -58,18 +58,10 @@ def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
     name, _, subject = key.partition(":")
     with projection_scope():
         spec = named(name)
-        subjects = spec.now() if spec is not None else {}
-        found = (
-            subject
-            if subject in subjects
-            else next(
-                (own for own, each in subjects.items() if spec is not None and spec.instance(own, each) == subject),
-                None,
-            )
-        )
-        if spec is None or found is None:
+        own = (subject if subject in spec.now() else (spec.subject_of(subject) or ("",))[0]) if spec else ""
+        if spec is None or not own:
             raise RecordNotFound("No workflow's subject answers to that key.")
-        return _answer(spec, found, _rows(principal))
+        return _answer(spec, own, _rows(principal))
 
 
 def _rows(principal: Principal) -> Mapping[str, Mapping[str, Any]]:
