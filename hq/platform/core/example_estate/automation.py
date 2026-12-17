@@ -707,6 +707,22 @@ def fixed_from_finding(owner) -> None:
         _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
 
 
+def asked_from_finding(owner) -> None:
+    """The playbook that restarts a machine adopted by ``owner`` (``restarts``),
+    and the agent's restart asked from the finding that the machine waits on
+    one, which waits for a person."""
+
+    restarts(web_principal(owner))
+    _freed(MACHINE)
+    agent = token_principal(CLAIMS, MCP_INTERFACE)
+    with doors.mcp():
+        observe(agent)
+    restart = operation_registry()[_RESTART["declaration"]["id"]]
+    ruled(owner, capability_name(restart.id), CapabilityRule.Rule.APPROVE)
+    found = f"finding:reboot-pending:machine:{MACHINE}"
+    _asked(restart, MACHINE, agent, timedelta(minutes=5), _reported(DONE), approver=None, finding=found)
+
+
 def moved_since_asked(owner) -> None:
     """The agent's run of the cache flush held for ``owner``, then the newest
     commit adopted, which escalates the flush and retires the upgrade: the

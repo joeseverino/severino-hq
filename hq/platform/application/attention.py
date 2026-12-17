@@ -36,6 +36,7 @@ lazy from .answer_clock import reached
 lazy from .answers.managed import HealthPart
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
+lazy from .automation_runs import started_from
 lazy from .derivations import as_of
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
@@ -272,7 +273,55 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
         own = {row.pk for row in pending(principal=principal, limit=None)}
         items = [item for item in items if item.get("url") not in held or held[item["url"]].pk in own]
     offered = offers(principal, (held[item["url"]] for item in items if item.get("url") in held))
-    return [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
+    items = [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
+    return _asked_from(items, held)
+
+
+def _asked_from[Item: Mapping[str, Any]](items: list[Item], held: Mapping[str, ApprovalRequest]) -> list[Item]:
+    """``items`` with each held request started from a finding listed among
+    them (``automation_runs.started_from``) as that finding's row, the row
+    that says why: it carries the request's decisions in place of the press
+    already asked, and the request lists no row of its own."""
+
+    asked = {
+        key: (row, item)
+        for item in items
+        if (row := held.get(item.get("url", ""))) is not None
+        and item.get("held")
+        and (key := started_from(row.capability, row.payload or {}))
+    }
+    found = {key: asked[key] for item in items if (key := _finding_of(item)) in asked}
+    joined = {request["key"] for _row, request in found.values()}
+    return [
+        _joined(item, *found[key]) if (key := _finding_of(item)) in found else item
+        for item in items
+        if item["key"] not in joined
+    ]
+
+
+def _finding_of(item: Mapping[str, Any]) -> str:
+    """The key of the finding ``item`` is the row of (``dashboard.item_key``)."""
+
+    return str(item["key"]).removeprefix(f"{item['source_id']}:")
+
+
+def _joined[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, request: Mapping[str, Any]) -> Item:
+    asked = written_fact("Asked", EntityLink(request["label"], url=request["url"]))
+    return cast(
+        Item,
+        {
+            **item,
+            "held": True,
+            "action": "",
+            "actions": [*item.get("actions", ()), *request["actions"]],
+            "steps": [
+                step
+                for step in item.get("steps", ())
+                if not (step["kind"] == "press" and step["link"]["capability"] == row.capability)
+            ],
+            "facts": [*item.get("facts", ()), asked, *request.get("facts", ())],
+        },
+    )
 
 
 def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Item]:

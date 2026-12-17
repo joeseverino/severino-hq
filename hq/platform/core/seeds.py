@@ -209,6 +209,15 @@ def _fix_from_finding(owner: AbstractBaseUser) -> None:
     example_estate.automation.fixed_from_finding(owner)
 
 
+def _asked_from_finding(owner: AbstractBaseUser) -> None:
+    """The example estate with the machine's restart waiting and none
+    scheduled, and the agent's run of the playbook that restarts it, asked
+    from that finding, waiting for the owner."""
+
+    example_estate.infra.restart_unscheduled()
+    example_estate.automation.asked_from_finding(owner)
+
+
 def _held_run_moved(owner: AbstractBaseUser) -> None:
     """The example estate once the newest commit was adopted past the runs
     an agent asked for, so each held run says it changed and offers no
@@ -666,6 +675,8 @@ SEEDS: dict[str, Seed] = {
     "told-again": Seed(_told_again),
     "worker-image-missing": _on_estate(_worker_image_missing),
     "fix-from-finding": _on_estate(_fix_from_finding),
+    # The agent's restart of the machine asked from its finding, held for a person.
+    "finding-asked": _on_estate(_asked_from_finding),
     "held-run-moved": _on_estate(_held_run_moved),
     **{f"held-run-{ended}": _on_estate(_held_run_approved(ended)) for ended in ("asked", "running", "failed", "done")},
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
