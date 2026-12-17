@@ -129,10 +129,17 @@ def _findings_to_raise(
     }
     actionable_kinds = {resource.kind for resource in resources if resource.key in actionable_keys}
     return tuple(
-        finding
-        for finding in estate_findings(principal=cli_principal())
-        if _subject_confirmed(finding, actionable_keys, actionable_kinds)
+        finding for finding in queue_findings() if _subject_confirmed(finding, actionable_keys, actionable_kinds)
     )
+
+
+def queue_findings() -> tuple[Finding, ...]:
+    """The estate's findings the queue is raised from, as HQ itself reads
+    them. A page that draws the queue asks these, never a reader's own, so
+    they are derived once in its request, asked at its top level, where they
+    may be served while refreshed."""
+
+    return estate_findings(principal=cli_principal())
 
 
 def _subject_confirmed(finding: Any, actionable_keys: set[str], actionable_kinds: set[str]) -> bool:

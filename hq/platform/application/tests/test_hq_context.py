@@ -230,6 +230,18 @@ class PageTests(TestCase):
         self.addCleanup(first.stop)
         self.addCleanup(second.stop)
 
+    def test_the_page_derives_the_estates_findings_once(self):
+        from ..derivation_testing import uncached
+        from ..derivations import counting
+
+        estate()
+
+        # Nothing stored, as on a new process's first visit.
+        with uncached(), counting() as (ran, _served):
+            self.client.get(reverse("hq_self"))
+
+        self.assertEqual(ran["estate.findings"], 1)
+
     def test_unreadable_units_render_as_a_sentence(self):
         estate()
         store(UNIT_KIND, reachable=False, error="")
