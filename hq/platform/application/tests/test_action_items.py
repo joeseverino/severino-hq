@@ -409,6 +409,28 @@ class PageTests(TestCase):
         # A dismissed item is not one the filters hid, so nothing is counted as hidden.
         self.assertNotContains(page, "data-filter-bar-shown")
 
+    def test_a_command_run_by_hand_is_copied_by_its_rows_one_control_never_pressed_in_its_words(self):
+        from ..findings.steps import ByHand, Why
+
+        finding = Finding(
+            rule="",
+            subject="",
+            severity="serious",
+            claim="example.service failed",
+            fixes=ByHand.on("example-host", "Restart", "systemctl restart example.service", Why.NOT_GRANTED),
+        )
+        with mock.patch(
+            "hq.platform.application.dashboard.work_queue", return_value=finding_rows("x", "X", (finding,))
+        ):
+            page = self.client.get(reverse("action_items"))
+
+        (copy,) = [button for button in elements(page, "button") if button.attrs.get("data-copy")]
+        (box,) = select(page, "id", copy.attrs["data-copy"])
+        self.assertEqual(copy.text.strip(), "Copy command")
+        self.assertIn("systemctl restart example.service", box.text)
+        # No control says the step's words: it would press what it only copies.
+        self.assertNotIn("Restart", [each.text.strip() for each in (*elements(page, "button"), *elements(page, "a"))])
+
     def test_a_filter_with_one_choice_is_not_offered(self):
         # Both items come from one area, so narrowing to it would narrow nothing.
         page = self.client.get(reverse("action_items"))

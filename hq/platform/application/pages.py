@@ -108,6 +108,11 @@ class _Fields(_Given, total=False):
     refusal: str
     method: str
     danger: bool
+    copies: str
+
+
+# The words on a control that copies a command a person runs by hand.
+COPY_COMMAND = "Copy command"
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +146,9 @@ class PageAction:
     # A lone press that asks the controller for an operation, the ask that
     # says how that operation stands (``_followed``).
     followed: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
+    # The id of the command box (``{% command %}``) whose code it copies, as
+    # that box's own Copy does; "" for any other control.
+    copies: str = dataclasses.field(default="", init=False)
 
     @classmethod
     def command(
@@ -162,6 +170,14 @@ class PageAction:
 
         offered = cls._offered(name, target, variant, query, primary=primary)
         return offered and _followed(name, target, offered)
+
+    @classmethod
+    def copy(cls, box: str) -> PageAction:
+        """The control that copies the command in the box drawn with the id
+        ``box``, said as what it does: a command a person runs by hand is
+        copied, never pressed."""
+
+        return cls._built(label=COPY_COMMAND, url="", primary=True, copies=box)
 
     @classmethod
     def post(

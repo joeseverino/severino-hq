@@ -1425,7 +1425,8 @@ as every table does. It reads, in order:
   request's Approve and Reject); the owner's named page is its button only where no press would
   run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
   never a button beside a press. A step you take is read in the open row, never as the words of
-  a link to somewhere it is not done (`dashboard._queue_item`). A family's row offers the press
+  a link to somewhere it is not done (`dashboard._queue_item`). Where its only step is a command run by hand, its
+  one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
   its items share; else, where two or more items each press one command at an address of its
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
   at the address drawn, as its own call (`writes.PressEach`); else none. A press its command

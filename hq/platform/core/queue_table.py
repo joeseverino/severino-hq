@@ -118,6 +118,10 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             continue
         row = _id(item, where)
         offers = tuple(remedies(context, item["actions"]))
+        # A row with nothing to press or open copies the command a person runs by hand.
+        copied = item if offers else _copied(item, f"{row}-command")
+        if copied is not item:
+            item, offers = copied, (PageAction.copy(f"{row}-command"),)
         yield Row(
             (_said(item, title, where, _refused(offers)),),
             actions=offers,
@@ -127,6 +131,18 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
             folded=folded,
         )
+
+
+def _copied(item: Mapping[str, Any], box: str) -> Mapping[str, Any]:
+    """``item`` with its first command a person runs by hand drawn in the box
+    ``box``, which its row's one control then copies, where it offers nothing
+    else; ``item`` itself where it has none."""
+
+    steps = item["steps"]
+    first = next((at for at, step in enumerate(steps) if step["kind"] == "run"), None)
+    if first is None:
+        return item
+    return {**item, "steps": [{**step, "copied": box} if at == first else step for at, step in enumerate(steps)]}
 
 
 def _id(item: Mapping[str, Any], where: Where) -> str:
