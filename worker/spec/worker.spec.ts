@@ -20,6 +20,9 @@ const tailscale = routes.providers.find((route) => route.provider === "tailscale
 const cloudflare = routes.providers.find((route) => route.provider === "cloudflare_api")!;
 const pocketId = routes.providers.find((route) => route.provider === "pocket_id")!;
 const ORIGIN = "https://example.com";
+// What a push's fact forwards of the recorded push, which states no time it
+// was pushed: the commit it moved to, its ref and message, never the body.
+const pushTold = { about: push.after, said_at: "", fact: { ref: push.ref, message: push.head_commit.message } };
 
 /** A listener: the Hub's opening, then each event its socket has been sent, in order. */
 interface Listener {
@@ -110,7 +113,7 @@ async function deliver({ event, payload, id, signature: sent, length }: Delivery
 }
 
 describe("a GitHub delivery", () => {
-  it("reaches every listener as its metadata alone", async () => {
+  it("reaches every listener as its names and its fact alone", async () => {
     const listeners = [await listen(), await listen()];
 
     const response = await deliver({ event: "push", payload: push, id: "delivery-push" });
@@ -124,6 +127,7 @@ describe("a GitHub delivery", () => {
         subject: "example/hq",
         delivery_id: "delivery-push",
         received_at: expect.any(String),
+        ...pushTold,
       });
       const { received_at } = message as { received_at: string };
       expect(new Date(received_at).toISOString()).toBe(received_at);
@@ -133,13 +137,13 @@ describe("a GitHub delivery", () => {
   it("of an event its declaration gives a fact reaches the listener with what its body says, never the body", async () => {
     const listener = await listen();
 
-    for (const [index, { path, event, body, told }] of facts.entries()) {
+    for (const [index, { path, event, named, body, told }] of facts.entries()) {
       expect(path, "a fact is walked on the route that signs it").toBe(github.path);
       await deliver({ event, payload: body, id: `delivery-fact-${index}` });
 
       expect(await listener.next()).toStrictEqual({
         provider: github.provider,
-        event: `${event}.${body.action}`,
+        event: named,
         subject: body.repository.full_name,
         delivery_id: `delivery-fact-${index}`,
         received_at: expect.any(String),
@@ -626,6 +630,7 @@ describe("a listener of the release before the log", () => {
         subject: "example/hq",
         delivery_id: "delivery-unlogged",
         received_at: expect.any(String),
+        ...pushTold,
       },
     ]);
   });

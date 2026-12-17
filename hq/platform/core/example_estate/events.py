@@ -7,18 +7,19 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import UNIT_JOB, UNIT_KIND
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND as POCKET_ID_API
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL
-from hq.platform.application import readings
+from hq.platform.application import inbound_testing, readings
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.read_requests import read_request_lifetime
 
 from . import doors
+from .names import hexed, iso
 
 # Each as a source sends it: who, what, about what, how long ago, and the readings it made due.
 EVENTS = (
@@ -68,6 +69,33 @@ def told() -> None:
     readings.record(readings.heartbeat(channel(InboundSource.LOCAL)), {})
     host = min(age for source, *_, age, _reads in EVENTS if source == InboundSource.HOST)
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {}, observed_at=now - host)
+
+
+def github_told() -> None:
+    """GitHub's events of example/homelab since its read, each standing over
+    it as told: a push to main, its weekly scan running again, and a pull
+    request opened."""
+
+    repository, url = "example/homelab", "https://github.com/example/homelab"
+    pushed, now = hexed("pushed", repository, length=40), timezone.now()
+    push = {"ref": "refs/heads/main", "pushed_at": iso(timedelta(minutes=6)), "url": f"{url}/commit/{pushed}"}
+    said = {**push, "message": "Pin the backup image by digest", "date": iso(timedelta(minutes=7))}
+    inbound_testing.told(repository, "push", pushed, said, at=now - timedelta(minutes=6))
+    run = {"name": "Scan", "event": "schedule", "status": "in_progress", "url": f"{url}/actions/runs/203"}
+    started = {"created_at": iso(timedelta(minutes=5)), "updated_at": iso(timedelta(minutes=4))}
+    inbound_testing.told(repository, "workflow_run.in_progress", pushed, run | started, at=now - timedelta(minutes=4))
+    pull = {
+        "action": "opened",
+        "number": "61",
+        "title": "Check that each backup restores",
+        "url": f"{url}/pull/61",
+        "branch": "backup-restore-check",
+        "label": "",
+        "created_at": iso(timedelta(minutes=2)),
+        "updated_at": iso(timedelta(minutes=2)),
+    }
+    head = hexed("restore", repository, length=40)
+    inbound_testing.told(repository, "pull_request.opened", head, pull, at=now - timedelta(minutes=2), asking=True)
 
 
 def unread() -> None:

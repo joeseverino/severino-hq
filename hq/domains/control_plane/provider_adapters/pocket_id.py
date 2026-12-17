@@ -33,17 +33,9 @@ from hq.platform.application.labels import capfirst
 from hq.platform.application.reasons import Checked, Reason, checked
 lazy from hq.platform.application.routes import reverse
 
+from ..inbound_spec import InboundSpec, Sender, SignatureScheme
 from ..permissions import PocketID
-from ..provider_spec import (
-    InboundSpec,
-    ProviderModel,
-    ProviderSpec,
-    ReadoutRow,
-    Sender,
-    SharedValue,
-    SignatureScheme,
-    applies,
-)
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 
 API_KIND = "pocket_id.api"
 API_RECORD = "pocket-id-api"

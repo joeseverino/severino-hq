@@ -10,9 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
 
+from hq.domains.control_plane.inbound_spec import InboundSpec
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.provider_adapters import INBOUND
-from hq.domains.control_plane.provider_spec import InboundSpec
 from hq.domains.control_plane.providers import registry_label
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.entity_links import kind_label

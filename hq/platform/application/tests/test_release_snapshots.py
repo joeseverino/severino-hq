@@ -167,8 +167,7 @@ class SettleTests(TestCase):
         self.assertTrue(taken.pages_unread)
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
-        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-        from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+        from ..inbound_testing import told
 
         store(REHEARSAL_KIND, rehearsal())
         live = timezone.now() - rehearsals.ended(rehearsals.RUNNING)
@@ -181,17 +180,8 @@ class SettleTests(TestCase):
 
         # Read before the release's deploy began, and its success told since.
         amend(REPOSITORY_KIND, change=read_without_it, repository="example/hq")
-        status = INBOUND[PROVIDER].facts["deployment_status"]
-        success = status.read(status.asking)["fact"]
-        InboundEvent.objects.create(
-            provider=PROVIDER,
-            event="deployment_status.created",
-            subject="example/hq",
-            delivery_id="c0ffee00-0000-4000-8000-000000000002",
-            source=InboundSource.WORKER,
-            received_at=live,
-            outcome=InboundOutcome.APPLIED,
-        ).told(about=RUNNING, said_at=live, fact={**success, "image": rehearsals.RUNNING.image}).save()
+        said = {"image": rehearsals.RUNNING.image}
+        told("example/hq", "deployment_status.created", RUNNING, said, at=live, asking=True)
         self.assertIsNone(self.settle())
 
         # The read its success asked for lands.

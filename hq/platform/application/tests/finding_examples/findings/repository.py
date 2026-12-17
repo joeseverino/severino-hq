@@ -34,29 +34,34 @@ def waiting(since: Ago) -> list[dict]:
     return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": RUN}]
 
 
+def told_since_read(example: Example, *events: tuple[str, str, dict[str, Any]]) -> Example:
+    """``example`` with each of ``events``, an event, what it is about and
+    what its body says over its fact's example, told of example/alpha since
+    its read."""
+
+    def given() -> None:
+        from ....inbound_testing import told
+
+        for event, about, says in events:
+            told(ALPHA["repository"], event, about, says, at=AT)
+
+    return replace(example, given=given)
+
+
 def approved_since_read() -> Example:
     """A run the read holds waiting, its release queued, whose
     deployment_status event since says its deploy began."""
 
-    def told() -> None:
-        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-        from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
-
-        status = INBOUND[PROVIDER].facts["deployment_status"]
-        said = status.read(status.asking)["fact"]
-        began = {"environment": "production", "state": "in_progress", "url": RUN, "image": ""}
-        InboundEvent.objects.create(
-            provider=PROVIDER,
-            event="deployment_status.created",
-            subject=ALPHA["repository"],
-            delivery_id="c0ffee00-0000-4000-8000-000000000009",
-            source=InboundSource.WORKER,
-            received_at=AT,
-            outcome=InboundOutcome.APPLIED,
-        ).told(about="abc", said_at=AT, fact={**said, **began}).save()
-
+    began = {"environment": "production", "state": "in_progress", "url": RUN, "image": "", "run": ""}
     queued = {"environment": "production", "sha": "abc", "state": "queued", "created_at": ago(hours=3), "url": RUN}
-    return replace(alpha(waiting=waiting(ago(hours=3)), deployments=[queued]), given=told)
+    return told_since_read(
+        alpha(waiting=waiting(ago(hours=3)), deployments=[queued]), ("deployment_status.created", "abc", began)
+    )
+
+
+# A run of CI on main, as its event says it ended, since the read.
+TOLD_FAILED = ("workflow_run.completed", "abc", {"status": "completed", "conclusion": "failure", "url": RUN})
+SUITE_FAILED = ("check_suite.completed", "abc", {"conclusion": "failure"})
 
 
 def admission(*lapses: float) -> list[dict]:
@@ -247,8 +252,25 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # A suite of its head told failing since the read fails it at
+            # once, and the run told failing leads to itself.
+            told_since_read(
+                alpha(
+                    checks={"state": "pending"}, raises=(Raised("alpha: Failing on main", primary=("Open run", RUN)),)
+                ),
+                SUITE_FAILED,
+                TOLD_FAILED,
+            ),
         ),
-        quiet=(QUIET,),
+        # A push since the read moved main past the commit read failing, and
+        # a suite told failing is of a commit main no longer heads.
+        quiet=(
+            QUIET,
+            told_since_read(
+                alpha(checks={"state": "failure", "failing": ["lint"]}), ("push", "def", {"ref": "refs/heads/main"})
+            ),
+            told_since_read(QUIET, ("check_suite.completed", "old", {"conclusion": "failure"})),
+        ),
     ),
     Examples(
         "github-unverified",

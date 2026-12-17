@@ -59,10 +59,14 @@ def _parsed(stamp: object) -> datetime | None:
     if not text:
         return None
     try:
+        if text.isascii() and text.isdigit() and len(text) > len("YYYYMMDD"):
+            # Whole seconds since the Unix epoch, as GitHub's push payload
+            # states when its repository was pushed.
+            return datetime.fromtimestamp(int(text), UTC)
         # A trailing ``Z`` needs no rewriting: fromisoformat accepts it on
         # every Python HQ supports.
         return datetime.fromisoformat(text)
-    except ValueError:
+    except OverflowError, OSError, ValueError:
         return None
 
 

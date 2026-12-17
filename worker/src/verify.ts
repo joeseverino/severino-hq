@@ -1,5 +1,5 @@
 // The one check of a provider's signature or secret. Each route names its
-// scheme as data (InboundSpec.scheme in HQ's provider_spec.py), so a provider
+// scheme as data (InboundSpec.scheme in HQ's inbound_spec.py), so a provider
 // with a new scheme declares it there and no verifier is written for it.
 import { tag } from "./hub";
 

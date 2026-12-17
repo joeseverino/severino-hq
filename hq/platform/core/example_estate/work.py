@@ -8,14 +8,13 @@ from django.utils import timezone
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.credential_reads import credential_permissions
-from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
     INSTALLATION_KIND,
-    PROVIDER as GITHUB_PROVIDER,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
@@ -30,7 +29,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
-from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
+from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -38,7 +37,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import outbound_work, release_snapshots, unit_timers
+from hq.platform.application import inbound_testing, outbound_work, release_snapshots, unit_timers
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
@@ -917,22 +916,15 @@ def approved_late() -> None:
 
     amend(REPOSITORY_KIND, change=waited, repository="example/hq")
     rehearsals.passed_next()
-    status = INBOUND[GITHUB_PROVIDER].facts["deployment_status"]
-    said = status.read(status.asking)["fact"]
     began = {"state": "in_progress", "description": "Approved: deploying", "url": _queued()["url"]}
-    InboundEvent.objects.create(
-        provider=GITHUB_PROVIDER,
-        event="deployment_status.created",
-        subject="example/hq",
-        delivery_id=hexed("deployment", rehearsals.APPROVED.sha, length=36),
-        source=InboundSource.WORKER,
-        received_at=timezone.now(),
-        outcome=InboundOutcome.APPLIED,
-    ).told(
-        about=rehearsals.APPROVED.sha,
-        said_at=timezone.now() - timedelta(minutes=3),
-        fact={**said, **began, "image": rehearsals.APPROVED.image},
-    ).save()
+    inbound_testing.told(
+        "example/hq",
+        "deployment_status.created",
+        rehearsals.APPROVED.sha,
+        {**began, "image": rehearsals.APPROVED.image},
+        at=timezone.now() - timedelta(minutes=3),
+        asking=True,
+    )
 
 
 def units(*more: dict):

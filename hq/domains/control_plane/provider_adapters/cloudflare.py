@@ -17,20 +17,19 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
 from ..credential_spec import Extender, Granted, Minter, listed
+from ..inbound_spec import InboundSpec, SignatureScheme
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
 from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
     ConnectionKind,
-    InboundSpec,
     NameContext,
     Observes,
     ProviderModel,
     ProviderSpec,
     ReadoutRow,
     SharedValue,
-    SignatureScheme,
     applies,
     locked,
     named_page,

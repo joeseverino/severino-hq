@@ -716,6 +716,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
     "app-update-checks-failed": _on_estate(_checks_failed),
+    # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
+    "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # The open app update's approval held by another run working on its machine.
     "update-approve-held": _on_estate(_approve_held),
     # An open update of the sources the built app's image is built from, checks passing.

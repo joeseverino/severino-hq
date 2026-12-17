@@ -267,7 +267,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
             "ok": True,
             "connection_ref": connection_ref,
             "message": str(answer.get("message") or ""),
-            "pushed_at": repository.record.pushed_at,
+            "pushed_at": repository.pushed_at,
         }
     return {
         "ok": False,

@@ -39,8 +39,8 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import ValidationError
 
+from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource
-from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings

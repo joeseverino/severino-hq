@@ -123,7 +123,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
 def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
     if not repo.failing:
         return
-    checks = repo.record.checks
+    checks = repo.checks
     # Each job by the step it failed at, and why, where the reading says; that nothing says, where none does.
     failures, jobs = checks.failures, checks.failing
     failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]

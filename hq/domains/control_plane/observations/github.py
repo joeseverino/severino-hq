@@ -262,6 +262,62 @@ class DeploymentStatus(ObservationRecord):
     url: str = ""
 
 
+class WorkflowRun(ObservationRecord):
+    """One workflow run as its event says it stands, in GitHub's words: the
+    workflow, the branch and the event it ran for, where it is and what it
+    came to, its page, and when it began and last changed."""
+
+    name: str = ""
+    branch: str = ""
+    event: str = ""
+    status: str = ""
+    conclusion: str = ""
+    url: str = ""
+    created_at: Stamp = None
+    updated_at: Stamp = None
+
+
+class CheckSuite(ObservationRecord):
+    """One app's checks of a commit as its event says they ended, in GitHub's words."""
+
+    status: str = ""
+    conclusion: str = ""
+
+
+class PullRequest(ObservationRecord):
+    """One pull request as its event says it stands, in GitHub's words: what
+    happened to it, its number, title, page and author, whether it is a
+    draft, open or closed, its branches, the label the event added or
+    removed, and when it was opened and last changed."""
+
+    action: str = ""
+    number: int = 0
+    title: str = ""
+    url: str = ""
+    author: str = ""
+    draft: bool = False
+    state: str = ""
+    branch: str = ""
+    base_branch: str = ""
+    label: str = ""
+    created_at: Stamp = None
+    updated_at: Stamp = None
+
+
+class Push(ObservationRecord):
+    """One push as its event says it: the ref it moved, when, and the commit
+    it moved it to, by its page, its message, its author's login and name,
+    and its time."""
+
+    ref: str = ""
+    pushed_at: Stamp = None
+    url: str = ""
+    message: str = ""
+    author: str = ""
+    author_name: str = ""
+    date: str = ""
+
+
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it

@@ -8,9 +8,10 @@ what admitting one takes, is docs/Architecture.md#providers.
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from ..inbound_spec import InboundSpec
 from ..observations import glance, hq, public_registry
 from ..observations.contract import ObservationSpec, registry
-from ..provider_spec import ConnectionKind, InboundSpec
+from ..provider_spec import ConnectionKind
 from . import (
     adguard,
     automation,

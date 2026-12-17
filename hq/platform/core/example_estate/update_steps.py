@@ -7,16 +7,16 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import (
     DEPENDENCY_RUN_KIND,
-    PROVIDER,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
+from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application import inbound_testing
 from hq.platform.application.images import ImageRef
 from hq.platform.core.audit import stamped
 
@@ -88,26 +88,12 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
         key=f"example-deployment-{APPS}-{MACHINE}", kind=delivery.DEPLOYMENT_KIND, spec={**spec, "state": state}
     )
     if told:
-        status = INBOUND[PROVIDER].facts["deployment_status"]
-        InboundEvent.objects.create(
-            provider=PROVIDER,
-            event="deployment_status.created",
-            subject=repository,
-            delivery_id=hexed("deployment", run, length=36),
-            source=InboundSource.WORKER,
-            received_at=timezone.now(),
-            outcome=InboundOutcome.APPLIED,
-        ).told(
-            about=merged,
-            said_at=timezone.now(),
-            fact={
-                **status.read(status.example)["fact"],
-                "environment": MACHINE,
-                "run": run,
-                "state": state,
-                "url": log,
-            },
-        ).save()
+        inbound_testing.told(
+            repository,
+            "deployment_status.created",
+            merged,
+            {"environment": MACHINE, "run": run, "state": state, "url": log},
+        )
         return
     held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
     deployment = {**held, "check_failed": False}
@@ -379,30 +365,19 @@ def checks_running() -> None:
     }
     update = app_update(APPS)
     amend(PULL_REQUEST_KIND, change=running, number=update["number"])
-    job = INBOUND[PROVIDER].facts["workflow_job"]
-    said = job.read(job.example)
-    started = iso(timedelta(minutes=1))
-    InboundEvent.objects.create(
-        provider=PROVIDER,
-        event="workflow_job.in_progress",
-        subject=f"example/{APPS}",
-        delivery_id=hexed("scan", length=36),
-        source=InboundSource.WORKER,
-        received_at=timezone.now(),
-        outcome=InboundOutcome.APPLIED,
-    ).told(
-        about=update["head"],
-        said_at=timezone.now(),
-        fact={
-            **said["fact"],
+    inbound_testing.told(
+        f"example/{APPS}",
+        "workflow_job.in_progress",
+        update["head"],
+        {
             "name": "scan",
             "status": "in_progress",
             "conclusion": "",
-            "started_at": started,
+            "started_at": iso(timedelta(minutes=1)),
             "completed_at": None,
             "url": queued["url"],
         },
-    ).save()
+    )
 
 
 def checks_failed() -> None:

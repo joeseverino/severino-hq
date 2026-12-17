@@ -14,10 +14,11 @@ from pydantic import Field
 
 lazy from hq.platform.application.unit_flow import held_failed
 
+from ..inbound_spec import InboundSpec
 from ..observations import host as readings
 from ..observations.github import DEPENDENCY_RUN_KIND
 from ..observations.host import SystemdName, UnitName
-from ..provider_spec import InboundSpec, ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
 from .pocket_id import API_KIND
 
 

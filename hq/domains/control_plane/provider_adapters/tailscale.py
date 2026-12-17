@@ -16,18 +16,17 @@ from hq.platform.application.ui import ended
 from ..connection_shapes import OAUTH_CLIENT, BlankOrConnectionRef
 from ..consoles import tailscale_machine
 from ..credential_spec import Minter, listed
+from ..inbound_spec import InboundSpec, SignatureScheme
 from ..observations import tailscale as readings
 from ..observations.contract import ReadingPart
 from ..permissions import Tailscale
 from ..provider_spec import (
     ConnectionKind,
     ControllerVerification,
-    InboundSpec,
     ProviderModel,
     ProviderSpec,
     ReadoutRow,
     SharedValue,
-    SignatureScheme,
     applies,
     expiry_phrase,
 )

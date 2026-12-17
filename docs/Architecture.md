@@ -1258,6 +1258,17 @@ verifies it, where each event's name is, and the readings each event makes
 due. `manage.py inbound_worker` writes from it everything the Worker runs
 from, and the drift gate holds each file.
 
+An event whose signed body already says what a page shows declares an
+`EventFact` (`hq/domains/control_plane/inbound_spec.py`): the Worker forwards
+the values at its pointers, never the body, and HQ draws them as told the
+moment the event is stored, as a controller applies a watch event before its
+resync confirms it. A told fact stands only until the next read of its
+subject, which holds what the body cannot carry, and an event asks for that
+read only where its fact says so (`asks_when`, `always_asks`). GitHub's
+pushes, workflow runs, check suites, pull requests, jobs and deployment
+statuses are laid over the repository's reading by
+`github_estate.Repository`.
+
 The Worker runs in two places, the same code in both, so verification,
 routing, event naming and delivery have one implementation:
 
