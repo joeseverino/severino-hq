@@ -272,21 +272,23 @@ class AskedTwiceTests(Remembering):
         self.assertEqual(until, MOMENT + timedelta(minutes=1))
 
     def test_an_answer_already_given_still_says_what_it_reads(self):
-        with (
-            declared("test.twice.reads", reads=(), learns=True) as (register_part, _),
-            declared("test.twice.asks", reads=(), learns=True) as (register, calls),
-        ):
-            part = register_part(_readings)
-            whole = register(lambda: part() + 1)
-            with projection_scope():
-                part()
-                self.assertEqual(whole(), 1)
-            _write()
+        # The part learns its tables, or declares them.
+        for n, part_reads in enumerate(({"reads": (), "learns": True}, {"reads": (READING,)})):
+            with (
+                self.subTest(**part_reads),
+                declared(f"test.twice.reads{n}", **part_reads) as (register_part, _),
+                declared(f"test.twice.asks{n}", reads=(), learns=True) as (register, calls),
+            ):
+                part = register_part(_readings)
+                whole = register(lambda part=part: part() + 1)
+                with projection_scope():
+                    part()
+                    self.assertEqual(whole(), 1 + n)
+                _write(f"key{n}")
 
-            with projection_scope():
-                self.assertEqual(whole(), 2)
-
-        self.assertEqual(len(calls), 2)
+                with projection_scope():
+                    self.assertEqual(whole(), 2 + n)
+                self.assertEqual(len(calls), 2)
 
     def test_what_the_request_already_read_is_read_again_where_it_is_seen(self):
         """A learning computation learns its tables from the statements it runs,

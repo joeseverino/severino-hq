@@ -535,20 +535,6 @@ class DerivationTests(TestCase):
             self.assertEqual(outer(), 101)
             self.assertEqual((outer(), len(outer_calls), len(inner_calls)), (101, 2, 2))
 
-    def test_a_learning_derivation_learns_what_an_answer_its_asker_holds_reads(self):
-        with (
-            declared("test.inner", reads=("core.UpstreamReading",)) as (register_inner, _),
-            declared("test.learner", reads=(), learns=True) as (register_learner, _),
-        ):
-            inner = register_inner(_readings)
-            learner = register_learner(lambda: inner() + 100)
-            with projection_scope():
-                inner()
-                self.assertEqual(learner(), 100)
-            UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
-
-            self.assertEqual(learner(), 101)
-
     def test_unreadable_revisions_mean_deriving(self):
         with (
             declared("test.unread", reads=("core.UpstreamReading",)) as (register, calls),

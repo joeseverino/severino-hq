@@ -358,19 +358,16 @@ class RefusedRunTests(RunTestCase):
         self.assertEqual(claimed["resource"]["spec"]["delegates_to"], [DB])
         self.assertEqual(claimed["input"]["hosts"], [APP])
 
-    def test_an_agent_s_ask_from_a_finding_it_cannot_see_is_a_missing_record_before_a_person_is_asked(self):
-        self.refused(run_payload(APP, finding="example-no-finding"), "not_found", principal=AGENT)
-
-        self.assertFalse(ApprovalRequest.objects.exists())
-
-    def test_an_agent_s_change_no_login_reaches_is_refused_before_a_person_is_asked(self):
-        from hq.domains.control_plane.models import ApprovalRequest
-
-        self.supply.reach()
-
-        self.refused(run_payload(APP), "precondition", principal=AGENT)
-
-        self.assertFalse(ApprovalRequest.objects.exists())
+    def test_an_agent_s_ask_the_run_refuses_is_refused_before_a_person_is_asked(self):
+        # A machine no login reaches, and a finding the agent cannot see, a missing record.
+        self.supply.reach((APP, "read"))
+        for payload, code in (
+            (run_payload(DB), "precondition"),
+            (run_payload(APP, finding="example-none"), "not_found"),
+        ):
+            with self.subTest(code):
+                self.refused(payload, code, principal=AGENT, key=f"example-{code}")
+                self.assertFalse(ApprovalRequest.objects.exists())
 
     def test_a_host_hq_does_not_know_is_refused(self):
         error = self.refused(run_payload("unknown.example.com"), "not_found")
