@@ -1431,8 +1431,8 @@ as every table does. It reads, in order:
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
   at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
   would refuse now stays a dimmed button and says why on the row, beneath the title, and is
-  not counted in its family's. A press no adoption or grant could ever unblock (a playbook on a
-  machine whose system takes no login, `playbook_reach.ever_reached`) is not offered. At most one is primary. Where the reader sorts their own
+  not counted in its family's. A playbook's press is offered only on a machine HQ runs
+  playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
   queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
 **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue

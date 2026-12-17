@@ -89,12 +89,22 @@ def instances() -> dict[str, Instance]:
             .values_list("sequence", "key")
         )
         & keys
-    )
+    ) | {(spec.name, key) for spec in declared() if spec.asks for key in unfiled_asks()}
     return {
         instance.name: instance
         for spec in declared()
         for instance in _of(spec, {key for name, key in asked_by_person if name == spec.name})
     }
+
+
+@projected
+def unfiled_asks() -> tuple[str, ...]:
+    """Each held request waiting that no workflow files, by its id: one
+    written outside ``approvals.hold_for_approval``, listed as the change it
+    asks rather than on no row."""
+
+    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, filings__isnull=True)
+    return tuple(str(pk) for pk in waiting.values_list("pk", flat=True))
 
 
 def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
@@ -172,6 +182,9 @@ def held_in() -> Mapping[str, tuple[str, ...]]:
     found: dict[str, list[str]] = {}
     for name, key, pk in Filing.objects.filter(approval__in=held).values_list("sequence", "key", "approval"):
         found.setdefault(f"{name}:{key}", []).append(str(pk))
+    filed = {pk for ids in found.values() for pk in ids}
+    unfiled = [str(each.pk) for each in held if str(each.pk) not in filed]
+    found |= {f"{spec.name}:{pk}": [pk] for spec in declared() if spec.asks for pk in unfiled}
     return {name: tuple(ids) for name, ids in found.items()}
 
 

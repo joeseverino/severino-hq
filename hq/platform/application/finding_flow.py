@@ -7,6 +7,7 @@ each step is read from a record HQ already keeps: the run, and the look."""
 
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
@@ -16,14 +17,14 @@ from pydantic import TypeAdapter, ValidationError
 from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .asks import DONE, FAILED, IDLE, RUNNING, Standing
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .automation_runs import capability_name, operation_registry
 from .freshness import FIRST_SEEN
 from .projection import projected
 from .readings import stored
 from .routes import reverse
-from .security import Principal
-from .sequences import INSTANCE, Example, Read, SequenceSpec, StepSpec
+from .security import Principal, cli_principal
+from .sequences import INSTANCE, PERSON, Example, Read, SequenceSpec, StepSpec
 lazy from .findings.derived import estate_findings, finding_key, rule_of
 lazy from .findings.rules import rule_for
 lazy from .work_runs import standing
@@ -31,6 +32,7 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from .automation_manifest import OperationManifest
     from .findings.model import Finding, LookInto
+    from .integration_specs import Named
 
 
 @dataclass(frozen=True)
@@ -44,11 +46,13 @@ class FindingRun:
 
     @cached_property
     def fixes(self) -> bool:
-        """Whether the run's playbook fixes the finding's rule, so its way ends at the finding read again."""
+        """Whether its work fixes the finding, so its way ends at the finding
+        read again: the finding's own press, or a playbook that fixes its rule."""
 
-        operation = str((self.run.input or {}).get("operation", "")) if self.run else ""
-        manifest = operation_registry().get(operation)
-        return manifest is not None and rule_of(self.key) in manifest.fixes
+        if self.run is None:
+            return False
+        manifest = operation_registry().get(str((self.run.input or {}).get("operation", "")))
+        return manifest is None or rule_of(self.key) in manifest.fixes
 
 
 def _run(way: FindingRun) -> Read | None:
@@ -67,36 +71,67 @@ def _settled(way: FindingRun) -> Read | None:
     look = stored(FIRST_SEEN)
     if look is None or look.observed_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Reading again"))
-    if way.key in (look.value or {}):
-        return Read(Standing(FAILED, word="Still found"))
-    return Read(Standing(DONE, word="Cleared"))
+    if way.key not in (look.value or {}):
+        return Read(Standing(DONE, word="Cleared"))
+    # Only a reading taken since the work ended says it did not clear: the
+    # controller's next pass, or the machine's next report, may yet.
+    read_at = _read_at(way.key)
+    if read_at is None or read_at < ended:
+        return Read(Standing(RUNNING, since=ended, word="Waiting on a reading"))
+    return Read(Standing(FAILED, word="Still found"))
+
+
+def _read_at(key: str) -> datetime | None:
+    """When what the finding ``key`` names was last read, None where it is
+    not found or says no time."""
+
+    found = (
+        finding
+        for finding in estate_findings(principal=cli_principal(), rule=rule_of(key))
+        if finding_key(finding) == key
+    )
+    return next((finding.observed_at for finding in found), None)
 
 
 # The workflow's name, which a press's link names its instances by.
 NAME = "finding_run"
-RUN = StepSpec("Run", _run, HOST)
-SETTLED = StepSpec("Settled", _settled, HOST)
+RUN = StepSpec("Run", _run, HOST, asked=PERSON)
+# A look a day after it ran that cannot say has stalled.
+SETTLED = StepSpec("Settled", _settled, HOST, stalls_after=timedelta(days=1))
 
 
-def finding_offers(capability: str, principal: Principal) -> dict[str, dict[str, Any]]:
-    """Each finding ``principal`` sees that offers a run of ``capability`` now,
-    by its key, with what its press's form opens holding: the machines it
-    names, and the inputs a finding of a rule the playbook investigates names."""
+def finding_offers(capability: str, principal: Principal, key: str = "") -> dict[str, Named]:
+    """Each finding ``principal`` sees that offers a press of ``capability``
+    now, or the one ``key`` names, by its key, with what its press names: for
+    a playbook's run, what its form opens holding (the machines it names, and
+    the inputs a finding of a rule the playbook investigates names). A press
+    of any other command is filed only where its link named its finding, and
+    names nothing more: its own route says what it runs on."""
 
     manifest = _playbook(capability)
-    if manifest is None:
+    if manifest is not None:
+        named = (*manifest.fixes, *manifest.investigates)
+    elif key:
+        named = (rule_of(key),)
+    else:
         return {}
-    return {
-        finding_key(finding): _investigation_fields(manifest, list(hosts), finding.look_into)
-        for rule in dict.fromkeys((*manifest.fixes, *manifest.investigates))
-        if rule_for(rule) is not None
-        for finding in estate_findings(principal=principal, rule=rule)
-        if (hosts := _offered_on(finding, capability)) is not None
-    }
+    found: dict[str, Named] = {}
+    for rule in dict.fromkeys(named):
+        for finding in estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ():
+            # A route may run another command than the one its press names (adopting creates).
+            pressed = capability if manifest is not None else ""
+            if (query := _offered_on(finding, pressed)) is None or key not in ("", finding_key(finding)):
+                continue
+            found[finding_key(finding)] = (
+                _investigation_fields(manifest, list(query.get("hosts", ())), finding.look_into)
+                if manifest is not None
+                else {}
+            )
+    return found
 
 
-def _offered_on(finding: Finding, capability: str) -> tuple[str, ...] | None:
-    """The machines ``finding``'s press of a run of ``capability`` names,
+def _offered_on(finding: Finding, capability: str) -> dict[str, list[str]] | None:
+    """The address of ``finding``'s press of ``capability`` (of any, for ""), as its query,
     read from the one press it offers for its instance (``SequenceSpec.press_url``),
     which a cause folding several findings builds over every member's
     machine (``fold._steps``); None where it offers none."""
@@ -104,8 +139,8 @@ def _offered_on(finding: Finding, capability: str) -> tuple[str, ...] | None:
     instance = f"{NAME}:{finding_key(finding)}"
     for link in (*finding.offers, *finding.presses):
         query = parse_qs(urlsplit(link.url).query)
-        if link.capability == capability and not link.refusal and query.get(INSTANCE) == [instance]:
-            return tuple(query.get("hosts", ()))
+        if capability in ("", link.capability) and not link.refusal and query.get(INSTANCE) == [instance]:
+            return query
     return None
 
 
@@ -154,6 +189,9 @@ def _about(way: FindingRun) -> str:
     return found.title if found else "Finding"
 
 
+# The example estate's stopped container a route reaches (``example_estate.infra.started``).
+_STOPPED = "finding:route-to-stopped-container:service:logs.example.com"
+
 FINDING_RUN = SequenceSpec(
     NAME,
     (RUN, SETTLED),
@@ -170,6 +208,11 @@ FINDING_RUN = SequenceSpec(
         ),
         # The agent's run asked from the finding, held: the finding's one row carries its decisions.
         "asked": Example("finding-asked", "finding:reboot-pending:machine:docker-host-01", RUN, IDLE, row="approve"),
+        # A container a route reaches, asked to start from its finding: the work, then its next reading.
+        "start-queued": Example("start-queued", _STOPPED, RUN, QUEUED, row="waiting"),
+        "start-running": Example("start-running", _STOPPED, RUN, RUNNING, row="waiting"),
+        "start-done": Example("start-done", _STOPPED, SETTLED, RUNNING, row="waiting"),
+        "start-failed": Example("start-failed", _STOPPED, RUN, FAILED, row="run"),
     },
 )
 

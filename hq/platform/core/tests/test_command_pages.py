@@ -31,7 +31,7 @@ from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
-from hq.platform.application.sequences import file_in, taken_by
+from hq.platform.application.sequences import taken_by
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import operation_context
@@ -171,7 +171,6 @@ class EveryHeldRequestTests(TestCase):
                     content_fingerprint="0" * 64,
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
-                file_in(held, ())
             with self.subTest(command=spec.name):
                 for said in self.said(held):
                     words = said.split()

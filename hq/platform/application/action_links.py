@@ -337,11 +337,17 @@ def action_with_return(action: ActionLink, route_name: str) -> ActionLink:
     """Keep a command inside the workflow that discovered it."""
 
     destination = route_url(route_name)
-    if not destination or not action.url:
+    return carrying(action, {"next": destination}) if destination else action
+
+
+def carrying(action: ActionLink, query: Mapping[str, str]) -> ActionLink:
+    """``action`` with ``query`` on its address, where it has one."""
+
+    if not action.url:
         return action
     return _built(
         **{field.name: getattr(action, field.name) for field in fields(action) if field.name != "url"},
-        url=with_query(action.url, {"next": destination}),
+        url=with_query(action.url, query),
     )
 
 

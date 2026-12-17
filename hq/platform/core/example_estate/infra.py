@@ -2,6 +2,7 @@
 the connections HQ reads them through."""
 
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 from django.db.models import Q
 from django.utils import timezone
@@ -40,7 +41,9 @@ lazy from hq.platform.application.controller import (
     report_operation,
     schedule_automatic_operations,
 )
+lazy from hq.platform.application.findings.derived import estate_findings
 lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.sequences import INSTANCE
 
 from . import doors, network, work
 from .names import (
@@ -806,14 +809,18 @@ def started(owner, ended: str) -> None:
     the controller (``running``), or reported ``done`` or ``failed``, its
     reading not yet taken again."""
 
-    key = "log-viewer-container"
+    key, capability = "log-viewer-container", "infrastructure.resource.start"
+    found = estate_findings(principal=web_principal(owner), rule="route-to-stopped-container")
+    link = next(link for finding in found for link in finding.presses if link.capability == capability)
     with doors.page("dashboard"):
         answer = run_capability(
-            "infrastructure.resource.start",
+            capability,
             {"reason": ""},
             principal=web_principal(owner),
             target=key,
             idempotency_key="example-start-log-viewer",
+            # The workflow instance its press names, as its link sends it.
+            instance=parse_qs(urlsplit(link.url).query)[INSTANCE][0],
         ).answer
     if not answer.get("ok"):
         raise RuntimeError(f"The estate's start was refused: {answer}")

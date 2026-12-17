@@ -10,7 +10,7 @@ from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRe
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
-from .instances import asked_row, current_work
+from .instances import asked_row, current_work, unfiled_asks
 from .routes import reverse
 from .security import internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
@@ -45,7 +45,7 @@ def _run(change: Change) -> Read | None:
 
 
 DECISION = StepSpec("Approval", _approval, PERSON)
-RUN = StepSpec("Run", _run, HOST)
+RUN = StepSpec("Run", _run, HOST, asked=PERSON)
 
 
 def _changes() -> dict[str, Change]:
@@ -60,7 +60,8 @@ def _changes() -> dict[str, Change]:
     found = ApprovalRequest.objects.filter(
         Q(filings__sequence=NAME)
         & (Q(pk__in=[held.pk for held in waiting]) | Q(filings__key__in=current.values("key")))
-    )
+        | Q(pk__in=unfiled_asks())
+    ).distinct()
     return {str(held.pk): Change(held, work.get(str(held.pk), (None,))[0]) for held in found}
 
 

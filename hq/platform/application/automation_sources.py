@@ -22,6 +22,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -870,9 +871,10 @@ WAITS = Finds(
     failed="its preview or its apply failed",
 )
 
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head")
+# HQ's sweep asks for it as it reads a new head (``preview_heads``), and a preview runs well inside this.
+PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head", stalls_after=timedelta(hours=2))
 APPROVE = StepSpec("Approve", _approve, PERSON, finds=WAITS)
-APPLY = StepSpec("Apply", _apply, HOST)
+APPLY = StepSpec("Apply", _apply, HOST, asked=PERSON)
 
 HEAD = SequenceSpec(
     "head_apply",

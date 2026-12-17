@@ -429,6 +429,12 @@ class StepSpec[Subject]:
     # Whether the subject's way passes through it, where only some subjects'
     # do (the kinds it applies to); None for every subject's.
     applies: Callable[[Subject], bool] | None = None
+    # What asks for it, where the person does not move it and it never
+    # stalls: an earlier step of its workflow, whose end HQ moves it on from;
+    # the action whose operation queues it as it starts or ends (a key of its
+    # workflow's ``starts`` or ``follow_ons``); a press a step takes; or
+    # ``PERSON``, the person's press or decision, where its workflow has one.
+    asked: StepSpec[Subject] | str = ""
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
@@ -510,7 +516,8 @@ STALE_INSTANCE: Final = "This press is no longer offered where it was opened. St
 
 def _aimed(aim: Named, call: Named) -> bool:
     """Whether a call that names ``call`` is the press that names ``aim``: its
-    target, or every field the press names, a list in any order."""
+    target, or every field the press names, a list in any order; any call,
+    where the press names nothing."""
 
     def same(one: object, other: object) -> bool:
         if isinstance(one, tuple | list) and isinstance(other, tuple | list):
@@ -520,7 +527,7 @@ def _aimed(aim: Named, call: Named) -> bool:
     if isinstance(aim, Mapping):
         # A dotted name fills a field of a nested object, which a call never names (``capabilities.named_by``).
         named = ((name, value) for name, value in aim.items() if "." not in name)
-        return isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in named)
+        return not aim or (isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in named))
     return aim == call
 
 
@@ -560,7 +567,7 @@ def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceS
 
     name, _, key = instance.partition(":")
     spec = named(name)
-    aim = spec.offers(capability, reader).get(key) if spec is not None and spec.presses(capability) else None
+    aim = spec.offers(capability, reader, key).get(key) if spec is not None and spec.presses(capability) else None
     if spec is None or aim is None:
         raise PolicyError(STALE_INSTANCE)
     return spec, key, aim
@@ -571,6 +578,12 @@ def taken_by(capability: str) -> SequenceSpec[Any] | None:
     form is opened only from that step; None for a press no step takes."""
 
     return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
+
+
+def _no_press(_subject: object) -> Does | None:
+    """The press of a subject whose workflow offers none."""
+
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -588,7 +601,7 @@ class SequenceSpec[Subject]:
     examples: Mapping[str, Example] = field(default_factory=dict)
     # The one press a subject offers, on its key where it names no target,
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
-    press: Callable[[Subject], Does | None] = field(default=lambda _subject: None)
+    press: Callable[[Subject], Does | None] = _no_press
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
@@ -608,9 +621,9 @@ class SequenceSpec[Subject]:
     filed_as: Callable[[Subject], str] | None = None
     # Each instance offering a press of a capability now, by its key, with
     # what its form opens holding, as a reader sees it, where its instances
-    # are not its subjects (a finding a run is started from); None to read it
-    # from each subject's ``press``.
-    offering: Callable[[str, Principal], Mapping[str, Named]] | None = None
+    # are not its subjects (a finding a run is started from): the one a key
+    # names alone where one does; None to read it from each subject's ``press``.
+    offering: Callable[[str, Principal, str], Mapping[str, Named]] | None = None
     # The key of the instance a finding another module raises is the row of,
     # "" for none; None for a workflow of records, whose own findings are its rows.
     row_of: Callable[[Raised], str] | None = None
@@ -630,6 +643,13 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
+        if bare := [step.title for step in self.steps if not self._asks(step)]:
+            raise ValueError(
+                f"The steps {bare} of {self.name} wait on nobody: name what asks for each (StepSpec.asked), "
+                "or how long it may stand under way (stalls_after)."
+            )
+        if any(step.takes for step in self.steps) and self.press is _no_press and self.offering is None:
+            raise ValueError(f"{self.name} has a step a press takes: declare when a subject offers it (press).")
         if (self.subjects is None) == (self.subject is None) or (self.subject and not self.record):
             raise ValueError(f"{self.name} declares its subjects, or its record and the subject each one is.")
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
@@ -639,6 +659,18 @@ class SequenceSpec[Subject]:
             raise ValueError(f"{self.name} raises a finding, which is about a record it names none of.")
         if self.record and not self.finds and (bare := [step.title for step in self.steps if not step.finds]):
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
+
+    def _asks(self, step: StepSpec[Subject]) -> bool:
+        """Whether ``step`` is the person's, stalls, or names what asks for it (``StepSpec.asked``)."""
+
+        if step.by == PERSON or step.stalls_after or step.takes:
+            return True
+        earlier = self.steps[: self.steps.index(step)]
+        if isinstance(step.asked, StepSpec):
+            return step.asked in earlier
+        pressed = self.offering is not None or any(each.by == PERSON for each in self.steps)
+        taken = {each.takes for each in self.steps if each.takes}
+        return step.asked in {*self.starts, *self.follow_ons, *taken, *((PERSON,) if pressed else ())}
 
     def of(self, subject: Subject, key: str = "") -> Sequence:
         """The way of ``subject``, whose key is ``key``, its steps' readers
@@ -723,12 +755,13 @@ class SequenceSpec[Subject]:
 
         return self.offering is not None or any(step.takes == capability for step in self.steps)
 
-    def offers(self, capability: str, reader: Principal) -> Mapping[str, Named]:
+    def offers(self, capability: str, reader: Principal, key: str = "") -> Mapping[str, Named]:
         """Each instance offering a press of ``capability`` now, by its key,
-        with what that press names, as ``reader`` sees it; a subject filed under no key offers none."""
+        with what that press names, as ``reader`` sees it, or only the one
+        ``key`` names; a subject filed under no key offers none."""
 
         if self.offering is not None:
-            return self.offering(capability, reader)
+            return self.offering(capability, reader, key)
         return {
             instance: press.target or key
             for key, subject in self.now().items()

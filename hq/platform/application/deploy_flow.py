@@ -292,7 +292,7 @@ ON_ITS_WAY = Finds(
     notice=_carried,
 )
 
-MERGED = StepSpec("Merged", _merged, GITHUB)
+MERGED = StepSpec("Merged", _merged, GITHUB, stalls_after=STALLED_AFTER)
 COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
     "Approval",
@@ -301,10 +301,10 @@ APPROVAL = StepSpec(
     stalls_after=WAITING_SERIOUS_AFTER.value,
     finds=WAITING_RULE,
 )
-SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY)
+SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY, asked=APPROVAL)
 REHEARSE = StepSpec("Rehearse", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
-PRODUCTION = StepSpec("Production", _production, GITHUB)
+PRODUCTION = StepSpec("Production", _production, GITHUB, asked=DEPLOY)
 
 # The example estate's one delivery.
 _DELIVERY = "delivery"

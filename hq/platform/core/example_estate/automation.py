@@ -448,6 +448,37 @@ def restarts(person: Principal) -> None:
     _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
+SCHEDULE_REVISION = _commit("Schedule a restart for a quiet hour.")
+_SCHEDULE_RESTART = _procedure(
+    "restart_schedule",
+    "reboot",
+    {
+        "id": "homelab.restart_schedule",
+        "effect": "infrastructure_change",
+        "timeout_seconds": 300,
+        "retry": "safe",
+        "recovery": ["Cancel it on the machine with shutdown -c."],
+        "fixes": ["reboot-pending"],
+        "inputs": {"restart_schedule_at": {"pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "max_length": 5}},
+    },
+    title="Schedule a restart",
+    preconditions=["Nothing on the machine holds off a restart."],
+    verification=["The machine reports the restart scheduled."],
+    argument_spec={
+        "short_description": "Schedule a restart",
+        "options": {"restart_schedule_at": {"type": "str", "required": True, "description": "When, as hh:mm."}},
+    },
+)
+
+
+def schedules_restarts(person: Principal) -> None:
+    """A later commit of the example repository that adds the playbook
+    scheduling a machine's restart at a time it asks, scanned and adopted by ``person``."""
+
+    found = catalog((*PROCEDURES, _SCHEDULE_RESTART), SCHEDULE_REVISION)
+    _adopt(_scanned("example-scan-schedule", found, "Read the playbooks.", timedelta(days=2)), person)
+
+
 TAILSCALE_REVISION = _commit("Update the Tailscale client.")
 _UPDATE_TAILSCALE = _procedure(
     "tailscale_update",

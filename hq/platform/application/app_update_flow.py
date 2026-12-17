@@ -399,11 +399,11 @@ _APPLIED = "home-automation@0c7d0dee6307"
 _HELD, _SOURCE, _FIX = "example/homelab@renovate/jellyfin", "example/homelab#61", "example/homelab#64"
 
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
-CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
+CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
 APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
-MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening)
+MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening, asked=APPROVE_PRESS)
 APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
-HEALTH = StepSpec("Health check", _health, HOST, applies=_moved)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=OperationRequest.Action.RUN)
 
 UPDATE = SequenceSpec(
     "app_update",

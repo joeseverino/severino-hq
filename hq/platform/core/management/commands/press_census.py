@@ -4,13 +4,13 @@ on a copy of a real database (``--path``), which it never writes to.
 
     python manage.py press_census [<seed>...] [--every-seed] [--path <database>] [--user <name>]
 
-Each press a finding offers is pressed as its link submits it, inside a
-transaction rolled back after, and judged by the rows it left: an operation
-queued (work that outlives the request), a held request, a declaration whose
-generation moved (work the controller converges later), a read asked, or
-nothing that outlasts it. It ends with each press that starts work no
-workflow (``SequenceSpec``) files: none filed its operation
-(``Filing``), and no way of the record it touched takes that press.
+Each press a finding offers is pressed as its link submits it (a form as its
+page opens holding, its confirmation ticked), inside a transaction rolled back
+after, and judged by the rows it left: an operation queued (work that outlives
+the request), a held request, a declaration whose generation moved (work the
+controller converges later), a read asked, or nothing that outlasts it. It
+ends with each press that starts work no workflow (``SequenceSpec``) files:
+none filed its operation (``Filing``), and no workflow's way moved.
 """
 
 import logging
@@ -19,17 +19,16 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, ClassVar, override
-from urllib.parse import parse_qs, urlsplit
 
+from django import forms
 from django.contrib import messages
 from django.contrib.messages import get_messages
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.test import Client
-from django.test.utils import setup_databases, teardown_databases
+from django.test.utils import setup_databases, setup_test_environment, teardown_databases
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -42,14 +41,13 @@ from hq.platform.application import capabilities, sequences
 from hq.platform.application.findings import rules
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.steps import Plays, Press, Runs
-from hq.platform.application.refusal_status import refusal_of
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import web_principal
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core import seeds
 from hq.platform.core.database_copy import on_a_copy
 from hq.platform.core.example_estate import doors
 from hq.platform.core.management.commands.findings_profile import _user
-from hq.platform.core.outbound import serving
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +93,8 @@ class Command(BaseCommand):
 
     @override
     def handle(self, *args, **options):
+        # A page answered here carries the context it drew, which a form press is read from.
+        setup_test_environment()
         self._rules()
         self._sequences()
         self._presses(self._estates(options))
@@ -246,7 +246,7 @@ def _press(link: Any, owner: Any) -> Left:
     logging.getLogger("severino").addHandler(told)
     try:
         with transaction.atomic():
-            before = _held()
+            before, ways = _held(), _ways()
             refusal = _posted(link, owner) if link.method == "POST" else _submitted(link, owner)
             after = _held()
             operations = after.operations - before.operations
@@ -256,7 +256,7 @@ def _press(link: Any, owner: Any) -> Left:
                 after.pending - before.pending,
                 len(moved),
                 len(after.reads - before.reads),
-                _filed(link.capability, operations, moved),
+                _filed(operations, ways),
                 # What a refusal keeps from its answer, in the log only: its cause, said here.
                 " ".join((refusal, *told.said)) if refusal else "",
             )
@@ -268,37 +268,41 @@ def _press(link: Any, owner: Any) -> Left:
     return left
 
 
-def _posted(link: Any, owner: Any) -> str:
-    """Post to the press's route as its button does; why it was refused, or ""."""
+def _posted(link: Any, owner: Any, sent: dict[str, Any] | None = None) -> str:
+    """Post to the press's route as its button does, or its form as it opens
+    holding (``sent``); why it was refused, or ""."""
 
     client = Client()
     client.force_login(owner)
-    response = client.post(link.url, {RETRY_KEY_FIELD: uuid.uuid4().hex})
+    response = client.post(link.url, {**(sent or {}), RETRY_KEY_FIELD: uuid.uuid4().hex})
     refused = [str(each) for each in get_messages(response.wsgi_request) if each.level >= messages.WARNING]
     if response.status_code >= 400:
-        refused.insert(0, f"answered {response.status_code}")
+        form = response.context.get("form") if response.context else None
+        refused[:0] = [f"answered {response.status_code}", *(_errors(form) if form is not None else ())]
     return " ".join(refused)
 
 
 def _submitted(link: Any, owner: Any) -> str:
-    """Run the command a form press opens with what its link fills in; why it was refused, or ""."""
+    """Open a form press's page as its link does and submit its form as it
+    opens holding, its confirmation ticked; why it was refused, or ""."""
 
-    query = {
-        name: values if len(values) > 1 or name == "hosts" else values[0]
-        for name, values in parse_qs(urlsplit(link.url).query).items()
-    }
-    target = query.pop("target", None) or link.target or None
-    # The workflow instance the link names, which the command page hands the runner beside the form.
-    instance = str(query.pop(sequences.INSTANCE, ""))
-    with doors.request(urlsplit(link.url).path), serving(SimpleNamespace(method="POST", path=link.url)):
-        ran = capabilities.run_capability(
-            link.capability,
-            {**query, "idempotency_key": uuid.uuid4().hex},
-            principal=web_principal(owner),
-            target=target,
-            instance=instance,
-        )
-    return "" if ran.answer.get("ok") else refusal_of(ran.answer, name=link.capability).message
+    client = Client()
+    client.force_login(owner)
+    page = client.get(link.url)
+    if page.status_code >= 400 or not page.context or (form := page.context.get("form")) is None:
+        return f"opened {page.status_code}"
+    sent: dict[str, Any] = {}
+    for field in form:
+        value = field.value()
+        if value is True or (isinstance(field.field, forms.BooleanField) and field.field.required):
+            sent[field.html_name] = "on"
+        elif value not in (None, False, ""):
+            sent[field.html_name] = value
+    return _posted(link, owner, sent)
+
+
+def _errors(form: Any) -> list[str]:
+    return [f"{name}: {' '.join(errors)}" for name, errors in form.errors.items()]
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,24 +324,26 @@ def _held() -> _Rows:
     )
 
 
-def _filed(capability: str, operations: frozenset[Any], moved: set[str]) -> tuple[str, ...]:
+def _filed(operations: frozenset[Any], before: dict[str, tuple[Any, ...]]) -> tuple[str, ...]:
     """The workflows the work a press left is a step of: each its operations
-    were filed in (``Filing``), and the way of each record it touched
-    whose step that press takes, which reads the record's own operations."""
+    were filed in (``Filing``), and each whose ways it moved, a step reading
+    the work it asked (a read, a declaration's change)."""
 
     flows = Filing.objects.filter(operation__in=operations).values_list("sequence", flat=True)
-    kinds = {
-        *OperationRequest.objects.filter(pk__in=operations).values_list("resource__kind", flat=True),
-        *ManagedResource.objects.filter(key__in=moved).values_list("kind", flat=True),
-    }
-    ways = {
-        f"{way.name} (its record)"
-        for kind in kinds
-        if kind
-        and (way := sequences.record_way(kind)) is not None
-        and any(step.takes == capability for step in way.steps)
-    }
-    return tuple(sorted({*flows, *ways}))
+    after = _ways()
+    moved = {name.partition(":")[0] for name in after.keys() | before.keys() if after.get(name) != before.get(name)}
+    return tuple(sorted({*flows, *(f"{name} (its way)" for name in moved)}))
+
+
+def _ways() -> dict[str, tuple[Any, ...]]:
+    """How each step of every instance of every workflow stands now, by the instance's name."""
+
+    with projection_scope():
+        return {
+            f"{spec.name}:{key}": tuple((step.title, step.standing.state) for step in spec.of(subject, key).steps)
+            for spec in sequences.declared()
+            for key, subject in spec.now().items()
+        }
 
 
 class _Told(logging.Handler):

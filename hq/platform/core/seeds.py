@@ -22,6 +22,7 @@ lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
+lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.dashboard import readable_queue
 lazy from hq.platform.application.plugins import installed_integrations
@@ -490,6 +491,15 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
+def _restart_asks_time(owner: AbstractBaseUser) -> None:
+    """The example estate with the machine's restart waiting and none
+    scheduled, and the adopted playbook that settles it asking the time, so
+    the machine's page offers its press, whose form asks when."""
+
+    example_estate.infra.restart_unscheduled()
+    example_estate.automation.schedules_restarts(web_principal(owner))
+
+
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
@@ -739,6 +749,7 @@ SEEDS: dict[str, Seed] = {
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
     "restart-waits": _on_estate(_restart_waits),
+    "restart-asks-time": _on_estate(_restart_asks_time),
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
@@ -876,6 +887,8 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
                             get(name).plant(owner)
                     else:
                         plant(name, owner)
+                    # The catalog it adopted, not the set before's, which its rollback left this process holding.
+                    automation_adoption.catch_up()
                     yield name, owner
                     transaction.set_rollback(True)
             transaction.set_rollback(True)

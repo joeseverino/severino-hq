@@ -151,7 +151,7 @@ DUE = Finds(
     subsumes=("resource-unchecked",),
 )
 
-ISSUED = StepSpec("Issued", _issued, _AUTHORITY)
+ISSUED = StepSpec("Issued", _issued, _AUTHORITY, asked=RENEW)
 RENEWAL = StepSpec("Renewal", _renewal, _AUTHORITY, waiting="Once it is issued", takes=RENEW, finds=DUE)
 
 # The example estate's one certificate HQ issues.

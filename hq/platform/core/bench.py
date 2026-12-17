@@ -49,7 +49,6 @@ lazy from hq.platform.application import history
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
-lazy from hq.platform.application.sequences import file_in
 lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
 
@@ -771,7 +770,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         batch_size=500,
     )
     _spread(OperationRequest, "created_at", operations, 365)
-    asked = ApprovalRequest.objects.bulk_create(
+    ApprovalRequest.objects.bulk_create(
         [
             ApprovalRequest(
                 capability="example.change",
@@ -787,8 +786,6 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             for index in range(_count(scale, 40))
         ]
     )
-    for held in asked:
-        file_in(held, ())
 
 
 def _runs(scale: float, user) -> None:
