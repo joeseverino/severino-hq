@@ -6,6 +6,7 @@ imported is named in ``EAGER``.
 """
 
 import sys
+from functools import cache
 from types import FrameType
 
 # Imported eagerly, with everything they import. Another library that loads while one of them
@@ -33,6 +34,8 @@ EAGER = (
 )
 
 
+# The filter asks about the same few hundred module names on every import statement.
+@cache
 def _within(name: str) -> bool:
     return any(name == module or name.startswith(f"{module}.") for module in EAGER)
 
