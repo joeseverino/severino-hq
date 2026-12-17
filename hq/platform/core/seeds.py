@@ -709,6 +709,8 @@ SEEDS: dict[str, Seed] = {
     "deploy-unsigned": _on_estate(_unsigned),
     # HQ's next release deploying a minute after the running one went live.
     "deploy-next": _on_estate(_deploying_next),
+    # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.
+    "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),

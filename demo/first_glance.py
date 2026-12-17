@@ -279,7 +279,8 @@ def _repository(record: dict) -> dict:
     if record["checks"].get("state") == "failure":
         record = {**record, "checks": {**record["checks"], "state": "success", "failing": [], "failures": {}}}
     if record.get("waiting"):
-        record = {**record, "waiting": [], "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
+        record = work.unheld(record)
+        record = {**record, "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
     if alerts := record.get("dependabot_alerts"):
         kept = [
             alert for alert in alerts if alert.get("first_patched_version") and alert["severity"] not in SERIOUS_ALERTS

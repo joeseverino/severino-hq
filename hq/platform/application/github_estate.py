@@ -326,6 +326,20 @@ class Repository:
             return self.record.deployments
         return read_once(f"github_estate.deployments:{self.name}", lambda: _told_over(self.record.deployments, said))
 
+    @property
+    def waiting(self) -> list[dict[str, Any]]:
+        """Its runs held for a reviewer as read, less each whose deployment
+        an event since says its reviewer decided (``deployments``)."""
+
+        if not self.told:
+            return self.record.waiting
+        decided = {
+            _run_of(item.get("url"))
+            for item in self.deployments
+            if item.get("told") and not deploy_outcomes.awaiting_approval(item)
+        }
+        return [run for run in self.record.waiting if _run_of(run.get("url")) not in decided - {""}]
+
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
 
@@ -741,6 +755,13 @@ def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
     return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
 
 
+def _run_of(url: object) -> str:
+    """The workflow run a run's or a deployment's log address names; "" for none."""
+
+    _, found, path = str(url or "").partition("/actions/runs/")
+    return path.split("/")[0].split("?")[0] if found else ""
+
+
 def _told_over(read: Sequence[Mapping[str, Any]], said: Mapping[str, tuple[Told, ...]]) -> list[dict[str, Any]]:
     """The deployments ``read`` with what events told since: each
     deployment's status laid over the deployment it is of, or, where the read
@@ -769,7 +790,7 @@ def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: Deployme
     commit, a deployment of its own. GitHub's own inactive mark, which
     reports no outcome, marks only a deployment the read holds."""
 
-    status: dict[str, Any] = {"state": fact.state, "url": fact.url, "told": True}
+    status: dict[str, Any] = {"state": fact.state, "state_at": iso(at), "url": fact.url, "told": True}
     if outcome := deploy_outcomes.reported(fact.state, fact.description):
         status |= {"outcome": outcome, "ended_at": iso(at)}
     named = {"environment": fact.environment, "sha": sha, "run": fact.run, "image": fact.image}

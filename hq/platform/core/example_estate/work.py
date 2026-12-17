@@ -8,13 +8,14 @@ from django.utils import timezone
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.credential_reads import credential_permissions
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
     INSTALLATION_KIND,
+    PROVIDER as GITHUB_PROVIDER,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
@@ -29,7 +30,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
-from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -246,8 +247,9 @@ def repositories():
             "pins": [],
         }
         if name == "hq":
-            # Production's releases, as many as the reading keeps (``rehearsals``).
-            record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
+            # Production's releases, as many as the reading keeps (``rehearsals``),
+            # and the next, recorded by its run as it waits on production's reviewer.
+            record["deployments"] = [_queued(), *(_deployment(release) for release in rehearsals.RELEASES)]
             record["environments"] = [
                 {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": ["main"]}
             ]
@@ -759,6 +761,7 @@ def _deployment(release: rehearsals.Release) -> dict:
         "outcome": release.outcome,
         "check_failed": release.outcome != "live",
         "created_at": iso(ended + timedelta(minutes=6)),
+        "state_at": iso(ended),
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
         "approved_by": GITHUB_LOGIN,
@@ -775,6 +778,23 @@ def _deployment(release: rehearsals.Release) -> dict:
             else {}
         ),
     }
+
+
+def _queued() -> dict:
+    """The next release (``rehearsals.APPROVED``) as Deploy records it before
+    its reviewer approves: queued, no one's approval, no outcome."""
+
+    recorded = iso(timedelta(minutes=19))
+    unended = {"outcome", "ended_at", "approved_by"}
+    held = {key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in unended}
+    return {**held, "state": "queued", "check_failed": False, "created_at": recorded, "state_at": recorded}
+
+
+def unheld(record: dict) -> dict:
+    """A repository's record with nothing waiting on its reviewer: no run held, no release queued."""
+
+    deployments = [each for each in record.get("deployments", ()) if each.get("state") != "queued"]
+    return {**record, "waiting": [], "deployments": deployments}
 
 
 def approved() -> dict:
@@ -856,6 +876,7 @@ def deploying_next() -> None:
     them from the readings, its container not yet up ``SETTLE``."""
 
     def went_live(record):
+        record = unheld(record)
         running, *before = record["deployments"]
         live = {**running, "created_at": iso(timedelta(minutes=7)), "ended_at": iso(timedelta(minutes=1))}
         return {**record, "deployments": [live, *before]}
@@ -865,17 +886,47 @@ def deploying_next() -> None:
     ReleaseSnapshot.objects.filter(commit=rehearsals.RUNNING.sha).delete()
     releases()
     # Its deploy under way: no outcome reported, so no end.
-    deploying = {
-        **{key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in {"outcome", "ended_at"}},
-        "state": "in_progress",
-        "check_failed": False,
-        "created_at": iso(timedelta(minutes=8)),
-    }
+    approved = {"approved_by": GITHUB_LOGIN, "state": "in_progress", "state_at": iso(timedelta(minutes=1))}
+    deploying = {**_queued(), **approved, "created_at": iso(timedelta(minutes=8))}
     amend(
         REPOSITORY_KIND,
-        change=lambda record: {**record, "waiting": [], "deployments": [deploying, *record["deployments"]]},
+        change=lambda record: {**record, "deployments": [deploying, *record["deployments"]]},
         repository="example/hq",
     )
+
+
+def approved_late() -> None:
+    """HQ's next release (``rehearsals.APPROVED``) approved after waiting on
+    its reviewer longer than a deploy may run: the repository's read still
+    holds its run waiting and its release queued, and GitHub's
+    deployment_status event since says its deploy began. Its rehearsal passed."""
+
+    recorded, read = timedelta(minutes=50), timedelta(minutes=4)
+
+    def waited(record):
+        runs = [{**run, "created_at": iso(recorded + timedelta(minutes=1))} for run in record["waiting"]]
+        queued, *before = record["deployments"]
+        held = {**queued, "created_at": iso(recorded), "state_at": iso(recorded)}
+        return {**record, "waiting": runs, "deployments": [held, *before], "read_at": iso(read)}
+
+    amend(REPOSITORY_KIND, change=waited, repository="example/hq")
+    rehearsals.passed_next()
+    status = INBOUND[GITHUB_PROVIDER].facts["deployment_status"]
+    said = status.read(status.asking)["fact"]
+    began = {"state": "in_progress", "description": "Approved: deploying", "url": _queued()["url"]}
+    InboundEvent.objects.create(
+        provider=GITHUB_PROVIDER,
+        event="deployment_status.created",
+        subject="example/hq",
+        delivery_id=hexed("deployment", rehearsals.APPROVED.sha, length=36),
+        source=InboundSource.WORKER,
+        received_at=timezone.now(),
+        outcome=InboundOutcome.APPLIED,
+    ).told(
+        about=rehearsals.APPROVED.sha,
+        said_at=timezone.now() - timedelta(minutes=3),
+        fact={**said, **began, "image": rehearsals.APPROVED.image},
+    ).save()
 
 
 def units(*more: dict):
@@ -1011,7 +1062,7 @@ def deploying(state: str) -> None:
     (``github_delivery.go``), or, given "", every admission live."""
 
     run = "https://github.com/example/hq/actions/runs/4101"
-    held = amend(REPOSITORY_KIND, change=lambda record: {**record, "waiting": [], **_composed(record, state)})
+    held = amend(REPOSITORY_KIND, change=lambda record: {**unheld(record), **_composed(record, state)})
     if state == "failed":
         # HQ's main fails on the composing run, as GitHub reads the run on its head.
         (hq,) = (record for record in held if record["repository"] == "example/hq")

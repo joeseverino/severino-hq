@@ -29,6 +29,7 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
+from .deploy_outcomes import REVIEWED
 from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .labels import say, short_commit
@@ -43,10 +44,11 @@ if TYPE_CHECKING:
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
+# GitHub's state of a release Deploy marks approved and under way.
+_DEPLOYING = "in_progress"
 # The controller's stage of an extension behind production (github_delivery.go, stage).
 _STARTING, _RUNNING, _WAITING = "not_started", "running", "waiting"
 WAITING = Read(Standing(IDLE))
-_REVIEWED = "Waiting on a reviewer"
 
 
 @dataclass(frozen=True)
@@ -83,18 +85,28 @@ class Deploy:
         return runs[-1] if runs else None
 
     @property
+    def unended(self) -> Mapping[str, Any] | None:
+        """Production's newest deployment while its deploy has not ended."""
+
+        newest = self.repository.production if self.repository else None
+        return newest if newest is not None and not deploy_outcomes.ended(newest) else None
+
+    @property
     def going(self) -> bool:
         """Whether anything is on its way to production."""
 
-        return bool(self.behind or self.held)
+        return bool(self.behind or self.held or self.unended)
 
     @property
     def started(self) -> datetime | None:
-        """When what is on its way set out: the held run's start, else when production fell behind."""
+        """When what is on its way set out: the held run's start, else when
+        production fell behind, else when its release was recorded."""
 
         if self.held is not None:
             return moment(self.held.get("created_at"))
-        return held_since(self.record.conditions, DEGRADED) if self.behind else None
+        if self.behind:
+            return held_since(self.record.conditions, DEGRADED)
+        return moment(self.unended.get("created_at")) if self.unended else None
 
     @cached_property
     def release(self) -> Mapping[str, Any] | None:
@@ -108,6 +120,26 @@ class Deploy:
         return next(
             (each for each in releases if started and (at := moment(each.get("created_at"))) and at >= started), None
         )
+
+    @cached_property
+    def approved(self) -> Mapping[str, Any] | None:
+        """``release`` once its reviewer approved it, as its status says;
+        None while it waits for one."""
+
+        release = self.release
+        return None if release is None or deploy_outcomes.awaiting_approval(release) else release
+
+    @property
+    def deploying(self) -> bool:
+        """Whether the approved release's deploy is under way, as its status says."""
+
+        return (self.approved or {}).get("state") == _DEPLOYING
+
+    @property
+    def began(self) -> datetime | None:
+        """When the approved release's deploy began: when its status said so."""
+
+        return moment((self.approved or {}).get("state_at")) if self.deploying else None
 
     @cached_property
     def rehearsal(self) -> HostRehearsalRecord | None:
@@ -158,7 +190,7 @@ def _compose(deploy: Deploy) -> Read | None:
 
 
 def _approval(deploy: Deploy) -> Read | None:
-    if (release := deploy.release) is not None:
+    if (release := deploy.approved) is not None:
         by = release.get("approved_by")
         return Read(Standing(DONE, word=f"Approved by {by}" if by else "Approved", url=str(release.get("url") or "")))
     if (run := deploy.held) is not None:
@@ -173,19 +205,23 @@ def _approval(deploy: Deploy) -> Read | None:
             0,
         )
         note = f"To {', '.join(environments)}" if environments else ""
-        standing = Standing(QUEUED, note, since=since, word=_REVIEWED, url=str(run.get("url") or ""))
+        standing = Standing(QUEUED, note, since=since, word=REVIEWED, url=str(run.get("url") or ""))
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
     if (stage := deploy.stage) is not None and stage.get("stage_state") == _WAITING:
         # Held before the repository's next read names the run.
         url = str(stage.get("run_url") or "")
-        return Read(Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=_REVIEWED, url=url))
+        return Read(Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=REVIEWED, url=url))
+    if (release := deploy.release) is not None:
+        # Recorded by Deploy before the repository's next read names its run.
+        since = moment(release.get("created_at"))
+        return Read(Standing(QUEUED, since=since, word=REVIEWED, url=str(release.get("url") or "")))
     return WAITING if deploy.reviewed else None
 
 
 def _signature(deploy: Deploy) -> Read | None:
     """What root's hq-host found of the image's signature, once its deploy's outcome says."""
 
-    release = deploy.release
+    release = deploy.approved
     if release is None:
         return WAITING if deploy.going else None
     verified = deploy_outcomes.signature_verified(release)
@@ -195,7 +231,7 @@ def _signature(deploy: Deploy) -> Read | None:
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
-    release = deploy.release
+    release = deploy.approved
     if release is None:
         return WAITING if deploy.going else None
     if (rehearsal := deploy.rehearsal) is None:
@@ -207,7 +243,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
     )
     result = rehearsal.result
     if result == REHEARSAL_RUNNING:
-        return Read(Standing(RUNNING, since=moment(release.get("created_at")), word="Rehearsing"), parts)
+        return Read(Standing(RUNNING, since=deploy.began, word="Rehearsing"), parts)
     if result == REHEARSAL_FAILED:
         refused = next((part.title for part in parts if part.standing.state == FAILED), "")
         return Read(Standing(FAILED, refused, word="Failed"), parts)
@@ -215,7 +251,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
 
 
 def _deploy(deploy: Deploy) -> Read | None:
-    release = deploy.release
+    release = deploy.approved
     if release is None:
         return WAITING if deploy.going else None
     url = str(release.get("url") or "")
@@ -229,7 +265,10 @@ def _deploy(deploy: Deploy) -> Read | None:
     stage = deploy.stage or {}
     if stage.get("stage_state") == "failed":
         return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
-    return Read(Standing(RUNNING, since=moment(release.get("created_at")), word="Deploying", url=url))
+    if not deploy.deploying:
+        # Approved, before its run marks the deploy begun.
+        return WAITING
+    return Read(Standing(RUNNING, since=deploy.began, word="Deploying", url=url))
 
 
 def _production(deploy: Deploy) -> Read:
@@ -294,6 +333,7 @@ DEPLOYS = SequenceSpec(
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),
         "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED),
         "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSE, FAILED),
+        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING),
         "live": Example("deploy-live", _DELIVERY),
     },
 )
