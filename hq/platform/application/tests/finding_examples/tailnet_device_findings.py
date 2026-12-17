@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from hq.platform.core.testing import declare
 
+from ...decisions import Doing
 from ...findings.steps import Do
 from ...tone import Tone
 from . import Ago, Example, Examples, Raised, Says, on, played
@@ -154,15 +155,17 @@ EXAMPLES = (
                     Raised(on("example-laptop", "Tailscale update available"), presses=played("tailnet-client-update")),
                 ),
             ),
-            # A phone's client is updated by its app store, which has no command.
+            # A phone's client is updated by its app store, which has no
+            # command, and no playbook could ever log in to it: no press is
+            # offered, and its step is its reader's.
             devices(
                 {"name": "example-phone", "os": "iOS", "update_available": True, "client_version": "1.102.3"},
                 {"name": "example-host", "os": "linux", "client_version": "1.102.4"},
                 raises=(
                     Raised(
                         on("example-phone", "Tailscale update available"),
-                        presses=played("tailnet-client-update"),
                         steps=(Do("Update Tailscale from its app store.", label="Update Tailscale"),),
+                        asks=Doing.YOURS,
                     ),
                 ),
             ),

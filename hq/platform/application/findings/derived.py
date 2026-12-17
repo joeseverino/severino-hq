@@ -68,7 +68,7 @@ from .model import (
     written_fact,
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, references
+lazy from .. import automation_runs, cadence, capabilities, playbook_reach, references
 lazy from ..domains import composition, resources_of
 lazy from ..records.saves import row
 lazy from .gathered import gather_findings
@@ -172,9 +172,7 @@ def _playbooks(
 
     fixes: list[Does] = []
     investigations: list[ActionLink] = []
-    machine = normalized_hostname(
-        finding.look_into.machine or (subject.label if subject is not None and subject.kind == MACHINE_KIND else "")
-    )
+    machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
@@ -195,6 +193,15 @@ def _playbooks(
                 command_action(PLAYBOOK_INVESTIGATION, name, url, intent=capabilities.command_spec(name).label)
             )
     return fixes, investigations
+
+
+def _machine(finding: Finding, subject: TopologyNode | None) -> str:
+    """The machine a playbook about ``finding`` runs on: the one it names to
+    look into, else its subject where that is a machine; "" for none."""
+
+    return normalized_hostname(
+        finding.look_into.machine or (subject.label if subject is not None and subject.kind == MACHINE_KIND else "")
+    )
 
 
 def _press(
@@ -274,7 +281,10 @@ def _steps(
         return (*steps, remedy.otherwise.step)
     steps = offered((*fixes, *adopted), principal, subject, reads)
     if isinstance(remedy, Plays):
-        if not adopted:
+        # Refused, its press waits for an adoption; on a machine no playbook
+        # could ever reach, nothing would unblock it, so none is offered.
+        machine = _machine(finding, subject)
+        if not adopted and (not machine or playbook_reach.ever_reached(machine)):
             refused = read_link(
                 "remedy", remedy.step.label, reverse("control_plane:playbooks"), refused=Why.NO_PLAYBOOK
             )
