@@ -464,6 +464,21 @@ def mail_unset():
         amend("cloudflare.dns_record", change=lambda _record: None, **found)
 
 
+# A second SPF and a second DMARC record published at Cloudflare beside the
+# domain's own, so receivers apply neither policy (RFC 7208 §4.5, RFC 7489 §6.6.3).
+# Name, type, content, priority, proxied.
+MAIL_DOUBLED = (
+    (ZONE, "TXT", "v=spf1 include:_spf.mail.example.net ~all", None, False),
+    (f"_dmarc.{ZONE}", "TXT", "v=DMARC1; p=none", None, False),
+)
+
+
+def mail_doubled():
+    """The domain publishing ``MAIL_DOUBLED`` beside the SPF and DMARC records it declares."""
+
+    amend("cloudflare.dns_record", *(_record(*fields) for fields in MAIL_DOUBLED))
+
+
 # A subdomain that sends mail through a service of its own: bounces return to
 # the service's servers, and it publishes its own sender policy, key and DMARC
 # policy, each different from the domain's, none of them the domain's.
