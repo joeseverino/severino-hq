@@ -148,12 +148,14 @@ ENTRIES = {
             "held": ("30 example readings", "20 example lookups", "27 example records with no links"),
         },
     ),
-    # A bar with no search, narrowed by a long choice, its way back beside
-    # the button that sends it: a phone's bar holds the choice whole.
+    # A bar with no search, narrowed by one choice, its way back beside the
+    # button that sends it: a phone's bar holds the choice whole, and the
+    # choice and the two buttons too wide for one line part only between
+    # them.
     "form/filter-bar-chosen": Example(
         '{% filter_bar filtered=True clear="#" shown=1 total=9 %}'
         '{% select "rule" rules chosen="missing" label="Example rule" every="example rule" %}{% endfilter_bar %}',
-        {"rules": (("missing", "Example token missing permissions"), ("expiring", "Example token expiring"))},
+        {"rules": (("missing", "Example token missing scopes"), ("expiring", "Example token expiring"))},
     ),
     "form/filter-bar-one": Example(
         '{% filter_bar %}{% select "year" years chosen=2026 label="Example year" submit_on_change=True %}'

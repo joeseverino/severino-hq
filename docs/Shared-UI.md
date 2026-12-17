@@ -1221,9 +1221,9 @@ what is left is none, which is where the row would otherwise wrap. The bar asks 
 only the room of the search and the Filters control, so the summary shares the row where it fits,
 as the queue's count does at a phone. The panel is drawn as the header's sections are: inline
 while there is room, a popover once there is none (base.css). A bar with no search, or nothing
-after it, keeps its controls in a box of their own, the button beside their last line, so it
-never takes a line alone, unless the line cannot hold both whole: a control is never cut beside
-it.
+after it, keeps its controls in a box of their own, and the button that sends them with Clear is
+one line: beside the controls' last line where the row holds both whole, else under them, so a
+control is never cut beside it and the two never part.
 
 The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
 where nothing narrows or is held back and every one shows. Then
