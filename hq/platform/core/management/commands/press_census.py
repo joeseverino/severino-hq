@@ -288,12 +288,15 @@ def _submitted(link: Any, owner: Any) -> str:
         for name, values in parse_qs(urlsplit(link.url).query).items()
     }
     target = query.pop("target", None) or link.target or None
+    # The workflow instance the link names, which the command page hands the runner beside the form.
+    instance = str(query.pop(sequences.INSTANCE, ""))
     with doors.request(urlsplit(link.url).path), serving(SimpleNamespace(method="POST", path=link.url)):
         ran = capabilities.run_capability(
             link.capability,
             {**query, "idempotency_key": uuid.uuid4().hex},
             principal=web_principal(owner),
             target=target,
+            instance=instance,
         )
     return "" if ran.answer.get("ok") else refusal_of(ran.answer, name=link.capability).message
 

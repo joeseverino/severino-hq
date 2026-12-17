@@ -28,6 +28,7 @@ from ..paths import routed_names
 from ..projection import MAX_PAGE_SIZE, projection_scope
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..security import web_principal
+from ..sequences import taken_by
 from .test_approvals import POLICY_KEY, declare_policy
 from .test_finding_fixes import document
 from .test_paths import PUBLIC_RANGE, estate, record, store
@@ -82,7 +83,10 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             key = f"z-{kind.replace('.', '-')}"
             ManagedResource.objects.get_or_create(key=key, kind=kind, defaults={"spec": {}})
             with self.subTest(command=spec.name):
-                response = self.client.get(command_url(spec.name, key))
+                way = taken_by(spec.name)
+                # A workflow's press opens from the link its step builds.
+                url = way.press_url(key, spec.name, key) if way is not None else command_url(spec.name, key)
+                response = self.client.get(url)
 
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(key, chosen(response))

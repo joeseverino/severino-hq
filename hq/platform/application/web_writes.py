@@ -50,9 +50,11 @@ def run_posted(
     *,
     target: str | int | None = None,
     expected_updated_at: str | None = None,
+    instance: str = "",
 ) -> Ran:
     """Run ``name`` as the signed-in person, under the key their form posted,
-    with what the form sent as text read in the command's types (``_as_documented``)."""
+    with what the form sent as text read in the command's types
+    (``_as_documented``), as a press of the workflow ``instance`` its link names."""
 
     spec = capabilities.capability_spec(name)
     return run_capability(
@@ -62,6 +64,7 @@ def run_posted(
         target=target,
         expected_updated_at=expected_updated_at,
         idempotency_key=_call_key(request),
+        instance=instance,
     )
 
 

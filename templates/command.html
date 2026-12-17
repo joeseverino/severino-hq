@@ -32,8 +32,8 @@ queued work lands on that work's own page, so no result here says only that.
 {% endblock %}
 
 {% block form %}
-  {% if finding_changed %}
-    {% notice tone="info" %}<p>{{ finding_changed }}</p>{% endnotice %}
+  {% if press_refused %}
+    {% notice tone="info" %}<p>{{ press_refused }}</p>{% endnotice %}
     {% url 'action_items' as needs_you_url %}{% button "Open Needs you" needs_you_url look="primary" %}
   {% else %}
   {% comment %}

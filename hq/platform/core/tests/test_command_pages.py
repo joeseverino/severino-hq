@@ -31,6 +31,7 @@ from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
+from hq.platform.application.sequences import taken_by
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import operation_context
@@ -89,6 +90,10 @@ class EveryCommandPageTests(TestCase):
                 if not could_hold("web", spec.required_capabilities):
                     # Only HQ itself runs it, so not even an operator is offered its form.
                     self.assertEqual(page.status_code, 403)
+                    continue
+                if taken_by(spec.name) is not None:
+                    # A workflow's press opens only from the step that names its instance.
+                    self.assertEqual(page.status_code, 409)
                     continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")

@@ -37,7 +37,7 @@ from hq.platform.application.integration_specs import (
 )
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
-from hq.platform.application.labels import field_label
+from hq.platform.application.labels import field_label, lower_first
 from hq.platform.application.pages import page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.record_errors import HostRefusal
@@ -50,7 +50,8 @@ from hq.platform.application.service_context import Cell, ServiceSection
 from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
-lazy from hq.platform.application.automation_verdict import finding_run, run_again
+lazy from hq.platform.application.automation_verdict import run_again
+lazy from hq.platform.application.sequences import INSTANCE, opened, taken_by
 
 
 def _json_value(value):
@@ -219,11 +220,19 @@ def commands(_request):
     return redirect(f"{reverse('search')}#commands")
 
 
-class FindingChanged(Http404):
-    """A contextual command no longer matches the finding that opened it."""
+class PressRefused(Http404):
+    """A workflow's press opened without the instance it belongs to, or from a
+    link whose instance no longer offers it, said in ``sentence``."""
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
 
 
-FINDING_CHANGED = "This finding has changed. Open Needs you to see it as it is now and what you can do."
+def _unplaced(spec, step: str) -> str:
+    """What a workflow's press opened from no step of its says to do."""
+
+    return f"{spec.label} is pressed from its {lower_first(step)} step. Start from Needs you."
 
 
 class CommandView(View):
@@ -257,13 +266,13 @@ class CommandView(View):
         )
         try:
             return super().dispatch(request, name, *args, **kwargs)
-        except FindingChanged:
+        except PressRefused as refused_press:
             if scripted(request):
-                return refusal_response(refuse(Code.CONFLICT, FINDING_CHANGED))
+                return refusal_response(refuse(Code.CONFLICT, refused_press.sentence))
             return TemplateResponse(
                 request,
                 self.template_name,
-                {**page_context("Finding changed"), "finding_changed": FINDING_CHANGED},
+                {**page_context(self.spec.title), "press_refused": refused_press.sentence},
                 status=409,
             )
 
@@ -388,7 +397,8 @@ class CommandView(View):
         return {
             "field": field.label,
             "label": chosen.label,
-            "change_url": command_url(self.spec.name),
+            # A workflow's press is for the one instance its link names.
+            "change_url": "" if taken_by(self.spec.name) else command_url(self.spec.name),
         }
 
     def get(self, request, name: str):
@@ -398,7 +408,7 @@ class CommandView(View):
         if target and (self.target_options is None or target in known_targets):
             initial["__target"] = target
             initial.update(capability_target_initial(self.spec, target, principal=self.principal))
-        start = self._finding_run()
+        start = self._opened()
         named = start or _named_records(self.form_class(initial=initial), request.GET)
         result = self._result()
         # A read's form holds what it was just asked, so the next question
@@ -411,16 +421,22 @@ class CommandView(View):
         context["unoffered_target"] = target if target and "__target" not in initial else ""
         return TemplateResponse(request, self.template_name, context)
 
-    def _finding_run(self):
-        key = self.request.GET.get("finding", "")
+    def _opened(self):
+        """What the form opens holding from the link that opened it: the run
+        it asks again, or what the workflow instance it names knows of its
+        press. A workflow's press opened from no step of its is refused."""
+
         if again := self.request.GET.get("again", ""):
             return run_again(self.spec.name, again) or None
-        if not key:
+        if not (instance := self.request.GET.get(INSTANCE, "")):
+            if (way := taken_by(self.spec.name)) is not None:
+                step = next(step for step in way.steps if step.takes == self.spec.name)
+                raise PressRefused(_unplaced(self.spec, step.title))
             return None
         try:
-            return finding_run(self.spec.name, key, self.principal)
+            return opened(instance, self.spec.name, self.principal)
         except HostRefusal as refusal:
-            raise FindingChanged() from refusal
+            raise PressRefused(str(refusal)) from refusal
 
     def _held(self, target: str) -> dict:
         """What the record a form edits holds, so a posted value its source no
@@ -449,7 +465,7 @@ class CommandView(View):
         return back if self.spec.effect.changes and set(result) <= {"ok", "message"} else ""
 
     def post(self, request, name: str):
-        start = self._finding_run()
+        start = self._opened()
         initial = self._held(request.POST.get("__target", ""))
         if start:
             initial.update(start)
@@ -461,9 +477,6 @@ class CommandView(View):
             return TemplateResponse(request, self.template_name, self._context(form), status=400)
 
         payload = _json_value(form.command_payload)
-        if start and not request.GET.get("again") and (finding := request.GET.get("finding", "")):
-            # A run started from a finding is a step of its way (``finding_flow``).
-            payload["finding"] = finding
         target = form.cleaned_data.get("__target")
         expected_updated_at = form.cleaned_data.get("__expected_updated_at") or None
         result, replayed = run_posted(
@@ -472,6 +485,7 @@ class CommandView(View):
             payload,
             target=target,
             expected_updated_at=expected_updated_at,
+            instance=request.GET.get(INSTANCE, ""),
         )
         if not result.get("ok") and scripted(request):
             return refusal_response(result)
