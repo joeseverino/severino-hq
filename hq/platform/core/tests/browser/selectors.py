@@ -220,8 +220,9 @@ _DECLARED = {
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the
     # line held beneath one, or the empty state that says nothing matches.
-    # Never the copy a filter bar's sizer holds, which no one reaches.
-    "table_search": _S("[data-table-toolbar] input[type=search]:not([inert] *)", "partials/_table_toolbar.html"),
+    # Never the copy a filter bar's sizer holds, which no one reaches: the
+    # search is found by the name it is sent as, which the copy drops.
+    "table_search": _S("[data-table-toolbar] input[name=q]", "partials/_table_toolbar.html"),
     "table_filter": _S("[data-table-toolbar] .table-filter-menu > [popovertarget]", "partials/_table_toolbar.html"),
     "table_filter_panel": _S(
         "[data-table-toolbar] .table-filter-menu > [popover]:not([inert] *)", "partials/_table_toolbar.html"

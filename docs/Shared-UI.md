@@ -1638,6 +1638,11 @@ list, so the page weighs the same however many values the records hold. A list t
 span (`ListSpan`) draws one more such menu, named for the moment it narrows by, with a date-time
 field for each bound, `since` and `before`, in HQ's time zone.
 
+**A field is found by the name it is sent as.** The list's own search and a typed filter are
+both search fields: the search is the one sent as `q`, a typed filter's is sent as its filter's
+name. A script or check that means one finds it by that name, never by its type or whether it
+shows.
+
 ### partials/_toggle_set.html
 
 No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words

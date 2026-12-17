@@ -813,11 +813,12 @@ const hqFragment = (() => {
 
   // A search asks as the reader types, once they pause: a list's, whose
   // answer replaces the search before it rather than adding to Back (the
-  // field on the page then, which an answer may have replaced), or one whose
-  // form holds the region it is answered in (Command Center's).
+  // field of the same name on the page then, which an answer may have
+  // replaced: the list's own search or a typed filter), or one whose form
+  // holds the region it is answered in (Command Center's).
   let typing = null;
   const search = (typed) => {
-    const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search]`);
+    const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search][name="${CSS.escape(typed.name)}"]`);
     const url = field?.form && question(field.form.action, new FormData(field.form));
     const region = field?.form.querySelector("[data-fragment]");
     if (!url) return;
