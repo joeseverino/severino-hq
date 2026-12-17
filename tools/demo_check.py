@@ -39,6 +39,9 @@ _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answerin
 _ON_PURPOSE = OUT / "__fragments__" / "on-purpose.json"
 # Everything the estate raises, by the same anchors, as demo/build.py saves it.
 _RAISED = OUT / "__fragments__" / "raised.json"
+# The one row the dashboard's Needs you holds: the agent's held change to this name.
+_DNS_CHANGE = "photos.example.com"
+_ROW_TITLE = re.compile(r"<a\b[^>]*\sdata-attention-title\b[^>]*>(.*?)</a>", re.DOTALL)
 
 
 _MARK = re.compile(r'\sclass="([^"]*)"|\s(data-[\w-]+)')
@@ -232,6 +235,16 @@ class DemoSiteTests(unittest.TestCase):
         self.assertNotIn("data-set-aside", queue)
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'class="ladder-rung" data-state="(?!met")([\w-]+)"', connection), [])
+
+    def test_the_dashboard_waits_on_the_agent_s_dns_change_alone(self):
+        # Needs you may list more; what the dashboard opens with is this one row.
+        dashboard = (OUT / "index.html").read_text(encoding="utf-8")
+        rows = [" ".join(demo_pages.lines(title)) for title in _ROW_TITLE.findall(dashboard)]
+        self.assertTrue(
+            len(rows) == len(demo_pages.open_items(dashboard)) == 1 and _DNS_CHANGE in rows[0],
+            f"The dashboard's Needs you holds one row, the agent's change to {_DNS_CHANGE}, but drew {rows}: "
+            "settle each other in demo/first_glance.py; a row kept beside it is the maintainer's call alone.",
+        )
 
     def test_every_page_shows_only_what_is_left_on_purpose(self):
         # Each thing the estate raises that any saved page draws open, by the

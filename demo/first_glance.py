@@ -56,6 +56,7 @@ from hq.platform.core.example_estate import (
     automation,
     docker,
     doors,
+    fix_steps,
     infra,
     network,
     rehearsals,
@@ -148,12 +149,15 @@ def _finish_waiting() -> None:
 
 def _update_applied(owner, person) -> None:
     """The playbook that applies app updates adopted, and the open app update
-    approved and applied by it, its deployment live on GitHub, and each other
-    app's release out applied."""
+    approved and applied by it, its deployment live on GitHub, each other
+    app's release out applied, and the thumbnailer's Fix merged and applied."""
 
     automation.applies_updates(person, (MACHINE,))
     update_steps.approval(owner, update_steps.APPLIED)
     docker.applied_out()
+    # Carried to its apply, the fix HQ proposes is told by its pull request
+    # and run, and the dashboard opens with the agent's DNS change alone.
+    fix_steps.fixing(owner, fix_steps.APPLIED)
 
 
 def _run_again_what_did_not_finish(person) -> None:

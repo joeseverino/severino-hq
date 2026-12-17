@@ -10,6 +10,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations import portainer
 from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
+from hq.domains.control_plane.provider_adapters import github as delivery
 
 from . import automation, doors
 from .names import BUILT, GITHUB, MACHINE, hexed
@@ -57,6 +58,9 @@ def fixing(owner, at: str) -> None:
         return
     _settled(("github.pull_request", "merge"), {"merge_sha": _MERGED})
     _taken(OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=_MERGED))
+    # Each GitHub deployment its run asked for, written by the controller.
+    while _settled((delivery.DEPLOYMENT_KIND, "reconcile"), {}):
+        pass
     # Read since: its pull request merged, and the container recreated as the fix leaves it.
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=_NUMBER)
     amend(portainer.RUNTIME_KIND, change={"privileged": False}, container=BUILT)
@@ -95,13 +99,16 @@ def _pull(at: str, branch: str) -> dict:
     }
 
 
-def _settled(claims: tuple[str, str], status: dict) -> None:
-    """The controller's claim of the operation ``claims`` names, reported done with ``status``."""
+def _settled(claims: tuple[str, str], status: dict) -> bool:
+    """The controller's claim of the operation ``claims`` names, reported done
+    with ``status``; whether one waited."""
 
     from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 
     with doors.controller("claim"):
         claimed = claim_next_operation(doors.CONTROLLER, capabilities=(claims,))["operation"]
+    if claimed is None:
+        return False
     generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
     with doors.controller("report"):
         report_operation(
@@ -109,3 +116,4 @@ def _settled(claims: tuple[str, str], status: dict) -> None:
             ControllerReport(success=True, observed_generation=generation, status=status),
             controller_id=doors.CONTROLLER,
         )
+    return True
