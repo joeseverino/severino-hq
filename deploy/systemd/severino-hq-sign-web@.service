@@ -1,6 +1,11 @@
 [Unit]
 Description=Severino HQ sign-in assertion signed in the TPM
 
+# One connection's run, whose record nothing reads once it ends: collected
+# then, failed too, as systemd.socket(5) recommends for an Accept=yes
+# socket's services. The journal keeps why it failed.
+CollectMode=inactive-or-failed
+
 [Service]
 # The account that owns this caller's key alone, never root, so a flaw in
 # hq-host sign reaches neither the other caller's key nor what root owns.

@@ -3,6 +3,11 @@ Description=Severino HQ request to a container's unit
 Requires=docker.service
 After=docker.service
 
+# One connection's run, whose record nothing reads once it ends: collected
+# then, failed too, as systemd.socket(5) recommends for an Accept=yes
+# socket's services. The journal keeps why it failed.
+CollectMode=inactive-or-failed
+
 [Service]
 # One request on the accepted connection and one answer on it. A refusal is
 # an answer too, so the service fails only when hq-host itself does.
