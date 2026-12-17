@@ -146,8 +146,8 @@ def _investigation_fields(capability: str, hosts: list[str], look_into: LookInto
 def _subjects() -> dict[str, FindingRun]:
     """Each finding a run was started from, by its key, with the newest run."""
 
-    held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, filings__sequence=NAME)
-    asked = {key: row for row in held for key in row.filings.filter(sequence=NAME).values_list("key", flat=True)}
+    held = Filing.objects.filter(sequence=NAME, approval__state=ApprovalRequest.State.PENDING)
+    asked = {filed.key: filed.approval for filed in held.select_related("approval")}
     runs = FINDING_RUN.filed()
     return {key: FindingRun(key, runs.get(key, (None,))[0], asked.get(key)) for key in runs.keys() | asked.keys()}
 

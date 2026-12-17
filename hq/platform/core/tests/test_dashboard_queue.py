@@ -240,3 +240,37 @@ class DashboardQueueTests(SignedInTestCase):
         set_aside(self.user, [item["key"] for item in items], aside=True, current=items)
         response = self.client.get("/")
         self.assertEqual((response.context["action_queue_count"], response.context["aside_count"]), (0, 2))
+
+
+class HeldInWorkflowsTests(SignedInTestCase):
+    def test_needs_you_costs_the_same_however_many_held_requests_wait_in_workflows(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from hq.domains.control_plane.models import ApprovalRequest, Filing
+        from hq.platform.application.dashboard import readable_queue
+        from hq.platform.application.security import web_principal
+        from hq.platform.core.bindings import operation_context
+        from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+
+        def arrange(count):
+            for index in range(ApprovalRequest.objects.count(), count):
+                with operation_context(interface="mcp", actor="example-agent", operation="example.hold"):
+                    held = ApprovalRequest.objects.create(
+                        capability="example.run",
+                        target=f"example-{index}",
+                        requested_actor="example-agent",
+                        requested_interface="mcp",
+                        content_fingerprint="0" * 64,
+                        expires_at=timezone.now() + timedelta(hours=1),
+                    )
+                Filing.objects.create(approval=held, sequence="finding_run", key=f"finding:example:{index}")
+
+        assert_cost_does_not_grow(
+            self,
+            sizes=(1, 5),
+            arrange=arrange,
+            draw=lambda _count: readable_queue(web_principal(self.user)),
+            rows=lambda queue: sum(len(item["asked"]) for item in queue),
+        )
