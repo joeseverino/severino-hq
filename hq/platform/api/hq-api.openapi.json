@@ -14493,7 +14493,7 @@
         "type": "object"
       },
       "Doing": {
-        "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under way.",
+        "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
         "enum": [
           "run",
           "approve",

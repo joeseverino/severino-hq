@@ -729,9 +729,9 @@ refuses a command HQ does not have and one that is destructive. A rule emits `se
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's
 own field, and the queue leaves it out while its own page still shows it. The
 title states what is wrong, with its count where it stands for several; the
-gist says what was read. A domain whose findings are also decided together on
-one page of its own names it in `PluginIntegration.attention_url`, and the
-Needs you page's heading for the domain links there. A page of its own draws
+gist says what was read. Needs you groups items by what each asks of its
+reader, never by domain, so `PluginIntegration.attention_url` links nowhere
+and is removed at the next API version. A page of its own draws
 the entries `plugin_attention_items` gathers as the queue, its own alone as
 `plugin_attention_items(plugin.id)`:
 `{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
