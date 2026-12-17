@@ -11,7 +11,7 @@ from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES, get_project
 from hq.domains.projects.views import run_now_ask
 from hq.platform.application import cadence
-from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.capabilities import command_spec, execute_capability
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at
 from hq.platform.application.derivation_testing import frozen
@@ -97,12 +97,63 @@ class DependencyUpdatesTests(TestCase):
 
         self.assertEqual(result["error"]["code"], "invalid_input")
 
-    def test_the_project_page_links_the_command(self):
+    def test_a_repository_its_own_workflow_updates_cannot_be_opted_in(self):
+        store(access=kept(), runs=[RENOVATE_RUN])
+
+        result = switch("alpha", {"dependency_updates": True})
+
+        self.assertEqual(result["error"]["code"], "precondition")
+        self.assertIn("Renovate", result["error"]["message"])
+        self.project.refresh_from_db()
+        self.assertFalse(self.project.dependency_updates)
+
+    def test_the_page_says_what_updates_it_and_offers_hq_s_run_only_where_nothing_does(self):
+        operator(self.client)
+        spec = command_spec(DEPENDENCY_UPDATES)
+        dependabot = {**estate.BUMP, "author": "dependabot[bot]", "branch": "dependabot/pip/example-lib-2.0"}
+        for opted_in, read, said, offered in (
+            (True, {}, "HQ's run", "off"),
+            (False, {"runs": [RENOVATE_RUN]}, "Renovate", None),
+            # Renovate's app runs no workflow here: its pull requests say it.
+            (False, {"pull_requests": [estate.UPDATE]}, "Renovate", None),
+            (False, {"pull_requests": [dependabot]}, "Dependabot", None),
+            (False, {"pull_requests": [estate.BUMP]}, "Off", "on"),
+        ):
+            with self.subTest(said=said, read=read):
+                Project.objects.filter(pk=self.project.pk).update(dependency_updates=opted_in)
+                store(**read)
+
+                response = self.client.get(reverse("projects:detail", args=["alpha"]))
+
+                (state,) = select(response, "data-updates-state")
+                self.assertTrue(state.words.startswith(said), state.words)
+                pressed = {variant for variant in ("on", "off") if spec.words(variant) in text(response)}
+                self.assertEqual(pressed, {offered} - {None})
+                self.assertEqual(command_url(DEPENDENCY_UPDATES, "alpha") in hrefs(response), offered is not None)
+                self.assertEqual(get_project("alpha")["updates"]["updated_by"], _UPDATED_BY[said])
+
+    def test_a_repository_the_app_does_not_read_says_nothing_of_its_updates(self):
         operator(self.client)
 
         response = self.client.get(reverse("projects:detail", args=["alpha"]))
 
-        self.assertIn(command_url(DEPENDENCY_UPDATES, "alpha"), hrefs(response))
+        self.assertEqual(select(response, "data-updates-state"), [])
+        self.assertNotIn(command_url(DEPENDENCY_UPDATES, "alpha"), hrefs(response))
+        self.assertIsNone(get_project("alpha")["updates"]["updated_by"])
+
+
+# Each state's word on the page, and the value a read of the record answers.
+_UPDATED_BY = {"HQ's run": "hq", "Renovate": "renovate", "Dependabot": "dependabot", "Off": "none"}
+# A repository's own Renovate workflow, as GitHub lists its newest run.
+RENOVATE_RUN = {
+    "name": "Renovate",
+    "url": "https://github.com/example/alpha/actions/runs/9",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "schedule",
+    "branch": "main",
+    "sha": "abc",
+}
 
 
 # What the reading holds for a repository with updates open: a long update
@@ -141,14 +192,12 @@ class UpdatesSurfaceTests(TestCase):
         self.assertIn("1 open update", state.words)
         self.assertIn("#updates", [element.attrs.get("href") for element in within(response, "data-updates-state")])
 
-    def test_a_project_not_opted_in_says_so_and_draws_no_empty_lists(self):
+    def test_a_project_with_nothing_open_draws_no_empty_lists(self):
         Project.objects.filter(pk=self.project.pk).update(dependency_updates=False)
         store()
 
         response = self.client.get(reverse("projects:detail", args=["alpha"]))
 
-        (state,) = select(response, "data-updates-state")
-        self.assertIn("Off", state.words)
         self.assertEqual(select(response, "id", "updates"), [])
 
     def test_the_list_says_whether_updates_are_on_and_filters_on_it(self):
@@ -175,7 +224,7 @@ class UpdatesSurfaceTests(TestCase):
 
         self.assertEqual(
             alpha["updates"],
-            {"open_pulls": 1, "oldest_pull_days": 7, "unmatched_alerts": 1, "last_run": None},
+            {"updated_by": "hq", "open_pulls": 1, "oldest_pull_days": 7, "unmatched_alerts": 1, "last_run": None},
         )
         self.assertNotIn("updates", notes)
         # The switch is the project's own, whether or not it names a repository.

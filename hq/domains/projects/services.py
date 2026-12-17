@@ -30,6 +30,7 @@ from hq.platform.application.answer_fields import (
     UpdatedAt,
 )
 from hq.platform.application.command_fields import Describe
+from hq.platform.application.dependency_updates import Updater, last_run, updated_by
 from hq.platform.application.domains import by_repository, records_of
 from hq.platform.application.freshness import READ_AGAIN
 from hq.platform.application.github_public import repository_key
@@ -49,7 +50,6 @@ from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
-lazy from hq.platform.application.dependency_updates import last_run
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
@@ -154,7 +154,9 @@ def _updates(project: Project) -> dict[str, Any]:
     repository = repository_for(project.repository_url)
     read = repository is not None
     run = last_run(project.repository_url)
+    updater = updated_by(project.dependency_updates, repository)
     return {
+        "updated_by": updater.value if updater is not None else None,
         "open_pulls": len(repository.update_pulls) if read else None,
         "oldest_pull_days": repository.oldest_update_days if read else None,
         "unmatched_alerts": (
@@ -416,6 +418,8 @@ def _updates_refusal(project: Project, *, enabling: bool) -> str:
     if not enabling:
         return ""
     repository = repository_for(project.repository_url)
+    if (updater := updated_by(False, repository)) not in {Updater.NONE, None}:
+        return f"{updater.label} already updates this repository's dependencies."
     posture = posture_of(repository) if repository is not None else None
     if posture is not None and posture.state_of(UPDATES_NEED) == Standing.MET:
         return ""
@@ -492,10 +496,17 @@ class UpdateRun(TypedDict):
 
 
 class Updates(TypedDict):
-    """What HQ's update run has open in the repository, and its latest run, null before any; a count it
-    could not read is null."""
+    """What updates the repository's dependencies, what is open there, and HQ's latest run of it, null
+    before any; a value it could not read is null."""
 
-    open_pulls: Annotated[int | None, Describe("How many pull requests the update run has open in the repository.")]
+    updated_by: Annotated[
+        Updater | None,
+        Describe(
+            "What keeps its dependencies up to date: `hq` for HQ's update run, `renovate` or `dependabot` for"
+            " one its own workflows run, `none` for nothing; null where the GitHub App does not read it."
+        ),
+    ]
+    open_pulls: Annotated[int | None, Describe("How many dependency update pull requests are open in the repository.")]
     oldest_pull_days: Annotated[
         int | None, Describe("How many days the oldest of them has been open; null when none is.")
     ]

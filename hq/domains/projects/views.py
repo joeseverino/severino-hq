@@ -25,7 +25,14 @@ from hq.platform.application.absence import NoneHeld, Unreadable
 from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
-from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
+from hq.platform.application.dependency_updates import (
+    KIND as RUN_KIND,
+    RUN_NOW,
+    Updater,
+    asked_at,
+    last_run,
+    updated_by,
+)
 from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
 from hq.platform.application.github_profile import READ_NOW, profile, standing
@@ -91,6 +98,7 @@ class ProjectListView(ListPageMixin, TemplateView):
             "state": Project.Status(item["status"]),
             "repository": repository,
             "pushed_at": moment(item["last_push_at"]),
+            "updated_by": updated_by(item["dependency_updates"], repository),
             "updates_link": replace(link, url=f"{link.url}#updates"),
         }
 
@@ -108,11 +116,11 @@ def _named(row) -> Cell:
 
 
 def _updates(row) -> tuple[Cell, ...]:
-    """Whether its dependencies are kept up to date with the updates open, in one line, and its open alerts."""
+    """What keeps its dependencies up to date with the updates open, in one line, and its open alerts."""
 
-    repository, found = row["repository"], []
-    if row["repository_url"]:
-        kept = Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True)
+    repository, found, updater = row["repository"], [], row["updated_by"]
+    if updater is not None:
+        kept = Cell("Off", muted=True) if updater is Updater.NONE else Cell.toned(updater.label, updater.tone)
         if pulls := len(repository.update_pulls) if repository else 0:
             opened = Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates")))
             kept = replace(kept, parts=Listed(opened))
@@ -235,7 +243,12 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
         state = Project.Status(self.record["status"])
         context["page_badges"] = (PageBadge(state),)
         context["page_facts"] = self.facts()
+        context["updated_by"] = self.updated_by
         return context
+
+    @cached_property
+    def updated_by(self) -> Updater | None:
+        return updated_by(self.record["dependency_updates"], self.repository)
 
     def facts(self):
         """Where the project lives and runs, the head's line of facts."""
@@ -274,8 +287,8 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
         actions = []
         if github_repository(record["repository_url"]):
             actions.append(ask(REFRESH, record["slug"]))
-        if record["repository_url"]:
-            switch = "off" if record["dependency_updates"] else "on"
+        # Off is offered where HQ's run updates it, on only where nothing does.
+        if (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(self.updated_by)) is not None:
             actions.append(PageAction.command(DEPENDENCY_UPDATES, record["slug"], variant=switch))
         if record["dependency_updates"] and self.repository is not None:
             run_now = run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked)

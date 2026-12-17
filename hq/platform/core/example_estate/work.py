@@ -279,6 +279,19 @@ def repositories():
             record["rules"] = {"pull_request": True, "required_checks": required, "blocks_force_push": True}
             record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
+            # Its own Renovate workflow updates it, so HQ's run is not offered.
+            record["runs"] = [
+                {
+                    "name": "Renovate",
+                    "url": f"https://github.com/example/{name}/actions/runs/4090",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "event": "schedule",
+                    "branch": "main",
+                    "sha": head,
+                    "created_at": iso(timedelta(minutes=55)),
+                }
+            ]
         if name == "backups":
             # It runs HQ's own workflow at HQ's main, so it leaves pinning
             # optional by design.
