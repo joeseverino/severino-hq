@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import timedelta
+from itertools import count
 
 from django.test import TestCase, override_settings
 
@@ -18,6 +19,16 @@ from hq.platform.core.management.commands.bench_pages import _pages
 from hq.platform.core.models import ServerError
 
 from .estate_sizes import SMALL, at_both_sizes
+
+
+class _Numbered(RuntimeError):
+    """A check's error whose words differ each time it is raised, as one naming an id or a time does."""
+
+    raised = count()
+
+    def __str__(self) -> str:
+        return f"An example check raised, as call {next(self.raised)}."
+
 
 # The pages measured once their derivations are stored.
 STORED_PAGES = (
@@ -139,7 +150,7 @@ class StoredPageBudgetTests(TestCase):
         forget()
         self.client.force_login(seeded.user)
         urls = dict(_pages(seeded)[0])
-        error = RuntimeError("An example check raised on every visit.")
+        error = _Numbered()
         pages = ("control_plane:findings", "dashboard", "action_items")
         with host_only(), frozen(), rules_testing.raising(rules.RULES[0], error):
             # The visits that keep the error, then derive each reader's
@@ -151,5 +162,5 @@ class StoredPageBudgetTests(TestCase):
                 for name in pages:
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
-        self.assertEqual(ServerError.objects.filter(message=str(error)).count(), 1)
+        self.assertEqual(ServerError.objects.filter(exception=f"{__name__}._Numbered").count(), 1)
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])

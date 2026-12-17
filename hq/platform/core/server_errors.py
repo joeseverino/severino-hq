@@ -13,6 +13,7 @@ asks again.
 
 import hashlib
 import logging
+import traceback as tracebacks
 import uuid
 from typing import override
 
@@ -38,13 +39,15 @@ TRACEBACK_CHARS = 64 * 1024
 
 _formatter = log_lines.LineFormatter()
 
-# Each failure met while deriving that this process kept, by its traceback's
-# digest. Deriving again meets the same failure, and a copy kept each time
-# would move what a derivation reads (the findings count server errors), so
-# the answer it failed in would never stand and every page would derive it
-# again. Kept once per process, as Sentry groups one issue's events; a release
-# starts a process of its own, so it keeps the failure again.
-_DERIVING: set[bytes] = set()
+# Each failure met while deriving that this process kept, by ``_grouped``.
+# Deriving again meets the same failure, and a copy kept each time would move
+# what a derivation reads (the findings count server errors), so the answer it
+# failed in would never stand and every page would derive it again. Kept once
+# per process, as Sentry groups one issue's events; a release starts a process
+# of its own, so it keeps the failure again. The oldest is forgotten past
+# DERIVING_KEPT, the most distinct failures one process's derivations raise.
+DERIVING_KEPT = 1024
+_DERIVING: dict[bytes, None] = {}
 
 
 class ServerErrorHandler(logging.Handler):
@@ -82,12 +85,12 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
     if len(traceback) > TRACEBACK_CHARS:
         traceback = "…" + traceback[-TRACEBACK_CHARS:]
     if FRAME.get() is not None:
-        digest = hashlib.sha256(traceback.encode()).digest()
+        digest = _grouped(exc)
         if digest in _DERIVING:
             return
-        if len(_DERIVING) >= KEPT:
-            _DERIVING.clear()
-        _DERIVING.add(digest)
+        if len(_DERIVING) >= DERIVING_KEPT:
+            del _DERIVING[next(iter(_DERIVING))]
+        _DERIVING[digest] = None
     field = ServerError._meta.get_field
     # A failure met while deriving is the request's, never part of the answer.
     with holding_nothing(), transaction.atomic():
@@ -109,6 +112,16 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
             },
         )
         prune()
+
+
+def _grouped(exc: BaseException) -> bytes:
+    """What tells one failure from another, as Sentry groups by stack: its
+    class and each frame's file, function and line, never its words, which
+    may carry an id or a time."""
+
+    kind = type(exc)
+    frames = (f"{frame.filename}:{frame.name}:{frame.lineno}" for frame in tracebacks.extract_tb(exc.__traceback__))
+    return hashlib.sha256("\n".join((f"{kind.__module__}.{kind.__qualname__}", *frames)).encode()).digest()
 
 
 def prune() -> int:
