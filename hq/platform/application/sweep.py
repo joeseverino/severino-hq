@@ -32,7 +32,15 @@ from .inventory import (
 )
 from .read_requests import askers, settle_read_requests
 from .zones import RECORD_KIND, adopt_discovered_records
-lazy from . import agent_access, app_update_open, automation_adoption, host_sections, problems, release_snapshots
+lazy from . import (
+    agent_access,
+    app_update_open,
+    automation_adoption,
+    host_sections,
+    problems,
+    release_snapshots,
+    sweep_verdict,
+)
 lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
@@ -55,6 +63,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     report = admission(admitted)
     principal = report.principal
     result = serialized(partial(record_inventory, payload, controller_id=report.controller_id, asked=askers(payload)))
+    serialized(partial(sweep_verdict.reported, payload, report.controller_id))
     # After the sweep is stored: adoption reads each spec back out of the
     # records just recorded, so every declaration it writes starts equal to
     # what the controller found and the first reconcile is a no-op.

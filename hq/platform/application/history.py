@@ -46,7 +46,7 @@ from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
 from .facts import inventory_records
 from .figured import Figure
-from .labels import Listed, lower_first, plural, short_commit
+from .labels import Listed, lower_first, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
@@ -151,9 +151,9 @@ class Moment:
     # Who dated it, when it is not HQ's own log.
     actor: str = ""
     # What a run of moments like it counts, and what happened to them all:
-    # ("container", "started on docker-host-01"). Moments that share it, from
+    # ("container", "containers", "started on docker-host-01"). Moments that share it, from
     # one source, within ``RUN``, read as one event. Empty: always its own.
-    like: tuple[str, ...] = ()
+    like: tuple[str, str, str] | tuple[()] = ()
 
     @property
     def external(self) -> bool:
@@ -275,8 +275,8 @@ class HistoryLine:
         """The count of what its line leaves out, in what it counts."""
 
         if self.burst:
-            noun = self.burst[0].like[0]
-            return counted(self.more, f"more {noun}", f"more {plural(noun)}")
+            noun, nouns, _ = self.burst[0].like
+            return counted(self.more, f"more {noun}", f"more {nouns}")
         return counted(self.more, "more change", "more changes")
 
     @property
@@ -353,8 +353,8 @@ class HistoryLine:
         draws the name in bold and the words after it as text."""
 
         if self.burst:
-            noun, happened = self.burst[0].like
-            return f"{counted(self.total, noun)} {happened}", ""
+            noun, nouns, happened = self.burst[0].like
+            return f"{counted(self.total, noun, nouns)} {happened}", ""
         head = self.head
         if head is not None and head.object_repr:
             return head.object_repr, ""
@@ -922,20 +922,20 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
     found = []
     for name, repository in repositories().items():
         for deployment in repository.deployments:
-            at = _between(deployment.get("created_at"), since, until)
+            at = _between(deployment.created_at, since, until)
             if at is None:
                 continue
-            sha = short_commit(deployment.get("sha"))
-            environment = deployment.get("environment") or "an environment"
+            sha = short_commit(deployment.sha)
+            environment = deployment.environment or "an environment"
             found.append(
                 Moment(
                     at,
                     "Deploy",
                     f"Deployed {sha} to {environment}".replace("  ", " "),
                     detail=name,
-                    url=web_url(deployment.get("url")),
+                    url=web_url(deployment.url),
                     actor="GitHub",
-                    like=("deploy", f"of {name} to {environment}"),
+                    like=("deploy", "deploys", f"of {name} to {environment}"),
                 )
             )
     return found
@@ -956,7 +956,7 @@ def _starts(since: datetime | None, until: datetime | None) -> list[Moment]:
                     # container, tracked or not.
                     url=container_link(str(record.get("host") or ""), str(record.get("container") or "")).url,
                     actor="Docker",
-                    like=("container", f"started on {record.get('host')}"),
+                    like=("container", "containers", f"started on {record.get('host')}"),
                 )
             )
     return found

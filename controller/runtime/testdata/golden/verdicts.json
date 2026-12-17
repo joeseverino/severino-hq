@@ -12,8 +12,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "Not read yet\u00a0\u00b7 read by the controller every hour."
@@ -31,8 +30,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
@@ -51,8 +49,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": false,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due.",
@@ -70,8 +67,7 @@
       "kinds": [
         "npm.proxy_host"
       ],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: due. 1 kind has never been read.",
@@ -92,8 +88,7 @@
       "kinds": [
         "adguard.rewrite"
       ],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
@@ -112,8 +107,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
@@ -131,8 +125,7 @@
     "read": {
       "every_kind": false,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
@@ -151,10 +144,9 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": [
-        "github.repository"
-      ]
+      "subjects": {
+        "github.repository": []
+      }
     },
     "due": true,
     "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
@@ -173,8 +165,7 @@
       "kinds": [
         "adguard.rewrite"
       ],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for adguard.rewrite.",
@@ -205,8 +196,7 @@
         "github.workflow_run": [
           "example/app"
         ]
-      },
-      "carry_kinds": []
+      }
     },
     "due": true,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for github.repository example/app.",
@@ -228,8 +218,7 @@
         "host.edge_reboot",
         "host.perimeter"
       ],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for example-down.",
@@ -249,8 +238,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for every connection.",
@@ -269,8 +257,7 @@
     "read": {
       "every_kind": true,
       "kinds": [],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
@@ -293,8 +280,7 @@
         "github.repository",
         "github.workflow_run"
       ],
-      "subjects": {},
-      "carry_kinds": []
+      "subjects": {}
     },
     "due": true,
     "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",

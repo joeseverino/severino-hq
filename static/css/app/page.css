@@ -143,13 +143,13 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: var(--dot-gap);
   inline-size: auto;
   clip-path: inset(-100vh 0 -100vh -100vw);
-  & > :not(:last-child) { flex: 999 1 auto; }
-  /* A run among the words is as wide as it is, set at their end with them;
-     its parts' words start at their dot, so a dot opening a line lies past
-     the run's start and is clipped. */
-  & > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
-  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
 }
+.end-run > :not(:last-child) { flex: 999 1 auto; }
+/* A run among the words is as wide as it is, set at their end with them;
+   its parts' words start at their dot, so a dot opening a line lies past
+   the run's start and is clipped. */
+.end-run > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
+.end-run > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
 .end-run > :not(:last-child)::after {
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
   text-align: center; color: var(--muted-2); text-decoration: none;
@@ -261,7 +261,9 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
 .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: var(--danger); }
 /* A quiet control: words only until hovered. */
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); --control-lift: none; }
-/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would. */ .btn.ghost.compact { --ghost-edge: calc(-1 * var(--space-4) - 1px); &:is([data-kind="control"] > :first-child, [data-kind="control"] > :first-child > *) { margin-inline-start: var(--ghost-edge); } }
+/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would. */
+.btn.ghost.compact { --ghost-edge: calc(-1 * var(--space-4) - 1px); }
+.btn.ghost.compact:is([data-kind="control"] > :first-child, [data-kind="control"] > :first-child > *) { margin-inline-start: var(--ghost-edge); }
 @media (hover: hover) { .btn.ghost:hover { color: var(--ink); background: var(--bg-tint); border-color: transparent; } }
 /* A destructive action that should not be the loudest thing in its row: the
    same surface and lift as its neighbors, in red. */

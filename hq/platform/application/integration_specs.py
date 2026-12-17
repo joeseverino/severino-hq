@@ -23,7 +23,7 @@ from typing import (
 from django.db.models import BigIntegerField, Q
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
-from .command_fields import REGISTERED_CLIENT_ID
+from .command_fields import REGISTERED_CLIENT_ID, Moment
 from .contracts import Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
@@ -560,7 +560,8 @@ class ListFilter:
     it takes with their words, or what reads them where they are the records'
     own (a year), and the lookup it narrows by where that is not its name, or
     the condition the values asked keep a row by where no one lookup says it.
-    One whose values are read declares the ``pattern`` each is held to.
+    One whose values are read declares the ``pattern`` each is held to, and
+    one that narrows its own way says what it keeps in its ``description``.
     ``unasked`` is what the list keeps while neither it nor a search is asked."""
 
     name: str
@@ -570,6 +571,7 @@ class ListFilter:
     pattern: str = ""
     unasked: Q | None = None
     narrows: Callable[[list[str]], Q] | None = None
+    description: str = ""
 
     def __post_init__(self) -> None:
         if not self.lookup:
@@ -606,6 +608,32 @@ class ListToggle:
     unasked: Q | None = None
 
 
+# The query fields a list with a span is narrowed to a span of time by.
+SINCE_FIELD = "since"
+BEFORE_FIELD = "before"
+
+
+@dataclass(frozen=True, slots=True)
+class ListSpan:
+    """The span of time a list is narrowed to by one moment of its records
+    (``since`` and ``before``): the lookup it reads, and that moment's label
+    ("Received"), which its two fields' words name."""
+
+    lookup: str
+    label: str
+
+    def keeps(self, since: Any, before: Any) -> Q:
+        """The condition the moments asked keep a row by: at or after
+        ``since`` and before ``before``, each where it is asked."""
+
+        kept = Q()
+        if since is not None:
+            kept &= Q(**{f"{self.lookup}__gte": since})
+        if before is not None:
+            kept &= Q(**{f"{self.lookup}__lt": before})
+        return kept
+
+
 @dataclass(frozen=True, slots=True)
 class ListRead:
     """A resource's list read, declared whole: the reader that answers it,
@@ -617,7 +645,8 @@ class ListRead:
     A list that declares ``sorts`` takes ``sort``, one of their names, and is
     read in the first where it is asked none and is not searched. Each of its
     ``filters`` and ``toggles`` is a query field of its own, and ``totals``
-    reads what the rows it matched add up to, answered beside its page."""
+    reads what the rows it matched add up to, answered beside its page. A
+    list that declares its ``span`` takes ``since`` and ``before``."""
 
     # It may come from an extension, so its result is checked at the call
     # (application.resources) rather than trusted from the annotation.
@@ -632,6 +661,7 @@ class ListRead:
     # False for a list too long to count on every read: its pages say whether
     # more follow, and no total.
     counted: bool = True
+    span: ListSpan | None = None
     # Whether the resource layer cuts the page: a list derived whole, whose
     # query names no ``limit``, takes ``limit`` and ``page`` as every list does.
     cut: bool = field(init=False, default=False)
@@ -640,7 +670,7 @@ class ListRead:
         if not self.fields and is_typeddict(self.item):
             object.__setattr__(self, "fields", typed_keys(self.item))
         object.__setattr__(self, "cut", "limit" not in self.query.model_fields)
-        if self.sorts or self.filters or self.toggles or self.cut:
+        if self.sorts or self.filters or self.toggles or self.span or self.cut:
             object.__setattr__(self, "query", _asked_by(self))
 
     def ordering(self, name: str | None) -> tuple[str, ...]:
@@ -663,7 +693,22 @@ class ListRead:
                 kept &= toggle.keeps
             elif toggle.unasked is not None:
                 kept &= toggle.unasked
+        if self.span is not None:
+            kept &= self.span.keeps(asked.get(SINCE_FIELD), asked.get(BEFORE_FIELD))
         return kept
+
+    def derived_fields(self) -> tuple[str, ...]:
+        """The query fields its declarations derive, which the resource layer
+        reads around its handler: the sort, each filter and toggle, the span's
+        two, and a page's size where it cuts the page."""
+
+        return (
+            *((SORT_FIELD,) if self.sorts else ()),
+            *(each.name for each in self.filters),
+            *(each.name for each in self.toggles),
+            *((SINCE_FIELD, BEFORE_FIELD) if self.span else ()),
+            *(("limit",) if self.cut else ()),
+        )
 
 
 def _asked_by(read: ListRead) -> type[BaseModel]:
@@ -679,8 +724,8 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
                 title=each.label,
                 max_length=2000,
                 pattern=each.pattern,
-                description=f"Only the records whose {lower_first(each.label)} is one of these, comma-separated; "
-                "absent, every one.",
+                description=each.description
+                or f"Only the records whose {lower_first(each.label)} is one of these, comma-separated; absent, every one.",
             ),
         )
         for each in read.filters
@@ -689,12 +734,24 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
         toggle.name: (bool, Field(default=False, title=toggle.label, description=toggle.description))
         for toggle in read.toggles
     }
+    if span := read.span:
+        moment = lower_first(span.label)
+        asked |= {
+            name: (
+                Moment | None,
+                Field(
+                    default=None,
+                    title=f"{span.label} {name}",
+                    description=f"Only the records {moment} {words} this moment, an ISO 8601 date-time "
+                    "(a day is its first moment, and one with no offset is in HQ's time zone); absent, any.",
+                ),
+            )
+            for name, words in ((SINCE_FIELD, "at or after"), (BEFORE_FIELD, "before"))
+        }
     if read.sorts:
         names = tuple(sort.name for sort in read.sorts)
-        words = ended(
-            "The order the records come in; absent, the best match first for a search, else "
-            f"{lower_first(read.sorts[0].label)}"
-        )
+        searched = "the best match first for a search, else " if SEARCH_FIELD in read.query.model_fields else ""
+        words = ended(f"The order the records come in; absent, {searched}{lower_first(read.sorts[0].label)}")
         choice: Any = Literal[names]
         asked[SORT_FIELD] = (Annotated[choice | None, Field(description=words)], None)
     if read.cut:
@@ -752,10 +809,5 @@ class ResourceSpec(Requires):
         and never passes to it: the page, the sort, the filters and toggles,
         a searched kind's text, and a page's size where it cuts the page."""
 
-        read = self.listing
-        declared: list[str] = []
-        if read:
-            declared += [SORT_FIELD] if read.sorts else []
-            declared += [each.name for each in read.filters] + [each.name for each in read.toggles]
-            declared += ["limit"] if read.cut else []
+        declared = self.listing.derived_fields() if self.listing else ()
         return frozenset({PAGE_FIELD, *declared, *((SEARCH_FIELD,) if self.search else ())})

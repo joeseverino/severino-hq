@@ -84,15 +84,12 @@ class Release:
         release started, or while a deploy of this image has not ended."""
 
         repository = self.repository
-        running = (repository.running if repository is not None else None) or {}
-        if not self.digest or not (deployed := deploy_outcomes.digest(running)):
+        running = repository.running if repository is not None else None
+        if not self.digest or running is None or not (deployed := deploy_outcomes.digest(running)):
             return None
         if self.digest == deployed:
             return True
-        deploying = any(
-            deploy_outcomes.digest(item) == self.digest and not deploy_outcomes.ended(item)
-            for item in repository.releases
-        )
+        deploying = any(deploy_outcomes.digest(item) == self.digest and not item.ended for item in repository.releases)
         read = repository.observed_at
         if deploying or self.started is None or read is None or read < self.started:
             return None

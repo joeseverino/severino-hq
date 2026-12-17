@@ -10,7 +10,7 @@ are (``JobFailure``).
 """
 
 from collections.abc import Iterable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from django.utils.text import get_text_list
@@ -21,6 +21,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application import dependency_updates
+lazy from hq.platform.application.deploy_outcomes import AWAITING, DEPLOYING, ENDED_STATES, outcome, standing
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
 
@@ -262,6 +263,62 @@ class DeploymentStatus(ObservationRecord):
     url: str = ""
 
 
+class WorkflowRun(ObservationRecord):
+    """One workflow run as its event says it stands, in GitHub's words: the
+    workflow, the branch and the event it ran for, where it is and what it
+    came to, its page, and when it began and last changed."""
+
+    name: str = ""
+    branch: str = ""
+    event: str = ""
+    status: str = ""
+    conclusion: str = ""
+    url: str = ""
+    created_at: Stamp = None
+    updated_at: Stamp = None
+
+
+class CheckSuite(ObservationRecord):
+    """One app's checks of a commit as its event says they ended, in GitHub's words."""
+
+    status: str = ""
+    conclusion: str = ""
+
+
+class PullRequest(ObservationRecord):
+    """One pull request as its event says it stands, in GitHub's words: what
+    happened to it, its number, title, page and author, whether it is a
+    draft, open or closed, its branches, the label the event added or
+    removed, and when it was opened and last changed."""
+
+    action: str = ""
+    number: int = 0
+    title: str = ""
+    url: str = ""
+    author: str = ""
+    draft: bool = False
+    state: str = ""
+    branch: str = ""
+    base_branch: str = ""
+    label: str = ""
+    created_at: Stamp = None
+    updated_at: Stamp = None
+
+
+class Push(ObservationRecord):
+    """One push as its event says it: the ref it moved, when, and the commit
+    it moved it to, by its page, its message, its author's login and name,
+    and its time."""
+
+    ref: str = ""
+    pushed_at: Stamp = None
+    url: str = ""
+    message: str = ""
+    author: str = ""
+    author_name: str = ""
+    date: str = ""
+
+
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it
@@ -334,9 +391,80 @@ class WorkflowRunRecord(ObservationRecord):
     conclusion: str = ""
     url: str = ""
     created_at: Stamp = None
+    # When GitHub last changed the run: a re-run moves it, so a completed run
+    # still at this instant has the jobs it had (``GitHubRunHeld``).
+    updated_at: Stamp = None
     jobs: list[CheckRun] = []
     failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     carried: bool = False
+    # Sent without its jobs for a run HQ's plan held at the same
+    # ``updated_at``: HQ fills them from its record as it stores the reading
+    # (``carry_held``), so no stored run is kept.
+    kept: bool = False
+
+
+class ReleasePull(ObservationRecord):
+    """The merged pull request a release's commit came from."""
+
+    number: int = 0
+    title: str = ""
+    url: str = ""
+
+
+class Deployment(ObservationRecord):
+    """One deployment GitHub records, with its newest status; a release, one
+    to production, also with who approved its run and its commit's subject
+    and pull request. Where it stands is read from its status as the Deploy
+    workflow wrote it, deploy/outcomes.json's standings and outcomes."""
+
+    environment: str = ""
+    sha: str = ""
+    created_at: Stamp = None
+    # Its newest status: GitHub's state, when it was posted, what it says, the
+    # log it links and the workflow run that log names.
+    state: str = ""
+    state_at: Stamp = None
+    description: str = ""
+    url: str = ""
+    run_id: int = 0
+    check_failed: bool = False
+    # The digest-pinned image its payload names.
+    image: str = ""
+    # The outcome deploy/outcomes.json names that its deploy reported, and
+    # when; "" and None while it reported none.
+    outcome: str = ""
+    ended_at: Stamp = None
+    approved_by: str = ""
+    subject: str = ""
+    pull_request: ReleasePull | None = None
+    # The HQ run its payload names, as an app update's apply makes one.
+    run: str = ""
+    # Whether an event since the read said its newest status (``github_estate.Repository.deployments``).
+    told: bool = False
+
+    @property
+    def ended(self) -> bool:
+        """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
+
+        return outcome(self) is not None or self.state in ENDED_STATES
+
+    @property
+    def awaiting(self) -> bool:
+        """Whether its status says it waits for production's reviewer."""
+
+        return standing(self.state, self.description) == AWAITING
+
+    @property
+    def deploying(self) -> bool:
+        """Whether its status says it was approved and its deploy is under way."""
+
+        return standing(self.state, self.description) == DEPLOYING
+
+    @property
+    def began(self) -> datetime | None:
+        """When its deploy began, as the status that said so was posted; None while it has not."""
+
+        return self.state_at if self.deploying else None
 
 
 class RepositoryRecord(ObservationRecord):
@@ -354,7 +482,7 @@ class RepositoryRecord(ObservationRecord):
     pull_request_checks: list[str] = []
     waiting: list[dict[str, Any]] = []
     release: dict[str, Any] | None = None
-    deployments: list[dict[str, Any]] = []
+    deployments: list[Deployment] = []
     # Open alerts counted by part and severity: ``{"dependabot": {"high": 2}}``.
     # A part that was refused is absent, never zero.
     alerts: dict[AlertPart, AlertCounts] = {}
@@ -403,17 +531,24 @@ class RepositoryRecord(ObservationRecord):
 
 def carry_held(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The records, each carried one replaced by every record HQ holds of the
-    same repository, and by none where HQ holds none."""
+    same repository, and by none where HQ holds none, and each kept run with
+    the jobs and failures of HQ's record of the same run at the same
+    ``updated_at``. A kept run HQ no longer holds so is left out: its jobs are
+    unknown, never none, and the next read reports it whole."""
 
     held: dict[str, list[dict[str, Any]]] = {}
+    ran: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for record in last:
         held.setdefault(str(record.get("repository", "")), []).append(dict(record))
+        ran[record.get("repository"), record.get("id"), moment(record.get("updated_at"))] = record
     kept: list[dict[str, Any]] = []
     for record in records:
         if record.get("carried"):
             kept.extend(held.get(str(record.get("repository", "")), ()))
-        else:
+        elif not record.pop("kept", False):
             kept.append(record)
+        elif run := ran.get((record.get("repository"), record.get("id"), moment(record.get("updated_at")))):
+            kept.append(record | {"jobs": run.get("jobs", []), "failures": run.get("failures", {})})
     return kept
 
 
@@ -550,11 +685,17 @@ class AllowanceRecord(ObservationRecord):
 
 
 WEBHOOK_KIND = "github.webhook"
+# The attempts a record holds: the delivery log's newest page, which the
+# controller reads a hundred to a page (``github_webhook.go``).
+DELIVERIES_READ = 100
 
 
 class Delivery(ObservationRecord):
-    """One delivery of the App's webhook, as GitHub's delivery log says it."""
+    """One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it."""
 
+    # The event's guid, which every attempt at it shares and HQ stores the
+    # event by (``X-GitHub-Delivery``, ``InboundEvent.delivery_id``).
+    guid: str
     event: str
     action: str = ""
     # GitHub's words for the answer ("OK", "failed to connect") and its
@@ -563,9 +704,22 @@ class Delivery(ObservationRecord):
     status_code: int = 0
     delivered_at: Stamp = None
 
+    @property
+    def answered(self) -> bool:
+        """Whether the receiver took it: an answer from 200 to 399, as the
+        log's own status filter counts a success."""
+
+        return 200 <= self.status_code < 400
+
+    @property
+    def name(self) -> str:
+        """The event as HQ names what it stores: its action after a dot."""
+
+        return f"{self.event}.{self.action}" if self.action else self.event
+
 
 class WebhookRecord(ObservationRecord):
-    """What the App's webhook sends and how its newest deliveries went: the
+    """What the App's webhook sends and what its newest attempts were: the
     events the App is subscribed to, from ``GET /app``, and its delivery log's
     newest page, from ``GET /app/hook/deliveries``."""
 
@@ -576,12 +730,8 @@ class WebhookRecord(ObservationRecord):
     owner: str
     organization: bool = False
     events: list[str] = []
-    # The deliveries read, the newest of them, and how many of the newest
-    # failed in a row: 0 once one succeeds. A success is an answer from 200
-    # to 399, as the log's own status filter counts it (``github_webhook.go``).
-    deliveries: int = 0
-    newest: Delivery | None = None
-    failing: int = 0
+    # The delivery log's newest page, newest first as GitHub orders it.
+    deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_READ)
 
 
 def app_settings(record: Mapping[str, Any]) -> str:

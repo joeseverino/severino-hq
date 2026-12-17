@@ -51,14 +51,15 @@
 .section-flow {
   --tracks-floor: var(--flow-basis);
   --tracks-gutter: var(--layout-gap);
-  & > :not(section, article, figure.section),
-  & > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
-  & > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))) {
-    &:nth-child(1 of &):nth-last-child(4 of &), &:nth-child(1 of &):nth-last-child(4 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
-    &:nth-child(1 of &):nth-last-child(5 of &), &:nth-child(1 of &):nth-last-child(5 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-5-3-1)); }
-    &:nth-child(1 of &):nth-last-child(6 of &), &:nth-child(1 of &):nth-last-child(6 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
-  }
 }
+.section-flow > :not(section, article, figure.section),
+.section-flow > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(4 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(4 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(5 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(5 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-5-3-1)); }
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(6 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
+.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(6 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
    band. The added room goes to what draws taller truthfully, a chart
@@ -66,21 +67,23 @@
    leaves it under its content, its foot at the bottom. No padding fills it. */
 :is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) {
   display: flex; flex-direction: column;
-  & > .section-body { flex-grow: 1; }
-  & > .section-body:has(> .section-foot, > .table-scroll:only-child, > .chart-scroll, > .month-grid) { display: flex; flex-direction: column; }
-  & > .section-body > :is(.table-scroll:only-child, .chart-scroll, .month-grid), & .chart-scroll > .chart-frame, & .chart-frame > :is(.bar-chart, .line-chart) { flex-grow: 1; }
-  & :is(.chart-scroll, .chart-frame) { display: flex; flex-direction: column; }
-  & > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
 }
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body { flex-grow: 1; }
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .chart-scroll, > .month-grid) { display: flex; flex-direction: column; }
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .chart-scroll, .month-grid),
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) .chart-scroll > .chart-frame,
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) .chart-frame > :is(.bar-chart, .line-chart) { flex-grow: 1; }
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) :is(.chart-scroll, .chart-frame) { display: flex; flex-direction: column; }
+:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
 /* Each member of a pair takes two of its rows, a section its head on the
    first and its body on the second (subgrid), so the heads of a row are one
    height and the bodies beside them, a chart's plot with its gridlines, start
    on one line however many lines a head's words take (`grid-row`, below). */
 .two-col > .section:not(details) {
   display: grid; grid-template-rows: subgrid; row-gap: 0;
-  & > .section-head { grid-row: 1; }
-  & > .section-body { grid-row: 2; }
 }
+.two-col > .section:not(details) > .section-head { grid-row: 1; }
+.two-col > .section:not(details) > .section-body { grid-row: 2; }
 /* A section laid in the tracks of the grid it stands in (`tracks=True`)
    spans them, its head across them and its body's members in them (subgrid),
    so the members of sections one over another line up, as grouped cards do
@@ -93,10 +96,8 @@
    each member stands at its own, so opening a fold changes no other member,
    and a long table never stretches its partners into tall empty boxes (a
    pair's member leaves its rows, since a subgrid always fills them). */
-:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) {
-  & > * { align-self: start; }
-  & > .section:not(details) { display: flex; }
-}
+:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > * { align-self: start; }
+:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > .section:not(details) { display: flex; }
 
 /* Sections stacked in one column of a pair, at the pair's own gap. */
 .stack { display: grid; gap: var(--layout-gap); align-content: start; min-width: 0; }
@@ -495,8 +496,8 @@
   container-type: inline-size; column-gap: var(--space-16);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a list's pairs in columns every row shares */
   grid-template-columns: repeat(auto-fit, minmax(min(6rem, 25%), max-content) minmax(min(14rem, 50%), auto));
-  & > .fact { grid-column: span 2; column-gap: var(--space-6); }
 }
+.facts-list:not(:where(tbody, details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) *):not(.section-fit *) > .fact { grid-column: span 2; column-gap: var(--space-6); }
 /* A fact's value and detail take every value column its row spans. */
 .facts-list > .fact > dd { grid-column: 2 / -1; }
 /* A value that is a list of several (names, addresses, links) takes the

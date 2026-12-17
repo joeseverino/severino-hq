@@ -20,6 +20,7 @@ from typing import Any
 from django.conf import settings
 from pydantic import BaseModel, ConfigDict
 
+from hq.domains.control_plane.observations.github import Deployment
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
@@ -137,7 +138,7 @@ class _Settling:
 
     running: Any
     # Production's deployment of it.
-    deployment: Mapping[str, Any]
+    deployment: Deployment
     since: datetime
     kept: KeptRelease | None
     runtime: Mapping[str, Any]
@@ -152,12 +153,14 @@ class _Settling:
 def _settling() -> _Settling | None:
     container = hq_self.own_container()
     running = release(container)
-    production = (running.repository.running if running.repository is not None else None) or {}
-    commit = str(production.get("sha") or "")
-    since = moment(production.get("ended_at")) or moment(production.get("created_at"))
+    production = running.repository.running if running.repository is not None else None
+    if production is None:
+        return None
+    commit = production.sha
+    since = production.ended_at or production.created_at
     # What a release keeps of its deploy (its subject) is the read's, which an
     # event carries none of, and the event that ended it asked for that read.
-    if not commit or since is None or production.get("told"):
+    if not commit or since is None or production.told:
         return None
     snapshot = ReleaseSnapshot.objects.filter(commit=commit).first()
     kept = loaded(snapshot) if snapshot is not None else None
@@ -207,11 +210,9 @@ def settle() -> ReleaseSnapshot | None:
         return None
     kept = settling.kept
     if kept is None:
-        if (rehearsal := _rehearsal(str(settling.deployment.get("image") or ""), settling.since)) is None:
+        if (rehearsal := _rehearsal(settling.deployment.image, settling.since)) is None:
             return None
-        kept = rehearsal.model_copy(
-            update={"went_live_at": settling.since, "subject": str(settling.deployment.get("subject") or "")}
-        )
+        kept = rehearsal.model_copy(update={"went_live_at": settling.since, "subject": settling.deployment.subject})
     # Production's figures at one uptime, so two releases' compare like with like.
     if settling.fresh and settling.read is not None and settling.read >= settling.settled_at:
         states = [row for row in UnitState.rows(settling.units) if row.unit]

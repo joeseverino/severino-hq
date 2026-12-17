@@ -25,17 +25,21 @@ function pointer(document: unknown, path: string): unknown {
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
+/** A string, or a whole number or a true or false as its JSON text, as a body states a scalar; else "". */
+const scalar = (value: unknown): string =>
+  typeof value === "boolean" || Number.isInteger(value) ? String(value) : text(value);
+
 /**
  * What the body says of the event named `name`, the action after its dot, by
- * the fact its route declares for that event or its name: the text at each
- * pointer, a value the body leaves empty left out. Nothing for an event with
- * no fact.
+ * the fact its route declares for that event or its name: the scalar at each
+ * pointer as text, a value the body leaves empty left out. Nothing for an
+ * event with no fact.
  */
 function told(route: Route, name: string, item: unknown): Pick<InboundArrival, "about" | "said_at" | "fact"> {
   const facts = new Map(Object.entries(route.facts));
   const fact = facts.get(name) ?? facts.get(name.split(".")[0] ?? "");
   if (!fact) return {};
-  const at = (path: string) => text(pointer(item, path));
+  const at = (path: string) => scalar(pointer(item, path));
   return {
     about: at(fact.about),
     said_at: fact.said_at.map(at).find(Boolean) ?? "",

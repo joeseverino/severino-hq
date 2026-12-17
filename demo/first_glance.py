@@ -208,7 +208,10 @@ def _swept_since() -> None:
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
         EDGE_CERTIFICATE_KIND: lambda record: {**record, "expires_on": iso(-timedelta(days=90))},
         WORKER_KIND: _deployed_worker,
-        WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
+        WEBHOOK_KIND: lambda record: {
+            **record,
+            "deliveries": [{**each, **_DELIVERED} for each in record["deliveries"]],
+        },
         REPOSITORY_KIND: _repository,
         WORKFLOW_RUN_KIND: _run_passed,
     }
@@ -279,7 +282,8 @@ def _repository(record: dict) -> dict:
     if record["checks"].get("state") == "failure":
         record = {**record, "checks": {**record["checks"], "state": "success", "failing": [], "failures": {}}}
     if record.get("waiting"):
-        record = {**record, "waiting": [], "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
+        record = work.unheld(record)
+        record = {**record, "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
     if alerts := record.get("dependabot_alerts"):
         kept = [
             alert for alert in alerts if alert.get("first_patched_version") and alert["severity"] not in SERIOUS_ALERTS

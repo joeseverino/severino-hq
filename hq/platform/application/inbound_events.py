@@ -16,13 +16,14 @@ from django.db.models import Q
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
+from hq.domains.control_plane.inbound_spec import FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
 lazy from hq.domains.control_plane import inbound_worker
+lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
-lazy from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
 
 from . import workers
 from .card_items import Answer, Kpi
@@ -86,7 +87,7 @@ class InboundArrival(TypedDict):
     fact: NotRequired[
         Annotated[
             dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=512)]],
-            Field(max_length=12, description="Each value of the fact, by its field."),
+            Field(max_length=FACT_VALUES, description="Each value of the fact, by its field."),
         ]
     ]
     token: NotRequired[

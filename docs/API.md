@@ -399,10 +399,13 @@ Its `read` says what the pass reads of the kinds: `every_kind`, or else only
 `steps` names what the pass does beside reading kinds (probing the
 connections, reading analytics), each due on the sweep's clock whatever kinds
 the pass reads, and the connections whenever a request names one.
-Its `carry_kinds` names each kind an inbound declaration keeps current
-(`InboundSpec.complete`) while its channel is heard, until the idle interval
-has passed since it was read: the sweep reports it carried and asks its
-provider nothing, and a page opened asks nothing for it either.
+A kind an inbound declaration keeps current (`InboundSpec.complete`) while
+its channel is heard is read only in part, for nothing asked, until the idle
+interval has passed since a pass reported it read in full: its provider reads
+what its change probe says moved (a repository's), so a delivery that never
+arrived is read at the next pass, and a page opened asks nothing for it. A
+read an event asked for, of one repository, or a whole read that failed,
+leaves that clock running.
 
 A request is answered once each forced reading is read after it, by a pass
 that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
@@ -495,7 +498,10 @@ A list that declares its sorts (`ListRead.sorts`) takes `sort`, one of their
 names, which its schema lists; absent, it reads in the first. Each filter it
 declares (`ListRead.filters`) takes several values, comma-separated
 (`?status=active,idea`), each one its schema's pattern allows, and each
-toggle (`ListRead.toggles`) is a flag. A list that adds up what it matched
+toggle (`ListRead.toggles`) is a flag. A list that declares a span of time
+(`ListRead.span`, a `ListSpan` over one moment of its records) takes `since`
+and `before`, each an ISO 8601 date-time, one with no offset in HQ's time
+zone, keeping the records at or after the one and before the other. A list that adds up what it matched
 (`ListRead.totals`) answers that as `totals` beside its page. A kind that
 declares its search takes `query`, looked up in its search scope, the one the
 site's search uses, with the best match first unless a `sort` is asked. A

@@ -8,14 +8,19 @@ clock is ``observations.github.FULL_READ_EVERY``. A repository read in full
 spends only on what moved since: the plan sends each failure HQ holds by its
 job's id, and each open pull request's head, checks and code scanning counts,
 but for one a code scanning alert's event told of since, which a read takes
-afresh.
+afresh. It also sends what GitHub keeps as it was once written, each by the key
+that fixes it: each completed run's id and when it last changed, which the
+read reports kept for HQ to fill with the jobs it holds as it stores them
+(``observations.github.carry_held``), a release's approver, subject and
+pull request by its commit and log, and the Compose layout by the head commit
+it was read at.
 """
 
 import hashlib
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from django.utils import timezone
 
@@ -28,9 +33,10 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
     CheckRun,
+    Deployment,
     JobFailure,
 )
-from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.json_schemas import MESSAGE, POINTER
 
 lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
@@ -93,6 +99,49 @@ def _rescanned(read_at: Mapping[str, datetime | None]) -> dict[str, set[int] | N
     return found
 
 
+def _runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each completed run HQ holds, by its id and when GitHub last changed it."""
+
+    return [
+        {"id": run["id"], "updated_at": run["updated_at"]}
+        for run in runs
+        if run.get("status") == "completed" and run.get("id") and run.get("updated_at")
+    ]
+
+
+def _releases(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each release HQ holds whose commit was read: only a release's carries a subject."""
+
+    return [
+        {
+            "sha": deployment.get("sha", ""),
+            "url": deployment.get("url", ""),
+            "approved_by": None
+            if Deployment.model_validate(deployment).awaiting
+            else deployment.get("approved_by", ""),
+            "subject": deployment["subject"],
+            "pull_request": deployment.get("pull_request"),
+        }
+        for deployment in record.get("deployments") or ()
+        if deployment.get("subject")
+    ]
+
+
+def _apps(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The Compose layout HQ holds and the head commit it was read at, None
+    where none was read."""
+
+    head = str((record.get("head") or {}).get("sha", "") or "")
+    if not head or not record.get("compose"):
+        return None
+    return {
+        "head": head,
+        "compose": record["compose"],
+        "compose_images": record.get("compose_images") or [],
+        "builds": record.get("builds") or [],
+    }
+
+
 def plan(now: datetime | None = None) -> dict[str, Any]:
     """Each repository HQ holds a record of, with its fingerprint, whether
     its full read is due, each failure it holds by its job's id, and each open
@@ -135,6 +184,9 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
                     for pull in open_pulls
                     if "code_scanning" in (pull.get("alerts") or {}) and told is not None and pull["number"] not in told
                 ],
+                "runs": _runs(runs.get(name, [])),
+                "releases": _releases(record),
+                "apps": _apps(record),
                 "read_at": read_at or datetime.min.replace(tzinfo=now.tzinfo),
             }
         )
@@ -162,10 +214,44 @@ class GitHubPullHeld(TypedDict):
 
 
 @MESSAGE
+class GitHubRunHeld(TypedDict):
+    """One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at
+    ``updated_at``, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ
+    fills them in as it stores the reading."""
+
+    id: int
+    updated_at: str
+
+
+@MESSAGE
+class GitHubReleaseHeld(TypedDict):
+    """One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes,
+    and who approved the run its log ``url`` names, empty for none, which is decided once the release's status has
+    left the waiting standing: ``approved_by`` is None while it waits, and asked again."""
+
+    sha: str
+    url: str
+    approved_by: Annotated[str | None, POINTER]
+    subject: str
+    pull_request: dict[str, Any] | None
+
+
+@MESSAGE
+class GitHubAppsHeld(TypedDict):
+    """The Compose layout HQ holds, as read at the ``head`` commit, which fixes it."""
+
+    head: str
+    compose: list[str]
+    compose_images: list[dict[str, Any]]
+    builds: list[dict[str, Any]]
+
+
+@MESSAGE
 class GitHubRepositoryHeld(TypedDict):
     """One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a
-    full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and
-    each open pull request whose code scanning was read.
+    full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each
+    open pull request whose code scanning was read, each completed run, each release whose commit was read, and the
+    Compose layout.
     """
 
     repository: str
@@ -174,6 +260,9 @@ class GitHubRepositoryHeld(TypedDict):
     due: bool
     failures: list[GitHubOpenPullRequestJobFailure]
     pulls: list[GitHubPullHeld]
+    runs: list[GitHubRunHeld]
+    releases: list[GitHubReleaseHeld]
+    apps: GitHubAppsHeld | None
 
 
 @MESSAGE

@@ -20,7 +20,15 @@ type GitHubDeployment struct {
 	SHA         string `json:"sha"`
 	CreatedAt   string `json:"created_at"`
 	State       string `json:"state"`
+	// StateAt is when its newest status was posted, as a release's deploy
+	// began once approved, long after Resolve recorded it.
+	StateAt string `json:"state_at,omitempty"`
+	// Description is its newest status's, which with State says where a
+	// release stands before its deploy ends (deploy/outcomes.json's standings).
+	Description string `json:"description,omitempty"`
 	URL         string `json:"url"`
+	// RunID is the workflow run its newest status's log names, 0 for none.
+	RunID int `json:"run_id,omitempty"`
 	// CheckFailed is whether its status is an outcome deploy/outcomes.json
 	// declares with a check failed, as a release live with one failed is.
 	CheckFailed bool `json:"check_failed"`
@@ -80,7 +88,8 @@ func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment,
 // deployment is one deployment with its latest status, the outcome deploy/
 // outcomes.json declares that its newest status naming one reports and, for a
 // release, who approved its run, its commit's subject
-// and the pull request that merged it. A release keeps its
+// and the pull request that merged it, taken from HQ's record where it holds
+// them for the same commit, and the approver for the same run. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
 func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (GitHubDeployment, error) {
 	payload := payloadOf(deployment.Payload)
@@ -90,7 +99,9 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 		return record, err
 	}
 	if len(statuses) > 0 {
-		record.State, record.URL = string(statuses[0].State), cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
+		record.State, record.StateAt, record.Description = string(statuses[0].State), statuses[0].CreatedAt, statuses[0].Description
+		record.URL = cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
+		record.RunID = runOf(record.URL)
 	}
 	for _, status := range statuses {
 		if outcome, declared := host.ReportedOutcome(string(status.State), status.Description); declared {
@@ -101,7 +112,17 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if !release {
 		return record, nil
 	}
-	if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
+	held, holds := g.released[record.SHA]
+	// HQ holds an approver, empty included, only once the release left waiting,
+	// where no approval can change it; a release still waiting is asked again.
+	if holds && held.URL == record.URL && held.ApprovedBy != nil {
+		record.ApprovedBy = *held.ApprovedBy
+	} else if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
+		return record, err
+	}
+	if holds {
+		record.Subject = held.Subject
+		record.PullRequest, err = recast[*GitHubReleasePull](held.PullRequest)
 		return record, err
 	}
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.SHA))
@@ -132,13 +153,11 @@ func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*GitH
 // GitHub's reviews of the run record it: "" for a run no one approved, or a
 // log that names no run.
 func (g *githubRepository) approver(ctx context.Context, link string) (string, error) {
-	_, run, found := strings.Cut(link, "/actions/runs/")
-	run, _, _ = strings.Cut(run, "/")
-	run, _, _ = strings.Cut(run, "?")
-	if !found || run == "" || strings.Trim(run, "0123456789") != "" {
+	run := runOf(link)
+	if run == 0 {
 		return "", nil
 	}
-	reviews, err := json200(g.api.ActionsGetReviewsForRunWithResponse(ctx, g.owner, g.repo, run))
+	reviews, err := json200(g.api.ActionsGetReviewsForRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(run)))
 	if err != nil {
 		return "", err
 	}
@@ -149,6 +168,19 @@ func (g *githubRepository) approver(ctx context.Context, link string) (string, e
 		}
 	}
 	return approver, nil
+}
+
+// runOf is the workflow run a log address names (".../actions/runs/<id>..."),
+// 0 for an address that names none.
+func runOf(link string) int {
+	_, run, found := strings.Cut(link, "/actions/runs/")
+	run, _, _ = strings.Cut(run, "/")
+	run, _, _ = strings.Cut(run, "?")
+	id, err := strconv.Atoi(run)
+	if !found || err != nil || id <= 0 {
+		return 0
+	}
+	return id
 }
 
 // deploymentPayload is what a deployment's payload names: the image Deploy

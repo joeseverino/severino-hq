@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,6 +78,52 @@ func TestAnOptedInRepositoryReadsItsApps(t *testing.T) {
 				t.Fatalf("got  %s\nwant %s", encoded, test.want)
 			}
 		})
+	}
+
+	// Handed back the layout it reported at the same head, a read reports it
+	// again and reads none of the files or history that head fixes. HQ holds
+	// a layout only where a read reported Compose files.
+	holds := func(record GitHubRepositoryRecord) []runtime.GitHubRepositoryHeld {
+		laidOut := runtime.GitHubAppsHeld{}
+		if len(record.Compose) > 0 {
+			laidOut = runtime.GitHubAppsHeld{Head: record.Head.SHA, Compose: record.Compose}
+			laidOut.ComposeImages, _ = recast[[]map[string]any](record.ComposeImages)
+			laidOut.Builds, _ = recast[[]map[string]any](record.Builds)
+		}
+		return []runtime.GitHubRepositoryHeld{{Repository: "example/app", Apps: laidOut}}
+	}
+	h.r.Repositories.Held = holds(record)
+	before := len(h.recorded())
+	again, _, _, _ := readPass(t, h)
+	for _, call := range h.recorded()[before:] {
+		if strings.Contains(call.path, "/git/trees/") || strings.Contains(call.path, "ref=aaaa") || strings.HasPrefix(call.path, "/repos/example/app/commits?") {
+			t.Errorf("read again what the head fixes: %s", call.path)
+		}
+	}
+	for _, pair := range [][2]any{{record.Compose, again.Compose}, {record.ComposeImages, again.ComposeImages}, {record.Builds, again.Builds}, {record.Updater, again.Updater}} {
+		first, _ := json.Marshal(pair[0])
+		second, _ := json.Marshal(pair[1])
+		if string(first) != string(second) {
+			t.Errorf("the layout read from what HQ holds differs:\n%s\n%s", first, second)
+		}
+	}
+
+	// A read GitHub failed one app's file for, as a 500 does, leaves nothing
+	// held, so a read at the same head asks for that file again.
+	example := "/repos/example/app/contents/compose/example/compose.yml?ref=" + record.Head.SHA
+	h.r.Repositories.Held = nil
+	h.refuse(githubFakeAPI, example, http.StatusInternalServerError)
+	cut, _, _, _ := readPass(t, h)
+	h.refuse(githubFakeAPI, example, 0)
+	h.r.Repositories.Held = holds(cut)
+	before = len(h.recorded())
+	healed, _, _, _ := readPass(t, h)
+	if !slices.ContainsFunc(h.recorded()[before:], func(call githubFakeCall) bool { return call.path == example }) {
+		t.Errorf("a layout a failed read cut short was held: %v", cut.Compose)
+	}
+	first, _ := json.Marshal(record.ComposeImages)
+	if second, _ := json.Marshal(healed.ComposeImages); string(first) != string(second) {
+		t.Errorf("a second read did not heal the layout: %s", second)
 	}
 }
 

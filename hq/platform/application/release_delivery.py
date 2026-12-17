@@ -4,14 +4,13 @@ nowhere: how often a release went live, the share of deploys whose change
 failed, and how long production took to recover from one. Change lead time
 needs each commit's time, which no deployment carries yet."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import median
-from typing import Any
+
+from hq.domains.control_plane.observations.github import Deployment
 
 from . import deploy_outcomes
-from .moments import moment
 lazy from . import releases
 
 # The span each measure is counted over, ending now.
@@ -42,7 +41,7 @@ class Delivery:
         return median(each.total_seconds() for each in self.recoveries) if self.recoveries else None
 
 
-def _clean(deployment: Mapping[str, Any]) -> bool:
+def _clean(deployment: Deployment) -> bool:
     declared = deploy_outcomes.outcome(deployment)
     return declared is not None and declared["production"] == "release" and not declared["check_failed"]
 
@@ -54,14 +53,14 @@ def delivery(now: datetime) -> Delivery:
         (
             (at, deployment)
             for deployment in releases.held().deployments
-            if (at := moment(deployment.get("ended_at"))) is not None and at > now - WINDOW
+            if (at := deployment.ended_at) is not None and at > now - WINDOW
         ),
         key=lambda pair: pair[0],
     )
     tried = [
         (at, deployment)
         for at, deployment in ended
-        if deploy_outcomes.outcome(deployment) is not None and deployment.get("outcome") != UNTRIED
+        if deploy_outcomes.outcome(deployment) is not None and deployment.outcome != UNTRIED
     ]
     failed = [
         (at, deployment) for at, deployment in tried if (deploy_outcomes.outcome(deployment) or {}).get("check_failed")

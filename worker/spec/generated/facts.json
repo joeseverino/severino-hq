@@ -3,6 +3,7 @@
     "path": "/github",
     "event_header": "X-GitHub-Event",
     "event": "code_scanning_alert",
+    "named": "code_scanning_alert.fixed",
     "body": {
       "action": "fixed",
       "alert": {
@@ -40,6 +41,7 @@
     "path": "/github",
     "event_header": "X-GitHub-Event",
     "event": "deployment_status",
+    "named": "deployment_status.created",
     "body": {
       "action": "created",
       "deployment_status": {
@@ -83,6 +85,7 @@
     "path": "/github",
     "event_header": "X-GitHub-Event",
     "event": "workflow_job",
+    "named": "workflow_job.completed",
     "body": {
       "action": "completed",
       "workflow_job": {
@@ -113,6 +116,173 @@
         "started_at": "2026-01-15T12:00:05Z",
         "completed_at": "2026-01-15T12:01:05Z",
         "url": "https://github.com/example/app/actions/runs/1/job/2"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
+    "event": "workflow_run",
+    "named": "workflow_run.in_progress",
+    "body": {
+      "action": "in_progress",
+      "workflow_run": {
+        "id": 7,
+        "name": "CI",
+        "head_branch": "main",
+        "head_sha": "76543210fedcba9876543210fedcba9876543210",
+        "event": "push",
+        "status": "in_progress",
+        "conclusion": null,
+        "html_url": "https://github.com/example/app/actions/runs/7",
+        "created_at": "2026-01-15T12:01:30Z",
+        "updated_at": "2026-01-15T12:02:00Z"
+      },
+      "repository": {
+        "full_name": "example/app"
+      }
+    },
+    "told": {
+      "about": "76543210fedcba9876543210fedcba9876543210",
+      "said_at": "2026-01-15T12:02:00Z",
+      "fact": {
+        "name": "CI",
+        "branch": "main",
+        "event": "push",
+        "status": "in_progress",
+        "url": "https://github.com/example/app/actions/runs/7",
+        "created_at": "2026-01-15T12:01:30Z",
+        "updated_at": "2026-01-15T12:02:00Z"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
+    "event": "check_suite",
+    "named": "check_suite.completed",
+    "body": {
+      "action": "completed",
+      "check_suite": {
+        "id": 8,
+        "head_branch": "main",
+        "head_sha": "456789abcdef0123456789abcdef0123456789ab",
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://api.github.com/repos/example/app/check-suites/8",
+        "created_at": "2026-01-15T12:00:00Z",
+        "updated_at": "2026-01-15T12:04:00Z",
+        "app": {
+          "slug": "github-actions"
+        }
+      },
+      "repository": {
+        "full_name": "example/app"
+      }
+    },
+    "told": {
+      "about": "456789abcdef0123456789abcdef0123456789ab",
+      "said_at": "2026-01-15T12:04:00Z",
+      "fact": {
+        "status": "completed",
+        "conclusion": "failure"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
+    "event": "pull_request",
+    "named": "pull_request.labeled",
+    "body": {
+      "action": "labeled",
+      "number": 12,
+      "pull_request": {
+        "number": 12,
+        "html_url": "https://github.com/example/app/pull/12",
+        "title": "Add the example feature",
+        "user": {
+          "login": "example"
+        },
+        "draft": false,
+        "state": "open",
+        "merged_at": null,
+        "head": {
+          "sha": "fedcba9876543210fedcba9876543210fedcba98",
+          "ref": "example-feature",
+          "repo": {
+            "full_name": "example/app"
+          }
+        },
+        "base": {
+          "sha": "0123456789abcdef0123456789abcdef01234567",
+          "ref": "main"
+        },
+        "created_at": "2026-01-15T12:00:00Z",
+        "updated_at": "2026-01-15T12:06:00Z"
+      },
+      "label": {
+        "name": "example"
+      },
+      "repository": {
+        "full_name": "example/app"
+      }
+    },
+    "told": {
+      "about": "fedcba9876543210fedcba9876543210fedcba98",
+      "said_at": "2026-01-15T12:06:00Z",
+      "fact": {
+        "action": "labeled",
+        "number": "12",
+        "title": "Add the example feature",
+        "url": "https://github.com/example/app/pull/12",
+        "author": "example",
+        "draft": "false",
+        "state": "open",
+        "branch": "example-feature",
+        "base_branch": "main",
+        "label": "example",
+        "created_at": "2026-01-15T12:00:00Z",
+        "updated_at": "2026-01-15T12:06:00Z"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
+    "event": "push",
+    "named": "push",
+    "body": {
+      "ref": "refs/heads/main",
+      "before": "0123456789abcdef0123456789abcdef01234567",
+      "after": "89abcdef0123456789abcdef0123456789abcdef",
+      "deleted": false,
+      "head_commit": {
+        "id": "89abcdef0123456789abcdef0123456789abcdef",
+        "message": "Add the example feature\n\nIts reason.",
+        "timestamp": "2026-01-15T12:10:00Z",
+        "url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
+        "author": {
+          "name": "Example Person",
+          "username": "example"
+        }
+      },
+      "repository": {
+        "full_name": "example/app",
+        "pushed_at": 1768479000
+      }
+    },
+    "told": {
+      "about": "89abcdef0123456789abcdef0123456789abcdef",
+      "said_at": "1768479000",
+      "fact": {
+        "ref": "refs/heads/main",
+        "pushed_at": "1768479000",
+        "url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
+        "message": "Add the example feature\n\nIts reason.",
+        "author": "example",
+        "author_name": "Example Person",
+        "date": "2026-01-15T12:10:00Z"
       }
     }
   }

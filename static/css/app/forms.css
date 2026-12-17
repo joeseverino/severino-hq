@@ -567,10 +567,10 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .ask-note:is(.tone-attention, .tone-serious) { color: var(--tone-mark); }
 .ask:is(.tone-attention, .tone-serious) > [data-ask-button] {
   position: relative; border-color: var(--tone-mark);
-  &::after {
-    content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
-    inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
-  }
+}
+.ask:is(.tone-attention, .tone-serious) > [data-ask-button]::after {
+  content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+  inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
 }
 /* Busy keeps the button focusable, so it is marked rather than disabled. */
 .ask [aria-disabled="true"],

@@ -337,8 +337,8 @@ class ApplyEventsTests(TestCase):
         body as the Worker forwards it; a replay of an older body stands
         where it was said, and the subject's next read ends what was told."""
 
+        from hq.domains.control_plane.inbound_spec import pointed
         from hq.domains.control_plane.provider_adapters import INBOUND
-        from hq.domains.control_plane.provider_spec import pointed
 
         from ..inbound_events import told
         from ..moments import moment
@@ -353,7 +353,7 @@ class ApplyEventsTests(TestCase):
                     arrived = {
                         **PUSH,
                         "provider": provider,
-                        "event": f"{event}.{action}" if action else event,
+                        "event": f"{event.partition('.')[0]}.{action}" if action else event,
                         "subject": subject,
                         "delivery_id": f"fact-{walked}",
                         **said,
@@ -361,7 +361,7 @@ class ApplyEventsTests(TestCase):
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
                     self.assertEqual(
                         asked(),
-                        sorted(spec.events[event]) if fact.narrows else [],
+                        sorted(spec.events[event]) if fact.always_asks else [],
                         "a fact that only draws asks nothing",
                     )
                     ReadRequest.objects.all().delete()
@@ -375,14 +375,16 @@ class ApplyEventsTests(TestCase):
                     if asking := fact.asking:
                         action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""
                         ended = {**arrived, "delivery_id": f"asking-{walked}", **fact.read(asking)}
-                        self.apply(worker({**ended, "event": f"{event}.{action}" if action else event}))
+                        self.apply(
+                            worker({**ended, "event": f"{event.partition('.')[0]}.{action}" if action else event})
+                        )
                         self.assertEqual(asked(), sorted(spec.events[event]), "a fact that asks makes its readings due")
                         ReadRequest.objects.all().delete()
                     walked += 1
         self.assertTrue(walked, "a declaration gives an event a fact")
 
     def test_what_is_derived_from_what_was_told_stands_until_an_event_tells_something(self):
-        from hq.domains.control_plane.provider_spec import pointed
+        from hq.domains.control_plane.inbound_spec import pointed
 
         from ..derivations import DERIVATIONS, derivation
         from ..inbound_events import told
@@ -414,8 +416,8 @@ class ApplyEventsTests(TestCase):
         self.assertIn(subject, derived[-1])
 
     def test_events_stored_before_the_routine_window_are_deleted_whatever_their_sender_said(self):
+        from hq.domains.control_plane.inbound_spec import pointed
         from hq.domains.control_plane.models import InboundEvent
-        from hq.domains.control_plane.provider_spec import pointed
 
         from ..inbound import prune_events
 

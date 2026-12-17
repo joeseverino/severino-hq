@@ -19,7 +19,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AuditLog, UpstreamReading
 from hq.platform.core.testing import channel_heard, connection, declare
 
 from .. import cadence, read_requests, readings
@@ -37,7 +37,7 @@ from ..inventory_testing import whole_sweep
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
 from ..security import cli_principal
-from ..sweep_verdict import sweep_due
+from ..sweep_verdict import begin, sweep_due
 
 
 def markers():
@@ -118,32 +118,58 @@ class SweepPolicyTests(TestCase):
     @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300, SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200)
     def test_a_reading_events_keep_current_is_a_backstop_only_while_their_channel_is_heard(self):
         """The App's webhook keeps the repositories current, so while its
-        listener is heard a sweep carries them until the idle interval; once
-        it falls silent they are swept as before. A reading no event keeps
-        current is swept whatever the channel says."""
+        listener is heard a sweep only probes them, until the idle interval
+        since a pass reported them read in full; a read an event asked for, of
+        one repository, and a whole read that failed, leave that clock running.
+        Once the channel falls silent they are swept as before. A reading no
+        event keeps current is swept whatever the channel says."""
+
+        def probed() -> bool:
+            return sweep_due()["read"]["subjects"].get("github.repository") == []
 
         note_activity()
-        swept(age_seconds=30)
-        swept(age_seconds=3600, kind="github.repository")
         channel_heard()
+        self.assertFalse(probed(), "never read in full, it is due")
 
-        heard = sweep_due()
-        self.assertFalse(heard["due"])
-        self.assertIn("github.repository", heard["read"]["carry_kinds"])
+        self.read_in_full(age=timedelta(hours=1))
+        swept(age_seconds=30)
+        swept(age_seconds=30, kind="github.repository")
+        self.assertTrue(probed())
 
-        swept(age_seconds=50_000, kind="github.repository")
-        self.assertNotIn("github.repository", sweep_due()["read"]["carry_kinds"], "past its own clock it is read again")
+        self.read_in_full(age=timedelta(seconds=50_000))
+        swept(age_seconds=30, kind="github.repository")
+        self.assertFalse(
+            probed(), "past its own clock it is read again, though an event's read of one repository came since"
+        )
 
-        swept(age_seconds=3600, kind="github.repository")
+        self.read_in_full(age=timedelta(seconds=10), ok=False)
+        self.assertFalse(probed(), "a whole read that failed read nothing")
+
+        self.read_in_full(age=timedelta(hours=1))
         channel_heard(silent=True)
         silent = sweep_due()
         self.assertTrue(silent["due"])
-        self.assertEqual(silent["read"]["carry_kinds"], [])
+        self.assertEqual(silent["read"]["subjects"], {})
 
         channel_heard()
         swept(age_seconds=3600, kind="github.repository")
         swept(age_seconds=3600)
         self.assertTrue(sweep_due()["due"], "a reading no event keeps current makes the sweep due")
+
+    def read_in_full(self, age, *, ok=True):
+        """A pass ``age`` ago told to read every kind, that reported the
+        repositories read, or ``ok`` false, their read failed, with the channel
+        heard then, and every kind every sweep reads read since."""
+
+        with frozen(timezone.now() - age):
+            ProviderInventory.objects.all().delete()
+            UpstreamReading.objects.exclude(key__startswith="sweep-whole.").delete()
+            channel_heard()
+            self.assertTrue(begin("example-controller")["read"]["every_kind"])
+            read = {"ok": True, "records": []} if ok else {"ok": False, "records": [], "error": "GitHub refused it."}
+            bridged("inventory", {"github.repository": read}, controller_id="example-controller")
+        whole_sweep()
+        channel_heard()
 
 
 class DoorbellTests(TestCase):

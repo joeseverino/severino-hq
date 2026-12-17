@@ -188,8 +188,8 @@
 [data-vendored] .scalar-app .section-columns:has(> .section-column > .endpoints-card) > .section-column {
   flex: 1 1 20rem;
   padding-block-start: 0;
-  &:has(> .endpoints-card) { flex: 0 1 max-content; }
 }
+[data-vendored] .scalar-app .section-columns:has(> .section-column > .endpoints-card) > .section-column:has(> .endpoints-card) { flex: 0 1 max-content; }
 
 /* Every list's path column is as wide as the longest path the document
    holds (`--longest-path`, in characters of the path's own face, from the

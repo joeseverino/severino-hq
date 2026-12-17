@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cached_property
 from itertools import pairwise
 from numbers import Number
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Final, override
 
 # A day with its year, in the layout moments declares and config.formats hands
 # Django: ui stays below moments, which reaches the workflow engine.
@@ -151,6 +151,12 @@ def _decimals(number: Decimal, places: int | None) -> int | None:
     return 0 if places < 0 and number == number.to_integral_value() else abs(places)
 
 
+# The words a rule pluralizes: one word. A phrase has a verb or a qualifier,
+# which the caller pluralizes. The mypy plugin (tools/lint/mypy_sentence.py)
+# reads this declaration to hold each call to it.
+PLURALIZED: Final = r"[\w-]+"
+
+
 def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
     """The singular and plural ``counted`` says, or ValueError when they cannot agree.
 
@@ -163,9 +169,7 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
     if one.split(maxsplit=1)[0] in UNITS:
         refused(f"{one!r} counts a unit of time: say the length as a Span.", "A length of time is said as a Span.")
     if many is None:
-        # Only one word is pluralized by a rule; a phrase has a verb or a
-        # qualifier, which the caller pluralizes.
-        if not re.fullmatch(r"[\w-]+", one.strip()):
+        if not re.fullmatch(PLURALIZED, one.strip()):
             raise ValueError(f"{one!r} is a phrase, so its plural is given too.")
         many = plural(one)
     return one, many

@@ -403,7 +403,7 @@ class InboundEvent(TimestampedModel):
     def get_absolute_url(self) -> str:
         """An event is read on Events, searched by its delivery."""
 
-        return with_query(reverse("control_plane:events"), {"q": self.delivery_id})
+        return with_query(reverse("control_plane:events"), {"delivery": self.delivery_id})
 
     def told(self, *, about: str, said_at: datetime, fact: dict[str, Any]) -> InboundFact:
         """What its body said, as its ``InboundFact``, unsaved."""

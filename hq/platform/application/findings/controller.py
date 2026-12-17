@@ -98,7 +98,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
             1 for other in records if other.record.kind_key == node.kind_key and other.record.id in estate.observed
         )
         others = siblings - 1
-        noun = lower_first(node.subtitle)
+        kind = (lower_first(kind_label(node.kind_key)), lower_first(_many(node.kind_key)))
         found.append(
             Finding(
                 rule="skipped-by-a-sweep",
@@ -111,7 +111,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     _when("Last seen", node.observed_at),
                     _when("Others read" if others else LAST_READ, newest),
-                    *((("Others", counted(others, noun, plural(noun))),) if others else ()),
+                    *((("Others", counted(others, *kind)),) if others else ()),
                 ),
                 fixes=_skipped_remedies(node),
             )

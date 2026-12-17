@@ -539,5 +539,5 @@ class PageTests(SignedInTestCase):
         self.assertContains(response, "Choose days only for a weekly entry.", status_code=400)
 
     def test_a_day_of_history_opens_on_its_own(self):
-        response = self.client.get(reverse("core:audit_list"), {"on": "2026-10-14"})
+        response = self.client.get(reverse("core:audit_list"), {"since": "2026-10-14", "before": "2026-10-15"})
         self.assertEqual(response.status_code, 200)

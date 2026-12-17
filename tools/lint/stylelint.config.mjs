@@ -202,7 +202,7 @@ const primitives = [
     parts: [
       "btn", "button-words", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-part", "cell-short", "cell-state", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-list", "line-rest", "line-run", "muted",
       "heading-words", "narrow-more", "narrow-only", "part", "pill", "readout", "row-actions", "row-below", "row-gutter",
-      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "strut", "table-clamp", "table-scroll", "table-sort-link", "tag", "token", "visually-hidden", "whole",
+      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "strut", "table-clamp", "table-scroll", "table-sort-link", "tag", "token", "visually-hidden", "whole", "words",
     ],
   },
   { name: "button", classes: "btn", sheets: ["page", "surfaces"] },
@@ -255,6 +255,7 @@ export default {
     "./stylelint-restyled-primitive.mjs",
     "./stylelint-browser-floor.mjs",
     "./stylelint-layered.mjs",
+    "./stylelint-flat.mjs",
   ],
   // The app sheets share one set of tokens, so a property one sheet reads may
   // be defined in another.
@@ -288,6 +289,7 @@ export default {
     // An unlayered rule beats every layer at any specificity, so nothing in
     // `components` could override it but another unlayered rule.
     "hq/layered": true,
+    "hq/flat": true,
     "layer-name-pattern": layers,
     // A sheet another one imports is fetched once its parent arrives (`fetched`).
     "at-rule-disallowed-list": ["import"],

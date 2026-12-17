@@ -1,17 +1,21 @@
-"""How a deployment GitHub records ended, in words and a tone: the outcome its
-deploy reported where deploy/outcomes.json declares one, else its state."""
+"""How a deployment GitHub records stands and ended, in words and a tone: the
+standing or outcome its deploy reported where deploy/outcomes.json declares
+one, else its state."""
 
 import json
 from collections.abc import Mapping
 from datetime import datetime
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
 from . import release_timeline
 from .tone import Tone
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.github import Deployment
 
 OUTCOMES = Path(settings.BASE_DIR) / "deploy" / "outcomes.json"
 # A state no declared outcome names, as what happened to the deployment.
@@ -24,37 +28,58 @@ _STATES = {
 _GOING = ("Deploying", Tone.ATTENTION)
 # GitHub's states of a deployment whose deploy ended.
 ENDED_STATES = frozenset(_STATES)
+# deploy/outcomes.json's standings of a release before its deploy ends.
+AWAITING, DEPLOYING = "awaiting", "deploying"
+REVIEWED = "Waiting on a reviewer"
 
 
 @cache
+def _declaration() -> Mapping[str, Any]:
+    return json.loads(OUTCOMES.read_text(encoding="utf-8"))
+
+
 def declared() -> Mapping[str, Mapping[str, Any]]:
     """Each outcome deploy/outcomes.json declares, by its name."""
 
-    return json.loads(OUTCOMES.read_text(encoding="utf-8"))["outcomes"]
+    return _declaration()["outcomes"]
 
 
-def outcome(deployment: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The declared outcome its deploy reported, or None."""
-
-    return declared().get(str(deployment.get("outcome") or ""))
-
-
-def ended(deployment: Mapping[str, Any]) -> bool:
-    """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
-
-    return outcome(deployment) is not None or str(deployment.get("state") or "") in ENDED_STATES
-
-
-def reported(state: str, description: str) -> str:
-    """The outcome deploy/outcomes.json declares for a status of ``state``
-    and ``description``, as the Deploy workflow writes it; "" for none."""
+def _named(declarations: Mapping[str, Mapping[str, Any]], state: str, description: str) -> str:
+    """The declaration a status of ``state`` and ``description`` is, as the
+    Deploy workflow writes it; "" for none."""
 
     return next(
-        (name for name, each in declared().items() if (each["state"], each["description"]) == (state, description)), ""
+        (name for name, each in declarations.items() if (each["state"], each["description"]) == (state, description)),
+        "",
     )
 
 
-def production(deployment: Mapping[str, Any]) -> str:
+def reported(state: str, description: str) -> str:
+    """The outcome deploy/outcomes.json declares for a status; "" for none."""
+
+    return _named(declared(), state, description)
+
+
+def standings() -> Mapping[str, Mapping[str, str]]:
+    """Each status deploy/outcomes.json declares a release takes before its
+    deploy ends, its state and description, by its name (``AWAITING``, ``DEPLOYING``)."""
+
+    return _declaration()["standings"]
+
+
+def standing(state: str, description: str) -> str:
+    """The standing deploy/outcomes.json declares for a status; "" for none."""
+
+    return _named(standings(), state, description)
+
+
+def outcome(deployment: Deployment) -> Mapping[str, Any] | None:
+    """The declared outcome its deploy reported, or None."""
+
+    return declared().get(deployment.outcome)
+
+
+def production(deployment: Deployment) -> str:
     """What production ran once its deploy ended, in deploy/outcomes.json's
     word: its declared outcome's, or, for a deploy that declares none, the
     release where its state is success; "" where nothing says."""
@@ -62,10 +87,10 @@ def production(deployment: Mapping[str, Any]) -> str:
     declared_outcome = outcome(deployment)
     if declared_outcome is not None:
         return str(declared_outcome["production"])
-    return release_timeline.RELEASE if deployment.get("state") == "success" else ""
+    return release_timeline.RELEASE if deployment.state == "success" else ""
 
 
-def signature_verified(deployment: Mapping[str, Any]) -> bool | None:
+def signature_verified(deployment: Deployment) -> bool | None:
     """Whether root's hq-host found its image signed by the compose workflow
     before deploying it, as its declared outcome says: None where that
     outcome does not say, or it reported none."""
@@ -75,34 +100,37 @@ def signature_verified(deployment: Mapping[str, Any]) -> bool | None:
     return None if found is None else found == "verified"
 
 
-def deployed(deployment: Mapping[str, Any], at: datetime | None = None) -> release_timeline.Deployed:
+def deployed(deployment: Deployment, at: datetime | None = None) -> release_timeline.Deployed:
     """A deployment as the timeline reads it: its commit, what production ran
     after it, and ``at``, when its deploy said so, where the reader needs it."""
 
-    return release_timeline.Deployed(str(deployment.get("sha") or ""), production(deployment), at)
+    return release_timeline.Deployed(deployment.sha, production(deployment), at)
 
 
-def digest(deployment: Mapping[str, Any]) -> str:
+def digest(deployment: Deployment) -> str:
     """The digest the image its payload names is pinned by; "" for none."""
 
-    return str(deployment.get("image") or "").partition("@")[2]
+    return deployment.image.partition("@")[2]
 
 
-def went_live(deployment: Mapping[str, Any]) -> bool:
+def went_live(deployment: Deployment) -> bool:
     """Whether production ran it once its deploy ended."""
 
     return production(deployment) == release_timeline.RELEASE
 
 
-def said(deployment: Mapping[str, Any]) -> tuple[str, Tone]:
-    """How it ended, in a few words, and in which tone; a release a later
-    deploy replaced (``replaced``, which a release's record holds) says so."""
+def said(deployment: Deployment, *, reviewed: bool, replaced: bool = False) -> tuple[str, Tone]:
+    """How it stands or ended, in a few words, and in which tone: one a later
+    deploy ``replaced`` says so, and one waiting for approval says it waits on
+    a reviewer where production's environment names one (``reviewed``)."""
 
-    if deployment.get("replaced") and went_live(deployment):
+    if replaced and went_live(deployment):
         return "Replaced", Tone.NEUTRAL
     declared_outcome = outcome(deployment)
     if declared_outcome is None:
-        return _STATES.get(str(deployment.get("state") or ""), _GOING)
+        if deployment.awaiting and reviewed:
+            return REVIEWED, Tone.ATTENTION
+        return _STATES.get(deployment.state, _GOING)
     if declared_outcome["production"] == "release":
         return ("Live, a check failed", Tone.ATTENTION) if declared_outcome["check_failed"] else ("Live", Tone.GOOD)
     if declared_outcome["production"] == "previous":

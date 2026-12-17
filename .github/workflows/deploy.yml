@@ -54,6 +54,7 @@ jobs:
       image: ${{ steps.find.outputs.image }}
       commit: ${{ steps.find.outputs.commit }}
       deployment: ${{ steps.record.outputs.deployment }}
+      deploying: ${{ steps.record.outputs.deploying }}
     steps:
       - name: Log in to GHCR
         env:
@@ -94,6 +95,12 @@ jobs:
           client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
           private-key: ${{ secrets.HQ_APP_KEY }}
           permission-deployments: write
+      # The standings the deployment's statuses take before its deploy ends.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /deploy/outcomes.json
       - name: Record the deployment
         id: record
         env:
@@ -107,14 +114,16 @@ jobs:
         # running. A commit is deployed as it is, never merged with main.
         run: |
           set -euo pipefail
-          deployment="$(jq -n --arg ref "$COMMIT" --arg image "$IMAGE" '{
+          awaiting="$(jq -c .standings.awaiting deploy/outcomes.json)"
+          deployment="$(jq -n --arg ref "$COMMIT" --arg image "$IMAGE" --argjson standing "$awaiting" '{
               ref: $ref, environment: "production", production_environment: true,
               auto_merge: false, required_contexts: [], payload: {image: $image},
-              description: "Waiting for approval"}' \
+              description: $standing.description}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
-          jq -n --arg log "$RUN_URL" '{state: "queued", log_url: $log, description: "Waiting for approval"}' \
+          jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
           echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
+          echo "deploying=$(jq -c .standings.deploying deploy/outcomes.json)" >> "$GITHUB_OUTPUT"
           {
             echo "Deploys \`$IMAGE\`, composed from ${COMMIT:0:12}."
             if [[ "$COMPOSE_RUN" =~ ^[0-9]+$ ]]; then
@@ -153,10 +162,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.deployments.outputs.token }}
           DEPLOYMENT: ${{ needs.resolve.outputs.deployment }}
+          STANDING: ${{ needs.resolve.outputs.deploying }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          jq -n --arg log "$RUN_URL" '{state: "in_progress", log_url: $log, description: "Approved: deploying"}' \
+          jq -n --arg log "$RUN_URL" --argjson standing "$STANDING" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" --input - --silent
 
   deploy:

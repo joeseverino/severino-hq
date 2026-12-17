@@ -18,6 +18,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application import page_parts
 from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_LEVEL, SectionPart
+from hq.platform.application.ui import counted_forms
 from hq.platform.core.part_examples import section
 from hq.platform.core.template_literals import choices_of
 from hq.platform.core.template_parts import Option, Part
@@ -39,6 +40,13 @@ _FILLED = frozenset({"heading", "data", "level", "template", "context"})
 
 def _option(field: Field[Any]) -> Option:
     return Option(default=field.default, choices=choices_of(field.type), about=field.doc or "")
+
+
+def _counted(noun: str, nouns: str) -> None:
+    """Refuse a noun written without the plural a rule cannot spell for it."""
+
+    if noun:
+        counted_forms(noun, nouns or None)
 
 
 def _section() -> Part:
@@ -76,7 +84,8 @@ def _section() -> Part:
 
         Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
         their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
-        where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images").
+        where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
+        `nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
 
         `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
         shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
@@ -157,6 +166,7 @@ def _section() -> Part:
         options={name: _option(field) for name, field in named.items() if name not in _FILLED | set(parts)},
         data=True,
         public=True,
+        refuses=(_counted,),
         example='{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}',
         states=section.SECTION_STATES,
     )
@@ -170,7 +180,7 @@ class SectionNode(TagHelperNode):
         self, args: list[FilterExpression], kwargs: dict[str, FilterExpression], parts: dict[str, template.NodeList]
     ) -> None:
         super().__init__(SECTION, takes_context=False, args=args, kwargs=kwargs)
-        SECTION.compiled(kwargs)
+        SECTION.ruled(SECTION.compiled(kwargs), set(kwargs))
         self.child_nodelists = tuple(f"nodelist_{name}" for name in parts)
         for name, nodelist in parts.items():
             setattr(self, f"nodelist_{name}", nodelist)

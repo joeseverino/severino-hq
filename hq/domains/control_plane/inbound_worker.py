@@ -30,9 +30,9 @@ from django.template.loader import render_to_string
 from hq.platform.application.pages import MISSING as PAGE_MISSING, Page
 from hq.platform.core import source
 
+from .inbound_spec import LOGOUT_ARRIVAL, Sender, pointed
 from .observations.cloudflare import ANSWERS_DATASET
 from .provider_adapters import INBOUND
-from .provider_spec import LOGOUT_ARRIVAL, Sender
 lazy from .bridge_contract import contract
 
 # The Worker secret the listener's socket presents as its bearer: the
@@ -373,18 +373,24 @@ def emitted() -> dict[Path, str]:
 
 
 def examples() -> list[dict[str, object]]:
-    """Each declared fact's example body, the route and event it is sent
-    as, and what the Worker forwards of it, which the Worker's spec posts and
-    holds it to; never deployed, so outside the deploy tag."""
+    """Each declared fact's example body, the route and the event it is sent
+    as, the name it arrives by, and what the Worker forwards of it, which the
+    Worker's spec posts and holds it to; never deployed, so outside the
+    deploy tag."""
 
-    return [
-        {
-            "path": spec.path,
-            "event_header": spec.event_header,
-            "event": event,
-            "body": dict(fact.example),
-            "told": fact.read(fact.example),
-        }
-        for spec in INBOUND.values()
-        for event, fact in spec.facts.items()
-    ]
+    found: list[dict[str, object]] = []
+    for spec in INBOUND.values():
+        for event, fact in spec.facts.items():
+            sent = event.partition(".")[0]
+            action = pointed(fact.example, spec.action_pointer) if spec.action_pointer else ""
+            found.append(
+                {
+                    "path": spec.path,
+                    "event_header": spec.event_header,
+                    "event": sent,
+                    "named": f"{sent}.{action}" if action else sent,
+                    "body": dict(fact.example),
+                    "told": fact.read(fact.example),
+                }
+            )
+    return found

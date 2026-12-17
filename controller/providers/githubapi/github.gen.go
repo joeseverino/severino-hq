@@ -2983,6 +2983,9 @@ type HookDeliveryItem struct {
 	// Event The event that triggered the delivery.
 	Event string `json:"event"`
 
+	// GUID Unique identifier for the event (shared with all deliveries for all webhooks that subscribe to this event).
+	GUID string `json:"guid"`
+
 	// Status Describes the response returned after attempting the delivery.
 	Status string `json:"status"`
 

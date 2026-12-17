@@ -139,7 +139,8 @@ def _images() -> DataTable:
 
 def _toolbar() -> dict[str, Any]:
     """A list's table as its view hands it to the toolbar: words searched for,
-    one filter with an option chosen, a toggle set and a sort."""
+    one filter with an option chosen, a span with one bound, a toggle set and
+    a sort."""
 
     return {
         "query": "example",
@@ -156,9 +157,17 @@ def _toolbar() -> dict[str, Any]:
             }
         ],
         "toggles": [{"name": "stale", "label": "Out of date only", "selected": True}],
+        "span": {
+            "label": "Last seen",
+            "bounds": [
+                {"name": "since", "label": "Since", "value": "2026-01-05T09:30"},
+                {"name": "before", "label": "Before", "value": ""},
+            ],
+            "selected_count": 1,
+        },
         "sorts": (ListSort("name", "Name"), ListSort("-seen", "Last seen")),
         "selected_sort": "",
-        "active_count": 3,
+        "active_count": 4,
     }
 
 
@@ -685,7 +694,7 @@ TABLE_TOOLBAR_STATES = {
                 ("example-02", "Offline"),
             ),
         },
-        address="/example/hosts/?q=example&kind=machine&stale=1",
+        address="/example/hosts/?q=example&kind=machine&since=2026-01-05T09:30&stale=1",
     ),
 }
 

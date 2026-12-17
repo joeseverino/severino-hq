@@ -6,7 +6,8 @@
   /* ── Surface: the one frame ─────────────────────────────────────────────
      Every box that holds content draws its frame here and nowhere else: one
      border, one radius, one background, one shadow. A component names itself
-     in this list and declares only its layout; it never spells out a frame.
+     in this list and the one after it, and declares only its layout; it
+     never spells out a frame.
 
      Nesting is handled once, by inheritance: a surface sets the frame
      properties to "none" for everything inside it, so a surface inside a
@@ -49,18 +50,26 @@
     /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the frame clips its corners, not text */
     overflow: var(--surface-overflow, clip);
     --ground: var(--surface);
+  }
 
-    /* A dialog draws its own frame (forms.css), so it hands what its body
-       holds the same as a frame does. */
-    :where(&, .modal-panel) > * {
-      --surface-border: 0 none;
-      --surface-edge: 0 none;
-      --surface-radius: 0;
-      --surface-bg: transparent;
-      --surface-shadow: none;
-      --surface-inset: 0;
-      --surface-overflow: visible;
-    }
+  /* What a frame holds draws no second frame. The list is the frame's,
+     above, and a dialog, which draws its own (forms.css), hands what its body
+     holds the same. */
+  :where(
+  .table-scroll:has(> .data-table), .card, .section:not(.section .section, [data-head="above"], :not([data-head="inside"], .two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
+  .filter-bar, .insight-grid,
+  .form,
+  .topology-workspace,
+  .posture-repos,
+  .notice, .command-confirm,
+  .modal-panel) > * {
+    --surface-border: 0 none;
+    --surface-edge: 0 none;
+    --surface-radius: 0;
+    --surface-bg: transparent;
+    --surface-shadow: none;
+    --surface-inset: 0;
+    --surface-overflow: visible;
   }
   /* A callout's starting edge wears its tone, so in a frame it keeps its bar. */
   :where(.notice) { --surface-edge: 3px solid var(--tone-line, var(--line)); }
@@ -266,31 +275,29 @@
      a page's title, each a word or a number, keep their counted rows, two to
      a row where four no longer fit. */
   @container band (width < 24rem) {
-    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) {
-      /* The label keeps its words up to three fifths of the row and wraps past
-         that, and the value never narrows past its longest run that cannot
-         break (`min-content`, a count bound to its noun), so a long label never
-         squeezes its value to a letter a line or parts a number from its unit. */
-      & > .fact { grid-column: 1 / -1; grid-row: auto; display: grid; grid-template-columns: fit-content(60%) minmax(min-content, 1fr); grid-template-rows: none; align-items: baseline; gap: var(--space-2) var(--space-4); }
-      /* A row of its own, the label stands on its value's first line rather
-         than at the foot of a row the band's cells share. */
-      & > .fact > dt { align-self: auto; font-size: var(--text-sm); }
-      /* An identifier does not wrap as words do, so a fact whose value holds
-         one keeps its value beside its label only while the value fits there
-         whole, in whatever face draws it, and gives it a line of its own,
-         still at the right edge, where it does not. */
-      & > .fact:has(> .fact-value code) {
-        display: flex; flex-flow: row wrap;
-        & > dt { flex: 1 1 auto; }
-        & > .fact-value { margin-inline-start: auto; }
-        & > .fact-detail { flex-basis: 100%; }
-        & .change { justify-content: end; }
-      }
-      & .fact-value { text-align: right; font-size: var(--text-md); }
-      & .fact-detail { grid-column: 1 / -1; }
-      /* A value's dots stand before it, so the value keeps the right edge. */
-      & .fact-figure { flex-direction: row-reverse; }
+    /* The label keeps its words up to three fifths of the row and wraps past
+       that, and the value never narrows past its longest run that cannot
+       break (`min-content`, a count bound to its noun), so a long label never
+       squeezes its value to a letter a line or parts a number from its unit. */
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact { grid-column: 1 / -1; grid-row: auto; display: grid; grid-template-columns: fit-content(60%) minmax(min-content, 1fr); grid-template-rows: none; align-items: baseline; gap: var(--space-2) var(--space-4); }
+    /* A row of its own, the label stands on its value's first line rather
+       than at the foot of a row the band's cells share. */
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact > dt { align-self: auto; font-size: var(--text-sm); }
+    /* An identifier does not wrap as words do, so a fact whose value holds
+       one keeps its value beside its label only while the value fits there
+       whole, in whatever face draws it, and gives it a line of its own,
+       still at the right edge, where it does not. */
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact:has(> .fact-value code) {
+      display: flex; flex-flow: row wrap;
     }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact:has(> .fact-value code) > dt { flex: 1 1 auto; }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact:has(> .fact-value code) > .fact-value { margin-inline-start: auto; }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact:has(> .fact-value code) > .fact-detail { flex-basis: 100%; }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) > .fact:has(> .fact-value code) .change { justify-content: end; }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) .fact-value { text-align: right; font-size: var(--text-md); }
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) .fact-detail { grid-column: 1 / -1; }
+    /* A value's dots stand before it, so the value keeps the right edge. */
+    .facts-band:not(.is-small, .is-large, .is-lead, .page-head *) .fact-figure { flex-direction: row-reverse; }
   }
 
   /* On paper a pill in a section's head is a link, which cannot be followed
@@ -415,9 +422,9 @@
   --frame-inset: var(--section-side);
   margin-inline: calc(-1 * var(--section-side));
   max-inline-size: calc(100% + 2 * var(--section-side));
-  /* A table is as wide as it is told, never as wide as its block's room. */
-  &:where(table) { inline-size: calc(100% + 2 * var(--section-side)); }
 }
+/* A table is as wide as it is told, never as wide as its block's room. */
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid, .month-grid, .list-rows, .section-flow, .timeline-list):where(table) { inline-size: calc(100% + 2 * var(--section-side)); }
 /* A section in that flow stands beside others: its words keep the frame's
    inset, and what reaches the sides reaches its own, so two tables side by
    side meet only across the flow's gap. */
@@ -426,18 +433,15 @@
    when it starts or ends the frame; the frame clips its corners. A list of
    rows or a month, whose outer rows draw no edge there, keeps the frame's
    padding above and below it. */
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos,
-  .insight-grid) {
-  /* In a form that starts the body, its hidden fields draw nothing, so they
-     do not count. */
-  &:where(.section-body > *):first-child,
-  &:where(.section-body > :is(form, [data-fragment]):first-child > *):nth-child(1 of :not(input[type="hidden"])) {
-    margin-block-start: calc(-1 * var(--section-start));
-  }
-  &:where(.section-body > *):last-child,
-  &:where(.section-body > :is(form, [data-fragment]):last-child > *):last-child {
-    margin-block-end: calc(-1 * var(--section-end));
-  }
+/* In a form that starts the body, its hidden fields draw nothing, so they
+   do not count. */
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > *):first-child,
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > :is(form, [data-fragment]):first-child > *):nth-child(1 of :not(input[type="hidden"])) {
+  margin-block-start: calc(-1 * var(--section-start));
+}
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > *):last-child,
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > :is(form, [data-fragment]):last-child > *):last-child {
+  margin-block-end: calc(-1 * var(--section-end));
 }
 .section-body > * + :is(.section, .section-line), .section-body > :is(.section, .section-line) + * { margin-block-start: var(--stack-gap); }
 /* A dialog's sections stand a stack gap apart. */

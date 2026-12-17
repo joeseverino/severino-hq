@@ -10,9 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
 
+from hq.domains.control_plane.inbound_spec import InboundSpec
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.provider_adapters import INBOUND
-from hq.domains.control_plane.provider_spec import InboundSpec
 from hq.domains.control_plane.providers import registry_label
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.entity_links import kind_label
@@ -146,6 +146,66 @@ class EventsPageTests(TestCase):
 
         self.assertNotIn(stopped, [item["label"] for item in heard])
         self.assertIn(stopped, [item["label"] for item in silent])
+
+
+class EventFilterTests(TestCase):
+    """An event is found in one read by who sent it, what it is, what it is
+    about and when it arrived, newest first, on the page as through the API."""
+
+    def setUp(self):
+        self.person = operator(self.client)
+        now = timezone.now()
+        for minutes, provider, event, subject in (
+            (90, "github", "deployment_review.approved", "example/site"),
+            (5, "github", "deployment_review.requested", "example/site"),
+            (3, "github", "deployment_review.approved", "example/site"),
+            (4, "github", "deployment_status.created", "example/site"),
+            (2, "github", "deployment_review.approved", "example/other"),
+            (1, "example", "deployment_review.approved", "example/site"),
+        ):
+            InboundEvent.objects.create(
+                provider=provider,
+                event=event,
+                subject=subject,
+                delivery_id=f"{provider}-{minutes}",
+                source=InboundSource.WORKER,
+                received_at=now - timedelta(minutes=minutes),
+                applied_at=now - timedelta(minutes=minutes),
+                outcome=InboundOutcome.APPLIED,
+            )
+
+    def read(self, **query):
+        from hq.platform.application.resources import list_resource
+        from hq.platform.application.security import web_principal
+
+        page = list_resource("inbound_events", query, principal=web_principal(self.person), fields=["delivery_id"])
+        return [item["delivery_id"] for item in page["items"]]
+
+    def test_one_read_finds_the_events_one_provider_sent_about_one_subject_in_a_window(self):
+        since = (timezone.now() - timedelta(minutes=10)).isoformat()
+        asked = {"provider": "github", "subject": "example/site", "since": since}
+
+        self.assertEqual(self.read(**asked), ["github-3", "github-4", "github-5"])
+        # An event's name keeps each of its actions, and nothing else.
+        self.assertEqual(self.read(**asked, event="deployment_review"), ["github-3", "github-5"])
+        self.assertEqual(self.read(event="deployment_review.requested"), ["github-5"])
+        before = (timezone.now() - timedelta(minutes=4, seconds=30)).isoformat()
+        self.assertEqual(self.read(**asked, before=before), ["github-5"])
+
+    def test_the_page_reads_the_same_filters_and_draws_the_window_asked_in_hqs_time(self):
+        since = timezone.localtime() - timedelta(minutes=10)
+        field = since.replace(tzinfo=None).isoformat(timespec="minutes")
+
+        page = self.client.get(reverse("control_plane:events"), {"provider": "github", "since": field})
+
+        table = page.context["table"]
+        self.assertEqual(len(table["drawn"].rows), 4)
+        self.assertEqual([bound["value"] for bound in table["span"]["bounds"]], [field, ""])
+
+    def test_a_moment_that_is_no_date_time_is_refused(self):
+        page = self.client.get(reverse("control_plane:events"), {"since": "yesterday"})
+
+        self.assertEqual(page.status_code, 400)
 
 
 class MadeDueTests(SimpleTestCase):

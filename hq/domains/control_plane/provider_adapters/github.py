@@ -20,21 +20,11 @@ from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
+from ..inbound_spec import EventFact, InboundSpec, SignatureScheme
 from ..observations import github as readings
 from ..observations.github import PROVIDER
 from ..permissions import GitHub, Permission
-from ..provider_spec import (
-    ConnectionKind,
-    EventFact,
-    InboundSpec,
-    ProviderModel,
-    ProviderSpec,
-    ReadoutRow,
-    SharedValue,
-    SignatureScheme,
-    applies,
-    locked,
-)
+from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -494,12 +484,11 @@ CONNECTIONS = {
 # the permission each needs
 # (https://docs.github.com/en/webhooks/webhook-events-and-payloads). A
 # deployment review is requested the moment a run starts waiting on a reviewer;
-# a merge group, as a pull request joins or leaves a merge queue. A job's
-# fact draws it as told on the pull requests its commit heads until their next
-# read; one that ended failing asks for them at once, so why it failed is read
-# before the rest of its suite ends. A suite or a run is taken only as it
-# completes: requested and under way, it changes nothing a read holds that its
-# jobs do not tell.
+# a merge group, as a pull request joins or leaves a merge queue. An event
+# with a fact draws what its body says as told until its subject's next read
+# (``github_estate.Repository``), and asks for that read only where its body cannot carry
+# what a page shows. A suite is taken only as it completes: requested, it may
+# be an app's that never runs a check.
 _REPOSITORY_EVENTS = {
     "push": "Push",
     "check_suite.completed": "Check suite completed",
@@ -510,7 +499,54 @@ _REPOSITORY_EVENTS = {
     "dependabot_alert": "Dependabot alert",
     readings.CODE_SCANNING_ALERT_EVENT: "Code scanning alert",
     "secret_scanning_alert": "Secret scanning alert",
-    "workflow_run.completed": "Workflow run completed",
+    "workflow_run": "Workflow run",
+}
+# The actions that change what only a read of a pull request holds: its head's
+# checks, files and alerts, its base's mergeability, or its review.
+_PULL_READ_ON = frozenset(
+    {
+        "opened",
+        "reopened",
+        "synchronize",
+        "edited",
+        "review_requested",
+        "review_request_removed",
+        "enqueued",
+        "dequeued",
+    }
+)
+# A pull request as GitHub's webhook payload carries it
+# (docs.github.com, webhook events and payloads, pull_request).
+_PULL_REQUEST = {
+    "number": 12,
+    "html_url": "https://github.com/example/app/pull/12",
+    "title": "Add the example feature",
+    "user": {"login": "example"},
+    "draft": False,
+    "state": "open",
+    "merged_at": None,
+    "head": {
+        "sha": "fedcba9876543210fedcba9876543210fedcba98",
+        "ref": "example-feature",
+        "repo": {"full_name": "example/app"},
+    },
+    "base": {"sha": "0123456789abcdef0123456789abcdef01234567", "ref": "main"},
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:05:00Z",
+}
+# A workflow run as GitHub's webhook payload carries it
+# (docs.github.com, webhook events and payloads, workflow_run).
+_WORKFLOW_RUN = {
+    "id": 7,
+    "name": "CI",
+    "head_branch": "main",
+    "head_sha": "76543210fedcba9876543210fedcba9876543210",
+    "event": "push",
+    "status": "in_progress",
+    "conclusion": None,
+    "html_url": "https://github.com/example/app/actions/runs/7",
+    "created_at": "2026-01-15T12:01:30Z",
+    "updated_at": "2026-01-15T12:02:00Z",
 }
 INBOUND = {
     PROVIDER: InboundSpec(
@@ -555,7 +591,7 @@ INBOUND = {
                 {"state": "/alert/state", "url": "/alert/html_url"},
                 about="/ref",
                 said_at=("/alert/dismissed_at", "/alert/fixed_at", "/alert/created_at"),
-                narrows=True,
+                always_asks=True,
                 example={
                     "action": "fixed",
                     "alert": {
@@ -692,6 +728,143 @@ INBOUND = {
                         "head_branch": "renovate/example",
                     },
                     "repository": {"full_name": "example/app"},
+                },
+            ),
+            # A run's start, progress and end, as GitHub's webhook payload
+            # says them (docs.github.com, webhook events and payloads,
+            # workflow_run): about the commit it ran on, it stands as the
+            # newest run of its workflow on its branch. One that completed asks,
+            # since what it made (its jobs and why they failed, its artifacts,
+            # its images) is only read.
+            "workflow_run": EventFact(
+                readings.WorkflowRun,
+                {
+                    "name": "/workflow_run/name",
+                    "branch": "/workflow_run/head_branch",
+                    "event": "/workflow_run/event",
+                    "status": "/workflow_run/status",
+                    "conclusion": "/workflow_run/conclusion",
+                    "url": "/workflow_run/html_url",
+                    "created_at": "/workflow_run/created_at",
+                    "updated_at": "/workflow_run/updated_at",
+                },
+                about="/workflow_run/head_sha",
+                said_at=("/workflow_run/updated_at", "/workflow_run/created_at"),
+                asks_when={"status": frozenset({"completed"})},
+                asking={
+                    "action": "completed",
+                    "workflow_run": {
+                        **_WORKFLOW_RUN,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "updated_at": "2026-01-15T12:04:00Z",
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
+                example={
+                    "action": "in_progress",
+                    "workflow_run": _WORKFLOW_RUN,
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
+            # An app's checks of a commit as they ended, as GitHub's webhook
+            # payload says them (docs.github.com, webhook events and payloads,
+            # check_suite): one that failed fails its commit's checks at once.
+            # It asks whatever it came to, since how the commit's checks stand
+            # across every app, and why one failed, are only read.
+            "check_suite.completed": EventFact(
+                readings.CheckSuite,
+                {"status": "/check_suite/status", "conclusion": "/check_suite/conclusion"},
+                about="/check_suite/head_sha",
+                said_at=("/check_suite/updated_at", "/check_suite/created_at"),
+                always_asks=True,
+                example={
+                    "action": "completed",
+                    "check_suite": {
+                        "id": 8,
+                        "head_branch": "main",
+                        "head_sha": "456789abcdef0123456789abcdef0123456789ab",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://api.github.com/repos/example/app/check-suites/8",
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "updated_at": "2026-01-15T12:04:00Z",
+                        "app": {"slug": "github-actions"},
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
+            # A pull request's change, as GitHub's webhook payload says it
+            # (docs.github.com, webhook events and payloads, pull_request):
+            # about its head commit, it opens, moves, renames, labels and
+            # closes the open pull request at once. One whose action changes
+            # what only a read holds asks for it.
+            "pull_request": EventFact(
+                readings.PullRequest,
+                {
+                    "action": "/action",
+                    "number": "/pull_request/number",
+                    "title": "/pull_request/title",
+                    "url": "/pull_request/html_url",
+                    "author": "/pull_request/user/login",
+                    "draft": "/pull_request/draft",
+                    "state": "/pull_request/state",
+                    "branch": "/pull_request/head/ref",
+                    "base_branch": "/pull_request/base/ref",
+                    "label": "/label/name",
+                    "created_at": "/pull_request/created_at",
+                    "updated_at": "/pull_request/updated_at",
+                },
+                about="/pull_request/head/sha",
+                said_at=("/pull_request/updated_at", "/pull_request/created_at"),
+                asks_when={"action": _PULL_READ_ON},
+                asking={
+                    "action": "opened",
+                    "number": 12,
+                    "pull_request": _PULL_REQUEST,
+                    "repository": {"full_name": "example/app"},
+                },
+                example={
+                    "action": "labeled",
+                    "number": 12,
+                    "pull_request": {**_PULL_REQUEST, "updated_at": "2026-01-15T12:06:00Z"},
+                    "label": {"name": "example"},
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
+            # A push, as GitHub's webhook payload says it (docs.github.com,
+            # webhook events and payloads, push): about the commit its ref
+            # moved to, at the repository's ``pushed_at``, which this payload
+            # alone states in Unix seconds. One to the default branch moves its
+            # head at once. It asks whatever it moved, since what the commit
+            # holds (its checks, its Compose files, its pins) is only read.
+            "push": EventFact(
+                readings.Push,
+                {
+                    "ref": "/ref",
+                    "pushed_at": "/repository/pushed_at",
+                    "url": "/head_commit/url",
+                    "message": "/head_commit/message",
+                    "author": "/head_commit/author/username",
+                    "author_name": "/head_commit/author/name",
+                    "date": "/head_commit/timestamp",
+                },
+                about="/after",
+                said_at=("/repository/pushed_at",),
+                always_asks=True,
+                example={
+                    "ref": "refs/heads/main",
+                    "before": "0123456789abcdef0123456789abcdef01234567",
+                    "after": "89abcdef0123456789abcdef0123456789abcdef",
+                    "deleted": False,
+                    "head_commit": {
+                        "id": "89abcdef0123456789abcdef0123456789abcdef",
+                        "message": "Add the example feature\n\nIts reason.",
+                        "timestamp": "2026-01-15T12:10:00Z",
+                        "url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
+                        "author": {"name": "Example Person", "username": "example"},
+                    },
+                    "repository": {"full_name": "example/app", "pushed_at": 1768479000},
                 },
             ),
         },

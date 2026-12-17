@@ -2568,6 +2568,14 @@ type GitHubAllowanceRecord struct {
 	Used          int    `json:"used"`
 }
 
+// GitHubAppsHeld The Compose layout HQ holds, as read at the “head“ commit, which fixes it.
+type GitHubAppsHeld struct {
+	Builds        []map[string]any `json:"builds"`
+	Compose       []string         `json:"compose"`
+	ComposeImages []map[string]any `json:"compose_images"`
+	Head          string           `json:"head"`
+}
+
 // GitHubDeliveryProduction What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
 type GitHubDeliveryProduction string
 
@@ -2865,6 +2873,15 @@ type GitHubPullRequestSpec struct {
 // GitHubPullRequestSpecRepository The repository, as owner/name.
 type GitHubPullRequestSpecRepository = string
 
+// GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, empty for none, which is decided once the release's status has left the waiting standing: “approved_by“ is None while it waits, and asked again.
+type GitHubReleaseHeld struct {
+	ApprovedBy  *string        `json:"approved_by"`
+	PullRequest map[string]any `json:"pull_request"`
+	Sha         string         `json:"sha"`
+	Subject     string         `json:"subject"`
+	URL         string         `json:"url"`
+}
+
 // GitHubRepositoriesPlan Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
 type GitHubRepositoriesPlan struct {
 	Held []GitHubRepositoryHeld `json:"held"`
@@ -2905,15 +2922,42 @@ type GitHubRepositoryDeployKey struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.
+// GitHubRepositoryDeployment One deployment GitHub records, with its newest status; a release, one
+// to production, also with who approved its run and its commit's subject
+// and pull request. Where it stands is read from its status as the Deploy
+// workflow wrote it, deploy/outcomes.json's standings and outcomes.
+type GitHubRepositoryDeployment struct {
+	ApprovedBy  string                      `json:"approved_by,omitempty"`
+	CheckFailed bool                        `json:"check_failed,omitempty"`
+	CreatedAt   string                      `json:"created_at,omitempty"`
+	Description string                      `json:"description,omitempty"`
+	EndedAt     string                      `json:"ended_at,omitempty"`
+	Environment string                      `json:"environment,omitempty"`
+	Image       string                      `json:"image,omitempty"`
+	Outcome     string                      `json:"outcome,omitempty"`
+	PullRequest GitHubRepositoryReleasePull `json:"pull_request,omitempty"`
+	Run         string                      `json:"run,omitempty"`
+	RunID       int                         `json:"run_id,omitempty"`
+	Sha         string                      `json:"sha,omitempty"`
+	State       string                      `json:"state,omitempty"`
+	StateAt     string                      `json:"state_at,omitempty"`
+	Subject     string                      `json:"subject,omitempty"`
+	Told        bool                        `json:"told,omitempty"`
+	URL         string                      `json:"url,omitempty"`
+}
+
+// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.
 type GitHubRepositoryHeld struct {
+	Apps        GitHubAppsHeld                    `json:"apps"`
 	Due         bool                              `json:"due"`
 	Failures    []GitHubOpenPullRequestJobFailure `json:"failures"`
 	Fingerprint string                            `json:"fingerprint"`
 	Pulls       []GitHubPullHeld                  `json:"pulls"`
+	Releases    []GitHubReleaseHeld               `json:"releases"`
 
 	// Repository owner/name, as GitHubRepositoryRecord's repository.
-	Repository string `json:"repository"`
+	Repository string          `json:"repository"`
+	Runs       []GitHubRunHeld `json:"runs"`
 }
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
@@ -2944,30 +2988,37 @@ type GitHubRepositoryRecord struct {
 
 	// Checks A commit's checks, each standing as its last run did, and why each
 	// failing job of a workflow run failed, by the job's name.
-	Checks            GitHubRepositoryChecks `json:"checks,omitempty"`
-	Compose           []string               `json:"compose,omitempty"`
-	ComposeImages     []map[string]any       `json:"compose_images,omitempty"`
-	ConnectionRef     string                 `json:"connection_ref"`
-	DefaultBranch     string                 `json:"default_branch,omitempty"`
-	DependabotAlerts  []map[string]any       `json:"dependabot_alerts,omitempty"`
-	Deployments       []map[string]any       `json:"deployments,omitempty"`
-	Environments      []map[string]any       `json:"environments,omitempty"`
-	Fingerprint       string                 `json:"fingerprint,omitempty"`
-	Head              map[string]any         `json:"head,omitempty"`
-	Images            []map[string]any       `json:"images,omitempty"`
-	Pins              []map[string]any       `json:"pins,omitempty"`
-	Private           bool                   `json:"private,omitempty"`
-	PullRequestChecks []string               `json:"pull_request_checks,omitempty"`
-	PushedAt          string                 `json:"pushed_at,omitempty"`
-	ReadAt            string                 `json:"read_at,omitempty"`
-	Release           map[string]any         `json:"release,omitempty"`
-	Repository        string                 `json:"repository"`
-	Rules             map[string]any         `json:"rules,omitempty"`
-	Runners           []map[string]any       `json:"runners,omitempty"`
-	Updater           string                 `json:"updater,omitempty"`
-	URL               string                 `json:"url,omitempty"`
-	Variables         []string               `json:"variables,omitempty"`
-	Waiting           []map[string]any       `json:"waiting,omitempty"`
+	Checks            GitHubRepositoryChecks       `json:"checks,omitempty"`
+	Compose           []string                     `json:"compose,omitempty"`
+	ComposeImages     []map[string]any             `json:"compose_images,omitempty"`
+	ConnectionRef     string                       `json:"connection_ref"`
+	DefaultBranch     string                       `json:"default_branch,omitempty"`
+	DependabotAlerts  []map[string]any             `json:"dependabot_alerts,omitempty"`
+	Deployments       []GitHubRepositoryDeployment `json:"deployments,omitempty"`
+	Environments      []map[string]any             `json:"environments,omitempty"`
+	Fingerprint       string                       `json:"fingerprint,omitempty"`
+	Head              map[string]any               `json:"head,omitempty"`
+	Images            []map[string]any             `json:"images,omitempty"`
+	Pins              []map[string]any             `json:"pins,omitempty"`
+	Private           bool                         `json:"private,omitempty"`
+	PullRequestChecks []string                     `json:"pull_request_checks,omitempty"`
+	PushedAt          string                       `json:"pushed_at,omitempty"`
+	ReadAt            string                       `json:"read_at,omitempty"`
+	Release           map[string]any               `json:"release,omitempty"`
+	Repository        string                       `json:"repository"`
+	Rules             map[string]any               `json:"rules,omitempty"`
+	Runners           []map[string]any             `json:"runners,omitempty"`
+	Updater           string                       `json:"updater,omitempty"`
+	URL               string                       `json:"url,omitempty"`
+	Variables         []string                     `json:"variables,omitempty"`
+	Waiting           []map[string]any             `json:"waiting,omitempty"`
+}
+
+// GitHubRepositoryReleasePull The merged pull request a release's commit came from.
+type GitHubRepositoryReleasePull struct {
+	Number int    `json:"number,omitempty"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 // GitHubRepositoryRepositoryAccess Who and what can reach a repository, and how its Actions may run.
@@ -3041,25 +3092,30 @@ type GitHubRepositoryWithheldLog struct {
 	Name string   `json:"name,omitempty"`
 }
 
-// GitHubWebhookDelivery One delivery of the App's webhook, as GitHub's delivery log says it.
+// GitHubRunHeld One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ fills them in as it stores the reading.
+type GitHubRunHeld struct {
+	ID        int    `json:"id"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// GitHubWebhookDelivery One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.
 type GitHubWebhookDelivery struct {
 	Action      string `json:"action,omitempty"`
 	DeliveredAt string `json:"delivered_at,omitempty"`
 	Event       string `json:"event"`
+	GUID        string `json:"guid"`
 	Status      string `json:"status,omitempty"`
 	StatusCode  int    `json:"status_code,omitempty"`
 }
 
-// GitHubWebhookRecord What the App's webhook sends and how its newest deliveries went: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
+// GitHubWebhookRecord What the App's webhook sends and what its newest attempts were: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
 type GitHubWebhookRecord struct {
-	App           string                `json:"app"`
-	ConnectionRef string                `json:"connection_ref"`
-	Deliveries    int                   `json:"deliveries,omitempty"`
-	Events        []string              `json:"events,omitempty"`
-	Failing       int                   `json:"failing,omitempty"`
-	Newest        GitHubWebhookDelivery `json:"newest,omitempty"`
-	Organization  bool                  `json:"organization,omitempty"`
-	Owner         string                `json:"owner"`
+	App           string                  `json:"app"`
+	ConnectionRef string                  `json:"connection_ref"`
+	Deliveries    []GitHubWebhookDelivery `json:"deliveries,omitempty"`
+	Events        []string                `json:"events,omitempty"`
+	Organization  bool                    `json:"organization,omitempty"`
+	Owner         string                  `json:"owner"`
 }
 
 // GitHubWorkflowRunAnnotation One annotation of a failing job's check run: the file and line it
@@ -3111,10 +3167,12 @@ type GitHubWorkflowRunRecord struct {
 	Failures      map[string]GitHubWorkflowRunJobFailure `json:"failures,omitempty"`
 	ID            int                                    `json:"id,omitempty"`
 	Jobs          []GitHubWorkflowRunCheckRun            `json:"jobs,omitempty"`
+	Kept          bool                                   `json:"kept,omitempty"`
 	Name          string                                 `json:"name,omitempty"`
 	Repository    string                                 `json:"repository"`
 	Sha           string                                 `json:"sha,omitempty"`
 	Status        string                                 `json:"status,omitempty"`
+	UpdatedAt     string                                 `json:"updated_at,omitempty"`
 	URL           string                                 `json:"url,omitempty"`
 }
 
@@ -4459,9 +4517,6 @@ type StepFailure struct {
 
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
-	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
-	CarryKinds []ResourceKind `json:"carry_kinds"`
-
 	// EveryKind The pass reads every kind it has a reader for; when false, it reads kinds.
 	EveryKind bool `json:"every_kind"`
 

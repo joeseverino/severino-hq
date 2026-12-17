@@ -1,0 +1,272 @@
+"""How a provider's events reach HQ: the route the Worker receives them on,
+how it verifies them, the readings each makes due, and what each one's body
+says as a fact. A provider declares its ``INBOUND`` from these.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from hq.platform.application.labels import field_label
+from hq.platform.application.tone import Phrase, words_and_tone
+
+from .permissions import Permission
+
+
+@dataclass(frozen=True, slots=True)
+class SignatureScheme:
+    """How a provider proves the request that carries an event is its own, as
+    the Worker checks it before anything else is read (``worker/src/verify.ts``).
+
+    An ``hmac`` signature is an HMAC-SHA256 in hex, keyed by the route's
+    secret, in a header of comma-separated ``key=value`` parts. A
+    ``shared-secret`` header holds the route's secret itself: it proves who
+    sent the request and signs nothing, so its body and a request replayed
+    are taken as any event is, as a name that asks a read.
+    """
+
+    header: str
+    # The part that holds a digest. Several are any one matching, as a sender
+    # rotating its secret signs with both.
+    digest: str = ""
+    # The part that holds the Unix time it was signed at, which is then
+    # signed too, as ``<time>.<body>``; none signs the body alone.
+    timestamp: str = ""
+    # How far that time may be from the Worker's clock before the request is
+    # refused as a replay.
+    window_seconds: int = 0
+    form: Literal["hmac", "shared-secret"] = "hmac"
+
+    def __post_init__(self) -> None:
+        if self.form == "shared-secret":
+            if not self.header or self.digest or self.timestamp or self.window_seconds:
+                raise ValueError("A shared secret names its header alone.")
+        elif not (self.header and self.digest) or bool(self.timestamp) != (self.window_seconds > 0):
+            raise ValueError("A signature names its header and digest, and a signed time with its window.")
+
+    @property
+    def proof(self) -> str:
+        """What a request presents to be taken, in a word."""
+
+        return "secret" if self.form == "shared-secret" else "signature"
+
+
+# The most values one fact carries over the bridge (``InboundArrival``).
+FACT_VALUES = 12
+
+
+@dataclass(frozen=True, slots=True)
+class EventFact:
+    """What one event's signed body says, which HQ shows as told until the
+    next read of what it is about, and never stores in a reading. What it
+    says asks for its event's readings only where ``asks_when`` names it, or
+    always where it ``always_asks``.
+
+    The Worker forwards the text at each pointer (a number or a true or false
+    as its JSON text), bounded by the bridge contract, and never the body.
+    ``shape`` is what HQ reads the values as.
+    """
+
+    shape: type[BaseModel]
+    # Each of the shape's fields, by the JSON pointer its text is at.
+    values: Mapping[str, str]
+    # Where what it is about is, such as the commit a check ran on.
+    about: str
+    # Where the body says when it was said, the first of them it holds; a
+    # fact is ordered by it, so a body replayed later stands where it was said.
+    said_at: tuple[str, ...]
+    # One body as the provider sends it, which the Worker's test and HQ's
+    # walk to this fact.
+    example: Mapping[str, Any]
+    # The values, by field, a fact asks for its event's readings at, each
+    # field one of its own; with none, a fact only draws. ``asking`` is one
+    # body that asks, as ``example`` is one that draws.
+    asks_when: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    asking: Mapping[str, Any] = field(default_factory=dict)
+    # Whether its event asks whatever it says: what it says draws at once,
+    # and the read it asks holds what its body cannot carry.
+    always_asks: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0 < len(self.values) <= FACT_VALUES or not set(self.values) <= set(self.shape.model_fields):
+            raise ValueError(f"A fact names at most {FACT_VALUES} values by the fields of {self.shape.__name__}.")
+        if not (self.about and self.said_at and self.example):
+            raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
+        drawn = self.always_asks or not self.asks(self.read(self.example)["fact"])
+        asking = self.asks(self.read(self.asking)["fact"]) if self.asking else not self.asks_when
+        if not set(self.asks_when) <= set(self.values) or not drawn or not asking:
+            raise ValueError("A fact asks only at values it reads; its example draws, and its asking body asks.")
+
+    def asks(self, fact: Mapping[str, Any]) -> bool:
+        """Whether ``fact``, as the Worker forwarded it, asks for its event's readings."""
+
+        return self.always_asks or (
+            bool(self.asks_when) and all(fact.get(n) in said for n, said in self.asks_when.items())
+        )
+
+    def read(self, body: Any) -> dict[str, Any]:
+        """What the Worker forwards of ``body``: the text at each pointer, a
+        value the body leaves empty left out, as ``told`` in its index.ts."""
+
+        return {
+            "about": pointed(body, self.about),
+            "said_at": next((said for path in self.said_at if (said := pointed(body, path))), ""),
+            "fact": {field: value for field, path in self.values.items() if (value := pointed(body, path))},
+        }
+
+
+def pointed(body: Any, path: str) -> str:
+    """The text at an RFC 6901 pointer into ``body``, a whole number or a
+    true or false as its JSON text, "" where there is none, as ``scalar``
+    in the Worker's webhook.ts reads it."""
+
+    node = body
+    for token in path.split("/")[1:]:
+        node = node.get(token.replace("~1", "/").replace("~0", "~")) if isinstance(node, Mapping) else None
+    if isinstance(node, bool):
+        return "true" if node else "false"
+    return str(node) if isinstance(node, str | int) else ""
+
+
+class Sender(StrEnum):
+    """Where a provider's sender runs, and so which copy of the events Worker
+    serves its route: Cloudflare's, for one on the internet, or the one on
+    HQ's own host in workerd, for one beside HQ, whose requests never leave
+    the host."""
+
+    REMOTE = "remote"
+    HOST = "host"
+
+
+# What a back-channel logout arrives as: its token, which HQ verifies itself.
+LOGOUT_ARRIVAL = "backchannel_logout"
+
+
+@dataclass(frozen=True, slots=True)
+class InboundSpec:
+    """The events one provider tells HQ of, and the readings each makes due.
+
+    An event carries no truth: HQ asks for the readings it names and reads
+    them with its own credentials (``application.inbound``); what an event's
+    fact says is shown as told, never stored as read. The route's fields say
+    how the Worker receives and verifies the provider's request; a source
+    that reports over the bridge alone (HQ's own host jobs) has none.
+    """
+
+    # Each event by the provider's name for it, or that name and the
+    # payload's action joined by a dot where one action differs from the
+    # rest; the readings it makes due.
+    events: Mapping[str, tuple[str, ...]]
+    path: str = ""
+    # Which copy of the Worker serves the route.
+    sender: Sender = Sender.REMOTE
+    # Where the provider posts an OpenID back-channel logout token, served by
+    # the Worker that serves ``path``: it forwards the token whole as a
+    # LOGOUT_ARRIVAL, and HQ verifies it as its logout view does.
+    logout_path: str = ""
+    scheme: SignatureScheme | None = None
+    # Where a batched body's JSON array of events is, each read on its own:
+    # an RFC 6901 pointer, "" for a body that is the array; None for a body
+    # that is one event.
+    batch_pointer: str | None = None
+    # What names the delivery, which a repeat keeps: a JSON pointer into the
+    # event, for a sender that names each event of a batch it may send again
+    # in another envelope, else a header. Without either, an event is named
+    # by the body's SHA-256 and its place in the body, so a body sent again
+    # is the event already stored.
+    delivery_header: str = ""
+    delivery_pointer: str = ""
+    # Whether the sender resends a refused request until it is taken, so a
+    # refusal holds back every event after it: an event outside the bridge
+    # contract is then sent by its names alone, as an event HQ does not take,
+    # never refused.
+    resends_refused: bool = False
+    # Where the event's name is: a header, or a JSON pointer into the event.
+    event_header: str = ""
+    event_pointer: str = ""
+    # The name an event with nothing at ``event_pointer`` is given, where the
+    # provider sends one: Cloudflare's test message carries no alert type.
+    unnamed_event: str = ""
+    # JSON pointers into the event.
+    action_pointer: str = ""
+    subject_pointer: str = ""
+    # The Worker secret the signature is checked with.
+    secret_binding: str = ""
+    # The largest body the provider sends, so the Worker refuses a larger one
+    # by its Content-Length before reading it.
+    max_body_bytes: int = 0
+    # What the provider's app must hold to be sent these events.
+    requires: tuple[Permission, ...] = ()
+    # The readings these events keep current, so while the channel is heard a
+    # sweep reads them only as a backstop (``inbound_events.covers``). One that
+    # can change with no event (another machine's, a delivery that failed) is
+    # left out.
+    complete: tuple[str, ...] = ()
+    # What an event's body says, by the event as ``events`` names it.
+    facts: Mapping[str, EventFact] = field(default_factory=dict)
+    # An event's subject as a person reads it, from the provider's own name
+    # for it, which matching and asking keep.
+    worded: Callable[[str], str] = str
+    # Each event in words, by the provider's name for it: what a page
+    # heads it by, the name beneath. Words that report something amiss are a
+    # ``Phrase`` in the tone of what they report, which every row of it takes.
+    named: Mapping[str, str] = field(default_factory=dict)
+    # Whether an event's subject, as HQ last read it, already holds all the
+    # event can change, by the event as ``events`` names it: one that does is
+    # stored and makes nothing due.
+    settled: Mapping[str, Callable[[str], bool]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.events or not all(self.events.values()):
+            raise ValueError("An inbound declaration names each event's readings.")
+        if set(self.named) != set(self.events) or not all(self.named.values()):
+            raise ValueError("An inbound declaration words each event it takes, and only those.")
+        if not set(self.facts) <= set(self.events) or (self.facts and not self.path):
+            raise ValueError("A fact is a declared event's, read from a body the Worker receives.")
+        if not set(self.complete) <= {kind for kinds in self.events.values() for kind in kinds}:
+            raise ValueError("An inbound declaration is complete only for readings its events name.")
+        named = (self.event_header, self.event_pointer)
+        route = (self.path, self.scheme, self.secret_binding, self.max_body_bytes)
+        if any((*route, *named)) and not (all(route) and sum(map(bool, named)) == 1):
+            raise ValueError(
+                f"The route {self.path!r} names its scheme, its secret, its largest body and where an event's name is."
+            )
+        if self.unnamed_event and not self.event_pointer:
+            raise ValueError("Only an event named in its body can arrive with no name.")
+        if self.logout_path and (not self.path or self.logout_path == self.path):
+            raise ValueError("A logout route is a second route of a provider the Worker already serves.")
+
+    def declared(self, event: str) -> str:
+        """The entry ``event`` is taken by: its own, else its name's before
+        the action, which follows the last dot; "" for one HQ does not take."""
+
+        name = event if event in self.events else event.rpartition(".")[0]
+        return name if name in self.events else ""
+
+    def said(self, event: str) -> str:
+        """``event`` in words, its action after them, in the tone its
+        words carry; its name as words for one HQ does not take."""
+
+        if self.logout_path and event == LOGOUT_ARRIVAL:
+            return "Sign-out"
+        if not (entry := self.declared(event)):
+            return field_label(event)
+        words, tone = words_and_tone(self.named[entry])
+        return Phrase(f"{words} {event.removeprefix(entry + '.')}" if entry != event else words, tone)
+
+    def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+        """The readings ``event`` makes due; none for one HQ does not take,
+        or one with a fact, which only draws unless what ``fact`` says asks.
+        One whose body told no fact draws nothing, so it asks."""
+
+        told = self.facts.get(entry := self.declared(event))
+        return self.events[entry] if entry and (told is None or not fact or told.asks(fact)) else ()
+
+    def settles(self, event: str, subject: str) -> bool:
+        """Whether what HQ last read of ``subject`` already holds all ``event`` can change."""
+
+        held = self.settled.get(self.declared(event))
+        return held is not None and held(subject)

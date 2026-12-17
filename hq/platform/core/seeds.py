@@ -274,6 +274,14 @@ def _mail_unset(owner: AbstractBaseUser) -> None:
     example_estate.network.mail_unset()
 
 
+def _mail_doubled(owner: AbstractBaseUser) -> None:
+    """The example estate with its domain publishing two SPF and two DMARC
+    records, so its Email page, its form and every check of its mail count
+    the records where no one policy applies."""
+
+    example_estate.network.mail_doubled()
+
+
 def _mail_elsewhere(owner: AbstractBaseUser) -> None:
     """The domain publishing no SPF and no DMARC of its own beside a subdomain
     publishing all its mail records, so the domain's Email page draws each
@@ -663,6 +671,7 @@ SEEDS: dict[str, Seed] = {
     "neglected-domain": _on_estate(_neglected_domain),
     "mail-saved": _on_estate(_mail_saved),
     "mail-unset": _on_estate(_mail_unset),
+    "mail-doubled": _on_estate(_mail_doubled),
     "mail-elsewhere": _on_estate(_mail_elsewhere),
     "glance-aged": _on_estate(_glance_aged),
     "glance-asked": _on_estate(_glance_asked),
@@ -700,11 +709,15 @@ SEEDS: dict[str, Seed] = {
     "deploy-unsigned": _on_estate(_unsigned),
     # HQ's next release deploying a minute after the running one went live.
     "deploy-next": _on_estate(_deploying_next),
+    # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.
+    "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
     "app-update-checks-failed": _on_estate(_checks_failed),
+    # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
+    "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # The open app update's approval held by another run working on its machine.
     "update-approve-held": _on_estate(_approve_held),
     # An open update of the sources the built app's image is built from, checks passing.

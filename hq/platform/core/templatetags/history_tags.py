@@ -26,7 +26,7 @@ _RUN = UUID("00000000-0000-4000-8000-00000000a002")
 def _example() -> dict[str, Any]:
     """A deploy, and a run of container starts read as one line."""
 
-    started = ("container", "started on example-host-01")
+    started = ("container", "containers", "started on example-host-01")
     found = [
         history.Moment(DRAWN_AT - timedelta(minutes=5), "Deploy", "Deployed example-app 1.2.0", url="/example/1/"),
         *(

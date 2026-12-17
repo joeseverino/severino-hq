@@ -1051,10 +1051,14 @@ the `github-others-spent` fact once that passes the usual
 
 The `github.webhook` reading is one record per App, read as the App itself:
 the events it is subscribed to (`GET /app`) and its delivery log's newest
-page (`GET /app/hook/deliveries`), kept as the newest delivery and how many of
-the newest failed in a row. Neither call needs a permission. The
-`github-webhook` finding fires when the newest deliveries failed, or when the
-App is not subscribed to an event `INBOUND` takes from it, and opens the App's
+page (`GET /app/hook/deliveries`), each attempt with GitHub's `guid`, which
+every attempt at one event shares and `X-GitHub-Delivery` gives HQ's stored
+event (`InboundEvent.delivery_id`). Neither call needs a permission. An event
+is missed when HQ stored none of it and its newest attempt failed, or was
+answered longer ago than a channel takes to go silent. The repository probe
+every sweep runs reads what it would have changed, so the `github-webhook`
+finding only names it, and opens the Events page; it also fires when the App
+is not subscribed to an event `INBOUND` takes from it, and opens the App's
 settings page.
 
 The `github.installation` reading is one record per installation of the App:

@@ -8,7 +8,7 @@ is, so a pass that reads only some kinds still runs each step that is due, and
 no step waits on a pass that reads everything.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, NotRequired, TypedDict, cast
@@ -30,7 +30,7 @@ lazy from . import release_snapshots
 lazy from .facts import kinds_tried
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
-lazy from .inventory import begin_pass
+lazy from .inventory import begin_pass, pass_began
 
 
 class SweepStep(StrEnum):
@@ -43,6 +43,11 @@ class SweepStep(StrEnum):
 
 # Each step's key among HQ's own readings, held when a pass is told to run it.
 _TRIED = "sweep-step."
+# Each kind on a clock of its own, held when a pass that was told to read it
+# in full reports it read: its clock counts from when that pass began, since
+# a read only in part leaves the rest as it was, and a read that failed
+# read nothing.
+_WHOLE = "sweep-whole."
 
 
 def sweep_due(controller_id: str = "") -> dict[str, object]:
@@ -66,9 +71,8 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         "steps": list(SweepStep),
     }
     reads: dict[str, object] = {"every_kind": True, "kinds": [], "subjects": {}}
-    carry_kinds = {"carry_kinds": _carry_kinds(held, forced)}
     if oldest is None:
-        return {**verdict, "read": reads | carry_kinds, "due": True, "reason": ended(unswept().words)}
+        return {**verdict, "read": _probing(reads, held, forced), "due": True, "reason": ended(unswept().words)}
     steps = set(SweepStep)
     age = timezone.now() - oldest
     unread = _unread(held)
@@ -96,7 +100,7 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         steps.add(SweepStep.CONNECTIONS)
     return {
         **verdict,
-        "read": reads | carry_kinds,
+        "read": _probing(reads, held, forced),
         "steps": [step for step in SweepStep if step in steps],
         "due": due or bool(forced),
         "reason": reason,
@@ -121,12 +125,43 @@ def begin(controller_id: str) -> dict[str, object]:
     told to run held as tried now, as a kind's read is, so a step that fails
     is tried again at the next interval rather than on every pass."""
 
-    begin_pass(controller_id)
     verdict = sweep_due(controller_id)
+    begin_pass(controller_id, whole=_read_whole(cast(SweepRead, verdict["read"])) if verdict["due"] else [])
     if verdict["due"]:
         for step in cast(list[SweepStep], verdict["steps"]):
             readings.record(_TRIED + step, {})
     return verdict
+
+
+def reported(payload: Mapping[str, Mapping[str, object]], controller_id: str) -> None:
+    """Note each kind on a clock of its own that ``controller_id``'s pass was
+    told to read in full and reported read, as read in full when the pass began."""
+
+    began = pass_began(controller_id)
+    for kind in began.value.get("whole", ()) if began is not None else ():
+        report = payload.get(kind) or {}
+        if report.get("ok") and not report.get("carried"):
+            readings.record(_WHOLE + kind, {}, observed_at=began.observed_at)
+
+
+def _read_whole(read: SweepRead) -> list[str]:
+    """The kinds on a clock of their own that a pass reading ``read`` reads in full."""
+
+    kinds = STORED_KINDS if read["every_kind"] else read["kinds"]
+    return [
+        kind
+        for kind in kinds
+        if kind not in read["subjects"] and cadence.swept(kind) and cadence.own_clock(kind) is not None
+    ]
+
+
+def _clock_due(kind: str) -> bool:
+    """Whether ``kind``, on a clock of its own, is due by it: its clock has
+    run out since a pass last read it in full, or none ever did."""
+
+    clock = cadence.own_clock(kind)
+    whole = readings.stored(_WHOLE + kind)
+    return clock is not None and (whole is None or reached(whole.observed_at + clock))
 
 
 def step_tried(step: SweepStep) -> datetime | None:
@@ -190,29 +225,22 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     near = {name for name, read_at in every if reached(read_at + interval / 2)}
     if len(near) == len(every):
         return None
-    return near | {
-        kind
-        for kind, read_at in held
-        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and reached(read_at + clock)
-    }
+    return near | {kind for kind, _read_at in held if cadence.swept(kind) and _clock_due(kind)}
 
 
-def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...]) -> list[str]:
-    """The kinds events keep current that the sweep reports as they last
-    were: neither due on their own clock nor asked for. A controller's kind
-    with a clock of its declaration's is carried by its own plan."""
+def _probing(reads: dict[str, object], held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...]) -> object:
+    """``reads``, with each kind events keep current that is neither due on
+    its own clock nor asked for read only in part: for nothing asked, so its
+    provider reads what its change probe says moved, as an informer relists,
+    and a delivery that never arrived is read at the next pass. A
+    controller's kind with a clock of its declaration's is carried by its
+    own plan."""
 
     if _asks_everything(forced):
-        return []
+        return reads
     asked = _asked_kinds(forced)
-    return sorted(
-        kind
-        for kind, read_at in held
-        if kind not in asked
-        and covers(kind)
-        and (every := cadence.own_clock(kind)) is not None
-        and not reached(read_at + every)
-    )
+    probed = {kind: [] for kind, _read_at in held if kind not in asked and covers(kind) and not _clock_due(kind)}
+    return reads | {"subjects": probed | cast(dict[str, list[str]], reads["subjects"])}
 
 
 def _carry(controller_id: str, forced: tuple[ForcedRead, ...], *, failing: bool = False) -> list[str]:
@@ -258,8 +286,6 @@ class SweepRead(TypedDict):
     """The pass reads every kind it has a reader for; when false, it reads kinds."""
     kinds: list[ResourceKind]
     """The kinds a pass that does not read every kind reads, and none beside them."""
-    carry_kinds: list[ResourceKind]
-    """Kinds events keep current that the sweep reports as carried, asking nothing of their provider."""
     subjects: dict[str, list[Annotated[str, Field(max_length=255)]]]
     """Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a
     repository; a kind not named is read in full.

@@ -8,9 +8,10 @@ from types import SimpleNamespace
 
 from django.test import SimpleTestCase
 
-from hq.domains.control_plane import provider_adapters as admission, provider_spec
+from hq.domains.control_plane import provider_adapters as admission
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
+from hq.domains.control_plane.inbound_spec import InboundSpec
 from hq.domains.control_plane.provider_adapters import (
     ADMITTED,
     CONNECTIONS,
@@ -26,7 +27,7 @@ EXAMPLE = ConnectionKind("Example", "scoped", API_TOKEN)
 def events(name: str = "example.changed"):
     """A synthetic provider's events, each making an example reading due."""
 
-    return provider_spec.InboundSpec({name: ("example.thing",)}, named={name: "Example changed"})
+    return InboundSpec({name: ("example.thing",)}, named={name: "Example changed"})
 
 
 class ConnectionAdmissionTests(SimpleTestCase):

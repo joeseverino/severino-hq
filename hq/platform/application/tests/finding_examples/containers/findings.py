@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from hq.platform.core.testing import declare
 
+from .... import inbound_testing
 from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
@@ -136,6 +137,7 @@ def update(
     branches=(),
     queued: bool | None = None,
     pulled: tuple[str, ...] = (),
+    told: tuple[tuple[str, str, dict], ...] = (),
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
@@ -143,11 +145,14 @@ def update(
     (None for no playbook); its new pin's packages ``scanned``, what its
     publisher attached to each digest in ``digests``, the ``branches`` its
     last dependency run reported, and a run of that playbook waiting
-    (``waiting_run``) where ``queued`` says whose, None for none, and the
-    apps its last pull on example-box named, where ``pulled`` names any."""
+    (``waiting_run``) where ``queued`` says whose, None for none, the
+    apps its last pull on example-box named, where ``pulled`` names any,
+    and each event, what it is about and what it says ``told`` since the read."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
+        for event, about, says in told:
+            inbound_testing.told("example/alpha", event, about, says)
         if held:
             store(**{**REPOSITORY, **held})
         if branches:
@@ -438,6 +443,10 @@ STATES = (
     # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
     update(compose=["compose/app/compose.yaml"], raises=()),
     update(compose=["compose/app/compose.yaml"], branches=[held_branch("ghcr.io/example/cache")], raises=()),
+    # Its pull request closed since the read, as its event says: nothing offers it.
+    update(
+        pull(moves=[moved()]), told=(("pull_request.closed", "f" * 40, {"number": 7, "state": "closed"}),), raises=()
+    ),
     # A move to the release it runs is applied, though GitHub's read or Renovate's last run still names it.
     update(pull(moves=[moved(before=f"ghcr.io/example/app:v1.1.0@{OTHER}", after=RUNNING)]), raises=()),
     update(

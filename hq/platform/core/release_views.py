@@ -18,9 +18,8 @@ from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn, quiet
-from hq.platform.application.tone import Phrase
+from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.application import (
-    deploy_outcomes,
     error_reads,
     release_delivery,
     release_pages,
@@ -56,7 +55,7 @@ RAISED = (
 
 
 def _outcome(row) -> Cell:
-    return Cell.toned(row["outcome_said"], deploy_outcomes.said(row)[1])
+    return Cell.toned(row["outcome_said"], Tone(row["outcome_tone"]))
 
 
 def _release(row) -> Cell:
@@ -125,7 +124,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal = web_principal(self.request.user)
         url = self.record["url"]
-        context["outcome"] = Phrase(self.record["outcome_said"], deploy_outcomes.said(self.record)[1])
+        context["outcome"] = Phrase(self.record["outcome_said"], Tone(self.record["outcome_tone"]))
         context["image"] = ImageRef.parse(self.record["image"])
         pull = self.record["pull_request"]
         context["pull"] = f"#{pull['number']}" if pull else ""

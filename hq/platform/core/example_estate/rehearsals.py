@@ -204,6 +204,12 @@ def walked() -> None:
     store(REHEARSAL_KIND, rehearsal(RUNNING))
 
 
+def passed_next() -> None:
+    """The rehearsal of ``APPROVED``, passed as its deploy goes on."""
+
+    store(REHEARSAL_KIND, rehearsal(APPROVED))
+
+
 def rehearsal(release: Release) -> dict:
     """The record of ``release``'s rehearsal that passed, as the host writes it."""
 

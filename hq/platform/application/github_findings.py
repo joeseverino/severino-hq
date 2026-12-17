@@ -5,7 +5,9 @@ cover every repository HQ acts on.
 GitHub records nothing readable when a leaked App key is used for reads, so
 what others spent of the hour is the one sign there is (docs/Security.md).
 HQ is never dialed, so GitHub's delivery log is the one place a delivery the
-events Worker refused, or never received, shows.
+events Worker refused, or never received, shows: each attempt's guid is held
+against the events HQ stored. A missed event is repaired by the repository
+probe every sweep runs, so this only says what went missing.
 """
 
 from collections.abc import Mapping
@@ -14,7 +16,7 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import InboundEvent, ManagedResource
 from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
@@ -31,9 +33,10 @@ from hq.domains.control_plane.provider_adapters import INBOUND, github as delive
 from . import dependency_updates
 from .absence import NoneHeld
 from .action_links import ActionLink
+from .answer_clock import reached
 from .display_words import Code
 from .entity_links import web_url
-from .facts import records_for_connection
+from .facts import records_for_connection, stored_snapshot
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
@@ -43,6 +46,9 @@ from .plugins import installed_plugins
 from .quoted import Quoted
 from .tone import Tone
 from .ui import counted, ended
+lazy from .derived_inputs import delivered
+lazy from .inbound_events import SILENT_AFTER
+lazy from .routes import reverse
 
 RULE = "github-others-spent"
 WEBHOOK_RULE = "github-webhook"
@@ -152,56 +158,84 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(event for event in TAKEN if event not in subscribed)
 
 
-def _last_delivery(record: Mapping[str, Any]) -> str:
-    """How the newest failed delivery was answered, for what event, and when."""
+def _gone(attempt: Delivery) -> bool:
+    """Whether an attempt can no longer reach HQ: it failed, or it was
+    answered long enough ago that a listener heard lately would have passed
+    it on, since the Worker's hub keeps an event for a listener that comes
+    back."""
 
-    newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
-    answer = f"{newest.status_code or ''} {newest.status}".strip()
-    return say(
-        t"The last delivery {t'returned {Quoted(answer)}' if answer else 'got no response'}"
-        t"{t' for {Code(newest.event)}, {when(newest.delivered_at)}' if newest.event else ''}."
+    return not attempt.answered or attempt.delivered_at is None or reached(attempt.delivered_at + SILENT_AFTER)
+
+
+def stored_deliveries() -> tuple[str, ...]:
+    """The guids of the attempts the App's delivery log holds that HQ stored an event of."""
+
+    stored = stored_snapshot(WEBHOOK_KIND)
+    logged = (
+        {each.get("guid") for record in stored.records for each in record.get("deliveries") or ()} if stored else ()
     )
+    held = InboundEvent.objects.filter(provider=PROVIDER, delivery_id__in=logged)
+    return tuple(sorted(held.values_list("delivery_id", flat=True).distinct()))
+
+
+def _missed(record: Mapping[str, Any]) -> list[Delivery]:
+    """The newest attempt at each event the App's log holds that HQ stored
+    none of and that can no longer reach it, newest first."""
+
+    newest: dict[str, Delivery] = {}
+    for attempt in stored_record(WEBHOOK_KIND, record, WebhookRecord).deliveries:
+        newest.setdefault(attempt.guid, attempt)
+    stored = set(delivered())
+    return [attempt for guid, attempt in newest.items() if guid not in stored and _gone(attempt)]
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
-    failing = int(record.get("failing") or 0)
+    missed = _missed(record)
     missing = _unsubscribed(record)
-    if not failing and not missing:
+    if not missed and not missing:
         return None
     settings = web_url(app_settings(record))
     events = get_text_list(list(missing), "and")
     facts: list[tuple[str, str]] = []
-    if failing:
-        newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
-        claim = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
+    gist = ""
+    if missed:
+        newest = missed[0]
+        answer = f"{newest.status_code or ''} {newest.status}".strip()
+        claim = f"{counted(len(missed), 'webhook delivery', 'webhook deliveries')} never reached HQ"
+        gist = say(
+            t"The last attempt {t'returned {Quoted(answer)}' if answer else 'got no response'}"
+            t" for {Code(newest.name)}, {when(newest.delivered_at)}."
+        )
         facts += [
-            ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),
-            ("Event", newest.event),
+            ("Answer", answer or NoneHeld("answer").words),
+            ("Event", newest.name),
             ("Delivered", when(newest.delivered_at)),
         ]
     else:
         claim = f"The GitHub App does not send {events}"
     if missing:
         facts.append(("Not subscribed", events))
+    app = opens("Open the App's settings", settings) if settings else None
     return Finding(
         rule=WEBHOOK_RULE,
         subject=subject,
         part=str(record.get("app", "")),
         claim=claim,
         severity=Tone.ATTENTION,
-        gist=_last_delivery(record) if failing else "",
+        gist=gist,
         evidence=tuple(facts),
-        primary=opens("Open the App's settings", settings) if settings else None,
+        primary=opens("Open events", reverse("control_plane:events")) if missed else app,
+        investigations=(app,) if missed and app else (),
         fixes=(
             *((Do(f"Tick {events} under Subscribe to events, then save.", label="Tick events"),) if missing else ()),
             *(
                 (
                     Do(
-                        "Read the failed delivery's response under Advanced, in Recent Deliveries.",
+                        "Read the delivery's response under Advanced, in Recent Deliveries.",
                         label="Read delivery",
                     ),
                 )
-                if failing
+                if missed
                 else ()
             ),
         ),
@@ -209,8 +243,8 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
 
 
 def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A GitHub App whose newest webhook deliveries failed, or that is not
-    subscribed to an event HQ takes from it (``INBOUND``)."""
+    """A GitHub App whose webhook delivered events HQ never stored, or that
+    is not subscribed to an event HQ takes from it (``INBOUND``)."""
 
     found = (
         _webhook(record, node.id)
@@ -311,13 +345,13 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Fix the error the failed delivery returned, and tick each event HQ takes in the App's settings.",
+                "Fix the error the missed delivery returned, and tick each event HQ takes in the App's settings.",
                 label="Fix delivery",
             ),
             "HQ reads the App's settings and never changes them.",
         ),
-        bars={Tone.ATTENTION: "the App's newest webhook deliveries failed, or it is not sent an event HQ takes"},
-        clears="a delivery succeeds and the App is subscribed to every event HQ takes",
+        bars={Tone.ATTENTION: "the App's log holds an event HQ never stored, or it is not sent an event HQ takes"},
+        clears="the App's newest deliveries all reached HQ and it is subscribed to every event HQ takes",
     ),
     FindingRule(
         UNREACHED_RULE,

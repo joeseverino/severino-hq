@@ -5569,6 +5569,11 @@
     "description": "Delivery made by a webhook, without request and response information.",
     "type": "object",
     "properties": {
+     "guid": {
+      "description": "Unique identifier for the event (shared with all deliveries for all webhooks that subscribe to this event).",
+      "type": "string",
+      "example": "58474f00-b361-11eb-836d-0e4f3503ccbe"
+     },
      "delivered_at": {
       "description": "Time when the webhook delivery occurred.",
       "type": "string",
@@ -5597,6 +5602,7 @@
      }
     },
     "required": [
+     "guid",
      "delivered_at",
      "status",
      "status_code",

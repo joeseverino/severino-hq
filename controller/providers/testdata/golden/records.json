@@ -629,6 +629,7 @@
           "sha": "example",
           "url": "example",
           "created_at": "example",
+          "updated_at": "example",
           "environments": [
             "example"
           ]
@@ -645,7 +646,10 @@
           "sha": "example",
           "created_at": "example",
           "state": "example",
+          "state_at": "example",
+          "description": "example",
           "url": "example",
+          "run_id": 1,
           "check_failed": true,
           "image": "example",
           "outcome": "example",
@@ -804,18 +808,19 @@
     {
       "app": "example",
       "connection_ref": "example",
-      "deliveries": 1,
+      "deliveries": [
+        {
+          "action": "example",
+          "delivered_at": "example",
+          "event": "example",
+          "guid": "example",
+          "status": "example",
+          "status_code": 1
+        }
+      ],
       "events": [
         "example"
       ],
-      "failing": 1,
-      "newest": {
-        "action": "example",
-        "delivered_at": "example",
-        "event": "example",
-        "status": "example",
-        "status_code": 1
-      },
       "organization": true,
       "owner": "example"
     }
@@ -833,6 +838,7 @@
       "sha": "example",
       "url": "example",
       "created_at": "example",
+      "updated_at": "example",
       "jobs": [
         {
           "name": "example",
@@ -869,7 +875,8 @@
           "job": 1
         }
       },
-      "carried": true
+      "carried": true,
+      "kept": true
     },
     {
       "connection_ref": "example",

@@ -1,7 +1,10 @@
 from datetime import timedelta
 from typing import Any
 
+from django.utils import timezone
+
 from hq.domains.control_plane.credential_reads import credential_permissions
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.provider_adapters import INBOUND
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.platform.core.testing import connection, declare
@@ -39,29 +42,49 @@ def swept(*sweeps: tuple[int, int, int], resets=(), raises: tuple[Says, ...] = (
     return Example(given=given, raises=raises)
 
 
-# A delivery the events Worker refused, as GitHub's delivery log says it.
-FAILED = {
+# A push the events Worker refused, and the attempt before it, as GitHub's
+# delivery log says them, newest first.
+FAILED = [
+    {
+        "guid": "0b989ba4-242f-11e5-81e1-c7b6966d2516",
+        "event": "push",
+        "status": "Unauthorized",
+        "status_code": 401,
+        "delivered_at": (AT - timedelta(minutes=10 + 5 * index)).isoformat(),
+    }
+    for index in range(2)
+]
+# A push the events Worker took a moment ago, which may still be on its way.
+ACCEPTED = {
+    "guid": "58474f00-b361-11eb-836d-0e4f3503ccbe",
     "event": "push",
-    "status": "Unauthorized",
-    "status_code": 401,
-    "delivered_at": (AT - timedelta(minutes=10)).isoformat(),
+    "status": "Accepted",
+    "status_code": 202,
+    "delivered_at": (AT - timedelta(minutes=1)).isoformat(),
 }
 
 
-def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
-    """The App's webhook subscribed to every event HQ takes, its newest
-    delivery a success, with ``said`` over that."""
+def hooked(raises: tuple[Says, ...] = (), *, stored: tuple[str, ...] = (), **said: Any) -> Example:
+    """The App's webhook subscribed to every event HQ takes, nothing in its
+    delivery log yet, with ``said`` over that and HQ holding the events of
+    ``stored`` guids."""
 
     def given() -> None:
         connection("github_app", "example-app")
+        for guid in stored:
+            InboundEvent.objects.create(
+                provider="github_app",
+                event="push",
+                delivery_id=guid,
+                source=InboundSource.WORKER,
+                received_at=timezone.now(),
+                outcome=InboundOutcome.APPLIED,
+            )
         record = {
             "connection_ref": "example-app",
             "app": "example-hq",
             "owner": "example",
             "events": sorted(TAKEN),
-            "deliveries": 3,
-            "newest": {**FAILED, "status": "Accepted", "status_code": 202},
-            "failing": 0,
             **said,
         }
         record_inventory({"github.webhook": {"ok": True, "records": [record]}})
@@ -121,11 +144,10 @@ EXAMPLES = (
         "github-webhook",
         fires=(
             hooked(
-                failing=2,
-                newest=FAILED,
+                deliveries=[ACCEPTED, *FAILED],
                 raises=(
                     Raised(
-                        on("GitHub App", "2 webhook deliveries to HQ failed"),
+                        on("GitHub App", "1 webhook delivery never reached HQ"),
                         evidence=(
                             ("Answer", "401 Unauthorized"),
                             ("Event", "push"),
@@ -133,10 +155,11 @@ EXAMPLES = (
                         ),
                         steps=(
                             Do(
-                                "Read the failed delivery's response under Advanced, in Recent Deliveries.",
+                                "Read the delivery's response under Advanced, in Recent Deliveries.",
                                 label="Read delivery",
                             ),
                         ),
+                        primary=("Open events", "/infrastructure/events/"),
                     ),
                 ),
             ),
@@ -168,9 +191,11 @@ EXAMPLES = (
             ),
         ),
         quiet=(
-            hooked(newest={**FAILED, "status": "Accepted", "status_code": 202}),
+            hooked(),
+            # Answered a moment ago, or stored after a redelivery by hand.
+            hooked(deliveries=[ACCEPTED, *FAILED], stored=(FAILED[0]["guid"],)),
             # An App never pointed at HQ is not set up.
-            hooked(events=["installation"], deliveries=0, newest=None),
+            hooked(events=["installation"]),
         ),
     ),
     Examples(

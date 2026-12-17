@@ -174,6 +174,9 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
             for each in read.filters:
                 # An option may stand for several values, comma-separated, as the read takes them.
                 chosen = [value for option, _ in each.options()[:2] for value in option.split(",")]
+                if not chosen:
+                    # A filter it offers no value of is asked by one read elsewhere, as a delivery's id.
+                    continue
                 with self.subTest(name=name, filter=each.name):
                     kept = [item for page in walked(name, {each.name: ",".join(chosen)}) for item in page["items"]]
                     # A filter named for a field keeps only the records holding a value asked.

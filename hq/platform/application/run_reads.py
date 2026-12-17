@@ -34,7 +34,7 @@ from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListT
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
-from .resources import BoundedQuery, SearchText
+from .resources import BoundedQuery, SearchText, several_like
 from .run_evidence import RunEvidence, TaskOutcome
 from .security import CONTROLLER_INTERFACE, Capability
 from .tone import Tone
@@ -59,15 +59,8 @@ lazy from .resource_operations import enqueue, serialize_operation
 RUNS = "runs"
 
 
-def _several(character: str, longest: int) -> str:
-    """The pattern of values sent comma-separated, each of ``character`` and up to ``longest`` of them."""
-
-    one = f"{character}{{1,{longest}}}"
-    return f"^{one}(?:,{one})*$"
-
-
 # A kind of work, or a machine.
-_NAMES = _several("[A-Za-z0-9_.:-]", 253)
+_NAMES = several_like("[A-Za-z0-9_.:-]", 253)
 
 
 class RunTask(TypedDict):
@@ -429,7 +422,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                         "correlation",
                         "Correlation",
                         lambda: [(said, said) for said in run_correlations()],
-                        pattern=_several(CORRELATION_CHARACTER, CORRELATION_LONGEST),
+                        pattern=several_like(CORRELATION_CHARACTER, CORRELATION_LONGEST),
                         narrows=asked_with,
                     ),
                 ),

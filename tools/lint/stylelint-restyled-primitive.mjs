@@ -1,8 +1,6 @@
 // `hq/restyled-primitive`: a primitive is styled in the sheets that draw it,
 // never restyled for one page by a selector that names it beside the page's
-// class. It is `selector-disallowed-list` reading what that rule does not: a
-// nested rule as the selector it resolves to (`.page { .btn {} }` is
-// `.page .btn`).
+// class.
 
 import stylelint from "stylelint";
 
@@ -21,20 +19,6 @@ const messages = ruleMessages(ruleName, {
 // What a selector names inside `:not()` is what the element is not.
 const notInside = String.raw`(?<!:not\((?:[^()]|\([^()]*\))*)`;
 const classes = (names) => String.raw`\.(?:${names})(?![-\w])`;
-
-// A nested rule's selectors as the nesting spec resolves them: `&` is the
-// parent's, and a selector without one is a descendant of it.
-const resolved = (rule, cache) => {
-  if (cache.has(rule)) return cache.get(rule);
-  let parent = rule.parent;
-  while (parent && parent.type !== "rule") parent = parent.parent;
-  const outer = parent && `:is(${resolved(parent, cache).join(", ")})`;
-  const selectors = parent
-    ? rule.selectors.map((selector) => (selector.includes("&") ? selector.replaceAll("&", outer) : `${outer} ${selector}`))
-    : rule.selectors;
-  cache.set(rule, selectors);
-  return selectors;
-};
 
 const inKeyframes = (rule) => {
   for (let node = rule.parent; node; node = node.parent) {
@@ -67,15 +51,12 @@ const rule = (primary) => (root, result) => {
       ...each,
       pattern: new RegExp(String.raw`^(?=[\s\S]*${notInside}${each.names ?? classes(each.classes)})[\s\S]*${pageClass}`),
     }));
-  const cache = new Map();
   root.walkRules((owner) => {
     if (inKeyframes(owner)) return;
-    const written = owner.selectors;
-    resolved(owner, cache).forEach((selector, index) => {
-      const primitive = checked.find((each) => each.pattern.test(selector));
+    owner.selectors.forEach((word) => {
+      const primitive = checked.find((each) => each.pattern.test(word));
       if (!primitive) return;
       const sheets = primitive.sheets.map((each) => `${each}.css`).join(" or ");
-      const word = written[index];
       report({ message: messages.rejected, messageArgs: [word, primitive.name, sheets], node: owner, word, result, ruleName });
     });
   });

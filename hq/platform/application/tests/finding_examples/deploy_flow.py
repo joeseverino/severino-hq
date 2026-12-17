@@ -7,6 +7,7 @@ from hq.domains.control_plane.observations.host import REHEARSAL_KIND
 from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, CURRENT, KIND
 from hq.platform.core.testing import declare
 
+from ...deploy_outcomes import DEPLOYING, declared, standings
 from ...tone import Tone
 from . import Example, Examples, Raised, Says, ago
 
@@ -63,9 +64,12 @@ def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Examp
     ``outcome``, the end it reported (deploy/outcomes.json)."""
 
     image = f"ghcr.io/example/host@sha256:{'c' * 64}"
+    # Approved: its run marked the deploy begun, as the Deploy workflow does.
+    began = {**standings()[DEPLOYING], "state_at": ago(minutes=4)}
     deploy = {"environment": "production", "sha": "c" * 40, "image": image, "created_at": ago(minutes=5), "url": RUN}
+    deploy |= began
     if outcome:
-        deploy["outcome"] = outcome
+        deploy |= {"outcome": outcome, "state": declared()[outcome]["state"]}
     record = {
         "connection_ref": "github",
         "repository": "example/host",

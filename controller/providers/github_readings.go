@@ -193,6 +193,9 @@ type GitHubWorkflowRunRecord struct {
 	// Failures is why each failing job failed, by its name (githubFailure).
 	Failures map[string]GitHubFailure `json:"failures,omitempty"`
 	Carried  bool                     `json:"carried"`
+	// Kept is a completed run HQ's plan holds at the same updated_at, sent
+	// without its jobs for HQ to fill from its record.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // githubRunBranchesKept is the most branches besides the default one whose
@@ -231,6 +234,7 @@ type GitHubRun struct {
 	SHA        string `json:"sha"`
 	URL        string `json:"url"`
 	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // GitHubWaitingRun is a run held for a person's approval, and the
@@ -319,17 +323,14 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	for i, repository := range r.Repositories.Held {
 		held[repository.Repository], order[repository.Repository] = repository, i
 	}
-	// A pass an event asked for reads in full the repositories it names, and
-	// any HQ holds no record of, and carries the rest unprobed.
-	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
-	reads := func(name string) bool { _, isHeld := held[name]; return !isHeld || slices.Contains(asked, name) }
-	probed := names
-	if told {
-		probed = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !reads(name) })
-	}
+	// Every pass probes every repository, so one whose event never arrived
+	// is read at the next. A pass told what to read, which is every pass of
+	// a kind events keep current that HQ's clock has not made due, reads in
+	// full what it names and what moved, and leaves the rest to that clock.
 	// A query that failed leaves every repository unknown, so each is read
 	// in full, as far as the fuse allows.
-	fingerprints, _ := r.githubFingerprints(ctx, c, probed)
+	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
+	fingerprints, _ := r.githubFingerprints(ctx, c, names)
 	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
@@ -351,18 +352,12 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	}
 	moved, due := []int{}, []int{}
 	for i, name := range names {
-		if told {
-			if reads(name) {
-				moved = append(moved, i)
-			}
-			continue
-		}
 		standing, isHeld := held[name]
-		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
+		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint || slices.Contains(asked, name) {
 			moved = append(moved, i)
 			continue
 		}
-		if standing.Due {
+		if standing.Due && !told {
 			due = append(due, i)
 		}
 	}
@@ -480,12 +475,20 @@ type githubRepository struct {
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
+	// What GitHub keeps as it was written, as HQ holds it: each completed
+	// run by its id, each release by its commit, and the Compose layout with
+	// the head it was read at.
+	ran      map[int]runtime.GitHubRunHeld
+	released map[string]runtime.GitHubReleaseHeld
+	laidOut  runtime.GitHubAppsHeld
 }
 
 // holding takes what HQ holds of the repository that a read need not ask
-// again: every failure of a job, and, for a read that was not only due, each
-// pull request's alerts. GitHub ties a conditional request's ETag to the
-// token that was answered (https://github.com/orgs/community/discussions/75228,
+// again: every failure of a job, what GitHub keeps as it was written (a
+// completed run's jobs, a release's commit and approver, the Compose layout
+// at a head), and, for a read that was not only due, each pull request's
+// alerts. GitHub ties a conditional request's ETag to the token that was
+// answered (https://github.com/orgs/community/discussions/75228,
 // https://github.com/github/docs/issues/34689), and each pass mints its own,
 // so HQ's own record is what spares a second request.
 func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
@@ -493,6 +496,13 @@ func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) 
 	g.failed = map[int]GitHubFailure{}
 	for _, failure := range failures {
 		g.failed[failure.Job] = failure
+	}
+	g.ran, g.released, g.laidOut = map[int]runtime.GitHubRunHeld{}, map[string]runtime.GitHubReleaseHeld{}, held.Apps
+	for _, run := range held.Runs {
+		g.ran[run.ID] = run
+	}
+	for _, release := range held.Releases {
+		g.released[release.Sha] = release
 	}
 	if !due {
 		g.alerted = map[int]runtime.GitHubPullHeld{}
@@ -511,6 +521,14 @@ func recast[T any](from any) (T, error) {
 		err = json.Unmarshal(data, &found)
 	}
 	return found, err
+}
+
+// sameInstant is whether two RFC 3339 times, GitHub's and HQ's spelling of
+// it, name one instant; never for one that does not parse.
+func sameInstant(a, b string) bool {
+	at, errA := time.Parse(time.RFC3339, a)
+	bt, errB := time.Parse(time.RFC3339, b)
+	return errA == nil && errB == nil && at.Equal(bt)
 }
 
 // githubRepositoryRead is what one repository's read reports: its record, its
@@ -791,14 +809,15 @@ func githubPulls(ref, repository string, pulls []githubapi.PullRequestSimple) []
 func githubRunOf(run githubapi.WorkflowRun) GitHubRun {
 	return GitHubRun{
 		ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event,
-		Branch: run.HeadBranch, SHA: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt,
+		Branch: run.HeadBranch, SHA: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 	}
 }
 
 // workflowRuns is each workflow's newest run on the default branch (onBranch,
 // as branchRuns read them) and on each other branch the page holds of the
 // githubRunBranchesKept run most lately, under the workflow's name now, with
-// each run's jobs (jobsOf). A run keeps the
+// each run's jobs (jobsOf), or kept where HQ holds a completed one GitHub
+// has not changed since, which a re-run would. A run keeps the
 // name its workflow had when it ran, so runs are grouped by workflow id and
 // named by the repository's active workflows. GitHub's own dynamic runs are
 // named per run and are not the repository's.
@@ -831,11 +850,14 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	}
 	found := []GitHubWorkflowRunRecord{}
 	for _, run := range chosen {
-		jobs, failures, err := g.jobsOf(ctx, run)
-		if err != nil {
+		record := GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: []GitHubCheckRun{}}
+		var err error
+		if held, ok := g.ran[run.ID]; ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt) {
+			record.Kept = true
+		} else if record.Jobs, record.Failures, err = g.jobsOf(ctx, run); err != nil {
 			return nil, err
 		}
-		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs, Failures: failures})
+		found = append(found, record)
 	}
 	return found, nil
 }

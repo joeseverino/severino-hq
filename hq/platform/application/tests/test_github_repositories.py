@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
+from ..deploy_outcomes import AWAITING, standings
 from ..github_repositories import due, plan
 from ..inventory import record_inventory
 
@@ -49,7 +50,21 @@ class PlanTests(TestCase):
     def test_the_plan_hands_back_what_a_read_need_not_ask_again(self):
         failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
         check = {"name": "test", "status": "completed", "conclusion": "failure"}
-        sweep(read("example/alpha"))
+        release = {"environment": "production", "sha": "abc", "url": "https://github.com/example/alpha/actions/runs/9"}
+        release |= {"approved_by": "octo", "subject": "Ship it", "pull_request": {"number": 7, "title": "Ship it"}}
+        layout = {
+            "compose": ["compose/web/compose.yml"],
+            "updater": "hq-example[bot]",
+            "compose_images": [],
+            "builds": [],
+        }
+        # A release still waiting is sent no approver, one that left waiting with none an empty one.
+        waiting = {**release, "sha": "def", "approved_by": "", **standings()[AWAITING]}
+        unreviewed = {**release, "sha": "fed", "approved_by": "", "state": "success"}
+        releases = [release, waiting, unreviewed, {"environment": "preview", "sha": "abc"}]
+        sweep({**read("example/alpha"), "deployments": releases, **layout})
+        run = {"connection_ref": "github", "repository": "example/alpha", "id": 9, "status": "completed"}
+        run |= {"updated_at": "2030-01-02T11:00:00+00:00", "jobs": [check]}
         record_inventory(
             {
                 WORKFLOW_RUN_KIND: {
@@ -59,7 +74,9 @@ class PlanTests(TestCase):
                             "connection_ref": "github",
                             "repository": "example/alpha",
                             "failures": {"test": failure, "lint": {"error": "no workflow's", "job": 0}},
-                        }
+                        },
+                        {**run, "failures": {"test": failure}},
+                        {**run, "id": 10, "status": "in_progress"},
                     ],
                 },
                 PULL_REQUEST_KIND: {
@@ -86,6 +103,33 @@ class PlanTests(TestCase):
         self.assertEqual(
             held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
         )
+        self.assertEqual(held["runs"], [{"id": 9, "updated_at": "2030-01-02T11:00:00+00:00"}])
+        self.assertEqual(
+            [(kept["sha"], kept["approved_by"], kept["subject"]) for kept in held["releases"]],
+            [("abc", "octo", "Ship it"), ("def", None, "Ship it"), ("fed", "", "Ship it")],
+        )
+        self.assertEqual((held["apps"]["head"], held["apps"]["compose"]), ("abc", layout["compose"]))
+
+    def test_a_run_read_as_kept_is_stored_whole_from_the_record_hq_holds(self):
+        failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
+        run = {"connection_ref": "github", "repository": "example/alpha", "id": 9, "status": "completed"}
+        run |= {"updated_at": "2030-01-02T11:00:00+00:00"}
+        whole = {**run, "jobs": [{"name": "test", "status": "completed", "conclusion": "failure"}]}
+        whole["failures"] = {"test": failure}
+
+        def stored(*records):
+            record_inventory({WORKFLOW_RUN_KIND: {"ok": True, "records": list(records)}})
+            return ProviderInventory.objects.get(kind=WORKFLOW_RUN_KIND).records
+
+        stored(whole)
+        # The same instant in GitHub's spelling, and a run HQ holds at no instant the read saw.
+        (kept,) = stored(
+            {**run, "updated_at": "2030-01-02T11:00:00Z", "jobs": [], "kept": True},
+            {**run, "id": 10, "jobs": [], "kept": True},
+        )
+
+        self.assertEqual((kept["id"], kept["jobs"], kept["failures"]), (9, whole["jobs"], whole["failures"]))
+        self.assertNotIn("kept", kept)
 
     def test_a_code_scanning_alert_event_leaves_the_alerts_it_told_of_to_read_afresh(self):
         from .. import cadence
