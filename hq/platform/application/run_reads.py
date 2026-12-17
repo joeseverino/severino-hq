@@ -52,7 +52,6 @@ from .work_runs import (
     work,
     work_kinds,
 )
-lazy from . import sequence_reads
 lazy from .resource_operations import enqueue, serialize_operation
 
 RUNS = "runs"
@@ -453,6 +452,4 @@ def resources() -> tuple[ResourceSpec, ...]:
             identifier="id",
             web_route="jobs:list",
         ),
-        # Each step of a workflow links the run that holds it.
-        *sequence_reads.resources(),
     )

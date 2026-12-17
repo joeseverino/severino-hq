@@ -24,12 +24,13 @@ from hq.platform.application.findings.derived import (
 )
 from hq.platform.application.findings.model import Finding, SaidEvidence, said_fact
 from hq.platform.application.findings.steps import ByHand, Do, Press
+from hq.platform.application.instances import names_of
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 8
+AGENT_FINDINGS_SCHEMA_VERSION = 9
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -153,6 +154,13 @@ class AgentFinding(FindingFacts):
     investigations: Annotated[
         list[TopologyCall], Describe("Traces around its subject: its neighborhood and what depends on it.")
     ]
+    workflow: Annotated[
+        str,
+        Describe(
+            "The workflow instance it is the row of, `<workflow>:<key>`: `get_resource` of `sequences` by that key "
+            "reads where it stands and whether its next press is offered. Empty for none."
+        ),
+    ]
 
 
 @with_config(_CLOSED)
@@ -245,6 +253,7 @@ def agent_finding(finding: Finding) -> AgentFinding:
         "check": _check(finding),
         "offers": _unique([_read(link, finding) for link in (*finding.offers, *pages)]),
         "investigations": _unique([_trace(link, finding) for link in finding.investigations]),
+        "workflow": next(iter(names_of(finding)), ""),
     }
 
 

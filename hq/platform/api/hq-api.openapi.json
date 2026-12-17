@@ -1368,6 +1368,67 @@
         },
         "style": "form"
       },
+      "InstanceAnswerFields": {
+        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "sequence",
+              "about",
+              "said",
+              "at",
+              "next",
+              "live",
+              "steps",
+              "steps.title",
+              "steps.standing",
+              "steps.standing.state",
+              "steps.standing.label",
+              "steps.standing.tone",
+              "steps.standing.live",
+              "steps.standing.note",
+              "steps.standing.stated",
+              "steps.standing.seconds",
+              "steps.standing.percent",
+              "steps.standing.url",
+              "steps.by",
+              "steps.told",
+              "steps.parts",
+              "steps.parts.title",
+              "steps.parts.standing",
+              "steps.parts.standing.state",
+              "steps.parts.standing.label",
+              "steps.parts.standing.tone",
+              "steps.parts.standing.live",
+              "steps.parts.standing.note",
+              "steps.parts.standing.stated",
+              "steps.parts.standing.seconds",
+              "steps.parts.standing.percent",
+              "steps.parts.standing.url",
+              "steps.parts.by",
+              "steps.parts.told",
+              "audit",
+              "instance",
+              "row",
+              "press",
+              "press.capability",
+              "press.offered",
+              "press.refusal",
+              "press.settles",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
         "in": "path",
@@ -2623,60 +2684,6 @@
         "schema": {
           "title": "Search text",
           "type": "string"
-        },
-        "style": "form"
-      },
-      "SequenceAnswerFields": {
-        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "key",
-              "sequence",
-              "about",
-              "said",
-              "at",
-              "next",
-              "live",
-              "steps",
-              "steps.title",
-              "steps.standing",
-              "steps.standing.state",
-              "steps.standing.label",
-              "steps.standing.tone",
-              "steps.standing.live",
-              "steps.standing.note",
-              "steps.standing.stated",
-              "steps.standing.seconds",
-              "steps.standing.percent",
-              "steps.standing.url",
-              "steps.by",
-              "steps.told",
-              "steps.parts",
-              "steps.parts.title",
-              "steps.parts.standing",
-              "steps.parts.standing.state",
-              "steps.parts.standing.label",
-              "steps.parts.standing.tone",
-              "steps.parts.standing.live",
-              "steps.parts.standing.note",
-              "steps.parts.standing.stated",
-              "steps.parts.standing.seconds",
-              "steps.parts.standing.percent",
-              "steps.parts.standing.url",
-              "steps.parts.by",
-              "steps.parts.told",
-              "audit",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
         },
         "style": "form"
       },
@@ -3951,6 +3958,21 @@
           }
         }
       },
+      "InstanceAnswerSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/InstanceAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "InternalServerError": {
         "content": {
           "application/json": {
@@ -4529,21 +4551,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ScanResultSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "SequenceAnswerSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/SequenceAnswerSuccess"
             }
           }
         },
@@ -19561,6 +19568,173 @@
         },
         "type": "object"
       },
+      "InstanceAnswer": {
+        "additionalProperties": false,
+        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is on Needs you.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/about"
+          },
+          "at": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/at"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/audit"
+          },
+          "instance": {
+            "description": "`<workflow>:<key>` as HQ files its work, the name a finding and a Needs you row carry.",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/key"
+          },
+          "live": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/live"
+          },
+          "next": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/next"
+          },
+          "press": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PressAnswer",
+                "title": "Press answer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The press of the person's next step, as its row draws it; null for none."
+          },
+          "row": {
+            "description": "Where its one row stands on Needs you: `run`, `approve`, `yours` or `waiting`; empty for none.",
+            "type": "string"
+          },
+          "said": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/said"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/sequence"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/steps"
+          }
+        },
+        "required": [
+          "key",
+          "sequence",
+          "about",
+          "said",
+          "at",
+          "next",
+          "live",
+          "steps",
+          "audit",
+          "instance",
+          "row",
+          "press"
+        ],
+        "type": "object"
+      },
+      "InstanceAnswerPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceCollection"
+              }
+            ],
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/InstanceAnswerPartial"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "InstanceAnswerPartial": {
+        "additionalProperties": false,
+        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is on Needs you.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/about"
+          },
+          "at": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/at"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/audit"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceAnswer/properties/instance"
+          },
+          "key": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/key"
+          },
+          "live": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/live"
+          },
+          "next": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/next"
+          },
+          "press": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PressAnswerPartial",
+                "title": "Press answer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The press of the person's next step, as its row draws it; null for none."
+          },
+          "row": {
+            "$ref": "#/components/schemas/InstanceAnswer/properties/row"
+          },
+          "said": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/said"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/sequence"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/steps"
+          }
+        },
+        "type": "object"
+      },
+      "InstanceAnswerSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InstanceAnswerPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "InternalServerErrorRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -25208,6 +25382,54 @@
           "link",
           "kind"
         ],
+        "type": "object"
+      },
+      "PressAnswer": {
+        "additionalProperties": false,
+        "description": "The press of the person's next step, as the row on Needs you draws it.",
+        "properties": {
+          "capability": {
+            "description": "The command the person's next step is taken by.",
+            "type": "string"
+          },
+          "offered": {
+            "description": "Whether its row offers it to you now.",
+            "type": "boolean"
+          },
+          "refusal": {
+            "description": "Why its row draws it refused; empty while it is offered or not drawn.",
+            "type": "string"
+          },
+          "settles": {
+            "description": "Whether that refusal ends by itself, such as a run in the way ending.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capability",
+          "offered",
+          "refusal",
+          "settles"
+        ],
+        "type": "object"
+      },
+      "PressAnswerPartial": {
+        "additionalProperties": false,
+        "description": "The press of the person's next step, as the row on Needs you draws it.",
+        "properties": {
+          "capability": {
+            "$ref": "#/components/schemas/PressAnswer/properties/capability"
+          },
+          "offered": {
+            "$ref": "#/components/schemas/PressAnswer/properties/offered"
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/PressAnswer/properties/refusal"
+          },
+          "settles": {
+            "$ref": "#/components/schemas/PressAnswer/properties/settles"
+          }
+        },
         "type": "object"
       },
       "PressPartial": {
@@ -31083,36 +31305,6 @@
         ],
         "type": "object"
       },
-      "SequenceAnswerPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/SequenceAnswerPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "SequenceAnswerPartial": {
         "additionalProperties": false,
         "description": "One subject's way through a declared workflow, as its page draws it.",
@@ -31149,23 +31341,6 @@
             "type": "array"
           }
         },
-        "type": "object"
-      },
-      "SequenceAnswerSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/SequenceAnswerPartial"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
         "type": "object"
       },
       "SerialNumber": {
@@ -49023,7 +49198,7 @@
     },
     "/api/v2/resources/sequences/": {
       "get": {
-        "description": "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject in progress: every step in order, with the state its record gives, linked to its run. Read-only.",
+        "description": "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject in progress: every step in order, with the state its record gives, linked to its run, the row it is on Needs you, and whether its next press is offered. Read one by its own key or by its `instance`. Read-only.",
         "operationId": "listSequencesV2",
         "parameters": [
           {
@@ -49033,7 +49208,7 @@
             "$ref": "#/components/parameters/PageNumber"
           },
           {
-            "$ref": "#/components/parameters/SequenceAnswerFields"
+            "$ref": "#/components/parameters/InstanceAnswerFields"
           }
         ],
         "responses": {
@@ -49041,7 +49216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SequenceAnswerPageSuccess"
+                  "$ref": "#/components/schemas/InstanceAnswerPageSuccess"
                 }
               }
             },
@@ -49116,12 +49291,12 @@
             "$ref": "#/components/parameters/KeyIdentifier"
           },
           {
-            "$ref": "#/components/parameters/SequenceAnswerFields"
+            "$ref": "#/components/parameters/InstanceAnswerFields"
           }
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/SequenceAnswerSuccess"
+            "$ref": "#/components/responses/InstanceAnswerSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"

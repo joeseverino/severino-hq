@@ -640,7 +640,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # and Adopt makes a scan result the adopted playbooks.
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.automation_adoption:capability_specs"),
-            resources=_provider("hq.platform.application.run_reads:resources"),
+            resources=_provider("hq.platform.application.sequence_reads:resources"),
             sequences=_provider("hq.platform.application.finding_flow:sequences"),
             outbound=_provider("hq.platform.application.host_work:outbound"),
         ),

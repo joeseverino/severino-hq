@@ -25,6 +25,7 @@ from hq.platform.application.decisions import doing
 from hq.platform.application.instances import instances
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import WEB_INTERFACE, web_principal
+from hq.platform.application.sequence_reads import get_sequence
 from hq.platform.application.sequences import declared
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
@@ -150,6 +151,10 @@ class BuiltTests(TestCase):
                         [example.row] if example.row else [],
                         f"{name}: the rows of {instance}",
                     )
+                    # An agent reads the same row in the workflow's answer.
+                    if subject:
+                        read = get_sequence(instance, principal=web_principal(owner))
+                        self.assertEqual(read["row"], example.row, f"{name}: the answer of {instance}")
                     # HQ's own pages, a provider's (a pull request on GitHub) being no press of HQ's.
                     pages |= dict.fromkeys(
                         step.standing.url
