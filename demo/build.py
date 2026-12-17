@@ -181,7 +181,7 @@ def _offered_words(owner) -> set[str]:
     the declarations it searches, so typing one finds what it names; none
     is left out as filler, since a name may start with one."""
 
-    offered = command_center("", principal=web_principal(owner), include_live_connections=True)
+    offered = command_center("", principal=web_principal(owner), live=True)
     return {word for items in offered.values() for item in items for word in _WORD.findall(item.label.lower())}
 
 

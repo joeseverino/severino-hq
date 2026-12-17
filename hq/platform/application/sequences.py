@@ -730,14 +730,17 @@ class SequenceSpec[Subject]:
 
     def offers(self, capability: str, reader: Principal) -> Mapping[str, Named]:
         """Each instance offering a press of ``capability`` now, by its key,
-        with what that press names, as ``reader`` sees it."""
+        with what that press names, as ``reader`` sees it: none of a subject
+        filed under no key (an update HQ moves none of), whose press no
+        instance takes."""
 
         if self.offering is not None:
             return self.offering(capability, reader)
         return {
-            self.instance(key, subject): press.target or key
+            instance: press.target or key
             for key, subject in self.now().items()
             if (press := self.press(subject)) is not None and press.capability == capability
+            if (instance := self.instance(key, subject))
         }
 
     def row_key(self, finding: Finding) -> str:
@@ -753,12 +756,14 @@ class SequenceSpec[Subject]:
         subject = self.now().get(key) if key else None
         return self.instance(key, subject) if key and subject is not None else ""
 
-    def press_url(self, key: str, capability: str, target: str = "", **query: str | tuple[str, ...]) -> str:
+    def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
         """The one link to the form of ``capability`` pressed for the instance
-        ``key``: it names that instance, which the form opens holding and
-        files the work it starts under (``filed_for``)."""
+        ``key``, on its target or with the fields it names: it names that
+        instance, which the form opens holding and files the work it starts
+        under (``filed_for``)."""
 
-        return command_url(capability, target, **query, **self.naming(key))
+        named = dict(target) if isinstance(target, Mapping) else {}
+        return command_url(capability, "" if named else str(target), **named, **query, **self.naming(key))
 
     def naming(self, key: str) -> dict[str, str]:
         """What a press's address carries to name the instance ``key`` it belongs to."""
@@ -773,7 +778,7 @@ class SequenceSpec[Subject]:
         route its command is reached at, which files it there just the same."""
 
         if not posted:
-            return Does(capability, target, url=self.press_url(key, capability, str(target)))
+            return Does(capability, target, url=self.press_url(key, capability, target))
         reached, _answers_get = command_reach(capability, target)
         return Does(capability, target, url=with_query(reached, self.naming(key)), method="POST")
 

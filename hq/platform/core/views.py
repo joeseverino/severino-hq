@@ -574,7 +574,7 @@ class SearchView(PageMixin, TemplateView):
             # With nothing asked, the palette opens on where to go, every page
             # as declared, and the page on every command beside them.
             if q:
-                discovery = command_center(q, principal=principal, include_live_connections=True)
+                discovery = command_center(q, principal=principal, live=True)
             else:
                 every = command_center(q, principal=principal)
                 starts = ("resources",) if palette_request else STARTING_GROUPS

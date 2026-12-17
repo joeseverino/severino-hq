@@ -29,11 +29,11 @@ class SearchPageTests(SignedInTestCase):
         self.assertIn(reverse("projects:list"), links)
 
     def test_query_filters_commands_as_well_as_records(self):
-        response = self.client.get("/search/", {"q": "certificate.renew"})
+        response = self.client.get("/search/", {"q": "project.create"})
 
         links = hrefs(response)
-        self.assertIn(command_url("certificate.renew"), links)
-        self.assertNotIn(command_url("project.create"), links)
+        self.assertIn(command_url("project.create"), links)
+        self.assertNotIn(command_url("expense.create"), links)
 
     def test_the_palette_searches_records_a_few_per_scope(self):
         with (

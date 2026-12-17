@@ -8,7 +8,7 @@ from hq.platform.application.url_query import with_query
 
 from .capabilities import CapabilitySpec, capability_registry
 from .command_routes import command_url
-from .command_targets import starting_page
+from .command_targets import page_named, starting_page
 from .connections.catalog import connection_catalog
 from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
@@ -24,6 +24,7 @@ from .topology_lenses import topology_lenses
 from .ui import counted
 lazy from .estate import estate_reading
 lazy from .projection import projection_scope
+lazy from .sequences import taken_by
 lazy from .service_list import served_on
 
 _MATCHING_ABILITY_BADGE_LIMIT = 3
@@ -126,11 +127,13 @@ def _matching_ability_labels(spec: ConnectionSpec, query: str) -> tuple[str, ...
 
 def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> DiscoveryItem | None:
     """A command as search offers it: its form, or the page a person starts
-    it from (``reached_from``); ``None`` for one only its own page sends."""
+    it from (``reached_from``), Needs you for the press of a workflow's step
+    (``sequences.taken_by``), whose form opens only from an instance;
+    ``None`` for one only its own page sends."""
 
     url, destination = command_url(spec.name), ""
-    if spec.reached_from:
-        start = starting_page(spec)
+    if spec.reached_from or taken_by(spec.name):
+        start = starting_page(spec) if spec.reached_from else page_named("action_items")
         if start is None:
             return None
         destination, url = start
@@ -143,6 +146,21 @@ def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> Discovery
         destination_label=destination,
         badges=(spec.effect.label, *(f"via {label}" for label in executors)),
     )
+
+
+def _offered(item: DiscoveryItem, principal: Principal) -> tuple[DiscoveryItem, ...]:
+    """``item``, or, for the press of a workflow's step, each of its
+    instances offering it to ``principal`` now, its press's form
+    (``SequenceSpec.press_url``) named by what the instance is of; ``item``
+    where none does."""
+
+    if (way := taken_by(item.name)) is None:
+        return (item,)
+    return tuple(
+        replace(item, url=way.press_url(key, item.name, aim), summary=way.about(found[1]))
+        for key, aim in way.offers(item.name, principal).items()
+        if (found := way.subject_of(key)) is not None
+    ) or (item,)
 
 
 def _executors(connections: tuple[ConnectionSpec, ...]) -> dict[str, tuple[str, ...]]:
@@ -302,14 +320,14 @@ def estate_search(query: str, *, principal: Principal) -> tuple[DiscoveryItem, .
     return _matching_estate(_estate_items(), query)
 
 
-def command_center(query: str, *, principal: Principal, include_live_connections: bool = False) -> dict:
+def command_center(query: str, *, principal: Principal, live: bool = False) -> dict:
     """Return every permitted resource and capability matching ``query``."""
 
     with projection_scope():
-        return _command_center(query, principal=principal, include_live_connections=include_live_connections)
+        return _command_center(query, principal=principal, live=live)
 
 
-def _command_center(query: str, *, principal: Principal, include_live_connections: bool) -> dict:
+def _command_center(query: str, *, principal: Principal, live: bool) -> dict:
 
     graph = held_graph()
     permitted_connections = tuple(spec for spec in graph.connections.values() if spec.permitted_to(principal))
@@ -317,14 +335,19 @@ def _command_center(query: str, *, principal: Principal, include_live_connection
     # MCP and contract checks. The web palette explicitly opts into cached live
     # instances because operator-entered names and current reachability are the
     # point of that surface; other adapters keep the cheap contract. The estate
-    # is live state too: only the palette and the search page ask for it.
-    live_connections = _live_connection_items(principal) if include_live_connections else ()
-    estate = estate_search(query, principal=principal) if include_live_connections else ()
+    # and each workflow instance offering a step's press are live state too:
+    # only the palette and the search page ask for them.
+    live_connections = _live_connection_items(principal) if live else ()
+    estate = estate_search(query, principal=principal) if live else ()
     views, checks = _questions(principal)
     return {
         "estate": estate,
         "resources": _matching(_resource_items(tuple(graph.resources.values()), principal), query),
-        "commands": _matching(_command_items(capability_registry(), permitted_connections, principal), query),
+        "commands": tuple(
+            each
+            for item in _matching(_command_items(capability_registry(), permitted_connections, principal), query)
+            for each in (_offered(item, principal) if live else (item,))
+        ),
         "connections": _matching((*live_connections, *_connection_items(permitted_connections, query)), query),
         "views": _matching(views, query),
         "checks": _matching(checks, query),
