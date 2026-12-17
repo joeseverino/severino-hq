@@ -932,8 +932,9 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             PREVIEW_NOTE,
             *_reviewed_notes(manifest),
         ),
+        # Its playbook's title is what a press says, so no button says Run
+        # without saying what runs.
         label=run_title(manifest.id, titles),
-        verb=OperationRequest.Action.RUN.label,
         variants=(
             # On a run's page once it has ended: the same playbook on the same machines.
             (AGAIN, f"{OperationRequest.Action.RUN.label} again"),
