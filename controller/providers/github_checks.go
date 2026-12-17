@@ -230,21 +230,13 @@ func (g *githubRepository) suiteChecks(ctx context.Context, suite int) ([]github
 	return found.CheckRuns, nil
 }
 
-// jobsOf is a workflow run's jobs, and why each that failed did: as HQ holds
-// them for a completed run GitHub has not changed since, which a re-run
-// would, else the check runs of its suite, from its commit's where those
-// were read, else from the suite's own.
+// jobsOf is a workflow run's jobs, and why each that failed did: the check
+// runs of its suite, from its commit's where those were read, else from the
+// suite's own.
 func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]GitHubCheckRun, map[string]GitHubFailure, error) {
 	jobs := []GitHubCheckRun{}
 	if run.CheckSuiteID == 0 {
 		return jobs, nil, nil
-	}
-	if held, ok := g.ran[run.ID]; ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt) {
-		kept, jobsErr := recast[[]GitHubCheckRun](held.Jobs)
-		failures, failuresErr := recast[map[string]GitHubFailure](held.Failures)
-		if jobsErr == nil && failuresErr == nil {
-			return append(jobs, kept...), stated(failures), nil
-		}
 	}
 	checks, read := g.checksAt[run.HeadSha]
 	if !read {

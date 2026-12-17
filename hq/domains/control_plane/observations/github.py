@@ -397,6 +397,10 @@ class WorkflowRunRecord(ObservationRecord):
     jobs: list[CheckRun] = []
     failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     carried: bool = False
+    # Sent without its jobs for a run HQ's plan held at the same
+    # ``updated_at``: HQ fills them from its record as it stores the reading
+    # (``carry_held``), so no stored run is kept.
+    kept: bool = False
 
 
 class ReleasePull(ObservationRecord):
@@ -527,17 +531,24 @@ class RepositoryRecord(ObservationRecord):
 
 def carry_held(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The records, each carried one replaced by every record HQ holds of the
-    same repository, and by none where HQ holds none."""
+    same repository, and by none where HQ holds none, and each kept run with
+    the jobs and failures of HQ's record of the same run at the same
+    ``updated_at``. A kept run HQ no longer holds so is left out: its jobs are
+    unknown, never none, and the next read reports it whole."""
 
     held: dict[str, list[dict[str, Any]]] = {}
+    ran: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for record in last:
         held.setdefault(str(record.get("repository", "")), []).append(dict(record))
+        ran[record.get("repository"), record.get("id"), moment(record.get("updated_at"))] = record
     kept: list[dict[str, Any]] = []
     for record in records:
         if record.get("carried"):
             kept.extend(held.get(str(record.get("repository", "")), ()))
-        else:
+        elif not record.pop("kept", False):
             kept.append(record)
+        elif run := ran.get((record.get("repository"), record.get("id"), moment(record.get("updated_at")))):
+            kept.append(record | {"jobs": run.get("jobs", []), "failures": run.get("failures", {})})
     return kept
 
 

@@ -98,14 +98,33 @@ class PlanTests(TestCase):
         self.assertEqual(
             held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
         )
-        (completed,) = held["runs"]
-        self.assertEqual((completed["id"], completed["jobs"][0]["name"]), (9, "test"))
-        self.assertEqual(completed["failures"]["test"]["job"], 61)
+        self.assertEqual(held["runs"], [{"id": 9, "updated_at": "2030-01-02T11:00:00+00:00"}])
         self.assertEqual(
             [(kept["sha"], kept["approved_by"], kept["subject"]) for kept in held["releases"]],
             [("abc", "octo", "Ship it")],
         )
         self.assertEqual((held["apps"]["head"], held["apps"]["compose"]), ("abc", layout["compose"]))
+
+    def test_a_run_read_as_kept_is_stored_whole_from_the_record_hq_holds(self):
+        failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
+        run = {"connection_ref": "github", "repository": "example/alpha", "id": 9, "status": "completed"}
+        run |= {"updated_at": "2030-01-02T11:00:00+00:00"}
+        whole = {**run, "jobs": [{"name": "test", "status": "completed", "conclusion": "failure"}]}
+        whole["failures"] = {"test": failure}
+
+        def stored(*records):
+            record_inventory({WORKFLOW_RUN_KIND: {"ok": True, "records": list(records)}})
+            return ProviderInventory.objects.get(kind=WORKFLOW_RUN_KIND).records
+
+        stored(whole)
+        # The same instant in GitHub's spelling, and a run HQ holds at no instant the read saw.
+        (kept,) = stored(
+            {**run, "updated_at": "2030-01-02T11:00:00Z", "jobs": [], "kept": True},
+            {**run, "id": 10, "jobs": [], "kept": True},
+        )
+
+        self.assertEqual((kept["id"], kept["jobs"], kept["failures"]), (9, whole["jobs"], whole["failures"]))
+        self.assertNotIn("kept", kept)
 
     def test_a_code_scanning_alert_event_leaves_the_alerts_it_told_of_to_read_afresh(self):
         from .. import cadence

@@ -781,8 +781,9 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	}
 
 	// Handed back what it reported, as HQ's plan holds it, a read reports the
-	// same and asks GitHub again for none of what GitHub keeps as written: a
-	// completed run's jobs, a release's commit, pull request and approver.
+	// same, a completed run as kept for HQ to fill, and asks GitHub again for
+	// none of what GitHub keeps as written: a completed run's jobs, a
+	// release's commit, pull request and approver.
 	held := runtime.GitHubRepositoryHeld{Repository: "example/app"}
 	held.Runs, _ = recast[[]runtime.GitHubRunHeld](runs)
 	held.Releases, _ = recast[[]runtime.GitHubReleaseHeld](record.Deployments)
@@ -804,7 +805,13 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	if len(found) != 0 {
 		t.Errorf("asked again for what GitHub keeps as written: %v", found)
 	}
-	for name, pair := range map[string][2]any{"deployments": {record.Deployments, again.Deployments}, "runs": {runs, runsAgain}} {
+	keptRuns := slices.Clone(runs)
+	for i, run := range keptRuns {
+		if run.Status == "completed" {
+			keptRuns[i].Jobs, keptRuns[i].Failures, keptRuns[i].Kept = []GitHubCheckRun{}, nil, true
+		}
+	}
+	for name, pair := range map[string][2]any{"deployments": {record.Deployments, again.Deployments}, "runs": {keptRuns, runsAgain}} {
 		first, _ := json.Marshal(pair[0])
 		second, _ := json.Marshal(pair[1])
 		if string(first) != string(second) {

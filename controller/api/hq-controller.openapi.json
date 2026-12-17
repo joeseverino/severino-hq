@@ -5071,32 +5071,18 @@
       },
       "GitHubRunHeld": {
         "additionalProperties": false,
-        "description": "One completed workflow run as HQ holds it: while GitHub lists it completed and last changed at ``updated_at``, its jobs and why each failing one failed are what they were.",
+        "description": "One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at ``updated_at``, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ fills them in as it stores the reading.",
         "properties": {
           "id": {
             "type": "integer"
           },
           "updated_at": {
             "type": "string"
-          },
-          "jobs": {
-            "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
-            },
-            "type": "array"
-          },
-          "failures": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
-            },
-            "type": "object"
           }
         },
         "required": [
           "id",
-          "updated_at",
-          "jobs",
-          "failures"
+          "updated_at"
         ],
         "type": "object"
       },
@@ -5383,6 +5369,10 @@
             "type": "object"
           },
           "carried": {
+            "default": false,
+            "type": "boolean"
+          },
+          "kept": {
             "default": false,
             "type": "boolean"
           }

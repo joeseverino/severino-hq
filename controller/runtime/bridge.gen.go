@@ -3095,12 +3095,10 @@ type GitHubRepositoryWithheldLog struct {
 	Name string   `json:"name,omitempty"`
 }
 
-// GitHubRunHeld One completed workflow run as HQ holds it: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were.
+// GitHubRunHeld One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ fills them in as it stores the reading.
 type GitHubRunHeld struct {
-	Failures  map[string]GitHubOpenPullRequestJobFailure `json:"failures"`
-	ID        int                                        `json:"id"`
-	Jobs      []GitHubOpenPullRequestCheckRun            `json:"jobs"`
-	UpdatedAt string                                     `json:"updated_at"`
+	ID        int    `json:"id"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 // GitHubWebhookDelivery One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.
@@ -3181,6 +3179,7 @@ type GitHubWorkflowRunRecord struct {
 	Failures      map[string]GitHubWorkflowRunJobFailure `json:"failures,omitempty"`
 	ID            int                                    `json:"id,omitempty"`
 	Jobs          []GitHubWorkflowRunCheckRun            `json:"jobs,omitempty"`
+	Kept          bool                                   `json:"kept,omitempty"`
 	Name          string                                 `json:"name,omitempty"`
 	Repository    string                                 `json:"repository"`
 	Sha           string                                 `json:"sha,omitempty"`

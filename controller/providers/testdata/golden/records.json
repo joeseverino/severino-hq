@@ -887,7 +887,8 @@
           "job": 1
         }
       },
-      "carried": true
+      "carried": true,
+      "kept": true
     },
     {
       "connection_ref": "example",

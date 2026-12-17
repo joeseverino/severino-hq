@@ -47874,6 +47874,7 @@
                   "internal",
                   "ipc_mode",
                   "journal_errors",
+                  "kept",
                   "key",
                   "key_type",
                   "labels",

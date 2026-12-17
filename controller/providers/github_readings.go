@@ -193,6 +193,9 @@ type GitHubWorkflowRunRecord struct {
 	// Failures is why each failing job failed, by its name (githubFailure).
 	Failures map[string]GitHubFailure `json:"failures,omitempty"`
 	Carried  bool                     `json:"carried"`
+	// Kept is a completed run HQ's plan holds at the same updated_at, sent
+	// without its jobs for HQ to fill from its record.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // githubRunBranchesKept is the most branches besides the default one whose
@@ -822,7 +825,8 @@ func githubRunOf(run githubapi.WorkflowRun) GitHubRun {
 // workflowRuns is each workflow's newest run on the default branch (onBranch,
 // as branchRuns read them) and on each other branch the page holds of the
 // githubRunBranchesKept run most lately, under the workflow's name now, with
-// each run's jobs (jobsOf). A run keeps the
+// each run's jobs (jobsOf), or kept where HQ holds a completed one GitHub
+// has not changed since, which a re-run would. A run keeps the
 // name its workflow had when it ran, so runs are grouped by workflow id and
 // named by the repository's active workflows. GitHub's own dynamic runs are
 // named per run and are not the repository's.
@@ -855,11 +859,14 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	}
 	found := []GitHubWorkflowRunRecord{}
 	for _, run := range chosen {
-		jobs, failures, err := g.jobsOf(ctx, run)
-		if err != nil {
+		record := GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: []GitHubCheckRun{}}
+		var err error
+		if held, ok := g.ran[run.ID]; ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt) {
+			record.Kept = true
+		} else if record.Jobs, record.Failures, err = g.jobsOf(ctx, run); err != nil {
 			return nil, err
 		}
-		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs, Failures: failures})
+		found = append(found, record)
 	}
 	return found, nil
 }

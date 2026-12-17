@@ -9,9 +9,11 @@ spends only on what moved since: the plan sends each failure HQ holds by its
 job's id, and each open pull request's head, checks and code scanning counts,
 but for one a code scanning alert's event told of since, which a read takes
 afresh. It also sends what GitHub keeps as it was once written, each by the key
-that fixes it: a completed run's jobs by its id and when it last changed, a
-release's approver, subject and pull request by its commit and log, and the
-Compose layout by the head commit it was read at.
+that fixes it: each completed run's id and when it last changed, which the
+read reports kept for HQ to fill with the jobs it holds as it stores them
+(``observations.github.carry_held``), a release's approver, subject and
+pull request by its commit and log, and the Compose layout by the head commit
+it was read at.
 """
 
 import hashlib
@@ -97,15 +99,10 @@ def _rescanned(read_at: Mapping[str, datetime | None]) -> dict[str, set[int] | N
 
 
 def _runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each completed run HQ holds, with the jobs and failures its read found."""
+    """Each completed run HQ holds, by its id and when GitHub last changed it."""
 
     return [
-        {
-            "id": run["id"],
-            "updated_at": run["updated_at"],
-            "jobs": run.get("jobs", []),
-            "failures": run.get("failures", {}),
-        }
+        {"id": run["id"], "updated_at": run["updated_at"]}
         for run in runs
         if run.get("status") == "completed" and run.get("id") and run.get("updated_at")
     ]
@@ -215,13 +212,12 @@ class GitHubPullHeld(TypedDict):
 
 @MESSAGE
 class GitHubRunHeld(TypedDict):
-    """One completed workflow run as HQ holds it: while GitHub lists it completed and last changed at ``updated_at``,
-    its jobs and why each failing one failed are what they were."""
+    """One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at
+    ``updated_at``, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ
+    fills them in as it stores the reading."""
 
     id: int
     updated_at: str
-    jobs: list[GitHubOpenPullRequestCheckRun]
-    failures: dict[str, GitHubOpenPullRequestJobFailure]
 
 
 @MESSAGE
