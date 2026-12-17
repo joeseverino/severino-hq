@@ -243,12 +243,14 @@ def pulled_on_box(*apps: str) -> None:
     )
 
 
-def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
-    return (("Container", "app"), ("Machine", BOX), *pulled, brings)
+def facts(pulled, *brings) -> tuple[tuple[str, str], ...]:
+    return (("Container", "app"), ("Machine", BOX), *pulled, *brings)
 
 
-# The pull request, and what it fixes of what runs.
-PULLED = (("Pull request", "example/alpha#7"), ("Fixes", "None known"))
+# The pull request; what it fixes of what runs is said only where it fixes something.
+PULLED = (("Pull request", "example/alpha#7"),)
+# One that moves a pin says the move among its facts too, which only a row's line, naming it, leaves out (`decisions._facts`).
+REPINNED = (*PULLED, ("Pin", "v1.2.0 to v1.2.1"))
 
 
 def local(*pulls) -> Example:
@@ -330,7 +332,7 @@ def unpassed(primary: tuple[str, str], *evidence: tuple[str, str]) -> Raised:
     return Raised(
         MOVED,
         gist="Checks failed at Gates.",
-        evidence=(*facts(PULLED, ("New vulnerabilities", "Nothing serious")), *evidence) if evidence else None,
+        evidence=(*facts(REPINNED), *evidence) if evidence else None,
         presses=(APPROVE,),
         steps=(),
         reason="Its checks are not passing. Approve it once they pass.",
@@ -343,7 +345,7 @@ STATES = (
     # An open pull request is approved in one press, which merges and applies it.
     update(
         pull(moves=[moved()]),
-        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(PULLED, ("New vulnerabilities", "Nothing serious"))),),
+        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(REPINNED)),),
     ),
     # Its new pin not checked yet, or never checkable: its publisher attached no package list.
     update(
@@ -354,7 +356,7 @@ STATES = (
                 MOVED,
                 presses=(APPROVE,),
                 evidence=facts(
-                    PULLED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
+                    REPINNED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
                 ),
             ),
         ),
@@ -367,7 +369,9 @@ STATES = (
             Raised(
                 MOVED,
                 presses=(APPROVE,),
-                evidence=facts(PULLED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")),
+                evidence=facts(
+                    REPINNED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")
+                ),
             ),
         ),
     ),
@@ -389,7 +393,7 @@ STATES = (
             Raised(
                 MOVED,
                 presses=(APPROVE,),
-                evidence=facts(PULLED, ("New vulnerabilities", "None. It changes only its Compose file.")),
+                evidence=facts(PULLED),
             ),
         ),
     ),
@@ -406,6 +410,7 @@ STATES = (
         raises=(
             unpassed(
                 ("Open failing check", GATES["url"]),
+                ("Checks", "Failed at Gates."),
                 ("Checks", "compose/app/compose.yaml: no such image"),
             ),
         ),

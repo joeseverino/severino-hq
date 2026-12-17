@@ -19,17 +19,16 @@ from ..action_items import (
     FORGET_AFTER,
     RESTORE,
     SET_ASIDE,
-    by_doing,
     item_key,
     item_revision,
     named_rows,
     row_value,
     set_aside,
     waiting_count,
-    whole,
     with_aside_state,
 )
 from ..dashboard import finding_rows, readable_queue
+from ..decisions import decision
 from ..findings.derived import finding_key
 from ..findings.model import Finding
 from ..findings.steps import Do
@@ -184,6 +183,8 @@ class AsideStateTests(TestCase):
         self.assertEqual(waiting_count([ITEM], self.user), 1)
 
     def test_the_queue_is_grouped_by_what_each_asks_the_urgent_first(self):
+        from ..action_items import by_doing
+
         def press(capability, refusal=""):
             link = {"name": "remedy", "label": "Do it", "effect": "remote_write", "url": f"/{capability}/"}
             return [{"kind": "press", "link": {**link, "method": "POST", "capability": capability, "refusal": refusal}}]
@@ -215,6 +216,8 @@ class AsideStateTests(TestCase):
         )
 
     def test_only_a_named_family_folds(self):
+        from ..action_items import whole
+
         # Items that share no family each stand on their own row, whatever
         # else they share; a fold is drawn under its family's name.
         twin = {**ITEM, "label": "Another widget"}
@@ -228,6 +231,8 @@ class AsideStateTests(TestCase):
         )
 
     def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
+        from ..action_items import whole
+
         # Under a heading that says the claim, a row says it no more.
         items = finding_rows(
             "example",
@@ -252,6 +257,46 @@ class AsideStateTests(TestCase):
 
         self.assertEqual([item["label"] for item in entry["items"]], ["example.org", "2 services"])
         self.assertEqual(entry["summary"], "example.org, and 1 more")
+
+
+class RowTests(TestCase):
+    def test_a_row_says_each_fact_once(self):
+        def fact(label, value):
+            return {"label": label, "value": value, "code": False, "url": ""}
+
+        item = {
+            **ITEM,
+            "label": "app: Update available, v1.2.0 to v1.2.1",
+            "detail": "Checks failed at Gates.",
+            "facts": [
+                fact("Pin", "v1.2.0 to v1.2.1"),
+                fact("Checks", "Failed at Gates."),
+                fact("Checks", "compose.yaml: no such image"),
+                # A figure alone is never taken as one its title counts.
+                fact("Failing", "1"),
+            ],
+        }
+
+        said = decision(item)["facts"]
+
+        self.assertEqual(
+            [(each["label"], [value["text"] for value in each["values"]]) for each in said],
+            [("Checks", ["compose.yaml: no such image"]), ("Failing", ["1"])],
+        )
+
+    def test_a_row_with_a_press_opens_its_pages_below_it(self):
+        press = {"name": "remedy", "label": "Restart", "effect": "remote_write", "url": "/restart/", "method": "POST"}
+        item = {
+            **ITEM,
+            "action": "Open widgets",
+            "url": "/widgets/",
+            "steps": [{"kind": "press", "link": {**press, "capability": "example.widget.restart"}}],
+        }
+
+        decided = decision(item)
+
+        self.assertEqual([action.label for action in decided["actions"]], ["Restart"])
+        self.assertIn("/widgets/", [link.url for link in decided["links"]])
 
 
 class PageTests(TestCase):
