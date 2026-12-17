@@ -31,6 +31,7 @@ from hq.domains.control_plane.models import (
     SourceProposal,
 )
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.host import HEALTH_KIND
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
@@ -725,6 +726,28 @@ def _adopt_widened(person: Principal) -> None:
     with doors.page("command", name="automation.source.adopt"):
         _ran(ADOPT, {"proposal": proposal.pk}, principal=person, key="example-adopt-widened")
     catch_up()
+
+
+def health_unread_until_adopted(person: Principal) -> None:
+    """Host health stated by no playbook adopted now: the commit after the
+    estate's, whose sidecars name no such reading, adopted by ``person``, and
+    the commit after that, which names it again, scanned and waiting."""
+
+    procedures = tuple(AdoptedCatalog.objects.latest("pk").proposal.procedures)
+    unread = tuple(
+        _moved(each, declared={"readings": [kind for kind in readings if kind != HEALTH_KIND]})
+        if (readings := each["declaration"].get("readings"))
+        else each
+        for each in procedures
+    )
+    revision = _commit("State no host health.")
+    _adopt(
+        _scanned("example-scan-health-unread", catalog(unread, revision), "Read the playbooks.", timedelta(hours=2)),
+        person,
+    )
+    _scanned(
+        "example-scan-health-read", catalog(procedures, _commit("State host health again.")), "Read the playbooks."
+    )
 
 
 def rescanned() -> None:

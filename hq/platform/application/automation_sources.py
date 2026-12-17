@@ -68,6 +68,7 @@ lazy from .automation_runs import (
     capability_name,
     operation_registry,
     queue_own,
+    reads,
     resource_key,
     run_in_way,
 )
@@ -420,6 +421,22 @@ def waiting_changes() -> frozenset[str]:
     if found is None or found.rejected_at is not None:
         return frozenset()
     return _moved_by(automation_adoption.judged(found.pk).changes)
+
+
+@projected
+def adopting_reads(kind: str) -> SourceProposal | None:
+    """The scan that waits for a person whose adoption brings a playbook HQ
+    runs itself to take ``kind`` (``automation_runs.reads``); None while
+    none would, or HQ can't adopt that playbook or the commit."""
+
+    found = automation_adoption.scan_result()
+    if found is None or found.rejected_at is not None:
+        return None
+    planned = automation_adoption.judged(found.pk)
+    if planned.unplaced:
+        return None
+    brings = (change.procedure for change in planned.changes if change.procedure is not None and not change.problems)
+    return found if any(reads(automation_adoption.manifest(each), kind) for each in brings) else None
 
 
 # Derived from what the queue's cards are, which say these same requests, so

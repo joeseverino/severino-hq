@@ -618,9 +618,15 @@ def readings_aged():
         detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
     )
     ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
-    health_late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
-    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - health_late)
+    health_late()
     outbound_work.run_for_host(automation_runs.READS)
+
+
+def health_late():
+    """The host health reading past its tolerance."""
+
+    late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
+    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - late)
 
 
 def _store_repositories(records: list[dict]) -> None:

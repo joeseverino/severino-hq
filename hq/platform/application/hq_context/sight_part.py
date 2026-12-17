@@ -14,12 +14,13 @@ lazy from hq.domains.jobs.models import JobState
 from ..absence import NotRead
 from ..card_items import Answer, Kpi
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
-from ..labels import capfirst, dotted
+from ..labels import capfirst, dotted, short_commit
 from ..projection import iso, projected
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone
 from ..ui import counted
 lazy from ..automation_runs import HERE, READS, capability_name, readers
+lazy from ..automation_sources import adopting_reads, entry_url
 lazy from ..cadence import own_clock
 lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
@@ -170,8 +171,9 @@ def _reading(row: Standing) -> Cell:
     """A reading kind, with why it is not read beneath: how many of its parts
     were refused, whose reasons its row folds, else its remedy, else the
     error that stopped it, else, for one only a playbook's run states and not
-    current, that no adopted playbook reads it, linked to the Playbooks page,
-    or why HQ's last try to run one was refused."""
+    current, why HQ's last try to run one was refused, or where no adopted
+    playbook reads it, that adopting the scan that waits would, linked to that
+    scan's page, else that none reads it, linked to the Playbooks page."""
 
     seen = row.sight
     if seen.part_reasons:
@@ -183,7 +185,7 @@ def _reading(row: Standing) -> Cell:
     if not lines and _by_run(row):
         left = _untaken(row)
         if left is None:
-            lines = (Cell(NO_READER, muted=True, url=reverse("control_plane:playbooks")),)
+            lines = (_unread_by(row.sight.kind),)
         elif left.why:
             lines = (Cell(left.why, muted=True),)
     return Cell(seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=lines)
@@ -192,6 +194,15 @@ def _reading(row: Standing) -> Cell:
 # Why a reading only a playbook's run states is not current, where no adopted
 # playbook states it.
 NO_READER = "No adopted playbook reads it"
+
+
+def _unread_by(kind: str) -> Cell:
+    """Why no adopted playbook takes ``kind``: the scan whose adoption would,
+    at its page, where it is adopted, else that none does."""
+
+    if (waiting := adopting_reads(kind)) is not None:
+        return Cell(f"Adopting {short_commit(waiting.revision)} reads it", muted=True, url=entry_url(waiting))
+    return Cell(NO_READER, muted=True, url=reverse("control_plane:playbooks"))
 
 
 def _by_run(row: Standing) -> bool:

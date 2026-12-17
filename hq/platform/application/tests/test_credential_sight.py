@@ -541,20 +541,6 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual(owed.state_label, "Never read")
         self.assertEqual(seen.said, "1 never read")
 
-    def test_a_reading_only_a_run_takes_says_when_no_adopted_playbook_reads_it(self):
-        from hq.domains.control_plane.observations.host import HEALTH_KIND
-
-        from ..connections.credential_sight import Sight, Standing
-        from ..hq_context.sight_part import HqSight
-
-        seen = Sight(kind=HEALTH_KIND, label="Host health", source="reading", state=NEVER_SWEPT)
-
-        (row,) = HqSight(groups=(("Example", (Standing.of(seen),)),)).table.groups[0].rows
-
-        (line,) = row.cells[0].lines
-        self.assertEqual(line.text, "No adopted playbook reads it")
-        self.assertEqual(line.url, reverse("control_plane:playbooks"))
-
     def test_a_bare_status_is_said_as_what_it_means_to_the_connection_that_read(self):
         from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
         from hq.domains.control_plane.observations import ReadingPart
@@ -572,3 +558,41 @@ class PartReasonTests(SimpleTestCase):
         for reason in ("Example timed out", "Example listed more than 10 pages", "Example 403 answer"):
             with self.subTest(reason):
                 self.assertEqual(said(reason), reason)
+
+
+class UnadoptedReaderTests(TestCase):
+    """A reading only a playbook's run takes, while no adopted playbook takes it."""
+
+    def test_a_reading_only_a_run_takes_says_when_no_adopted_playbook_reads_it(self):
+        from hq.domains.control_plane.observations.host import HEALTH_KIND
+
+        from ..connections.credential_sight import Sight, Standing
+        from ..hq_context.sight_part import HqSight
+
+        seen = Sight(kind=HEALTH_KIND, label="Host health", source="reading", state=NEVER_SWEPT)
+
+        (row,) = HqSight(groups=(("Example", (Standing.of(seen),)),)).table.groups[0].rows
+
+        (line,) = row.cells[0].lines
+        self.assertEqual(line.text, "No adopted playbook reads it")
+        self.assertEqual(line.url, reverse("control_plane:playbooks"))
+
+    def test_a_reading_no_adopted_playbook_takes_points_at_the_waiting_scan_that_would(self):
+        from hq.domains.control_plane.observations.host import HEALTH_KIND
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.testing import throwaway_media
+
+        from ..automation_adoption import catch_up, scan_result
+        from ..automation_sources import entry_url
+        from ..hq_context.sight_part import reading_anchor, sight
+        from ..labels import short_commit
+
+        with throwaway_media(), seeds.built("reading-awaits-adoption"):
+            catch_up()
+            anchor = reading_anchor(HEALTH_KIND)
+            (row,) = (row for group in sight().table.groups for row in group.rows if anchor in (row.id, row.folds))
+            waiting = scan_result()
+
+            (line,) = row.cells[0].lines
+            self.assertIn(short_commit(waiting.revision), line.text)
+            self.assertEqual(line.url, entry_url(waiting))

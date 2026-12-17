@@ -590,15 +590,17 @@ READS = "automation.reads"
 
 
 def readers(kind: str) -> tuple[OperationManifest, ...]:
-    """The adopted playbooks HQ runs itself to take ``kind``, by id: each a
-    read whose sidecar names the reading among those it states and that asks
-    for no input, so HQ's run is the one anybody could ask for."""
+    """The adopted playbooks HQ runs itself to take ``kind``, by id (``reads``)."""
 
-    return tuple(
-        manifest
-        for _id, manifest in sorted(operation_registry().items())
-        if kind in manifest.readings and manifest.effect == Effect.READ and asks_nothing(manifest)
-    )
+    return tuple(manifest for _id, manifest in sorted(operation_registry().items()) if reads(manifest, kind))
+
+
+def reads(manifest: OperationManifest, kind: str) -> bool:
+    """Whether HQ runs ``manifest`` itself to take ``kind``: a read whose
+    sidecar names the reading among those it states and that asks for no
+    input, so HQ's run is the one anybody could ask for."""
+
+    return kind in manifest.readings and manifest.effect == Effect.READ and asks_nothing(manifest)
 
 
 @transaction.atomic
