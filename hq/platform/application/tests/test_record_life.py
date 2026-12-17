@@ -96,6 +96,8 @@ if HYPOTHESIS:
             # Domains changed at AdGuard since HQ last read or wrote them.
             self.disturbed: list[str] = []
             self.last_sweep: dict | None = None
+            # Whether the controller acted on the kind since the last report.
+            self.acted = False
             # When a sweep last read the kind with an answer, and what it listed.
             self.answered_at = None
             self.listed: set[str] = set()
@@ -200,7 +202,12 @@ if HYPOTHESIS:
         @rule(target=declarations)
         def the_same_sweep_again(self):
             before = self._declared_state()
-            adopted = self._sweep(self.last_sweep)
+            # A kind the controller acted on since that read is reported
+            # carried, as its queue settles a read an act overtook.
+            payload = {
+                kind: CARRIED if self.acted and kind == KIND else report for kind, report in self.last_sweep.items()
+            }
+            adopted = self._sweep(payload)
             after = self._declared_state()
             assert {key: after.get(key) for key in before} == before, (
                 f"a sweep that repeats the last one changed a declaration: {before} became {after}"
@@ -246,6 +253,7 @@ if HYPOTHESIS:
                 operation = OperationRequest.objects.select_related("resource").get(pk=claim["operation"]["id"])
                 spec = claim["resource"]["spec"]
                 domain = spec["domain"]
+                self.acted = True
                 if action == "reconcile":
                     assert claim["resource"]["enabled"], f"HQ handed its controller a change to switched-off {domain}"
                     self.live[domain] = spec["answer"]
@@ -272,6 +280,7 @@ if HYPOTHESIS:
             listed = [record["domain"] for record in payload.get(KIND, {}).get("records", ())]
             self.removed = [domain for domain in self.removed if domain not in listed]
             self.last_sweep = payload
+            self.acted = False
             report = payload.get(KIND, {})
             if report.get("ok") and not report.get("carried"):
                 self.answered_at = timezone.now()
@@ -341,10 +350,9 @@ class RecordLifeTests(TestCase):
         managing_everything()
 
     def test_every_order_of_a_record_s_life_keeps_hqs_promises(self):
-        # Each defect the machine has found, put back, is found within 25
-        # examples: the two the tests below replay, and work queued before a
-        # switch-off reaching the controller. CI's run is derandomized, so more
-        # replays the same orders; the profile's steps and randomness stay.
+        # CI's run is derandomized, so it replays the same 25 orders every time
+        # and finds a new one only where those reach it; an order a local run
+        # found is replayed below, so CI holds it too.
         run_state_machine_as_test(RecordLife, settings=settings(max_examples=25))
 
     def test_applying_one_record_while_its_kind_cannot_be_read_leaves_the_others_settled(self):
@@ -369,6 +377,37 @@ class RecordLifeTests(TestCase):
             key = machine.create("app.example.com", "192.0.2.10")
             machine.apply(key)
             machine.changed_at_adguard("app.example.com", "192.0.2.20")
+            machine.sweep()
+            machine.keep_what_is_live(key)
+            machine.look_at_findings()
+        finally:
+            machine.teardown()
+
+    def test_a_read_its_removal_overtook_takes_nothing_back(self):
+        """The order the machine found: the controller carries a read an act overtook."""
+
+        machine = RecordLife()
+        try:
+            key = machine.create("app.example.com", "192.0.2.10")
+            machine.apply(key)
+            machine.sweep()
+            machine.remove(key)
+            self.assertFalse(machine.the_same_sweep_again().values)
+            machine.promises_hold()
+        finally:
+            machine.teardown()
+
+    def test_keeping_after_hqs_own_apply_waits_for_the_read_after_it(self):
+        """The read before the apply lists what the apply replaced."""
+
+        machine = RecordLife()
+        try:
+            key = machine.create("app.example.com", "192.0.2.10")
+            machine.changed_at_adguard("app.example.com", "192.0.2.20")
+            machine.sweep()
+            machine.apply(key)
+            machine.keep_what_is_live(key)
+            self.assertEqual(ManagedResource.objects.get(key=key).spec["answer"], "192.0.2.10")
             machine.sweep()
             machine.keep_what_is_live(key)
             machine.look_at_findings()

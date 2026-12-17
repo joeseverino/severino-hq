@@ -60,7 +60,7 @@ lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .integration_specs import requested
-lazy from .inventory import record_identity
+lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
@@ -768,6 +768,16 @@ def accept_observed(
     found = found_live(resource.kind, resource.spec)
     if found is None:
         raise RecordNotFound("No live record was last seen for this one, so there is nothing to accept.")
+    # A read taken before HQ's own change to the record lists what that change
+    # replaced, and keeping it would declare the value HQ just undid.
+    changed = (
+        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
+        .order_by("-completed_at")
+        .values_list("completed_at", flat=True)
+        .first()
+    )
+    if changed is not None and not read_after(resource.kind, changed):
+        raise RecordNotFound("HQ changed this record after its last read. Keep it once the next read lists it.")
     # A field no sweep can observe (hidden, on demand) stays as it was declared.
     result = save_adopted(
         keeping(found, resource.spec),
