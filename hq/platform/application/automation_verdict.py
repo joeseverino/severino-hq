@@ -58,7 +58,7 @@ IN_WAY = worded(
     "Another run is using this playbook or one of these machines; details.holding is that run. Ask again once it ends."
 )
 # Said of a preview whose playbook was adopted at another revision since it ran.
-OUTDATED = worded("The playbook changed after this preview, so it is not applied. Preview it again.")
+OUTDATED = worded("The playbook changed after this preview, so it is not applied.")
 
 
 def run_verdict(

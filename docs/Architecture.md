@@ -2036,7 +2036,8 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-a step of (`sequences.ways_of_operation`), one per pull request an apply
+filed in as a step (`sequences.ways_of_operation`), whose step opens the newest
+run where a newer one replaced it, one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,

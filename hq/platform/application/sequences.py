@@ -39,7 +39,6 @@ lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
 lazy from .routes import reverse
 lazy from .url_query import with_query
-lazy from .work_runs import run_url
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
@@ -752,18 +751,16 @@ def spoken_for(resource: ManagedResource) -> bool:
 
 
 def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
-    """The way of each subject whose workflow ``operation`` was filed in,
-    while one of its steps is that operation: a run that applies two updates
-    is a step of each."""
+    """The way of each subject whose workflow ``operation`` was filed in: a
+    run that applies two updates is a step of each, and a run a newer one
+    replaced shows the way whose step now opens that newer run."""
 
-    url = run_url(str(operation.pk))
     found: list[Sequence] = []
     for name, filed in operation.flows.values_list("sequence", "key"):
         spec = named(name)
         if spec is None or spec.filed_as is None:
             continue
-        ways = (spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
-        found.extend(way for way in ways if any(step.standing.url == url for step in way.steps))
+        found.extend(spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
     return tuple(found)
 
 
