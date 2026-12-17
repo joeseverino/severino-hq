@@ -5,6 +5,7 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
+from urllib.parse import quote
 
 from django.db import transaction
 from django.test import TestCase
@@ -201,8 +202,15 @@ class ApproveUpdateTests(TestCase):
             page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
         )
         self.assertContains(page, "/approve/?next=")
+        # It names the update it is the press of, so a press of another, or of none, files nothing.
+        instance = f"app_update:{page.context['container']['state'].identity}"
+        forged = approve.url.replace(quote(instance), quote("app_update:example-other"))
+        self.assertNotEqual(forged, approve.url)
+        self.client.post(forged, {"__retry_key": "example-forged"})
+        self.assertFalse(OperationRequest.objects.exists())
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.merge().input["head_sha"], HEAD)
+        self.assertEqual([f"{each.sequence}:{each.key}" for each in self.merge().filings.all()], [instance])
 
     def test_an_agents_call_waits_for_a_person(self):
         answer = self.press(principal=AGENT)

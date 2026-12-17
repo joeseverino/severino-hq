@@ -28,7 +28,7 @@ from .findings.steps import Do, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
 from .tone import Tone
 from .ui import ended
-lazy from .command_routes import command_url
+lazy from .command_routes import command_reach, command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
@@ -734,7 +734,24 @@ class SequenceSpec[Subject]:
         ``key``: it names that instance, which the form opens holding and
         files the work it starts under (``filed_for``)."""
 
-        return command_url(capability, target, **query, **{INSTANCE: f"{self.name}:{key}"})
+        return command_url(capability, target, **query, **self.naming(key))
+
+    def naming(self, key: str) -> dict[str, str]:
+        """What a press's address carries to name the instance ``key`` it belongs to."""
+
+        return {INSTANCE: f"{self.name}:{key}"}
+
+    def pressing(
+        self, key: str, capability: str, target: str | Mapping[str, str] = "", *, posted: bool = False
+    ) -> Does:
+        """The press of ``capability`` a finding offers for the instance
+        ``key``: its form (``press_url``), or, ``posted`` from its row, the
+        route its command is reached at, which files it there just the same."""
+
+        if not posted:
+            return Does(capability, target, url=self.press_url(key, capability, str(target)))
+        reached, _answers_get = command_reach(capability, target)
+        return Does(capability, target, url=with_query(reached, self.naming(key)), method="POST")
 
     def filed(self) -> Mapping[str, tuple[OperationRequest, ...]]:
         """The operations filed in this workflow (``flow``) under each key,
@@ -804,7 +821,7 @@ class SequenceSpec[Subject]:
             gist=lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            fixes=(Does(press, key, url=self.press_url(self.instance(key, subject), press, key)),) if press else (),
+            fixes=(self.pressing(self.instance(key, subject), press, key),) if press else (),
             held=waits,
             since=since,
             under_way=lines.under_way,

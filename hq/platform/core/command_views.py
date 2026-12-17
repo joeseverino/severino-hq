@@ -485,7 +485,6 @@ class CommandView(View):
             payload,
             target=target,
             expected_updated_at=expected_updated_at,
-            instance=request.GET.get(INSTANCE, ""),
         )
         if not result.get("ok") and scripted(request):
             return refusal_response(result)

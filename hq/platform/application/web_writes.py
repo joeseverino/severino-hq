@@ -30,6 +30,7 @@ from .forms import file_as_sent
 from .integration_specs import command_adapter, command_schema
 from .json_schemas import fields as whole_fields
 from .security import web_principal
+from .sequences import INSTANCE
 lazy from .records.commands import records_for
 
 # The hidden field the key travels in: a name no command declares, like the
@@ -50,11 +51,11 @@ def run_posted(
     *,
     target: str | int | None = None,
     expected_updated_at: str | None = None,
-    instance: str = "",
 ) -> Ran:
     """Run ``name`` as the signed-in person, under the key their form posted,
     with what the form sent as text read in the command's types
-    (``_as_documented``), as a press of the workflow ``instance`` its link names."""
+    (``_as_documented``), as a press of the workflow instance its address
+    names (``SequenceSpec.press_url``), a form's link or a control's route."""
 
     spec = capabilities.capability_spec(name)
     return run_capability(
@@ -64,7 +65,7 @@ def run_posted(
         target=target,
         expected_updated_at=expected_updated_at,
         idempotency_key=_call_key(request),
-        instance=instance,
+        instance=request.GET.get(INSTANCE, ""),
     )
 
 
