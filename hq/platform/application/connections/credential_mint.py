@@ -119,6 +119,10 @@ def address_fields() -> str:
     return " or ".join(f"{where} ({', '.join(names)} items)" for where, names in sources.items())
 
 
+# A step a command needs taken first, as its label and its sentence.
+type Prerequisite = tuple[str, str]
+
+
 @dataclass(frozen=True, slots=True)
 class CredentialFix:
     """One connection's credential: what it lacks, and how it is replaced."""
@@ -136,9 +140,12 @@ class CredentialFix:
     permissions: tuple[str, ...] = ()
     # The operator command, or "" when a part of it is not known yet.
     command: str = ""
+    # What the reader sets up before the command runs as shown, each its
+    # label and its sentence (``Prerequisite``).
+    before: tuple[Prerequisite, ...] = ()
     # The operator command that adds what it is missing to the credential it has.
     adds: str = ""
-    # What HQ could not derive, each as a sentence.
+    # Why there is no command, each as a sentence.
     gaps: tuple[str, ...] = ()
     by_hand: str = ""
     # The provider's pages its step by hand is taken on, each its words and address.
@@ -206,17 +213,18 @@ def _reference(vault: str, item: str, variable: str) -> str:
 
 def mint_command(
     minter: Minter, provider: str, store: Mapping[str, str], held: Sequence[Mapping[str, Any]] = ()
-) -> tuple[str, tuple[str, ...]]:
-    """The operator command, or "", and what HQ could not derive for it.
+) -> tuple[str, tuple[Prerequisite, ...], tuple[str, ...]]:
+    """The operator command, what is set up before it runs as shown, and why
+    there is none.
 
     A missing account or item leaves no command: guessing either would mint a
-    credential for the wrong place. A missing bootstrap item leaves the command
-    reading the bootstrap from the environment, and says so, as does a
-    replacement for a credential ``held`` names no tag of.
+    credential for the wrong place. A value HQ has not read and the reader
+    holds (a bootstrap item's credential, the tag a credential ``held`` names
+    none of) the command reads from the environment, set by a step before it.
     """
 
     blocking: list[str] = []
-    noted: list[str] = []
+    before: list[Prerequisite] = []
     arguments = list(minter.invocation)
     if minter.account_flag:
         accounts = _accounts(provider)
@@ -234,16 +242,18 @@ def mint_command(
             arguments += [flag, _reference(vault, item, variable)]
     else:
         blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
+    words = [shlex.quote(part) for part in arguments]
     if minter.tag_flag:
         tags = sorted({str(tag) for record in held for tag in record.get("tags") or () if _TAG.match(str(tag))})
-        for tag in tags:
-            arguments += [minter.tag_flag, tag]
+        words += [shlex.quote(part) for tag in tags for part in (minter.tag_flag, tag)]
         if not tags:
-            noted.append(
-                f"HQ has read no tag on the credential it replaces. Add {minter.tag_flag} with the tag its devices take."
-            )
-    command, notes = _bootstrapped(minter, store, arguments)
-    return ("", (*blocking, *noted, *notes)) if blocking else (command, (*noted, *notes))
+            variable = f"{minter.task.removeprefix('mint:').upper()}_TAG"
+            words += [minter.tag_flag, f'"${variable}"']
+            before.append(("Set tag", f"Set {variable} to the tag the devices it adds take, such as tag:server."))
+    if blocking:
+        return "", (), tuple(blocking)
+    command, bootstrap = _bootstrapped(minter, store, words)
+    return command, (*bootstrap, *before), ()
 
 
 def extend_command(extender: Extender, store: Mapping[str, str], identifier: str) -> str:
@@ -253,32 +263,32 @@ def extend_command(extender: Extender, store: Mapping[str, str], identifier: str
 
     if not _ITEM_ID.match(identifier):
         return ""
-    command, notes = _bootstrapped(
-        extender, store, [*extender.invocation, extender.id_flag, identifier, extender.act_flag]
-    )
-    return "" if notes else command
+    words = [shlex.quote(part) for part in (*extender.invocation, extender.id_flag, identifier, extender.act_flag)]
+    command, before = _bootstrapped(extender, store, words)
+    return "" if before else command
 
 
 def _bootstrapped(
-    task: OperatorTask, store: Mapping[str, str], arguments: Sequence[str]
-) -> tuple[str, tuple[str, ...]]:
-    """``arguments`` as one command reading ``task``'s bootstrap through ``op
-    run`` from the item the store names, or from the environment, said in a note."""
+    task: OperatorTask, store: Mapping[str, str], words: Sequence[str]
+) -> tuple[str, tuple[Prerequisite, ...]]:
+    """``words``, each already shell words, as one command reading ``task``'s
+    bootstrap through ``op run`` from the item the store names, or from the
+    environment, set by a step before it."""
 
     bootstrap = _BOOTSTRAP.match(store.get("bootstrap", ""))
-    words = " ".join(shlex.quote(part) for part in arguments)
+    line = " ".join(words)
     if bootstrap:
         prefix = [
             f"{name}={shlex.quote(_reference(bootstrap[1], bootstrap[2], variable))}"
             for name, variable in task.bootstrap
         ]
-        return " ".join([*prefix, "op", "run", "--", words]), ()
+        return " ".join([*prefix, "op", "run", "--", line]), ()
     names = " and ".join(name for name, _ in task.bootstrap)
-    note = (
-        f"The connection's 1Password item has no bootstrap field. Set {names} "
-        "first, or add a bootstrap field to it with the 1Password reference of the item that holds them."
+    step = (
+        f"Set {names} to the credential that makes this one, or add a bootstrap field to the connection's "
+        "1Password item with the 1Password reference of the item that holds them."
     )
-    return words, (note,)
+    return line, (("Set bootstrap", step),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,9 +370,9 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
             return replace(fix, adds=adds, by_hand="", pages=())
     if minter is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
         return fix
-    command, gaps = mint_command(minter, row.provider, store_references(row.store), ungranted.records)
+    command, before, gaps = mint_command(minter, row.provider, store_references(row.store), ungranted.records)
     # Where to create it by hand instead: the provider's own declaration says.
-    return replace(fix, command=command, gaps=gaps, by_hand=kind.create)
+    return replace(fix, command=command, before=before, gaps=gaps, by_hand=kind.create)
 
 
 @projected
@@ -390,10 +400,13 @@ def operator_steps(
     missing: tuple[str, ...],
     adds: str = "",
     surplus: tuple[str, ...] = (),
+    before: tuple[Prerequisite, ...] = (),
 ) -> tuple[ByHand | Do, ...]:
     """The step that adds what one credential lacks to it and takes back the
-    writes HQ does not use, else its mint step, the step by hand alone for
-    one no task mints, or none when there is nothing to offer."""
+    writes HQ does not use, else its mint step after each it needs taken
+    first, the step by hand alone for one no task mints, or none when there
+    is nothing to offer. ``notes`` say why there is no command, so they are
+    never said beside one."""
 
     edit = _EDITS[bool(missing), bool(surplus)]
     if adds:
@@ -404,7 +417,11 @@ def operator_steps(
         notes += (
             ended(f"Or by hand: {by_hand.removesuffix('.')}" + (f", adding {', '.join(missing)}" if missing else "")),
         )
-    return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)
+    first = tuple(Do(text, label=label) for label, text in before)
+    return (
+        *first,
+        told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),
+    )
 
 
 def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
@@ -412,4 +429,4 @@ def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
 
     if fix is None or not fix.needed:
         return ()
-    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing, fix.adds, fix.surplus)
+    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing, fix.adds, fix.surplus, fix.before)

@@ -325,7 +325,7 @@ STEPS_STATES = {
                 "Make token",
                 "example-mint --account example-01 --item example-token --permission example.read",
                 Why.TOUCH_ID,
-                notes=("HQ could not tell which example account holds it.", "Then press Refresh."),
+                notes=("Then press Refresh.",),
             ),
             "pin": Do(
                 "Pin example-app's image by its digest",

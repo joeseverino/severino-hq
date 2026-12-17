@@ -48,6 +48,9 @@ UNSEEN = "credential-unseen"
 EXPIRES = "credential-expires"
 MINT = "credential-mint"
 MINT_NOTE = "credential-mint-note"
+# Each step taken before the mint command, its label then its sentence, in order.
+MINT_BEFORE_LABEL = "credential-mint-before-label"
+MINT_BEFORE = "credential-mint-before"
 # The command that adds what it is missing to the credential it has.
 ADDS = "credential-adds"
 BY_HAND = "credential-by-hand"
@@ -66,6 +69,7 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
     found += [(UNSEEN, label) for label in fix.unseen]
     if fix.expiring:
         found.append((EXPIRES, fix.expires_at.isoformat()))
+    found += [fact for label, text in fix.before for fact in ((MINT_BEFORE_LABEL, label), (MINT_BEFORE, text))]
     if fix.command:
         found.append((MINT, fix.command))
     if fix.adds:
@@ -105,6 +109,7 @@ def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
         fact_values(node, MISSING),
         next(iter(fact_values(node, ADDS)), ""),
         fact_values(node, SURPLUS),
+        tuple(zip(fact_values(node, MINT_BEFORE_LABEL), fact_values(node, MINT_BEFORE), strict=True)),
     )
 
 
