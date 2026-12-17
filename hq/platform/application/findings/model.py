@@ -146,10 +146,6 @@ class Finding:
     offers: tuple[ActionLink, ...] = ()
     # Canonical graph investigations derived once from the finding subject.
     investigations: tuple[ActionLink, ...] = ()
-    # Those of its offers that are its subject node's own reads (its page
-    # among them), derived beside them: what that page draws, so a row whose
-    # title opens it leaves them, and the investigations, to it (``own_pages``).
-    subject_reads: tuple[ActionLink, ...] = ()
     # A kind rather than a node, for a claim about a whole class. The estate
     # keeps its honesty: no synthetic node is invented to hang this on.
     scope: str = ""
@@ -242,6 +238,10 @@ class Finding:
     # told only to a reader the record is named to (``rules.ran``,
     # ``derived.read_gate``).
     about: Reference | None = field(default=None, kw_only=True)
+    # Those of its offers that are its subject node's own reads (its page
+    # among them), derived beside them: what that page draws, so a row whose
+    # title opens it leaves them, and the investigations, to it (``own_pages``).
+    subject_reads: tuple[ActionLink, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         as_members(self)
