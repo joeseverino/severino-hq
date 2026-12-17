@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.tests.links import example_command
+from hq.platform.core.testing import operator
 
 from ..card_items import Kpi
 from ..composed_providers import answered_by
@@ -472,14 +473,14 @@ class AttentionContractTests(DatabaseTestCase):
     """An extension's rules reach the queue as the host's do: what asks for a
     person, most urgent first across extensions, each under its source."""
 
-    def _gather(self, *siblings):
+    def _gather(self, *siblings, reader=None):
         from ..plugin_testing import installed
         from ..plugins import plugin_attention_items
 
         # The siblings' items alone: an extension the suite loads raises its own beside them.
         ids = {manifest.id for manifest, _ in siblings}
         with installed(*siblings):
-            return [entry for entry in plugin_attention_items() if entry["source_id"] in ids]
+            return [entry for entry in plugin_attention_items(reader=reader or operator()) if entry["source_id"] in ids]
 
     def test_serious_items_sort_ahead_of_attention_across_extensions(self):
         from ..plugin_testing import sibling
@@ -530,6 +531,24 @@ class AttentionContractTests(DatabaseTestCase):
         )
 
         self.assertIn("Still wrong", [entry["finding"].said for entry in gathered])
+
+    def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
+        """A page that lists the queue's items lists what Needs you shows its
+        reader: one they dismissed there is gone, and only for them."""
+
+        from ..action_items import SetAsideCommand, set_items_aside
+        from ..dashboard import work_queue
+        from ..plugin_testing import installed, sibling
+        from ..security import web_principal
+
+        found = sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", wrong("Dismissed")),))
+        dismissing, other = operator(), operator(username="other")
+        with installed(found):
+            (row,) = [row for row in work_queue() if row["source_id"] == "example.demo"]
+            set_items_aside(SetAsideCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
+
+        self.assertEqual(self._gather(found, reader=dismissing), [])
+        self.assertEqual([e["finding"].said for e in self._gather(found, reader=other)], ["Dismissed"])
 
 
 class ComposedPluginTestKitTests(TestCase):

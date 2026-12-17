@@ -8,6 +8,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase
 
 from hq.platform.application.findings.steps import Do
+from hq.platform.core.testing import operator
 
 from .. import plugins
 from ..card_items import Counted, Kpi
@@ -139,7 +140,9 @@ class UnreadableRuleTests(TestCase):
             installed(sibling(identifier="example.broken", findings=(GOOD_RULE, certificates))),
             self.assertLogs(LOGGER, "ERROR") as logs,
         ):
-            gathered = [entry["finding"] for entry in plugins.plugin_attention_items("example.broken")]
+            gathered = [
+                entry["finding"] for entry in plugins.plugin_attention_items("example.broken", reader=operator())
+            ]
 
         self.assertEqual(sorted(item.said for item in gathered), ["Good source item", "Lapsed"])
         (record,) = logs.records
