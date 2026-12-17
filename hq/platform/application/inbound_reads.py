@@ -1,7 +1,6 @@
 """The events HQ was told of, as a readable resource: the one list its page,
 the API and MCP's ``list_resource`` read."""
 
-import re
 from typing import Annotated, Any, TypedDict, override
 
 from django.db.models import Q
@@ -38,8 +37,10 @@ class InboundEventQuery(BoundedQuery):
 _PROVIDERS = several_like("[a-z0-9_-]", 64)
 _EVENTS = several_like("[A-Za-z0-9_.:-]", 120)
 _SUBJECTS = several_like("[^,]", 255)
-# One delivery, asked by its id; empty, as a filter never offered is sent, every one.
-_DELIVERY = r"^[^,]{0,128}$"
+# One delivery, asked by its id.
+_DELIVERY = r"^[^,]{1,128}$"
+# What comes between an event's name and its action (`deployment_review.approved`).
+_ACTION_AFTER = "."
 
 
 class InboundEventItem(TypedDict):
@@ -144,8 +145,10 @@ def _event_names() -> list[tuple[str, str]]:
 def _named(names: list[str]) -> Q:
     """The events of these names, each with any action after its name."""
 
-    either = "|".join(re.escape(name) for name in names)
-    return Q(event__regex=rf"^(?:{either})(?:\..*)?$")
+    named = Q()
+    for name in names:
+        named |= Q(event=name) | Q(event__startswith=name + _ACTION_AFTER)
+    return named
 
 
 def _subjects() -> list[tuple[str, str]]:
