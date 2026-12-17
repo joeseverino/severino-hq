@@ -6,18 +6,16 @@ here. What it binds to, and what its approval is measured against:
 docs/Architecture.md, "Running a playbook".
 """
 
-from collections.abc import Collection, Iterable, Mapping
-from contextlib import suppress
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, make_dataclass
 from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, NotRequired, TypedDict
 
-from django.core.exceptions import ImproperlyConfigured, ValidationError as DjangoValidationError
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from django.utils.text import get_text_list
 from pydantic import Field, StrictBool, StrictStr, StringConstraints
 
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
@@ -25,8 +23,6 @@ from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.models import (
-    OPERATION_LAPSE,
-    UNENDED,
     ApprovalRequest,
     ManagedResource,
     OperationHost,
@@ -41,27 +37,36 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
-from .integration_specs import CapabilitySpec, Named, Refused, command_adapter, refused_when
+from .integration_specs import CapabilitySpec, command_adapter, refused_when
 from .process_caches import kept
-from .projection import projected
 from .quoted import Quoted
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
+lazy from .automation_verdict import (
+    HeldWords,
+    adopted_record,
+    apply_refused,
+    held_words,
+    holding,
+    passed_preview,
+    refused_for,
+    run_in_way,
+    run_refused,
+)
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
-lazy from .display_words import Code
 lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
-lazy from .labels import lower_first, say, short_run
-lazy from .moments import Span, moment, since_when
+lazy from .labels import say
+lazy from .moments import Span
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
 lazy from .resource_operations import (
@@ -71,13 +76,11 @@ lazy from .resource_operations import (
     asked_fields,
     enqueue,
     operation_asked,
-    serialize_operation,
 )
 lazy from .run_reads import RUNS
 lazy from .sequences import Flow
 lazy from .tone import Phrase
-lazy from .ui import agreed, ended
-lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
+lazy from .ui import ended
 
 if TYPE_CHECKING:
     from .pages import PageAction
@@ -354,181 +357,6 @@ def run_ends(manifest: OperationManifest, _held: object = None) -> str:
     return ADOPTING if manifest.id in waiting_changes() else ""
 
 
-def adopted_record(manifest: OperationManifest) -> ManagedResource:
-    """The procedure's record, locked, as the adopted catalog pins ``manifest``;
-    refused where it does not, as after an adoption that moved it. Read, never
-    written: adoption writes it (``automation_adoption.derive_records``)."""
-
-    resource = ManagedResource.objects.select_for_update().filter(key=resource_key(manifest.id)).first()
-    if resource is None or resource.kind != OPERATION_KIND or resource.spec != pinned(manifest):
-        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
-    return resource
-
-
-def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = ()) -> OperationRequest | None:
-    """A run waiting or working on the procedure ``key`` names, else the oldest
-    on any of these hosts, ``apart`` from those given.
-
-    One run per procedure is also the database's rule
-    (``one_active_operation_per_resource_action``); one writer per host is
-    this, read where no other writer commits before the run it queues.
-    """
-
-    active = [run for run in _active() if run not in apart]
-    same = next((run for run in active if run.resource is not None and run.resource.key == key), None)
-    return same or next((run for run in active if _machines(run) & set(hosts)), None)
-
-
-@projected
-def _active() -> tuple[OperationRequest, ...]:
-    """Every run waiting or working, oldest first, read once for every press a
-    page weighs; one whose lease ran out holds nothing, since the next ask ends
-    it first (``controller.release_lapsed``)."""
-
-    return tuple(
-        seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
-        .filter(
-            action=OperationRequest.Action.RUN,
-            state__in=UNENDED,
-        )
-        .exclude(OPERATION_LAPSE.q(timezone.now()))
-        .order_by("created_at", "pk")
-    )
-
-
-@projected
-def _active_rows() -> dict[str, WorkRun]:
-    return {row.id: row for row in run_rows(_active())}
-
-
-def _machines(run: OperationRequest) -> set[str]:
-    return {each.host for each in run.hosts.all()}
-
-
-def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, Any]:
-    """What a refusal says of the run in the way: the run, the machines it is
-    on, and the asked machines it holds, none when it is this playbook's own
-    run, so a page can say which of the two is held (``held_words``)."""
-
-    machines = sorted(_machines(holder))
-    own = holder.resource is not None and holder.resource.key == key
-    shared = [] if own else sorted(set(machines) & set(hosts))
-    return {
-        # Every run in the way is read as a row of work at once, however many presses a page weighs.
-        "holding": serialize_operation(holder, _active_rows().get(str(holder.pk))),
-        "playbook": str((holder.input or {}).get("operation", "")),
-        "machines": machines,
-        "shared": shared,
-    }
-
-
-def _refused_for(holder: OperationRequest, key: str, hosts: list[str]) -> PolicyError:
-    """The refusal of a run asked while ``holder`` waits or works in its way."""
-
-    return PolicyError(
-        "Another run is using this playbook or one of these machines; details.holding is that run. "
-        "Ask again once it ends.",
-        details=_held_by(holder, key, hosts),
-    )
-
-
-def _refuse_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> Refused | None:
-    """The refusal of a run of ``manifest`` on ``hosts`` asked now while
-    another run is in its way (``_holding``), as its handler gives it, which
-    settles once that run ends; None where none is."""
-
-    asked, key = list(hosts), resource_key(manifest.id)
-    if (holder := _holding(key, asked)) is None:
-        return None
-    refused = _refused_for(holder, key, asked)
-    return Refused(refused.reason, settles=True, details=refused.details)
-
-
-def run_refused(manifest: OperationManifest, named: Named) -> Refused | None:
-    """Why a run of ``manifest`` asked now would be refused (``refused_when``):
-    on the machines it names, or those of the run it asks again (``AGAIN``'s
-    press); None for a press that names none yet, whose form chooses them."""
-
-    if not isinstance(named, Mapping):
-        return None
-    again = named.get(AGAIN)
-    hosts = _hosts_of(str(again)) if again else named.get("hosts") or ()
-    if not hosts:
-        return None
-    return _refuse_in_way(manifest, resolved_hosts(manifest, tuple(hosts) if isinstance(hosts, tuple) else (hosts,)))
-
-
-def _hosts_of(run: str) -> tuple[str, ...]:
-    """The machines the run ``run`` was asked on, none for a run HQ does not hold."""
-
-    # An id that is no UUID names no run.
-    with suppress(DjangoValidationError):
-        asked = OperationRequest.objects.filter(pk=run, action=OperationRequest.Action.RUN).values_list(
-            "input", flat=True
-        )
-        return tuple(str(host) for host in ((asked.first() or {}).get("hosts") or ()))
-    return ()
-
-
-def run_in_way(
-    manifest: OperationManifest, hosts: Iterable[str], own: Collection[OperationRequest] = ()
-) -> HeldWords | None:
-    """Why a run of ``manifest`` on ``hosts`` asked now would be refused for
-    another run waiting or working (``_holding``), as a page says it; None when
-    none is in its way, so a page offers no press it refuses. A run of the
-    work it would carry on (``own``) is never in its own way: that work's
-    standing says it."""
-
-    asked, key = list(hosts), resource_key(manifest.id)
-    holder = _holding(key, asked, own)
-    return held_words(_held_by(holder, key, asked)) if holder is not None else None
-
-
-@dataclass(frozen=True, slots=True)
-class HeldWords:
-    """A refused run's reason in a page's words, where the run in its way is
-    shown, and the few words a control line links to it by (``waits``)."""
-
-    sentence: str
-    href: str
-    waits: str = ""
-    link: str = "See that run"
-    # The button that cancels that run, for a reader who may cancel it now.
-    cancel: PageAction | None = None
-
-
-def held_words(details: object, principal: Principal | None = None) -> HeldWords | None:
-    """What a page says of the run a refusal names in ``details`` (``_held_by``):
-    which playbook it runs, on which machines, in what state and since when,
-    and whether this playbook or a machine is what it holds, with the button
-    that cancels it where ``principal`` may. None for a refusal that names no
-    run in the way."""
-
-    if not isinstance(details, dict) or not isinstance(details.get("holding"), dict):
-        return None
-    holding = details["holding"]
-    playbook = str(details.get("playbook") or "")
-    title = Phrase(run_title(playbook, automation_adoption.playbook_titles()))
-    stands = Phrase(lower_first(str(holding["state_label"])))
-    asked_at = moment(holding.get("created_at"))
-    # Its age is worded afresh each time it is read (``labels.say``).
-    since = since_when(asked_at) if asked_at else Phrase("since it was asked")
-    machines = Code(get_text_list([str(host) for host in details.get("machines") or ()], "and"))
-    shared = [str(host) for host in details.get("shared") or ()]
-    if shared:
-        busy = Phrase(agreed(len(shared), "is", "are"))
-        named = Code(get_text_list(shared, "and"))
-        sentence = say(t"{named} {busy} busy with a run of “{title}”, {stands} {since}. Ask again once that run ends.")
-    else:
-        sentence = say(t"“{title}” already has a run on {machines}, {stands} {since}. Ask again once that run ends.")
-    return HeldWords(
-        sentence,
-        run_url(str(holding["id"])),
-        f"Waiting on {short_run(holding['id'])}",
-        cancel=holder_cancel(holding, principal),
-    )
-
-
 def request_run(manifest: OperationManifest, command: RunCommand, *, consented: Consented) -> RunAsked:
     """Queue one run of ``manifest`` for the automation worker.
 
@@ -651,9 +479,9 @@ def _enqueue_run(
         # A claim whose lease ran out is ended or put back first, by the rule
         # a claim applies too, so a worker that went quiet holds nothing.
         release_lapsed(timezone.now())
-        holder = _holding(resource.key, bound["hosts"])
+        holder = holding(resource.key, bound["hosts"])
         if holder is not None:
-            raise _refused_for(holder, resource.key, bound["hosts"])
+            raise refused_for(holder, resource.key, bound["hosts"])
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = (*flows, *head_flows(manifest, bound))
@@ -694,36 +522,13 @@ class ApplyPreviewCommand:
     ]
 
 
-def _passed_preview(operation_id: str) -> OperationRequest:
-    with suppress(ValueError, DjangoValidationError):
-        found = OperationRequest.objects.filter(pk=operation_id, action=OperationRequest.Action.RUN).first()
-        if found is not None and (found.input or {}).get(CHECK) is True:
-            if found.state != OperationRequest.State.SUCCEEDED:
-                raise PolicyError("Only a preview that passed is applied.")
-            return found
-    raise RecordNotFound("No preview has that id.")
-
-
-def _apply_refused(named: Named) -> Refused | None:
-    """Why applying the preview ``named`` names would be refused now for a run
-    in its way; None for one no longer applied, which its own refusal says."""
-
-    operation = named.get("operation_id") if isinstance(named, Mapping) else None
-    with suppress(PolicyError, RecordNotFound):
-        asked = _passed_preview(str(operation)).input or {} if operation else {}
-        manifest = operation_registry().get(str(asked.get("operation", "")))
-        if manifest is not None:
-            return _refuse_in_way(manifest, asked.get("hosts") or ())
-    return None
-
-
 @transaction.atomic
 def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunAsked:
     """Queue the run a passed preview showed: its playbook as adopted then,
     on the same machines with the same inputs, acting, filed where the
     preview was, once for the preview, as AWX runs a check job's template."""
 
-    preview = _passed_preview(command.operation_id)
+    preview = passed_preview(command.operation_id)
     asked = preview.input or {}
     manifest = operation_registry().get(str(asked.get("operation", "")))
     if manifest is None or manifest.revision != asked.get("revision"):
@@ -759,7 +564,7 @@ def _apply_spec() -> CapabilitySpec:
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
-        waits_for_a_person(every_call)(refused_when(_apply_refused)(apply_preview)),
+        waits_for_a_person(every_call)(refused_when(apply_refused)(apply_preview)),
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
             "Refuse once the playbook changed after the preview, or you may not run it.",

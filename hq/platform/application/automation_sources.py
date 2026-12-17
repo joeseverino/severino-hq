@@ -70,8 +70,8 @@ lazy from .automation_runs import (
     queue_own,
     reads,
     resource_key,
-    run_in_way,
 )
+lazy from .automation_verdict import run_in_way
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url

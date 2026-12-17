@@ -68,8 +68,8 @@ lazy from .automation_runs import (
     operation_registry,
     queue_follow_up,
     queue_run,
-    run_in_way,
 )
+lazy from .automation_verdict import run_in_way
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE

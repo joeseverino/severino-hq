@@ -50,7 +50,7 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
-lazy from .automation_runs import held_words
+lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
