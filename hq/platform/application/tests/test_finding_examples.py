@@ -13,14 +13,13 @@ from django.db import transaction
 from django.http import QueryDict
 from django.test import TestCase, override_settings
 
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
 from .. import hq_self
 from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
-from ..attention import finding_why
+from ..attention import finding_why, held_back
 from ..dashboard import estate_rows, finding_rows, work_queue
 from ..decisions import doing
 from ..derivation_testing import frozen, uncached
@@ -30,7 +29,6 @@ from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import Press
 from ..host_sections import HOST_DOMAINS
-from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..plugin_testing import installed
 from ..projection import projection_scope
@@ -323,6 +321,7 @@ class EveryRuleTests(TestCase):
 
     def _keeps_promises(self, rule: FindingRule, walked: Walked, found: Iterable[Finding]) -> None:
         causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
+        standing = {finding_key(finding) for finding in walked.every}
         for finding in found:
             self.assertIn(finding.severity, rule.bars)
             self.assertIn(rule.bars[finding.severity].lower(), finding_why(finding, rule).lower())
@@ -345,15 +344,19 @@ class EveryRuleTests(TestCase):
                     "a claim about a kind asks to read it again",
                 )
             # One that follows from another is queued as its cause's item, and
-            # queued exactly when every page draws it as asking someone to act.
+            # one standing is queued exactly when every page draws it as asking
+            # someone to act, but where it is held back, which its row says.
             item = causes.get(finding_key(finding), finding)
-            if _confirmed(item):
-                status = Tone(estate_rows((item,))[0]["status"])
-                self.assertEqual(
-                    item_key(_section(item), finding_key(item)) in walked.queued,
-                    status.acted_on,
-                    f"queued exactly when its row, drawn {status}, asks someone to act",
-                )
+            if finding_key(item) not in standing:
+                continue
+            row = estate_rows((item,))[0]
+            status, why = Tone(row["status"]), held_back(item)
+            self.assertEqual(
+                item_key(_section(item), finding_key(item)) in walked.queued,
+                status.acted_on and not why,
+                f"queued exactly when its row, drawn {status}, asks someone to act and is held back by nothing",
+            )
+            self.assertEqual(why in {fact["value"] for fact in row["facts"]}, bool(why), "its row says why it waits")
 
 
 def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:
@@ -368,16 +371,6 @@ def _section(finding: Finding) -> str:
 
     declared = rule_for(finding.rule)
     return (declared.domain if declared else "") or ESTATE
-
-
-def _confirmed(finding: Finding) -> bool:
-    """Whether the queue speaks for its subject yet: a declared resource
-    waits until HQ has confirmed it."""
-
-    if not finding.subject.startswith("resource:"):
-        return True
-    resource = ManagedResource.objects.get(key=finding.subject.removeprefix("resource:"))
-    return resource_health(resource)["state"] not in {ResourceState.PENDING, ResourceState.DECLARED}
 
 
 def _fails(example: Example) -> bool:

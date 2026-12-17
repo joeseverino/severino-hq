@@ -657,6 +657,9 @@ class SequenceSpec[Subject]:
             evidence=lines.facts,
             primary=self.leads(key, lines.sequence),
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
+            # A person's step no press here takes is decided on its page (a
+            # preview's apply), so it waits for that person as a held request does.
+            held=at.by == PERSON and not press,
             since=since,
             under_way=lines.under_way,
             says_its_work=True,
