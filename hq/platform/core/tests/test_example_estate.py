@@ -13,8 +13,9 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState, SourceProposal
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner

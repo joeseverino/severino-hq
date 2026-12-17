@@ -81,7 +81,7 @@ class EstateRunTests(TestCase):
         self.assertLessEqual(max(times), timezone.now())
 
     def test_its_procedures_are_adopted_from_what_its_worker_s_scan_proposed(self):
-        from hq.domains.control_plane.models import AdoptedCatalog
+        from hq.domains.control_plane.playbook_models import AdoptedCatalog
         from hq.platform.application.automation_adoption import catch_up
         from hq.platform.application.automation_runs import operation_registry
 

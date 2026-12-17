@@ -77,7 +77,7 @@ PUSH = {
 
 
 def proposals() -> type:
-    from hq.domains.control_plane.models import SourceProposal
+    from hq.domains.control_plane.playbook_models import SourceProposal
 
     return SourceProposal
 

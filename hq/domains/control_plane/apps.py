@@ -34,7 +34,6 @@ class ControlPlaneConfig(AppConfig):
         # so the app registers it here.
         from . import provider_inventory  # noqa: F401
         from .models import (
-            AdoptedCatalog,
             ApprovalRequest,
             CapabilityRule,
             DashboardConfiguration,
@@ -45,8 +44,8 @@ class ControlPlaneConfig(AppConfig):
             OperationRequest,
             ReadRequest,
             SealedSecret,
-            SourceProposal,
         )
+        from .playbook_models import AdoptedCatalog, SourceProposal
 
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
         declare(_swept_kinds)

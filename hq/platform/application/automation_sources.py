@@ -38,7 +38,7 @@ from pydantic import (
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
-lazy from hq.domains.control_plane import models
+lazy from hq.domains.control_plane import models, playbook_models
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
@@ -88,10 +88,7 @@ lazy from .tables import Cell, DataTable, Row, TableColumn
 lazy from .work_runs import run_url, seen_as_runs, standings
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import (
-        AdoptedCatalog,
-        SourceProposal,
-    )
+    from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 
     from .approval_review import ChangePreview
     from .automation_adoption import PlaybookChange
@@ -201,7 +198,7 @@ def proposal(catalog: dict[str, Any]) -> SourceProposal:
     judges it, unsaved."""
 
     verification = catalog["verification"]
-    return models.SourceProposal(
+    return playbook_models.SourceProposal(
         repository=catalog["repository"],
         branch=catalog["branch"],
         revision=catalog["revision"],
@@ -494,7 +491,7 @@ def entry_url(proposal: SourceProposal) -> str:
 
     entry = (
         AuditLog.objects.filter(
-            object_type=audited_labels()[models.SourceProposal],
+            object_type=audited_labels()[playbook_models.SourceProposal],
             object_id=str(proposal.pk),
             action=AuditLog.Action.CREATED,
         )
@@ -507,9 +504,13 @@ def entry_url(proposal: SourceProposal) -> str:
 def of_audit_entry(event: AuditLog) -> Reviewed | None:
     """The scan result an audit row records being read, reviewed; None for any other row."""
 
-    if event.action != AuditLog.Action.CREATED or event.object_type != audited_labels()[models.SourceProposal]:
+    if event.action != AuditLog.Action.CREATED or event.object_type != audited_labels()[playbook_models.SourceProposal]:
         return None
-    found = models.SourceProposal.objects.filter(pk=int(event.object_id)).first() if event.object_id.isdigit() else None
+    found = (
+        playbook_models.SourceProposal.objects.filter(pk=int(event.object_id)).first()
+        if event.object_id.isdigit()
+        else None
+    )
     return reviewed(found) if found is not None else None
 
 
@@ -794,7 +795,9 @@ def _objects(revision: str) -> dict[str, str] | None:
     """Each file of ``revision`` by its object id, as its newest scan read
     it; None while HQ holds no scan of it."""
 
-    found = models.SourceProposal.objects.filter(revision=revision).order_by("-pk").values_list("files", flat=True)
+    found = (
+        playbook_models.SourceProposal.objects.filter(revision=revision).order_by("-pk").values_list("files", flat=True)
+    )
     files = found.first()
     return None if files is None else {entry["path"]: entry["object"] for entry in files}
 

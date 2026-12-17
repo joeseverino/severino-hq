@@ -22,17 +22,16 @@ from django.utils import timezone
 from pydantic import MISSING
 
 from hq.domains.control_plane.models import (
-    AdoptedCatalog,
     ApprovalRequest,
     CapabilityRule,
     ManagedResource,
     OperationHost,
     OperationRequest,
     ReadRequest,
-    SourceProposal,
 )
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
+from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins

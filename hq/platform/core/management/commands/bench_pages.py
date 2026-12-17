@@ -47,7 +47,7 @@ from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core import page_costs
 from hq.platform.core.bench import ZONES, Seeded, seed, unchanged_sweep
 from hq.platform.core.example_estate import automation
-lazy from hq.domains.control_plane.models import SourceProposal
+lazy from hq.domains.control_plane.playbook_models import SourceProposal
 lazy from hq.domains.jobs.testing import held_jobs
 lazy from hq.platform.core.models import LinkedAccount
 
