@@ -46,6 +46,7 @@ from mypy.nodes import (
     StrExpr,
     TemplateStrExpr,
     TypeInfo,
+    Var,
 )
 from mypy.options import Options
 from mypy.plugin import (
@@ -99,7 +100,8 @@ COUNTING = {
     "hq.platform.application.card_items.Timeline": ("noun", "nouns"),
     "hq.platform.application.page_parts.SectionPart": ("noun", "nouns"),
 }
-WORD = re.compile(r"[\w-]+")
+# The words a rule pluralizes, declared once beside ``counted_forms``.
+PLURALIZED = "hq.platform.application.ui.PLURALIZED"
 UNPLURAL = ErrorCode(
     "counted-plural", "A count's words are one word written at the call, or come with their plural", "General"
 )
@@ -164,8 +166,17 @@ class SentencePlugin(Plugin):
     def get_function_hook(self, fullname: str) -> Callable[[FunctionContext], Type] | None:
         judged = partial(self._judged, self._default.get_function_hook(fullname))
         if fullname in COUNTING:
-            return partial(_pluralized, COUNTING[fullname], judged)
+            return partial(_pluralized, COUNTING[fullname], self._pluralized_rule(), judged)
         return partial(_said, judged) if fullname == SAY else judged
+
+    def _pluralized_rule(self) -> re.Pattern[str]:
+        """The words a rule pluralizes, read from ``PLURALIZED``'s declaration."""
+
+        found = self.lookup_fully_qualified(PLURALIZED)
+        rule = found.node.final_value if found is not None and isinstance(found.node, Var) else None
+        if not isinstance(rule, str):
+            raise LookupError(f"{PLURALIZED} is no longer a Final text, which counted_forms pluralizes by.")
+        return re.compile(rule)
 
     def get_method_hook(self, fullname: str) -> Callable[[MethodContext], Type] | None:
         judged = partial(self._judged, self._default.get_method_hook(fullname))
@@ -200,25 +211,27 @@ def _said(judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Ty
     return judged(ctx)
 
 
-def _pluralized(forms: tuple[str, str], judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Type:
+def _pluralized(
+    forms: tuple[str, str], word: re.Pattern[str], judged: Callable[[FunctionContext], Type], ctx: FunctionContext
+) -> Type:
     """A count's words refused where nothing but a rule would spell their plural."""
 
     one, many = (ctx.callee_arg_names.index(name) for name in forms)
     if not any(kind.is_star() for kind in ctx.arg_kinds[one]) and not ctx.args[many]:
         for expression in ctx.args[one]:
-            if not all(_word(value, ctx) for value in _values(expression)):
+            if not all(_word(value, word, ctx) for value in _values(expression)):
                 ctx.api.fail(UNPLURAL_WORDS, expression, code=UNPLURAL)
     return judged(ctx)
 
 
-def _word(expression: Expression, ctx: Call) -> bool:
+def _word(expression: Expression, word: re.Pattern[str], ctx: Call) -> bool:
     if isinstance(expression, StrExpr):
-        return bool(WORD.fullmatch(expression.value.strip()))
+        return bool(word.fullmatch(expression.value.strip()))
     kind = _type(expression, ctx)
     written = kind.value if isinstance(kind, LiteralType) else getattr(kind, "last_known_value", None)
     if isinstance(written, LiteralType):
         written = written.value
-    return isinstance(written, str) and bool(WORD.fullmatch(written.strip()))
+    return isinstance(written, str) and bool(word.fullmatch(written.strip()))
 
 
 def _opened(judged: Callable[[MethodContext], Type], ctx: MethodContext) -> Type:
