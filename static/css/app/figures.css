@@ -473,7 +473,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band.is-small .fact-value { font-size: var(--text-xs); line-height: 1.3; }
 .facts-band.is-small .fact-detail { color: var(--accent); font-size: var(--text-3xs); font-weight: 600; }
 /* A value that opens a panel in place is the panel's button, drawn as the value it is, as a linked value is: its ink, its words wrapping as a value's do, and in a band its cell tinted while it is pointed at or its panel open. */
-.fact .fact-open { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; white-space: normal; cursor: pointer; }
+.fact .fact-open { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: normal; cursor: pointer; }
 .fact .fact-open:is(:hover, :focus-visible) { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .18em; }
 .facts-band > .fact:has(> .fact-value > .fact-shown > .fact-open:is(:hover, :focus-visible), :popover-open) { background: var(--bg-tint); }
 /* The panel: what the figure stands for, read in place, its head over it and its foot under it. */
