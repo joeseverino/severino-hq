@@ -234,6 +234,31 @@ class AsideStateTests(TestCase):
             [(False, "", 1), (False, "", 1), (True, "Widgets", 2)],
         )
 
+    def test_a_family_whose_items_each_press_one_command_offers_one_press_counting_those_it_runs(self):
+        from ..action_items import whole
+
+        def item(name, refusal=""):
+            link = {
+                "name": "remedy",
+                "label": "Approve",
+                "effect": "remote_write",
+                "url": f"/updates/{name}/approve/",
+                "method": "POST",
+                "capability": "example.update.approve",
+                "refusal": refusal,
+                "recommended": True,
+            }
+            return {**ITEM, "key": f"example:{name}", "family": "Updates", "steps": [{"kind": "press", "link": link}]}
+
+        # A refused press is its own row's, and not one the family's runs.
+        (group,) = whole([item("a"), item("b"), item("c", refusal="Its checks are not passing.")])
+        (entry,) = group["entries"]
+        (press,) = entry["lead"]
+
+        self.assertEqual(press.label, "Approve 2")
+        self.assertEqual(press.method, "POST")
+        self.assertEqual(parse_qs(urlsplit(press.url).query), {"press": ["/updates/a/approve/", "/updates/b/approve/"]})
+
     def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
         from ..action_items import whole
 

@@ -7,7 +7,7 @@ authorization and mutation; capability links are additionally filtered here so
 a projection never advertises authority its principal does not hold.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields
 from typing import Any, Protocol
 
@@ -101,6 +101,23 @@ def with_lead(link: ActionLink, *, leads: bool) -> ActionLink:
     """``link``, the press to make first only where it ``leads``."""
 
     return _built(**{**{each.name: getattr(link, each.name) for each in fields(ActionLink)}, "recommended": leads})
+
+
+def pressing_each(presses: Sequence[ActionLink], url: str) -> ActionLink:
+    """One press that runs each of ``presses`` (one command at an address of
+    its own each) through ``url``: their words and how many, the first to make."""
+
+    first = presses[0]
+    return _built(
+        **{
+            **{each.name: getattr(first, each.name) for each in fields(ActionLink)},
+            "label": f"{first.label} {len(presses)}",
+            "url": url,
+            "method": "POST",
+            "target": "",
+            "recommended": True,
+        }
+    )
 
 
 def command_action(

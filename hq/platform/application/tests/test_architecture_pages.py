@@ -44,10 +44,10 @@ def _on_a_shared_write(view) -> bool:
 
     from hq.platform.application.asks import AskMixin
     from hq.platform.core.command_views import CommandView
-    from hq.platform.core.writes import CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin
+    from hq.platform.core.writes import CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin, PressEach
 
     owner = vars(view).get("view_class")
-    shared = (AskMixin, CommandView, CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin)
+    shared = (AskMixin, CommandView, CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin, PressEach)
     return owner is not None and issubclass(owner, shared)
 
 

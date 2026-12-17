@@ -295,6 +295,43 @@ class ApproveUpdateTests(TestCase):
         self.assertFalse(answer["ok"], answer)
         self.assertFalse(OperationRequest.objects.exists())
 
+    def test_one_press_over_several_approves_each_as_drawn_and_one_whose_head_moved_is_refused_and_said(self):
+        from django.contrib import messages
+
+        from hq.platform.core.testing import operator
+
+        from ..action_items import PRESS_EACH
+        from ..history import asked_by
+        from ..url_query import with_query
+
+        operator(self.client)
+
+        def approve_at(head):
+            kwargs = {"repository": "example/alpha", "number": 7, "head_sha": head}
+            return reverse("control_plane:app_update_approve", kwargs=kwargs)
+
+        # One drawn before its head moved, and an address of another command, which is passed over.
+        other = reverse(
+            "control_plane:app_update_apply", kwargs={"repository": "example/alpha", "app": "app", "head_sha": HEAD}
+        )
+        url = with_query(
+            reverse(PRESS_EACH, kwargs={"name": APPROVE}), {"press": [approve_at(HEAD), approve_at("e" * 40), other]}
+        )
+
+        answered = self.client.post(url, {"__retry_key": "example-press-each"}, follow=True)
+        # Sent again, it acts once.
+        self.client.post(url, {"__retry_key": "example-press-each"})
+
+        merge = self.merge()
+        self.assertEqual(merge.resource.spec["head_sha"], HEAD)
+        self.assertFalse(self.runs().exists())
+        # The approval that ran is its own call, recorded as the person who pressed.
+        self.assertEqual(asked_by(OperationRequest, (merge,))[str(merge.pk)].actor, "operator")
+        self.assertEqual(
+            [message.level for message in answered.context["messages"] if message.level == messages.ERROR],
+            [messages.ERROR],
+        )
+
     def test_only_renovates_own_change_to_the_apps_it_names_with_a_playbook_that_runs_there_is_offered_approve(self):
         from ..app_update_approval import approval_of
         from ..app_updates import app_updates
