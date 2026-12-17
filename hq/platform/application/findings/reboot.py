@@ -19,6 +19,10 @@ from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule
 from .steps import ByHand, Do, Plays, Why, Yours
+lazy from ..sequences import named
+
+# The workflow a machine's waiting restart is, whose row its finding is.
+RESTART = "restart"
 
 # What logind's scheduled action does, as a sentence says it.
 _ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
@@ -131,6 +135,14 @@ _waiting = OnEachMachine(
 _edge_waiting = replace(_waiting, row=EdgeRebootState)
 
 
+def _spoken(finding: Finding) -> Finding:
+    """``finding`` as the machine's restart stands, where it is one's row (``restart_flow``)."""
+
+    spec = named(RESTART)
+    restart = spec.now().get(key) if spec is not None and (key := spec.row_key(finding)) else None
+    return restart.speaks(finding) if restart is not None else finding
+
+
 def _restarts(estate: FindingEstate) -> tuple[Finding, ...]:
     """One finding per machine. A controller can run on an edge of its own,
     so one machine can hold both readings: what it says comes from the newer,
@@ -146,7 +158,7 @@ def _restarts(estate: FindingEstate) -> tuple[Finding, ...]:
         at, held_at = finding.observed_at, held.observed_at
         newer = finding if at is not None and (held_at is None or at > held_at) else held
         kept[finding.subject] = replace(newer, scope=REBOOT_KIND)
-    return tuple(kept.values())
+    return tuple(_spoken(finding) for finding in kept.values())
 
 
 # The rules this module raises, beside the detectors that decide them.

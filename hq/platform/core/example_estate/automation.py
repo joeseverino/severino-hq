@@ -49,6 +49,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
+from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
@@ -65,7 +66,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, assistant_claims, ruled, signed_in
-from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
+from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
 from .preview import PREVIEW
 from .sweep import amend
 
@@ -176,6 +177,23 @@ PROCEDURES = (
             },
         },
     ),
+    _procedure(
+        "reboot_verify",
+        "uptime",
+        {
+            "id": "homelab.reboot_verify",
+            "effect": "read",
+            "timeout_seconds": 60,
+            "retry": "safe",
+            "recovery": ["Nothing to recover. It only reads, so run it again."],
+            "investigates": ["reboot-pending"],
+            "readings": ["host.boot"],
+        },
+        title="Check a machine came back",
+        preconditions=[],
+        verification=[],
+        argument_spec={"short_description": "Read how the machine started", "options": {}},
+    ),
 )
 
 
@@ -252,7 +270,7 @@ def _renamed(procedure: dict[str, Any], name: str, **found: Any) -> dict[str, An
     )
 
 
-_FLUSH, _REPORT, _UPGRADE = PROCEDURES
+_FLUSH, _REPORT, _UPGRADE, _VERIFY = PROCEDURES
 # The newest commit: emptying a cache escalates now, the disk role grows a
 # procedure that frees space, so adopting it widens what a run may do, and
 # the upgrade leaves the repository; reading a mount's use stays as it is.
@@ -284,6 +302,7 @@ WIDENED = (
             }
         ],
     ),
+    _VERIFY,
 )
 WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire the upgrade.")
 # The commit before it, which HQ can't adopt: it holds a plugins directory,
@@ -293,6 +312,7 @@ WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire
 UNREADY = (
     _FLUSH,
     _REPORT,
+    _VERIFY,
     _moved(_UPGRADE, problems=["Role packages_v2 is missing. Add it at roles/packages_v2/ in the repository."]),
     _renamed(_FLUSH, "cache_warm", title="Warm a cache", preconditions=[], verification=[]),
 )
@@ -1514,3 +1534,124 @@ def _tried(host: str, profile: str, *, refused: bool) -> dict[str, str]:
     if not refused:
         return {**found, "outcome": "reached"}
     return {**found, "outcome": "refused", "said": f"{user}@192.0.2.10: Permission denied (publickey)."}
+
+
+CHECKS_REVISION = _commit("Check a machine before and after its restart.")
+_CHECKS = (
+    _procedure(
+        "reboot_readiness",
+        "reboot_inhibitors",
+        {
+            "id": "homelab.reboot_readiness",
+            "effect": "read",
+            "timeout_seconds": 60,
+            "retry": "safe",
+            "recovery": ["Repeat the check once the machine's login manager answers."],
+            "investigates": ["reboot-pending"],
+        },
+        title="Check nothing holds off a restart",
+        preconditions=[],
+        verification=[],
+        argument_spec={"short_description": "Count the locks that hold off a shutdown", "options": {}},
+    ),
+)
+# What a check of logind's locks states, and what a schedule refused for want of its unit says.
+NOTHING_BLOCKS = Ended(Ending.SUCCEEDED, "0 blocking and 1 delaying shutdown locks")
+LOCK_BLOCKS = Ended(Ending.SUCCEEDED, "1 blocking and 0 delaying shutdown locks")
+UNIT_MISSING = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Ask systemd whether the restart unit loads from its template", "ok", ""),
+        (
+            "Require the restart unit to load",
+            "failed",
+            (
+                f"restart-at@03:00.service does not load on {MACHINE} (LoadState=not-found), "
+                "so apply host.yml's host-jobs play through host_apply first."
+            ),
+        ),
+    ),
+)
+WAITING_SINCE = "2026-12-01T03:00:00Z"
+SCHEDULED_AT = Ended(Ending.SUCCEEDED, "restarts at 03:00 (03:00 on its clock), with 1 delaying shutdown locks")
+
+
+def _came_back(uptime: timedelta) -> Ended:
+    """A check of a machine that started ``uptime`` ago, with nothing failed."""
+
+    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
+    return Ended(Ending.SUCCEEDED, readings={"host.boot": [{**boot, "uptime_seconds": int(uptime.total_seconds())}]})
+
+
+def restarting(owner, stand: str) -> None:
+    """The machine's waiting restart with ``owner``'s playbooks that check it
+    and schedule it adopted, standing as ``stand`` says: "unread" before
+    HQ's check, "ready" once it found nothing blocking, "blocked" once it
+    found a lock, "asked" with the agent's schedule held for ``owner``,
+    "refused" once ``owner``'s schedule failed for want of its unit,
+    "scheduled" once it holds, "cancelled" once a reading after it holds
+    none, "verifying" once the machine is back and HQ's check runs, and
+    "verified" once that check found it came back."""
+
+    person = web_principal(owner)
+    found = catalog((*PROCEDURES, _SCHEDULE_RESTART, *_CHECKS), CHECKS_REVISION)
+    _adopt(_scanned("example-scan-checks", found, "Read the playbooks.", timedelta(days=2)), person)
+    _freed(MACHINE)
+    # One moment, so each build's restart is filed under the same key.
+    _restart_read(since=WAITING_SINCE)
+    key = f"{RESTART.name}:{next(name for name, each in RESTART.now().items() if each.host == MACHINE)}"
+    if stand == "unread":
+        return
+    _checked(LOCK_BLOCKS if stand == "blocked" else NOTHING_BLOCKS, timedelta(hours=10))
+    schedule = operation_registry()[_SCHEDULE_RESTART["declaration"]["id"]]
+    at = {"restart_schedule_at": "03:00"}
+    if stand == "asked":
+        agent = token_principal(CLAIMS, MCP_INTERFACE)
+        with doors.mcp():
+            observe(agent)
+        ruled(owner, capability_name(schedule.id), CapabilityRule.Rule.APPROVE)
+        _asked(schedule, MACHINE, agent, timedelta(minutes=5), _reported(SCHEDULED_AT), approver=None, parameters=at)
+        return
+    if stand in ("ready", "blocked"):
+        return
+    ended = UNIT_MISSING if stand == "refused" else SCHEDULED_AT
+    with numbered(_FIXES):
+        _asked(
+            schedule,
+            MACHINE,
+            person,
+            timedelta(hours=9),
+            _reported(ended),
+            approver=person,
+            instance=key,
+            parameters=at,
+        )
+    if stand == "refused":
+        return
+    if stand == "scheduled":
+        _restart_read(scheduled_action="reboot", scheduled_at=stamp(-timedelta(hours=7)))
+    elif stand == "cancelled":
+        _restart_read()
+    else:
+        _restart_read(pending=False, since="", packages=[], read_at=stamp(timedelta(minutes=10)))
+        _checked(_came_back(timedelta(minutes=6)), timedelta(minutes=5), working=stand == "verifying")
+
+
+def _restart_read(**change: Any) -> None:
+    """The machine's restart read again now, as ``change`` says it stands."""
+
+    for kind in ("host.reboot", "host.edge_reboot"):
+        amend(kind, change={"read_at": stamp(), **change})
+
+
+def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
+    """HQ's checks of the restart asked ``ago`` as a sweep would ask them,
+    each carried out as ``ended`` says, or still running where ``working``."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"):
+        ask_due(principal=hq)
+    for run in OperationRequest.objects.filter(filings__sequence=RESTART.name, state=OperationRequest.State.QUEUED):
+        at = timezone.now() - ago
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+        _carry_out(run, at, _working(()) if working else _reported(ended))

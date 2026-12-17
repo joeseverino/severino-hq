@@ -108,7 +108,7 @@ class EstateRunTests(TestCase):
 
         catch_up()
         automation.finished(self.runs(state=State.QUEUED, hosts__host=EDGE).get())
-        (read,) = [manifest for manifest in operation_registry().values() if manifest.effect == "read"]
+        read = operation_registry()[automation.DISK_REPORT]
         person = web_principal(get_user_model().objects.order_by("pk").first())
         answer = run_capability(
             capability_name(read.id), {"hosts": [EDGE]}, principal=person, idempotency_key="example-read"

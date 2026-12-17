@@ -171,16 +171,28 @@ def _playbooks(
     """Adopted fixes and read-only investigations for this rule and machine:
     its subject, or the one it names to look into where its subject is no
     machine. Each opens its run on the finding, which the run keeps, so its
-    way reads the finding again once it ends (``finding_flow``)."""
+    way reads the finding again once it ends (``finding_flow``); a run for a
+    finding that is another workflow's row (a restart's) opens on that
+    instance instead, offered only while it offers that run."""
 
     fixes: list[Does] = []
     investigations: list[ActionLink] = []
     machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
+    owner, key = next(
+        (
+            (spec, key)
+            for spec in sequences.declared()
+            if spec is not FINDING_RUN and spec.offering is not None and (key := spec.row_key(finding))
+        ),
+        (FINDING_RUN, finding_key(finding)),
+    )
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
-        if not (url := FINDING_RUN.press_url(finding_key(finding), name, hosts=(machine,))):
+        if owner is not FINDING_RUN and key not in owner.offers(name, principal, key):
+            continue
+        if not (url := owner.press_url(key, name, hosts=(machine,))):
             continue
         if finding.rule not in manifest.investigates:
             # A fix whose run needs an input of its own is the press of

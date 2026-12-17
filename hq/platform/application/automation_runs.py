@@ -364,30 +364,39 @@ def queue_run(
     return operation_asked(operation, queued=queued)
 
 
-def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> str:
-    """Queue a run HQ asks for itself, as ``principal``, once for ``once``.
-    Why none was, as a page says it: another run holds its playbook or
-    machines, or no worker would take it; "" once it is queued."""
+def queue_own(
+    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flows: Iterable[Flow] = ()
+) -> str:
+    """Queue a run HQ asks for itself, as ``principal``, once for ``once``, a
+    step of each of ``flows``. Why none was, as a page says it: another run
+    holds its playbook or machines, or no worker would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
-            _enqueue_run(manifest, bound, principal, reason="", once=once)
+            _enqueue_run(manifest, bound, principal, reason="", once=once, flows=flows)
     except HostRefusal as refused:
         held = held_words(refused.details)
         return held.sentence if held is not None else str(refused)
     return ""
 
 
-def queue_read(manifest: OperationManifest, *, principal: Principal, once: str) -> str:
-    """``queue_own`` of a run of the read ``manifest`` on every machine it
-    reaches now, which takes no input of its own; why none was, else ""."""
+def queue_read(
+    manifest: OperationManifest,
+    *,
+    principal: Principal,
+    once: str,
+    hosts: tuple[str, ...] = (),
+    flows: Iterable[Flow] = (),
+) -> str:
+    """``queue_own`` of a run of the read ``manifest``, which takes no input
+    of its own, on ``hosts``, else every machine it reaches now; why none was, else ""."""
 
-    hosts = reachable(manifest)
+    hosts = hosts or reachable(manifest)
     if not hosts:
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
         return say(t"“{title}” reaches no machine now.")
     bound = _bound(manifest, command_type(manifest)(hosts=hosts))
-    return queue_own(manifest, bound, principal=principal, once=once)
+    return queue_own(manifest, bound, principal=principal, once=once, flows=flows)
 
 
 # HQ's own work that runs each playbook stating a reading only a run takes

@@ -500,6 +500,18 @@ def _restart_asks_time(owner: AbstractBaseUser) -> None:
     example_estate.automation.schedules_restarts(web_principal(owner))
 
 
+def _restarting(stand: str) -> Callable[[Any], None]:
+    """The example estate with the machine's restart waiting and none
+    scheduled, the playbooks that check and schedule it adopted, and the
+    restart standing as ``stand`` says (``example_estate.automation.restarting``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.infra.restart_unscheduled()
+        example_estate.automation.restarting(owner, stand)
+
+    return seed
+
+
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
@@ -662,6 +674,8 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
         yield
 
 
+# Each place a restart stands in that a set leaves it at.
+RESTART_STANDS = ("unread", "ready", "blocked", "asked", "refused", "scheduled", "cancelled", "verifying", "verified")
 # Each builder is reached through a function, so reading the registry imports none.
 # The example estate is a set-up HQ, so public DNS changes are on, as its installer sets them.
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
@@ -750,6 +764,8 @@ SEEDS: dict[str, Seed] = {
     "stop-held": _on_estate(_stop_held),
     "restart-waits": _on_estate(_restart_waits),
     "restart-asks-time": _on_estate(_restart_asks_time),
+    # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
+    **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (

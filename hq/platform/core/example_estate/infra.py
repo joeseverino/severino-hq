@@ -609,6 +609,9 @@ def host():
     # The machine's units are the controller's to judge; the playbook's
     # reading of it says what else it found.
     stated_health(MACHINE, upgrades_waiting=3)
+    # Its last start, as the daily check of how it came back stated it: before the update it waits on.
+    boot = {"system_state": "running", "came_back": True, "units_failed": [], "uptime_seconds": 40 * 86400}
+    keep_stated({MACHINE: {"host.boot": [{**boot, "oom_kills": 0}]}}, read_at=timezone.now() - timedelta(hours=2))
 
     # A root a build has all but filled, beside a roomy boot partition.
     store(

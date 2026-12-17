@@ -206,8 +206,6 @@ FINDING_RUN = SequenceSpec(
         "still-found": Example(
             "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="run"
         ),
-        # The agent's run asked from the finding, held: the finding's one row carries its decisions.
-        "asked": Example("finding-asked", "finding:reboot-pending:machine:docker-host-01", RUN, IDLE, row="approve"),
         # A container a route reaches, asked to start from its finding: the work, then its next reading.
         "start-queued": Example("start-queued", _STOPPED, RUN, QUEUED, row="waiting"),
         "start-running": Example("start-running", _STOPPED, RUN, RUNNING, row="waiting"),
