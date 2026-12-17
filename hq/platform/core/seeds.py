@@ -747,6 +747,10 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(_updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
+    # HQ's passed preview of a head whose change to its playbook was adopted after the preview was queued.
+    "head-previewed-then-adopted": _on_estate(
+        lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner))
+    ),
     **{
         f"deploy-{at}": _on_estate(_deploying(state))
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))

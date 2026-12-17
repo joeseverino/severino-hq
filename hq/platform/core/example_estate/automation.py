@@ -534,6 +534,7 @@ EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+_STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 # An app's Compose file, which the pull releases and no playbook reads, and
 # the role host.yml plays.
 RELEASED = "compose/photos/compose.yaml"
@@ -639,6 +640,38 @@ def head_superseded(person: Principal) -> None:
         _read_again(scan)
     if previews.exists() or judged(scan.result["proposal"]).changes:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
+
+
+def head_previewed_then_adopted(person: Principal) -> None:
+    """The procedure HQ previews at each head adopted by ``person`` on the
+    server, then a head that changes the role it plays: scanned, previewed
+    by HQ as the sweep that read it asks, the preview passing with changes,
+    and the change ``person`` adopted only after HQ queued that preview, so
+    the preview ran the playbook as adopted before. The sweep the adoption
+    asks for then reads the repositories again."""
+
+    _adopt(
+        _scanned("example-scan-host-apply", _host_catalog(HOST_REVISION), "Read the playbooks.", timedelta(days=1)),
+        person,
+    )
+    _freed(MACHINE)
+    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
+    amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
+    previews = OperationRequest.objects.filter(resource__key=resource_key(HOST_APPLY), input__check=True)
+    with numbered(_STALE):
+        amend(REPOSITORY_KIND, change={"head": {"sha": NEWEST_HEAD}}, repository=SOURCE_REPOSITORY)
+        scan = _scanned(
+            "example-scan-stale",
+            _host_catalog(NEWEST_HEAD, **{HOST_ROLE: "changed"}),
+            "Read the playbooks.",
+            timedelta(hours=2),
+        )
+        _read_again(scan)
+        run = previews.get()
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+        _carry_out(run, scan.created_at, _reported(HOST_CHANGES))
+        _adopt(scan, person)
+        _read_again(scan)
 
 
 def approved_held(owner, ended: str) -> None:
@@ -1008,6 +1041,12 @@ HOST_IN_SYNC = Ended(
         ("State what host.yml said for HQ", "ok", ""),
     ),
     readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
+)
+# HQ's preview of the host playbook at a head that changes the machine.
+HOST_CHANGES = Ended(
+    Ending.SUCCEEDED,
+    events=HOST_IN_SYNC.events,
+    readings={"host.recap": [{"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0}]},
 )
 
 
