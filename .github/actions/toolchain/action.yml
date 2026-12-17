@@ -23,7 +23,7 @@ inputs:
     required: false
     default: "false"
   npm:
-    description: Restore npm's downloads, for a job that installs an npm project under tools/ or worker/.
+    description: Restore npm's downloads and Vale's grammars, for a job that installs an npm project under tools/ or worker/.
     required: false
     default: "false"
   save:
@@ -50,6 +50,12 @@ outputs:
     value: ${{ steps.caches.outputs.npm-key }}
   npm-hit:
     value: ${{ steps.npm.outputs.cache-hit }}
+  grammars-path:
+    value: ${{ steps.caches.outputs.grammars-path }}
+  grammars-key:
+    value: ${{ steps.caches.outputs.grammars-key }}
+  grammars-hit:
+    value: ${{ steps.grammars.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -99,10 +105,12 @@ runs:
     # What decides each cache: uv's downloads by the Python and uv.lock (uv
     # verifies every artifact against the lock), Go's modules and compiled
     # packages by its release (mise's, from mise.lock) and go.sum, npm's
-    # downloads by every npm project's lock under tools/ and worker/.
+    # downloads by every npm project's lock under tools/ and worker/, and the
+    # grammars of the Vale release mise.lock pins (setup:lint-tools) by that lock.
     - id: caches
       shell: bash
       env:
+        MISE_LOCK: ${{ hashFiles('mise.lock') }}
         PYTHON: ${{ inputs.python || steps.read.outputs.oldest-python }}
         UV_LOCK: ${{ hashFiles('uv.lock') }}
         GO_SUM: ${{ hashFiles('controller/go.sum') }}
@@ -120,6 +128,9 @@ runs:
           echo "npm-path=$HOME/.npm"
           echo "npm-key=npm-$RUNNER_OS-$NPM_LOCK"
           echo "npm-fallback=$(fallback "npm-$RUNNER_OS-$NPM_LOCK")"
+          echo "grammars-path=$HOME/.cache/vale-grammars"
+          echo "grammars-key=vale-grammars-$MISE_LOCK"
+          echo "grammars-fallback=$(fallback "vale-grammars-$MISE_LOCK")"
           if [ "$GO" = true ]; then
             echo "go-key=go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
             echo "go-fallback=$(fallback "go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM")"
@@ -148,3 +159,12 @@ runs:
         path: ${{ steps.caches.outputs.npm-path }}
         key: ${{ steps.caches.outputs.npm-key }}
         restore-keys: ${{ steps.caches.outputs.npm-fallback }}
+    # A folder per Vale release, so one restored from an older lock only lacks
+    # the newer release's, which setup:lint-tools fetches.
+    - id: grammars
+      if: inputs.npm == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.caches.outputs.grammars-path }}
+        key: ${{ steps.caches.outputs.grammars-key }}
+        restore-keys: ${{ steps.caches.outputs.grammars-fallback }}

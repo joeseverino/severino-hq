@@ -2,11 +2,33 @@
 #MISE description="Install the lint tools tools/lint pins: axe-core, ESLint, Redocly, Stylelint, and the grammars Vale reads code with"
 #MISE hide=true
 #MISE sources=["tools/lint/package-lock.json", "tools/lint/vale/.vale.ini", "mise.lock"]
-#MISE outputs=["tools/lint/node_modules/.package-lock.json", "tools/lint/vale/styles/config/grammars/go.wasm"]
+#MISE outputs=["tools/lint/node_modules/.package-lock.json"]
 set -eu
 
-npm --prefix tools/lint ci
-# Each grammar the sections of .vale.ini imply, from the release of the Vale
-# mise.lock pins. Without one, Vale reads that language's files by comment
-# delimiters alone, and a view (styles/config/views) matches nothing.
-vale --config=tools/lint/vale/.vale.ini sync
+# From npm's cache, which the lock's integrity hashes address. The audit is
+# npm's one request to the registry, and lint:audit already reads the lock's
+# advisories.
+npm --prefix tools/lint ci --no-audit
+
+# Vale reads code with tree-sitter grammars from the release of itself that
+# mise.lock pins; without one, it reads that language's files by comment
+# delimiters alone, and a view (styles/config/views) matches nothing. Every
+# grammar of that release is fetched once per machine, into a folder named for
+# the release, which each worktree's StylesPath links to: a later sync reaches
+# the network only for a release no worktree here has used.
+version=$(vale --version)
+version=${version##* }
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/vale-grammars
+grammars=$cache/$version
+if [ ! -d "$grammars" ]; then
+    mkdir -p "$cache"
+    fill=$(mktemp -d "$cache/.fill.XXXXXX")
+    trap 'rm -rf "$fill"' EXIT
+    printf 'StylesPath = .\nGrammars = ALL\n' >"$fill/.vale.ini"
+    vale --config="$fill/.vale.ini" sync
+    # A folder is renamed whole, so a worktree finds every grammar or none.
+    [ -d "$grammars" ] || mv "$fill/config/grammars" "$grammars"
+fi
+link=tools/lint/vale/styles/config/grammars
+[ -L "$link" ] || rm -rf "$link"
+ln -sfn "$grammars" "$link"
