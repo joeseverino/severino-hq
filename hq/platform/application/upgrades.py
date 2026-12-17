@@ -14,7 +14,7 @@ from django.utils.text import get_text_list
 
 from .card_items import Answer
 from .containers.image_findings import SERIOUS, fixed, ranked
-from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, standing_of
+from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, release_of, standing_of
 from .containers.words import named
 from .describe import Describe
 from .display_words import Code
@@ -219,7 +219,7 @@ def _aim(standing: Any, reference: str) -> _Aim | None:
     aim = standing_of(reference)
     if not aim.tag or aim.tag == standing.tag:
         return None
-    release = standing.release if aim.tag == standing.latest else None
+    release = release_of(standing, aim.tag)
     return _Aim(aim.tag, published_digest(aim.image), release, aim.advisories, aim.checked, aim.attested)
 
 

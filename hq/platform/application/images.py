@@ -136,6 +136,15 @@ def newer(tag: str, tags) -> list[str]:
     return sorted(found, key=lambda item: _padded(version(item), running)[0], reverse=True)
 
 
+def later_in_line(tag: str, tags) -> str:
+    """The newest of ``tags`` above ``tag`` in its major line, or "": a
+    publisher's next major is a line of its own (Portainer's STS beside its
+    LTS), which Renovate offers as a move of its own or not at all."""
+
+    line = version(tag)[:1]
+    return next((other for other in newer(tag, tags) if version(other)[:1] == line), "")
+
+
 def affected(tag: str, vulnerabilities) -> bool | None:
     """Whether the version ``tag`` names is affected by an advisory.
 

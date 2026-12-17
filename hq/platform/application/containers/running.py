@@ -775,6 +775,12 @@ def _advisories(tag: str, upstream: Mapping[str, Any] | None) -> tuple[tuple[Map
     return ranked(matched), unmatched
 
 
+def release_of(standing: ImageStanding, tag: str) -> Mapping[str, Any] | None:
+    """The release of ``standing``'s source that ``tag`` names, None where none is read."""
+
+    return _release(tag, _upstreams().get(standing.upstream)) if standing.upstream else None
+
+
 def _release(tag: str, upstream: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     wanted = version(tag)
     for item in (upstream or {}).get("releases") or ():

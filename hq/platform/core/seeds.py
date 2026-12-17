@@ -513,7 +513,7 @@ def _updates_out(_owner: AbstractBaseUser | None = None) -> None:
     (``example_estate.work.update_states``): one open, one merged, one held."""
 
     example_estate.docker.updates_out()
-    example_estate.work.update_states(example_estate.docker.UPDATES)
+    example_estate.work.update_states(example_estate.docker.OFFERED)
 
 
 def _updates(owner: AbstractBaseUser, on: str = "") -> None:
@@ -525,7 +525,7 @@ def _updates(owner: AbstractBaseUser, on: str = "") -> None:
     _updates_out()
     example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
     if not on:
-        update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
+        update = example_estate.work.resolver_update(example_estate.docker.OFFERED)
         example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 

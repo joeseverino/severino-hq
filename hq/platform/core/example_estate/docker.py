@@ -382,6 +382,7 @@ ADVISED = {
 # state of its own (``work.update_states``), and of one no repository holds.
 UPDATES = {
     **NEWER,
+    "home-automation": "2024.12.2-ubu2404-ls49",
     "immich": "v1.120.1",
     "adguard": "v1.0.0",
     "nginx-proxy-manager": "2.12.2",
@@ -391,7 +392,11 @@ UPDATES = {
 
 # A release between what runs and the newest of ``UPDATES``, so a container
 # stands more than one release behind.
-BETWEEN = {"adguard": "v0.107.56"}
+BETWEEN = {"adguard": "v0.107.56", "home-automation": NEWER["home-automation"]}
+# The release each open update moves to: Renovate's next step, below the
+# newest of ``UPDATES``, a later release of its line for home-automation and
+# a major beyond it for the DNS server.
+OFFERED = {**UPDATES, **BETWEEN}
 
 
 def updates_out():
@@ -403,11 +408,11 @@ def updates_out():
 
 def applied_out():
     """Each app ``updates_out`` put a release out of, beyond the estate's own
-    (``NEWER``), recreated on that release; nothing where none was put out."""
+    (``NEWER``), recreated on the release its update offered; nothing where none was put out."""
 
     listed = {record["image"]: record["tags"] for record in amend(IMAGE_KIND)}
     for name, _port, image in CONTAINERS:
-        ref, tag = _ref(image), UPDATES.get(name)
+        ref, tag = _ref(image), OFFERED.get(name)
         if name not in NEWER and tag in listed.get(ref.name, ()):
             recreated(name, f"{ref.name}:{tag}")
 

@@ -150,3 +150,23 @@ class AppUpdateTests(TestCase):
 
         self.assertEqual((container["plan"].target_tag, container["plan"].change), ("v1.2.1", "patch"))
         self.assertEqual(container["state"].move, "v1.2.0 to v1.2.1")
+
+    def test_each_row_names_the_pin_its_pull_request_moves_to_and_a_later_release_of_its_line_beside(self):
+        from django.urls import reverse
+
+        from hq.platform.core.testing import operator
+
+        arranged(pull(moves=[moved()]))
+        # A later release of the pin's line, and a major one beyond it.
+        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
+        operator(self.client)
+
+        response = self.client.get(reverse("control_plane:containers"))
+
+        (section,) = response.context["need_sections"]
+        at = [group["standing"].image.name for group in section["groups"]].index("ghcr.io/example/app")
+        image, size = section["table"].rows[at].cells[:2]
+        self.assertEqual((image.piece.context["to"], size.text), ("v1.2.1", "Patch update"))
+        self.assertEqual([line.text for line in image.lines], ["v1.3.0 available"])
+        update = next(row.cells[3] for row in response.context["every"].rows if row.cells[0].text == "app")
+        self.assertEqual((update.status.words, [line.text for line in update.lines]), ("v1.2.1", ["v1.3.0 available"]))

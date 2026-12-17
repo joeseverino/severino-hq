@@ -22,9 +22,10 @@ from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, ImageStanding, containers, published_digest, standing_of
 from .containers.words import UPDATE_AVAILABLE, named
+from .display_words import Code
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
-from .images import ImageRef, version
+from .images import ImageRef, later_in_line, version
 from .projection import projected, projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
@@ -498,8 +499,11 @@ class UpdateState:
     managed: Managed | None = None
     # The plan for the move it offers, None where it offers none HQ can weigh.
     plan: Plan | None = None
-    # The tag Renovate offers, which a pulled image's row names alone; "" where it offers none.
-    to_tag: str = ""
+    # The tag it moves to, which every row and its size name: the pin Renovate
+    # offers, else the newest release a person would move to; "" where it names none.
+    target: str = ""
+    # A later release in the target's line (``images.later_in_line``), its row's second fact.
+    later: str = ""
     # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
     identity: str = ""
     # Where its step is taken while it offers no press: the plan of a move
@@ -507,6 +511,12 @@ class UpdateState:
     step: ActionLink | None = None
     # The container it is of, by its address.
     address: str = ""
+
+    @property
+    def later_said(self) -> str:
+        """Its later release as every row and band says it, "" where there is none."""
+
+        return say(t"{Code(self.later)} available") if self.later else ""
 
     @property
     def yours(self) -> UpdateAction | None:
@@ -592,7 +602,12 @@ def update_state(item: Container) -> UpdateState | None:
 
 def _addressed(item: Container) -> UpdateState | None:
     state = _standing(item)
-    return replace(state, address=item.address) if state is not None else None
+    if state is None:
+        return None
+    if not state.target:
+        return replace(state, address=item.address)
+    later = later_in_line(state.target, item.standing.newer)
+    return replace(state, address=item.address, target=Code(state.target), later=later)
 
 
 def _standing(item: Container) -> UpdateState | None:
@@ -612,7 +627,7 @@ def _standing(item: Container) -> UpdateState | None:
             approval_of(update, identity),
             update=update,
             plan=plan,
-            to_tag=pin.after.tag if pin else "",
+            target=pin.after.tag if pin else "",
             identity=identity,
         )
     if _ahead(built := item.standing):
@@ -629,8 +644,12 @@ def _standing(item: Container) -> UpdateState | None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
             unmatched_by = Approval(why, clears="Match its Compose files")
-            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan)
-        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan, step=_planned(item, plan))
+            return UpdateState(
+                UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan, target=_target(plan)
+            )
+        return UpdateState(
+            UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan, step=_planned(item, plan), target=_target(plan)
+        )
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
@@ -644,7 +663,7 @@ def _standing(item: Container) -> UpdateState | None:
             apply_of(managed.repository, head, merged_of(managed.repository, managed.app), identity),
             managed=managed,
             plan=plan_to(item, pinned.reference()) if pinned else None,
-            to_tag=pinned.tag if pinned else "",
+            target=pinned.tag if pinned else "",
             identity=identity,
         )
     if (held := held_of(item)) is None:
@@ -667,7 +686,7 @@ def _standing(item: Container) -> UpdateState | None:
         pull=open_standing(managed.repository, branch) or waits,
         managed=managed,
         plan=plan,
-        to_tag=upgrade.tag,
+        target=upgrade.tag,
         branch=branch,
     )
 
@@ -753,9 +772,13 @@ def update_said(item: Container) -> Phrase:
         return Phrase("Up to date", Tone.GOOD)
     if not item.standing.built_here and state.kind in (UpdateKind.BY_HAND, UpdateKind.UNMATCHED):
         return item.standing.update_said
-    if not item.standing.built_here and state.to_tag:
-        return Phrase(state.to_tag, Tone.ATTENTION)
+    if not item.standing.built_here and state.target:
+        return Phrase(state.target, Tone.ATTENTION)
     return Phrase(state.move or state.words, Tone.ATTENTION if has_update(item) else "")
+
+
+def _target(plan: Plan | None) -> str:
+    return plan.target_tag if plan is not None else ""
 
 
 def _move(item: Container, plan: Plan | None) -> str:
