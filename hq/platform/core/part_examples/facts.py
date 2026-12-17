@@ -490,11 +490,6 @@ FACTS_STATES = {
         _standing,
         premise=(_LEAD_WHOLE, ".facts-band"),
     ),
-    "figure-parts-lead": Example(
-        '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
-        _standing,
-        premise=(_WHOLE_AND_EVEN, ".fact"),
-    ),
     # A domain's overview in the dashboard's cards of each width (`_estate`).
     "figure-estate": Example(
         '{% for card in cards %}<div style="inline-size: {{ card.width }}; max-inline-size: 100%">{% section card.title %}'
@@ -605,16 +600,6 @@ FACTS_STATES = {
         '{% fact "Example update" icon="deploy" %}{% entity url|outside label=tag code=True %}{% endfact %}'
         "{% endfacts %}{% endcard %}",
         {"tag": "2024.11.3-example2404-ls45-example-build", "url": "https://example.com/releases/2024.11.3"},
-    ),
-    # A band of one kind of value, as a machine's load is drawn: each a plain
-    # reading under its mark, with a line saying what it is of.
-    "band-readings": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example containers" icon="container" value="9 of 9 running" detail="1 has an update" %}'
-        '{% fact "Example memory" icon="activity" value="48%" detail="3.8 GB of 8.0 GB" %}'
-        '{% fact "Example storage" icon="layers" value="38.2 GB" detail="Layers, volumes and build cache" %}'
-        '{% fact "Example uptime" icon="clock" value="12 days" detail="Since Nov 5" %}'
-        "{% endfacts %}{% endcard %}"
     ),
     # Counts as the events Worker's band draws them, one a figure held to its
     # counted word that is wider than the narrowest cell: it stands whole on
@@ -778,28 +763,6 @@ FACTS_STATES = {
                 ("example-runner", dotted("No secret", "Device code on", "Groups admins")),
             ),
         },
-    ),
-    # Short facts in a section across the page, one with its detail under
-    # its value, as a proposal's commit is drawn: the pairs go across the
-    # frame rather than down its start, in columns every row shares. Then
-    # seven, which wrap onto rows whose labels stand under the row's above.
-    "list-across": Example(
-        '{% section "Example change" %}{% facts %}'
-        '{% fact "Commit" %}<code>0123456789ab</code>{% detail %}<small>on main</small>{% endfact %}'
-        '{% fact "Committer" value="example-maintainer" %}'
-        '{% fact "Signature" value="Verified by an example" %}'
-        '{% fact "Scanned" value="Nov 11, 10:31 PM" %}'
-        "{% endfacts %}{% endsection %}"
-        '{% section "Example record 2" %}{% facts %}'
-        '{% fact "Example name" value="example-01" %}'
-        '{% fact "Example address" value="192.0.2.10" detail="Read an example minute ago" %}'
-        '{% fact "Example kind" value="Container" %}'
-        '{% fact "Example owner" value=none %}'
-        '{% fact "Example port" value="8123" %}'
-        '{% fact "Example state" value="Running" %}'
-        '{% fact "Example image" %}<code>registry.example.com/example-team/example-image:2024.11.3</code>{% endfact %}'
-        "{% endfacts %}{% endsection %}",
-        {"none": None},
     ),
     # Each kind of value a list holds, the last two a link among words.
     "list-many": Example(
