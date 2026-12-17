@@ -656,7 +656,7 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
-        from ..findings.runs import finding_run
+        from ..automation_verdict import finding_run
         from ..record_errors import HostRefusal
 
         (url,) = self.offered()

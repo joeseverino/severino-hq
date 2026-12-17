@@ -1,15 +1,19 @@
 """Whether a run of a playbook can be asked now, and what a page says of the
 run in its way: the one verdict every stage of a run asks, from the press a
-page draws to the queueing of the run (``automation_runs``)."""
+page draws to the queueing of the run (``automation_runs``). With it, the
+inputs a playbook's form opens on: a finding's current, authorized ones, or
+a run's own for Run again."""
 
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from django.utils.text import get_text_list
+from pydantic import TypeAdapter, ValidationError
 
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
@@ -18,7 +22,7 @@ from .integration_specs import Named, Refused
 from .projection import projected
 from .record_errors import PolicyError, RecordNotFound, worded
 from .security import Principal
-lazy from . import automation_adoption
+lazy from . import automation_adoption, automation_runs
 lazy from .automation_manifest import OperationManifest
 lazy from .automation_runs import (
     AGAIN,
@@ -32,7 +36,9 @@ lazy from .automation_runs import (
 )
 lazy from .cadence import automation_standing
 lazy from .display_words import Code
-lazy from .findings.runs import finding_run
+lazy from .findings.derived import estate_findings, finding_key, rule_of
+lazy from .findings.rules import rule_for
+lazy from .findings.steps import Press
 lazy from .labels import lower_first, say, short_run
 lazy from .moments import moment, since_when
 lazy from .playbook_reach import reached, resolved_hosts
@@ -42,6 +48,7 @@ lazy from .ui import agreed
 lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
 
 if TYPE_CHECKING:
+    from .findings.model import LookInto
     from .pages import PageAction
 
 
@@ -279,3 +286,60 @@ def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
     if outdated(asked):
         return Refused(OUTDATED, settles=False)
     return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or (), asker=asker)
+
+
+def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any]:
+    """The values a finding's fix or investigation fills its playbook's form
+    with, only while this reader's finding offers that command: a key that
+    names no finding the reader sees is a missing record, and a finding that
+    does not offer the run refuses it as it stands."""
+
+    rule = rule_of(key)
+    standing = estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ()
+    finding = next((each for each in standing if finding_key(each) == key), None)
+    if finding is None:
+        raise RecordNotFound("No finding you can see has that key.")
+    if automation_runs.runs_procedure(capability):
+        for link in (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press))):
+            query = parse_qs(urlsplit(link.url).query)
+            if link.capability == capability and not link.refusal and query.get("finding") == [key]:
+                return _investigation_fields(capability, query["hosts"], finding.look_into)
+    raise PolicyError("That finding does not offer this run now, so nothing ran.")
+
+
+def run_again(capability: str, run_id: str) -> dict[str, Any]:
+    """What Run again fills the playbook's form with from the run ``run_id``
+    of it: its machines, and its parameters only where it acted, so a
+    preview's inputs never fill a run that acts. Empty for any other run."""
+
+    # An id that is no UUID names no run.
+    with suppress(DjangoValidationError):
+        run = OperationRequest.objects.filter(pk=run_id, action=OperationRequest.Action.RUN).first()
+        asked = (run.input or {}) if run is not None else {}
+        if asked and automation_runs.capability_name(str(asked.get("operation", ""))) == capability:
+            parameters = {} if automation_runs.CHECK in asked else asked.get("parameters") or {}
+            return {
+                "hosts": list(asked.get("hosts") or ()),
+                **{f"parameters.{name}": value for name, value in parameters.items()},
+            }
+    return {}
+
+
+def _investigation_fields(capability: str, hosts: list[str], look_into: LookInto) -> dict[str, Any]:
+    initial: dict[str, Any] = {"hosts": hosts}
+    manifest = next(
+        (
+            each
+            for each in automation_runs.operation_registry().values()
+            if automation_runs.capability_name(each.id) == capability
+        ),
+        None,
+    )
+    declared = manifest.input_type.model_fields if manifest else {}
+    for name, value in look_into.inputs.items():
+        if field := declared.get(name):
+            with suppress(ValidationError):
+                initial[f"parameters.{name}"] = TypeAdapter(field.rebuild_annotation()).validate_python(
+                    value, strict=True
+                )
+    return initial

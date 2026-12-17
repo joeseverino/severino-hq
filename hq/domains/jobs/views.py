@@ -151,7 +151,7 @@ class RunView(RecordPageMixin, TemplateView):
         playbook = run["playbook"]
         principal = web_principal(self.request.user)
         cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
-        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that
+        # Its playbook again as it was asked (``automation_verdict.run_again``), once it has ended, while that
         # playbook is adopted.
         adopted = not self.following_run and playbook in operation_registry()
         again = PageAction.command(run["kind"], variant=AGAIN, query={AGAIN: str(run["id"])}) if adopted else None
