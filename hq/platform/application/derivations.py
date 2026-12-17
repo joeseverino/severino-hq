@@ -41,7 +41,7 @@ lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
 from . import derived_flight
 from .answer_clock import FRAME, Frame, reached
-from .projection import answering, projection_scope, read_once, seeded
+from .projection import answering, projection_scope, read_once, seeded, shared_reads
 from .request import context as request_context
 lazy from .request.identity import signed_in
 
@@ -576,9 +576,15 @@ def _apart() -> AbstractContextManager[None]:
     """A projection of a derivation's own, seeded as the one in progress but
     for the page: a key read in it asks outside every derivation, and only the
     request's own projection reads the page's answers, so the page's questions
-    are never taken by a second read."""
+    are never taken by a second read. It holds the derivations' current
+    answers the one in progress already has, since asking one tells the asker
+    what it reads however it is answered (``_tell``)."""
 
-    return projection_scope({name: value for name, value in seeded().items() if name != _PAGE}, apart=True)
+    return projection_scope(
+        {name: value for name, value in seeded().items() if name != _PAGE},
+        apart=True,
+        shared=shared_reads(lambda key, answer: key.startswith("derivation:") and not answer[2]),
+    )
 
 
 @dataclass(frozen=True, slots=True)

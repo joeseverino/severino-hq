@@ -87,15 +87,29 @@ QUERY: ConfigDict = {"extra": "forbid", "strict": True, "hide_input_in_errors": 
 
 
 @contextmanager
-def projection_scope(seed: Mapping[str, Any] | None = None, *, apart: bool = False) -> Iterator[None]:
-    """Share reads for one answer. An independent answer starts from its seed alone."""
+def projection_scope(
+    seed: Mapping[str, Any] | None = None, *, apart: bool = False, shared: Mapping[str, Any] | None = None
+) -> Iterator[None]:
+    """Share reads for one answer. An independent answer starts from its seed
+    alone, and from ``shared``, which a write in it drops as it drops any read."""
 
     current = None if apart else _current()
     with nullcontext(current) if current is not None else _fresh(writing=False) as scope:
         if seed:
             scope.seed.update(seed)
             scope.values.update(seed)
+        if shared:
+            scope.values.update(shared)
         yield
+
+
+def shared_reads(kept: Callable[[str, Any], bool]) -> dict[str, Any]:
+    """The named reads of the projection in progress that ``kept`` keeps."""
+
+    scope = _current()
+    if scope is None:
+        return {}
+    return {key: value for key, value in scope.values.items() if isinstance(key, str) and kept(key, value)}
 
 
 @contextmanager
