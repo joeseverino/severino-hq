@@ -34,6 +34,7 @@
               "action",
               "url",
               "since",
+              "dismissed",
               "key",
               "source_id",
               "count",
@@ -5131,6 +5132,9 @@
           "detail": {
             "$ref": "#/components/schemas/ActionItemRow/properties/detail"
           },
+          "dismissed": {
+            "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
+          },
           "facts": {
             "description": "The evidence read for it, one labeled line each.",
             "items": {
@@ -5203,6 +5207,7 @@
           "action",
           "url",
           "since",
+          "dismissed",
           "key",
           "source_id",
           "count",
@@ -5266,6 +5271,9 @@
           },
           "detail": {
             "$ref": "#/components/schemas/ActionItemRowPartial/properties/detail"
+          },
+          "dismissed": {
+            "$ref": "#/components/schemas/ActionItemRowPartial/properties/dismissed"
           },
           "facts": {
             "description": "The evidence read for it, one labeled line each.",
@@ -5370,6 +5378,10 @@
             "description": "More on it: what was read, and what to do.",
             "type": "string"
           },
+          "dismissed": {
+            "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Needs you keeps it under Dismissed.",
+            "type": "boolean"
+          },
           "label": {
             "description": "What needs doing, in a line.",
             "type": "string"
@@ -5397,7 +5409,8 @@
           "detail",
           "action",
           "url",
-          "since"
+          "since",
+          "dismissed"
         ],
         "type": "object"
       },
@@ -5409,6 +5422,9 @@
           },
           "detail": {
             "$ref": "#/components/schemas/ActionItemRow/properties/detail"
+          },
+          "dismissed": {
+            "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
           },
           "label": {
             "$ref": "#/components/schemas/ActionItemRow/properties/label"

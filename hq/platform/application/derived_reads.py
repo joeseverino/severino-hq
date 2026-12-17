@@ -93,7 +93,7 @@ def list_action_items(
     with projection_scope():
         queue = dashboard.readable_queue(principal)
         items = filter_items(queue, query=query, status=status or "", source=source or "")
-    return page_of(items, limit, each=dashboard.listed_item)
+    return page_of(dashboard.marked(items, principal), limit, each=dashboard.listed_item)
 
 
 # ----- Machines ---------------------------------------------------------------

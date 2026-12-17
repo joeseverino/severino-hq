@@ -34,6 +34,13 @@ class ActionItemRow(TypedDict):
     ]
     url: Annotated[str, Describe("The page where it is dealt with.")]
     since: Since
+    dismissed: Annotated[
+        bool,
+        Describe(
+            "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, "
+            "and Needs you keeps it under Dismissed."
+        ),
+    ]
 
 
 class ActionItem(ActionItemRow):
