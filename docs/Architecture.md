@@ -2474,7 +2474,13 @@ out that commit alone (`hq_runner.claim.bind`), so a file a newer commit
 changes, a role two playbooks share included, reaches only a playbook adopted
 from that commit. Adopting one playbook leaves every other as it was adopted,
 and a held run of a playbook whose pinned commit and files stay as they were
-stays approvable.
+stays approvable. Adopting a change to a read that states a reading and asks
+for no input queues that read on every machine it reaches, once for the
+catalog, as the adopter's own run under their adoption
+(`automation_adoption._read_again`), so no reading stands as the playbook
+adopted before took it. An adopter whose grant does not run the read queues
+none, and a read a run on its machines holds back is not queued: the
+adoption's answer says why, and the scheduled read takes it.
 
 `judged()` compares a proposal with the catalog adopted now, playbook by
 playbook: each one new, changed or no longer in the commit is a change

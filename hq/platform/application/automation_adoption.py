@@ -49,12 +49,16 @@ from .security import Capability, Principal
 lazy from . import agent_registry
 lazy from .approval_review import SUMMARY
 lazy from .automation_runs import (
+    READS,
     RETRY_WORDS,
     access_words,
     operation_registry,
     pinned,
+    queue_read,
     reading_words,
+    reads,
     resource_key,
+    run_authority,
     timeout_words,
 )
 lazy from .findings.rules import rule_for
@@ -802,13 +806,36 @@ def adopt(command: AdoptProposal, *, principal: Principal) -> Adopted:
         digest=_digest(ordered),
     )
     derive_records(principal=principal)
+    held = _read_again(chosen, row.digest, principal=principal)
     # Every caller's commands moved: this process builds its own anew once
     # the row commits, every other at its next request (``generation``), and
     # a stream is told.
     transaction.on_commit(catch_up, robust=True)
     agent_registry.tools_changed(_everyone)
     widened = _widens(planned.before, planned.procedures, (change.key for change in chosen))
-    return {"ok": True, "adopted": True, "digest": row.digest, "widened": widened, "message": "Adopted."}
+    message = " ".join(("Adopted.", *held))
+    return {"ok": True, "adopted": True, "digest": row.digest, "widened": widened, "message": message}
+
+
+def _read_again(chosen: Iterable[PlaybookChange], adopted_as: str, *, principal: Principal) -> list[str]:
+    """Queue, as ``principal``'s adoption, a run of each read ``chosen``
+    changes that states a reading HQ runs it to take and ``principal`` may
+    run, on every machine it reaches, once for the catalog ``adopted_as``:
+    what the playbook read as adopted before stands only until the playbook
+    as adopted now reads it. Why each that could not be queued was not."""
+
+    registry = operation_registry()
+    held = []
+    for change in chosen:
+        manifest = registry.get(change.key) if change.change == "changed" else None
+        if manifest is None or not any(reads(manifest, kind) for kind in manifest.readings):
+            continue
+        # Nothing the adopter could not ask for themselves.
+        if not principal.permits(run_authority(manifest.effect)):
+            continue
+        if why := queue_read(manifest, principal=principal, once=f"{READS}:{manifest.id}:{adopted_as}"):
+            held.append(why)
+    return held
 
 
 @transaction.atomic
@@ -925,6 +952,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
                 "Compare it, playbook by playbook, with the adopted playbooks.",
                 "Adopted playbooks run from this commit; the others stay as they were.",
                 "A run of a changed playbook that waits for approval can no longer be approved.",
+                "A changed read that states a reading runs again on its machines.",
             ),
             label="Adopt the playbooks",
             verb="Adopt",
