@@ -149,8 +149,12 @@ def _pairs(whole, said, key):
 def _fits(value, whole, said):
     fields = whole["properties"]
     closed = whole.get("additionalProperties") is False
-    return (not closed or set(value) <= set(fields)) and all(
-        name in value or "default" in said["properties"][name] for name in whole.get("required", ())
+    # A field one shape fixes (a call's tool) tells the members of a union apart.
+    fixed = all(value[name] == field["const"] for name, field in fields.items() if "const" in field and name in value)
+    return (
+        fixed
+        and (not closed or set(value) <= set(fields))
+        and all(name in value or "default" in said["properties"][name] for name in whole.get("required", ()))
     )
 
 

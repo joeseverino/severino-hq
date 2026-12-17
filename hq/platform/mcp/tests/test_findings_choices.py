@@ -111,6 +111,12 @@ def actions(finding):
     yield from (("investigations", call) for call in finding.get("investigations", ()))
 
 
+def keyed(arguments, index):
+    """``arguments`` with a retry key of its own in its payload."""
+
+    return {**arguments, "payload": {**arguments.get("payload", {}), "idempotency_key": f"example-{index}"}}
+
+
 def paths(value, where="answer"):
     """Where ``value`` holds a web path: a key a link is followed by, or a value that is an HQ path or a URL."""
 
@@ -168,19 +174,31 @@ class FindingActionsTests(TestCase):
     def test_each_read_a_finding_offers_answers_and_each_command_is_addressed_as_it_takes(self):
         _, (answer,) = session(("get_findings", {}))
         carried = [call for finding in answer.structured_content["findings"] for _, call in actions(finding)]
-        reads = [call for call in carried if call["tool"] != "execute_capability"]
-        commands = [call["arguments"] for call in carried if call["tool"] == "execute_capability"]
-
-        # Followed as an agent would, each read answers rather than refuses.
-        _, answered = session(*((call["tool"], call["arguments"]) for call in reads))
-        for call, result in zip(reads, answered, strict=True):
+        commands = [call for call in carried if call["tool"] == "execute_capability"]
+        # Followed as an agent would, a key added where the call's effect is
+        # not a read, as the tool's description says: each read answers, and
+        # no command is refused for its key, missing or one a read does not take.
+        sent = [
+            (call["tool"], call["arguments"])
+            if call.get("effect", "read") == "read"
+            else (call["tool"], keyed(call["arguments"], index))
+            for index, call in enumerate(carried)
+        ]
+        _, answered = session(*sent)
+        for call, result in zip(carried, answered, strict=True):
             with self.subTest(call=call):
-                self.assertFalse(result.is_error, result.structured_content)
-        for arguments in commands:
-            with self.subTest(command=arguments):
-                spec = command_spec(arguments["name"])
+                if call["tool"] != "execute_capability":
+                    self.assertFalse(result.is_error, result.structured_content)
+                elif result.is_error:
+                    refused = result.structured_content["error"]
+                    self.assertNotEqual(refused["code"], "idempotency_key_required")
+                    self.assertNotIn("idempotency_key", str(refused.get("details", "")))
+        self.assertIn("read_request", {call["effect"] for call in commands})
+        for call in commands:
+            with self.subTest(command=call["arguments"]):
+                spec = command_spec(call["arguments"]["name"])
                 # A target exactly where the command takes one, or execute_capability refuses it.
-                self.assertEqual(arguments.get("target") is not None, bool(spec.target_kind))
+                self.assertEqual(call["arguments"].get("target") is not None, bool(spec.target_kind))
 
     def test_the_listed_shape_closes_every_action_over_its_tool_and_arguments(self):
         listed, _ = session()

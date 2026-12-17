@@ -149,8 +149,9 @@ def get_findings(**narrowing: Any) -> AgentFindings:
     `status-brief` prompt returns health and problems together.
 
     Every action a finding carries (a press, its check, an offer, an
-    investigation) is a tool call: send its `arguments` to its `tool`. A
-    finding lists only the presses you may make.
+    investigation) is a tool call: send its `arguments` to its `tool`, with
+    a new `idempotency_key` in the payload of one whose `effect` is not
+    `read`. A finding lists only the presses you may make.
 
     `severity` is a floor: `attention` also returns `serious`. `limit` caps
     how many come back, and without it only the few most severe do.
