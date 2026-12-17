@@ -405,6 +405,9 @@ class DemoSiteTests(unittest.TestCase):
                         ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
                         self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
                         filtered.append(path)
+                    # A list read by its filters alone (an event log) draws no search.
+                    if not page.locator("[data-table-toolbar] input[type=search]").count():
+                        continue
                     page.goto(self.origin + path, wait_until="networkidle")
                     # The search the reader types in, not the unseen copy the bar measures its room with.
                     search = page.locator("[data-table-toolbar] input[type=search] >> visible=true")
