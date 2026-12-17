@@ -10,10 +10,12 @@ from hq.platform.application import readings
 from hq.platform.application.cadence import ask
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
+from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.management.commands.bench_pages import _pages
+from hq.platform.core.models import ServerError
 
 from .estate_sizes import SMALL, at_both_sizes
 
@@ -128,4 +130,26 @@ class StoredPageBudgetTests(TestCase):
                 for name in ("dashboard", "action_items"):
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
+        self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
+
+    # A check that raises is logged, not raised, as on a served page.
+    @override_settings(SEVERINO_STRICT_PRINT=False)
+    def test_a_check_that_raises_is_kept_once_and_leaves_the_estate_derived(self):
+        seeded = seed(SMALL)
+        forget()
+        self.client.force_login(seeded.user)
+        urls = dict(_pages(seeded)[0])
+        error = RuntimeError("An example check raised on every visit.")
+        pages = ("control_plane:findings", "dashboard", "action_items")
+        with host_only(), frozen(), rules_testing.raising(rules.RULES[0], error):
+            # The visits that keep the error, then derive each reader's
+            # findings once more past the write that kept it.
+            for _ in range(2):
+                for name in pages:
+                    self.client.get(urls[name])
+            with counting() as (ran, _served):
+                for name in pages:
+                    self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
+
+        self.assertEqual(ServerError.objects.filter(message=str(error)).count(), 1)
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])

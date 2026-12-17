@@ -23,7 +23,7 @@ from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why
 from ..dashboard import estate_rows, work_queue
 from ..derivation_testing import frozen, uncached
-from ..findings import derived, rules
+from ..findings import derived, rules, rules_testing
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
 from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
@@ -107,7 +107,7 @@ class Walked:
         with (
             _entered(example.given() if example.given else None),
             override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
-            _raises(rule, raising) if raising else nullcontext(),
+            rules_testing.raising(rule, raising) if raising else nullcontext(),
             mock.patch.object(hq_self, "host_addresses", return_value=frozenset({*LOOPBACK, *example.hq_at})),
             mock.patch.object(derived, "derive_topology", _serving_nothing) if unserved else nullcontext(),
             uncached(),
@@ -137,18 +137,6 @@ def _serving_nothing(**kwargs: Any) -> Topology:
             replace(node, answers=False, pageviews=None) if node.kind in NAME_KINDS else node for node in topology.nodes
         ),
     )
-
-
-def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[object]:
-    """Every rule as HQ runs them, ``rule``'s detector raising ``error``."""
-
-    def detect(_estate: object) -> tuple[Finding, ...]:
-        raise error
-
-    composed = rules._composed()
-    held = tuple(replace(each, detect=detect) if each.name == rule.name else each for each in composed.rules)
-    raising = replace(composed, rules=held, by_name={each.name: each for each in held}, origins={})
-    return mock.patch.object(rules, "_COMPOSED", [raising])
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -285,7 +273,7 @@ class EveryRuleTests(TestCase):
 
     def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
         error = RuntimeError("An example check raised.")
-        with _raises(rules.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
+        with rules_testing.raising(rules.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
             estate_findings(principal=cli_principal())
         self.assertIs(raised.exception, error)
 

@@ -11,6 +11,7 @@ speculative request records nothing, since the browser discards its error and
 asks again.
 """
 
+import hashlib
 import logging
 import uuid
 from typing import override
@@ -18,7 +19,7 @@ from typing import override
 from django.db import transaction
 from django.utils.text import Truncator
 
-lazy from hq.platform.application.answer_clock import holding_nothing
+lazy from hq.platform.application.answer_clock import FRAME, holding_nothing
 lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.request.identity import signed_in
 
@@ -36,6 +37,14 @@ KEPT = 200
 TRACEBACK_CHARS = 64 * 1024
 
 _formatter = log_lines.LineFormatter()
+
+# Each failure met while deriving that this process kept, by its traceback's
+# digest. Deriving again meets the same failure, and a copy kept each time
+# would move what a derivation reads (the findings count server errors), so
+# the answer it failed in would never stand and every page would derive it
+# again. Kept once per process, as Sentry groups one issue's events; a release
+# starts a process of its own, so it keeps the failure again.
+_DERIVING: set[bytes] = set()
 
 
 class ServerErrorHandler(logging.Handler):
@@ -72,6 +81,13 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
     traceback = _formatter.formatException((type(exc), exc, exc.__traceback__))
     if len(traceback) > TRACEBACK_CHARS:
         traceback = "…" + traceback[-TRACEBACK_CHARS:]
+    if FRAME.get() is not None:
+        digest = hashlib.sha256(traceback.encode()).digest()
+        if digest in _DERIVING:
+            return
+        if len(_DERIVING) >= KEPT:
+            _DERIVING.clear()
+        _DERIVING.add(digest)
     field = ServerError._meta.get_field
     # A failure met while deriving is the request's, never part of the answer.
     with holding_nothing(), transaction.atomic():
