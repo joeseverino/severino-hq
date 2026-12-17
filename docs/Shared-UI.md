@@ -213,7 +213,6 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `figure` | `False` |  | Drawn as a figure, its head the caption. |
 | `section` | `fits` | `False` |  | As wide as what it holds, up to its frame's, its words starting where its heading's do. |
 | `section` | `fold` | `False` |  | Drawn closed, its heading the toggle. |
-| `section` | `head` |  | `above`, `inside` | Where its head stands; left empty, the stylesheet decides. |
 | `section` | `id` |  |  | Its own `id`, for a link to it or a region refreshed in place. |
 | `section` | `lede` |  |  | A line under the heading. |
 | `section` | `line` | `False` |  | A fold drawn as one line, its heading and aside the summary, its body under it, unframed. |
@@ -565,9 +564,9 @@ landmark that never pads itself, whatever `css` names: the frame holds the paddi
 
 A section draws its head inside its frame, over a rule, unless its body is one table region and
 nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
-surfaces.css decides; a page picks nothing). `head="above"` or `head="inside"` overrides it for a
-page that needs the other look. Frames that share a row start together, so in a pair (`{% layout kind="pair" %}`)
-a table section beside a section whose body is anything else takes its head inside its frame;
+surfaces.css decides; a page picks nothing). Frames that share a row start together, so in a
+pair (`{% layout kind="pair" %}`) a table section beside a section whose body is anything else
+takes its head inside its frame;
 alone, or beside another table, it keeps its head above. A section's heading that follows a form,
 a table or a list in the same box starts a section of its own: `.section-head` clears what is
 above it by the stack gap, so it is never closer to what came before than to what it heads.

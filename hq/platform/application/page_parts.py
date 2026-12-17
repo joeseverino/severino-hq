@@ -9,7 +9,7 @@ carries.
 from collections.abc import Mapping, Sized
 from dataclasses import field
 from datetime import date
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from django.utils.html import conditional_escape, strip_tags
 from django.utils.safestring import SafeString, mark_safe
@@ -50,9 +50,6 @@ def html_attributes(named: Mapping[str, object]) -> SafeString:
 
 
 SECTION_PARTIAL = "partials/_part_section.html"
-# Where a section's head may be told to stand; "" leaves it to surfaces.css.
-Head = Literal["", "above", "inside"]
-HEADS = frozenset(get_args(Head))
 # A section in a section heads it one level down, to the last level HTML has.
 TOP_LEVEL, LAST_LEVEL = 2, 6
 
@@ -85,7 +82,6 @@ class SectionPart:
     remedy_url: str = field(default="", doc="Where the empty line's link leads.")
     moment: date | None = field(default=None, doc="A moment the heading names, drawn after its words.")
     when: str = field(default="", doc="The `when` form the moment is drawn in.")
-    head: Head = field(default="", doc="Where its head stands; left empty, the stylesheet decides.")
     foot: str = field(default="", doc="Under the body, how to read it.")
     more_label: str = field(default="", doc="The label of the aside's link to the whole of what it shows part of.")
     more_url: str = field(default="", doc="Where that link leads, drawn only when there is somewhere to go.")
@@ -112,8 +108,6 @@ class SectionPart:
             raise ValueError("A section's noun says what it counts, and it counts nothing.")
         if self.noun:
             object.__setattr__(self, "nouns", counted_forms(self.noun, self.nouns or None)[1])
-        if self.head not in HEADS:
-            raise ValueError("A section's head stands above or inside its frame, or where the stylesheet puts it.")
         if not strip_tags(self.heading).strip() and self.moment is None:
             raise ValueError("A section's heading says what it holds, in words or as the moment it names.")
         if bool(self.remedy_label) != bool(self.remedy_url):
@@ -214,7 +208,6 @@ class SectionPart:
             "aria-labelledby": heading_id,
             # A flag, whatever a template passes for it (a form's errors).
             "open": bool(self.fold and self.open),
-            "data-head": self.head or None,
         }
         named |= {f"data-{name.replace('_', '-')}": value for name, value in self.data.items()}
         # The element is one of three tag names, never text; the attributes are escaped there.
