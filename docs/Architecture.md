@@ -1889,7 +1889,7 @@ process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
 below, are one indexed query. A run started from a finding is likewise an
-`OperationFlow` row, a step of that finding's way.
+`Filing` row, a step of that finding's way.
 
 Each procedure has one record, of kind `automation.operation`, written when a
 run is first asked for and pinned to the manifest at every ask. Its spec is the
@@ -2028,7 +2028,7 @@ repository's reading, which the apply step draws as its parts, each linking
 GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
 Every operation of an update is filed under its identity
-(`app_update_approval.update_id`), an `OperationFlow` row HQ writes as it
+(`app_update_approval.update_id`), a `Filing` row HQ writes as it
 queues the operation (`resource_operations.enqueue`): the app, its repository
 and what it moves to, the pin as written or, where it moves no pin, the
 commit that brings it. It reads the same before the merge and after, whoever

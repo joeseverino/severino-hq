@@ -10,7 +10,7 @@ queued (work that outlives the request), a held request, a declaration whose
 generation moved (work the controller converges later), a read asked, or
 nothing that outlasts it. It ends with each press that starts work no
 workflow (``SequenceSpec``) files: none filed its operation
-(``OperationFlow``), and no way of the record it touched takes that press.
+(``Filing``), and no way of the record it touched takes that press.
 """
 
 import logging
@@ -33,8 +33,8 @@ from django.test.utils import setup_databases, teardown_databases
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
+    Filing,
     ManagedResource,
-    OperationFlow,
     OperationRequest,
     ReadRequest,
 )
@@ -319,10 +319,10 @@ def _held() -> _Rows:
 
 def _filed(capability: str, operations: frozenset[Any], moved: set[str]) -> tuple[str, ...]:
     """The workflows the work a press left is a step of: each its operations
-    were filed in (``OperationFlow``), and the way of each record it touched
+    were filed in (``Filing``), and the way of each record it touched
     whose step that press takes, which reads the record's own operations."""
 
-    flows = OperationFlow.objects.filter(operation__in=operations).values_list("sequence", flat=True)
+    flows = Filing.objects.filter(operation__in=operations).values_list("sequence", flat=True)
     kinds = {
         *OperationRequest.objects.filter(pk__in=operations).values_list("resource__kind", flat=True),
         *ManagedResource.objects.filter(key__in=moved).values_list("kind", flat=True),

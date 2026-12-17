@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 
-lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
+lazy from hq.domains.control_plane.models import Filing, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
@@ -473,7 +473,7 @@ class Example:
 @dataclass(frozen=True, slots=True)
 class Flow:
     """The workflow an operation is queued as a step of, by its name, and the
-    keys HQ files it under there (``OperationFlow``)."""
+    keys HQ files it under there (``Filing``)."""
 
     sequence: str
     keys: tuple[str, ...]
@@ -483,9 +483,7 @@ def file_in(operation: OperationRequest, flows: Iterable[Flow]) -> None:
     """File ``operation`` under each key of each of ``flows``, once each."""
 
     filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    OperationFlow.objects.bulk_create(
-        OperationFlow(operation=operation, sequence=sequence, key=key) for sequence, key in filed
-    )
+    Filing.objects.bulk_create(Filing(operation=operation, sequence=sequence, key=key) for sequence, key in filed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,10 +601,11 @@ class SequenceSpec[Subject]:
         return read_once(f"sequences.{self.name}.filed", self._filed)
 
     def _filed(self) -> dict[str, tuple[OperationRequest, ...]]:
-        flows = OperationFlow.objects.filter(sequence=self.name).select_related("operation")
+        flows = Filing.objects.filter(sequence=self.name).select_related("operation")
         filed: dict[str, list[OperationRequest]] = {}
         for each in flows.order_by("key", "-operation__created_at"):
-            filed.setdefault(each.key, []).append(each.operation)
+            if each.operation is not None:
+                filed.setdefault(each.key, []).append(each.operation)
         return {key: tuple(operations) for key, operations in filed.items()}
 
     def rules(self) -> tuple[FindingRule, ...]:
@@ -764,7 +763,7 @@ def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
     replaced shows the way whose step now opens that newer run."""
 
     found: list[Sequence] = []
-    for name, filed in operation.flows.values_list("sequence", "key"):
+    for name, filed in operation.filings.values_list("sequence", "key"):
         spec = named(name)
         if spec is None or spec.filed_as is None:
             continue

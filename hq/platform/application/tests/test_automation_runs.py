@@ -644,7 +644,7 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
         # The run is a step of the way of the finding it was started from, which its page draws.
-        self.assertEqual(list(queued.flows.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
+        self.assertEqual(list(queued.filings.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
         page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
         self.assertTrue(page.context["sequences"])
 

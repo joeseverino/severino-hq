@@ -400,7 +400,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(run.requested_actor, PERSON.actor)
         # Who asked, as every page reads it: from the row that wrote it.
         self.assertEqual(serialize_operation(run)["requested_actor"], PERSON.actor)
-        self.assertEqual(set(run.flows.values_list("key")), set(merge.flows.values_list("key")))
+        self.assertEqual(set(run.filings.values_list("key")), set(merge.filings.values_list("key")))
         self.assertEqual(merge.result["then"], {"run": str(run.pk)})
         # The update links the run, and the run's chain holds the merge of the pull request it applies.
         from hq.platform.core.testing import operator

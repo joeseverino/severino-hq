@@ -724,19 +724,25 @@ class OperationHost(models.Model):
         return self.host
 
 
-class OperationFlow(models.Model):
-    """One workflow an operation is a step of, as a row: the workflow by its
-    name and the key HQ files the operation under there (an update's id, a
-    finding's key), so "the operations of this update" is an indexed query
-    rather than a scan of every operation's ``input``.
+class Filing(models.Model):
+    """One workflow instance an operation or a held request belongs to, as a
+    row: the workflow by its name and the key of the instance there (an
+    update's id, a finding's key), so "the work of this update" is an indexed
+    query rather than a scan of every operation's ``input``.
 
-    HQ writes it, never an asker: the correlation id an asker sends stays
-    theirs, and so cannot put their work in a workflow. Written with the
-    operation, in its transaction, by ``resource_operations.enqueue``, its one
-    writer.
+    HQ writes it, never an asker: the instance is what HQ finds offering the
+    call (``sequences.filed_for``), so no asker can put their work in a
+    workflow, and a filing grants nothing. An operation's is written with it,
+    in its transaction, by ``resource_operations.enqueue``; a held request's
+    as it is held (``approvals.hold_for_approval``).
     """
 
-    operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="flows")
+    operation = models.ForeignKey(
+        OperationRequest, on_delete=models.CASCADE, null=True, blank=True, related_name="filings"
+    )
+    approval = models.ForeignKey(
+        "ApprovalRequest", on_delete=models.CASCADE, null=True, blank=True, related_name="filings"
+    )
     sequence = models.CharField(max_length=64)
     key = models.CharField(max_length=253)
 
@@ -744,6 +750,18 @@ class OperationFlow(models.Model):
         constraints = [
             # Leads with the workflow and key, so it is also the index a subject's operations are found by.
             models.UniqueConstraint(fields=("sequence", "key", "operation"), name="one_row_per_operation_and_flow_key"),
+            models.UniqueConstraint(
+                fields=("sequence", "key", "approval"),
+                condition=models.Q(approval__isnull=False),
+                name="one_row_per_approval_and_flow_key",
+            ),
+            Rule(
+                condition=models.Q(operation__isnull=False, approval__isnull=True)
+                | models.Q(operation__isnull=True, approval__isnull=False),
+                name="filing_has_one_target",
+                violation_error_message="A filing files one operation or one held request.",
+                field="operation",
+            ),
         ]
 
     @override

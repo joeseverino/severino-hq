@@ -514,7 +514,7 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     bound = {
         name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
     }
-    filed = tuple(Flow(name, (key,)) for name, key in preview.flows.values_list("sequence", "key"))
+    filed = tuple(Flow(name, (key,)) for name, key in preview.filings.values_list("sequence", "key"))
     return queue_run(manifest, bound, reason=preview.reason, consented=consented, flows=filed, once=applying(preview))
 
 
