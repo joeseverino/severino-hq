@@ -275,14 +275,9 @@ def _offering[Item: Mapping[str, Any]](
         return cast(Item, {**item, "actions": actions, "facts": facts})
     pressed = {row.capability for row in rows}
     entries = [
-        written_fact(
-            "Asked",
-            EntityLink(
-                str(asked(row, who=askers.get(str(row.pk)))),
-                url=reverse("core:approval_entry", kwargs={"approval_id": row.id}),
-            ),
-        )
+        written_fact("Asked", EntityLink(str(asked(row, who=askers.get(str(row.pk)))), url=entry))
         for row in rows
+        for entry in (reverse("core:approval_entry", args=[row.id]),)
     ]
     return cast(
         Item,

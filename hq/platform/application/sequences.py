@@ -492,8 +492,7 @@ class Flow:
 
 def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
     """File ``work``, an operation or a held request, under each key of each
-    of ``flows``, once each; a held request in none, under its own id in the
-    workflow that takes those (``SequenceSpec.asks``)."""
+    of ``flows``, once each; a held request in none, as ``SequenceSpec.asks`` says."""
 
     filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
     if not filed and isinstance(work, ApprovalRequest):
