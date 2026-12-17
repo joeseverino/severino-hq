@@ -638,8 +638,8 @@ or its state's word again ("Waiting: Waiting for…"). The sentence that explain
 and a tone other than neutral or good says why there. A value a domain object words is an
 `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's one
 line (words, a run of parts, a link, or `Code`). So a sentence has nowhere to go but the detail:
-an `Answer` whose short is a sentence, or whose attention or serious tone has no reason, is
-refused where it is built, and a reason that opens with the short answer again is dropped.
+an `Answer` whose short is a sentence, a `Kpi` whose value is one, or an `Answer` whose attention
+or serious tone has no reason, is refused where it is built, and a reason that opens with the short answer again is dropped.
 
 **What a figure counts is a click deeper.** A list that grows with what it counts (a Worker's
 bindings, the mounts a container keeps, the advisories a move fixes) never stands under the

@@ -94,11 +94,7 @@ class Answer:
             if line and not (isinstance(line, str | Listed) and restates(str(line), self.short, opening=True))
         )
         object.__setattr__(self, "because", kept)
-        if re.search(r"[.:;!?](?:\s|\Z)", self.short):
-            refused(
-                f"Answer({self.short!r}) is a sentence: its reason belongs in `because`.",
-                "An answer's short is a sentence: its reason belongs in `because`.",
-            )
+        _short(self.short, "Answer")
         # What it counts, listed, is a reason as much as a line is.
         if self.tone in (Tone.ATTENTION, Tone.SERIOUS) and not kept and not self.each:
             refused(
@@ -119,6 +115,16 @@ class Answer:
         """Its line where it is words, none where it is a link."""
 
         return tuple(line for line in self.because if isinstance(line, str | Listed))
+
+
+def _short(said: str, held_by: str) -> None:
+    """Refuse a figure's value that is a sentence, whose place is the line under it."""
+
+    if re.search(r"[.:;!?](?:\s|\Z)", said):
+        refused(
+            f"{held_by}({said!r}) is a sentence: its reason belongs in the line under it.",
+            f"A {held_by}'s value is a sentence: its reason belongs in the line under it.",
+        )
 
 
 def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Literal[""]]:
@@ -174,6 +180,8 @@ class Kpi:
             object.__setattr__(self, "label", count.words)
             object.__setattr__(self, "value", count.figure)
             object.__setattr__(self, "is_zero", self.is_zero or not count.count)
+        if isinstance(self.value, str):
+            _short(words_and_tone(self.value)[0], "Kpi")
         if self.detail_url and not (isinstance(self.detail, str) and self.detail):
             raise ValueError("Kpi detail_url needs a detail of words: a link is said by its words, one line.")
 
