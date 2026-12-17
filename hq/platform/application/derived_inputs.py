@@ -32,10 +32,8 @@ _ESTATE_TABLES = (
     "control_plane.ManagedResource",
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
-    "control_plane.NotManaged",
     "control_plane.OperationRequest",
     "control_plane.ApprovalRequest",
-    "control_plane.CertificateMaterial",
     "control_plane.CapabilityRule",
     "control_plane.RefusedReport",
     # What the providers' events told since each reading, laid over it.
