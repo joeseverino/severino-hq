@@ -54,6 +54,9 @@ _SKIPPED = ("/accounts/", "/oidc/", "/api/v2/", "/static/", "/csp-report/", "/ad
 _MOST_PAGES = 5000
 # Links, and addresses a script reads from the page (data-*-url).
 _HREF = re.compile(r'(?:href|data-[\w-]+-url)="(/[^"#?]*)')
+# A workflow step's press opens its form only from the link of an instance
+# (``sequences.taken_by``), so its page is saved from the first one named.
+_PRESS = re.compile(r'href="(/commands/[^"#?]*\?[^"#]*\bflow=[^"#]*)"')
 # An image a page draws from one of HQ's own addresses, not a static file.
 _PICTURE = re.compile(r'(<img\b[^>]*\ssrc=")(/(?!static/)[^"#?]*/)(")')
 # Inserted right after the charset tag, before HQ's own scripts.
@@ -503,7 +506,10 @@ class DemoBuild(TestCase):
         """Save what ``path`` answers (a page, a move to another, a download)
         and return the addresses the crawl goes on to from it."""
 
-        response = client.get(path)
+        address, path = path, urlsplit(path).path
+        if address != path and (OUT / path.strip("/") / "index.html").is_file():
+            return []
+        response = client.get(address)
         if response.status_code in (301, 302) and _wanted(response["Location"]):
             target = urlsplit(response["Location"]).path
             _write(path, _MOVED.format(target=target).encode())
@@ -529,7 +535,7 @@ class DemoBuild(TestCase):
         offered.read(path, page)
         page = _PICTURE.sub(lambda found: self._save_picture(client, found), page)
         _write(path, _inject(page, response))
-        links.extend(unescape(href) for href in _HREF.findall(own(page)))
+        links.extend(unescape(href) for href in (*_HREF.findall(own(page)), *_PRESS.findall(own(page))))
         return links
 
     def _save_picture(self, client: Client, found: re.Match) -> str:
