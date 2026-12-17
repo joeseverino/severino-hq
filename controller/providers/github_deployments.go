@@ -20,7 +20,10 @@ type GitHubDeployment struct {
 	SHA         string `json:"sha"`
 	CreatedAt   string `json:"created_at"`
 	State       string `json:"state"`
-	URL         string `json:"url"`
+	// StateAt is when its newest status was posted, as a release's deploy
+	// began once approved, long after Resolve recorded it.
+	StateAt string `json:"state_at,omitempty"`
+	URL     string `json:"url"`
 	// CheckFailed is whether its status is an outcome deploy/outcomes.json
 	// declares with a check failed, as a release live with one failed is.
 	CheckFailed bool `json:"check_failed"`
@@ -90,7 +93,7 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 		return record, err
 	}
 	if len(statuses) > 0 {
-		record.State, record.URL = string(statuses[0].State), cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
+		record.State, record.StateAt, record.URL = string(statuses[0].State), statuses[0].CreatedAt, cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
 	}
 	for _, status := range statuses {
 		if outcome, declared := host.ReportedOutcome(string(status.State), status.Description); declared {

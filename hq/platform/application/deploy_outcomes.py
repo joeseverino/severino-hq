@@ -24,6 +24,10 @@ _STATES = {
 _GOING = ("Deploying", Tone.ATTENTION)
 # GitHub's states of a deployment whose deploy ended.
 ENDED_STATES = frozenset(_STATES)
+# GitHub's states of a deployment no deploy has begun on: Deploy records a
+# release queued while its run waits for production's reviewer.
+_UNSTARTED = frozenset({"", "queued", "pending"})
+REVIEWED = "Waiting on a reviewer"
 
 
 @cache
@@ -43,6 +47,12 @@ def ended(deployment: Mapping[str, Any]) -> bool:
     """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
 
     return outcome(deployment) is not None or str(deployment.get("state") or "") in ENDED_STATES
+
+
+def awaiting_approval(deployment: Mapping[str, Any]) -> bool:
+    """Whether it still waits for its reviewer: no deploy began on it and no one approved its run."""
+
+    return str(deployment.get("state") or "") in _UNSTARTED and not deployment.get("approved_by")
 
 
 def reported(state: str, description: str) -> str:
@@ -102,6 +112,8 @@ def said(deployment: Mapping[str, Any]) -> tuple[str, Tone]:
         return "Replaced", Tone.NEUTRAL
     declared_outcome = outcome(deployment)
     if declared_outcome is None:
+        if awaiting_approval(deployment):
+            return REVIEWED, Tone.ATTENTION
         return _STATES.get(str(deployment.get("state") or ""), _GOING)
     if declared_outcome["production"] == "release":
         return ("Live, a check failed", Tone.ATTENTION) if declared_outcome["check_failed"] else ("Live", Tone.GOOD)

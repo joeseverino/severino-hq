@@ -237,7 +237,7 @@ class SettleTests(TestCase):
                 **record,
                 "deployments": [
                     {
-                        **record["deployments"][0],
+                        **next(each for each in record["deployments"] if each["sha"] == RUNNING),
                         "image": f"ghcr.io/example/hq@{again}",
                         "created_at": stamp(timedelta(minutes=80)),
                         "ended_at": stamp(timedelta(minutes=70)),

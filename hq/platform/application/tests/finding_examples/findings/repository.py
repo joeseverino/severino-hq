@@ -5,7 +5,7 @@ from ....findings.steps import Do
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
 from ....tone import Tone
-from .. import NOW, Ago, Example, Examples, Raised, Says, ago
+from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago
 
 KIND = "github.repository"
 RUN_KIND = "github.workflow_run"
@@ -27,8 +27,36 @@ def alpha(raises: tuple[Says, ...] = (), runs: tuple[dict, ...] = (), **record) 
     return Example(readings=readings, raises=raises)
 
 
+RUN = "https://github.com/example/alpha/actions/runs/9"
+
+
 def waiting(since: Ago) -> list[dict]:
-    return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": "u"}]
+    return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": RUN}]
+
+
+def approved_since_read() -> Example:
+    """A run the read holds waiting, its release queued, whose
+    deployment_status event since says its deploy began."""
+
+    def told() -> None:
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+        from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+
+        status = INBOUND[PROVIDER].facts["deployment_status"]
+        said = status.read(status.asking)["fact"]
+        began = {"environment": "production", "state": "in_progress", "url": RUN, "image": ""}
+        InboundEvent.objects.create(
+            provider=PROVIDER,
+            event="deployment_status.created",
+            subject=ALPHA["repository"],
+            delivery_id="c0ffee00-0000-4000-8000-000000000009",
+            source=InboundSource.WORKER,
+            received_at=AT,
+            outcome=InboundOutcome.APPLIED,
+        ).told(about="abc", said_at=AT, fact={**said, **began}).save()
+
+    queued = {"environment": "production", "sha": "abc", "state": "queued", "created_at": ago(hours=3), "url": RUN}
+    return replace(alpha(waiting=waiting(ago(hours=3)), deployments=[queued]), given=told)
 
 
 def admission(*lapses: float) -> list[dict]:
@@ -138,7 +166,8 @@ EXAMPLES = (
             alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
             alpha(waiting=waiting(ago(minutes=5)), raises=(WAITS,)),
         ),
-        quiet=(QUIET,),
+        # Approved: the event that says its deploy began clears it before the next read.
+        quiet=(QUIET, approved_since_read()),
     ),
     Examples(
         "github-failing",
