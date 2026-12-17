@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 lazy import ansible_runner
+lazy import yaml
 
 from .claim import Refused, Run
 from .connections import Target
@@ -54,7 +55,9 @@ COLLECTIONS = Path(sys.prefix, "share", "ansible", "collections")
 ROLES = "roles"
 # The variable that says whether a task escalates, above each keyword.
 BECOME = "ansible_become"
-# The file a run's extra vars are handed over in, inside its private directory.
+# The files a run's extra vars are handed over in, inside its private
+# directory: its data, and the worker's pins (``write_extravars``).
+DATA = "data.yml"
 EXTRAVARS = "extravars.yml"
 # Ansible's tag for text it must never read as a template.
 UNSAFE = "!unsafe"
@@ -107,6 +110,9 @@ PINNED: Mapping[str, str | None] = {
     "ansible_control_path": None,
     "ansible_control_path_dir": None,
 }
+# Every variable the worker sets itself, which no parameter of the same name
+# reaches Ansible beside.
+OWN = frozenset({*PINNED, LOGINS, LOGIN, BECOME})
 # How long ansible-doc may take to read one role's argument spec.
 DOC_TIMEOUT_SECONDS = 60
 
@@ -175,62 +181,53 @@ def environment(private_data_dir: Path, project_dir: Path) -> dict[str, str]:
 
 
 def extravars(run: Run) -> dict[str, Any]:
-    """The run's parameters, each host's login, and for a run through the read
-    login, escalation turned off.
+    """The run's data: its parameters but any of ``OWN``'s names, each host's
+    login, and for a run through the read login, escalation turned off.
 
     Off as an extra var, the one place Ansible ranks above every ``become`` a
-    project can set, and written after the parameters so none turns it back on.
+    project can set.
     """
 
-    found = dict(run.parameters)
+    found = {name: value for name, value in run.parameters.items() if name not in OWN}
     found[LOGINS] = {host: login(target) for host, target in run.logins.items()}
     if not run.escalates:
         found[BECOME] = False
     return found
 
 
-def as_data(value: Any) -> str:
-    """``value`` as YAML in which every text is tagged ``!unsafe``.
+def as_data(value: Mapping[str, Any]) -> str:
+    """``value`` as one YAML mapping tagged ``!unsafe`` once, at its root.
 
     Ansible reads an extra var's text as a template, lookups included, which
-    run on the worker. A run's parameters are data from whoever asked, so each
-    text is tagged as the one thing Ansible never templates. JSON is YAML, so
-    each scalar is written as JSON, and a tag before it is YAML's own.
+    run on the worker, and never templates what ``!unsafe`` tags, at any
+    depth below it. ansible-core resolves the tagged node itself as if it were
+    plain, ignoring its quotes (``construct_yaml_unsafe``), so the tag sits on
+    the mapping, whose own type is never in doubt, and every value below it
+    keeps the type YAML's quoting gives it: ``"14:00"`` stays text.
     """
 
-    if isinstance(value, str):
-        return f"{UNSAFE} {json.dumps(value)}"
-    if isinstance(value, Mapping):
-        return _mapping({str(key): as_data(each) for key, each in value.items()})
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(as_data(each) for each in value) + "]"
-    return json.dumps(value)
+    return f"{UNSAFE} " + yaml.safe_dump(dict(value), default_flow_style=True, allow_unicode=True, width=sys.maxsize)
 
 
-def _mapping(written: Mapping[str, str]) -> str:
-    """A YAML mapping of each key to its value as YAML already."""
+def _write(path: Path, text: str) -> Path:
+    """``text`` as a new file at ``path`` only the worker's account reads."""
 
-    return "{" + ", ".join(f"{json.dumps(key)}: {value}" for key, value in written.items()) + "}"
-
-
-def _pinned(field: str | None) -> str:
-    """What ``PINNED`` sets a variable to: the worker's own template of the
-    field of the login the connecting host names, or null."""
-
-    return json.dumps(None if field is None else f"{{{{ {LOGINS}[{LOGIN}].{field} }}}}")
-
-
-def write_extravars(run: Run, private_data_dir: Path) -> Path:
-    """The run's extra vars as the file ``arguments`` names, the worker's alone
-    to read: its data, then ``PINNED`` over any parameter of the same name."""
-
-    written = {name: as_data(value) for name, value in extravars(run).items()}
-    written.update({name: _pinned(field) for name, field in PINNED.items()})
-    path = private_data_dir / EXTRAVARS
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(_mapping(written) + "\n")
+        handle.write(text)
     return path
+
+
+def write_extravars(run: Run, private_data_dir: Path) -> tuple[Path, Path]:
+    """The run's extra vars as the two files ``arguments`` names: its data
+    (``as_data``), and ``PINNED``, each the worker's own template of the field
+    of the login the connecting host names, or null."""
+
+    pinned = {name: None if field is None else f"{{{{ {LOGINS}[{LOGIN}].{field} }}}}" for name, field in PINNED.items()}
+    return (
+        _write(private_data_dir / DATA, as_data(extravars(run))),
+        _write(private_data_dir / EXTRAVARS, json.dumps(pinned) + "\n"),
+    )
 
 
 def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
@@ -246,8 +243,14 @@ def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
         # The play runs on the run's hosts alone; the rest of the inventory
         # is only where a task may be delegated.
         "limit": ",".join(run.hosts),
-        # A file (``write_extravars``), never a mapping: ansible-runner puts a
-        # mapping on the command line as JSON, where no text can be tagged.
+        # Files (``write_extravars``), never a mapping: ansible-runner puts a
+        # mapping on the command line as JSON, where nothing can be tagged.
+        # The data goes in ``cmdline``, the pins in ``extravars``, which
+        # ansible-runner 2.4 puts after it; the data holds none of the pins'
+        # names, so neither order lets a parameter stand in for one.
+        # A preview is Ansible's check mode, where only a task that declares
+        # ``check_mode: false`` acts.
+        "cmdline": shlex.join(["-e", f"@{private_data_dir / DATA}", *(["--check"] if run.check else [])]),
         "extravars": str(private_data_dir / EXTRAVARS),
         # Where the playbook writes what it changes on each machine (``preview``).
         "envvars": {
@@ -257,10 +260,6 @@ def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
         # ansible-runner's own job timeout: past it, the run is killed and
         # ends as ``timeout``.
         "timeout": run.timeout_seconds,
-        # A preview is Ansible's check mode, where only a task that declares
-        # ``check_mode: false`` acts (ansible-runner adds ``cmdline`` to the
-        # command it builds).
-        **({"cmdline": "--check"} if run.check else {}),
         "suppress_env_files": True,
         "suppress_output_file": True,
         "suppress_ansible_output": True,

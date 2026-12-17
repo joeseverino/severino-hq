@@ -122,33 +122,29 @@ class InventoryTests(DocumentTestCase):
 
         self.assertNotIn("ansible_become", extravars(self.bound_run("example.service_control", {"service": "web"})))
 
-    def test_a_parameter_s_text_reaches_ansible_as_data_never_a_template(self):
-        from hq_runner.ansible import LOGIN, LOGINS, PINNED, arguments, write_extravars
+    def test_a_parameter_named_as_a_variable_the_worker_sets_never_reaches_ansible(self):
+        # smoke:runner holds that every other parameter reaches the playbook
+        # as sent, its texts untemplated.
+        from hq_runner.ansible import arguments, write_extravars
 
-        template = "{{ lookup('ansible.builtin.pipe', 'id') }}"
-        asked = {"service": template, "names": [template, 3], "keep": True, "ansible_user": "root"}
+        asked = {"service": "web", "ansible_user": "requested-user", "hq_login": "elsewhere.example.com"}
         run = self.bound_run(parameters=asked)
         private = self.root / "run"
         private.mkdir()
 
-        written = write_extravars(run, private)
+        write_extravars(run, private)
+        written = list(private.iterdir())
 
-        # The file ansible-runner is pointed at, which no other account reads.
-        self.assertEqual(arguments(run, private)["extravars"], str(written))
-        self.assertEqual(written.stat().st_mode & 0o777, 0o600)
-        # Every text a parameter or a login holds is tagged, at any depth, and
-        # nothing else is: the tags aside, it is the JSON of the values sent.
-        # smoke:runner holds that Ansible leaves a tagged text as it is.
-        text = written.read_text(encoding="utf-8")
-        self.assertEqual(text.count(f"!unsafe {json.dumps(template)}"), 2)
-        found = json.loads(text.replace("!unsafe ", ""))
-        self.assertEqual(
-            {name: found[name] for name in ("service", "names", "keep")},
-            {"service": template, "names": [template, 3], "keep": True},
-        )
-        # A parameter of a pinned name is the worker's pin, never what was sent.
-        self.assertEqual(found["ansible_user"], f"{{{{ {LOGINS}[{LOGIN}].user }}}}")
-        self.assertLessEqual(set(PINNED), set(found))
+        # Files ansible-runner is pointed at, which no other account reads.
+        told = json.dumps(arguments(run, private))
+        text = ""
+        for path in written:
+            self.assertIn(str(path), told)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            text += path.read_text(encoding="utf-8")
+        self.assertIn("web", text)
+        self.assertNotIn("requested-user", text)
+        self.assertNotIn("elsewhere", text)
 
     def test_ansible_s_working_files_stay_inside_the_run_s_private_directory(self):
         from hq_runner.ansible import arguments

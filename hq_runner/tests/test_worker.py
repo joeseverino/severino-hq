@@ -10,6 +10,7 @@ socket or credential.
 
 import copy
 import json
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -172,7 +173,7 @@ class SuccessTests(PassTestCase):
     def test_a_preview_runs_in_check_mode_and_any_other_spelling_of_one_runs_nothing(self):
         from hq_runner.ansible import arguments
 
-        for check, mode in ((True, "--check"), (False, None)):
+        for check in (True, False):
             with self.subTest(check=check), tempfile.TemporaryDirectory() as private:
                 claim = fakes.pending()
                 claim["input"]["check"] = check
@@ -181,7 +182,7 @@ class SuccessTests(PassTestCase):
                 self.work(fakes.Bridge(claim), runner)
 
                 (run,) = runner.runs
-                self.assertEqual(arguments(run, Path(private)).get("cmdline"), mode)
+                self.assertIs("--check" in shlex.split(arguments(run, Path(private))["cmdline"]), check)
         for spelled in ("true", 1, None):
             with self.subTest(check=spelled):
                 claim = fakes.pending()

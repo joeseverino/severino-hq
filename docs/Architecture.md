@@ -2301,11 +2301,19 @@ pinned ansible-core.
 A playbook may still set `ansible_connection`; a task run on the worker
 itself is the case below of a playbook's local tasks. The hosts and extra-vars come from the claim's `input`, and
 every ansible-runner argument is fixed in `hq_runner/ansible.py`. A parameter
-is data, never a template: Ansible reads an extra var's text as one and runs
-its lookups on the worker, so the worker hands the extra vars over as a file
-of its own in which every text is tagged `!unsafe` (`ansible.as_data`), as AWX
-marks a job's extra vars, and never on the command line. The smoke holds that
-with a parameter that would leave a file behind were it evaluated. Each run's
+is data, never a template, and reaches the playbook as the type it was sent:
+Ansible reads an extra var's text as a template and runs its lookups on the
+worker, so the worker hands the run's data over as a file of its own, one YAML
+mapping tagged `!unsafe` at its root (`ansible.as_data`), as AWX marks a job's
+extra vars, and never on the command line. Ansible templates nothing below
+that tag, and the tag sits on the mapping because ansible-core resolves a
+tagged scalar as a plain one, quotes ignored, so `!unsafe "14:00"` would be
+the number 840. The pins are a second file, the worker's own templates, and a
+parameter named as any variable the worker sets (`ansible.OWN`) never reaches
+Ansible. The smoke holds that with texts YAML reads as a time, a number, a
+boolean, null and a date, and templates, one of which would leave a file
+behind were it evaluated, each a parameter of its own and nested in a list and
+a mapping. Each run's
 private data directory is new and empty, and nothing is read from or written
 to its `env/` (`suppress_env_files`), so no file there adds an option, a
 variable or a callback. Its artifacts keep no stdout and no event the handler
