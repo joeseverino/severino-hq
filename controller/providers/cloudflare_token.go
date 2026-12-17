@@ -63,8 +63,7 @@ func (r *Registry) cloudflareToken(ctx context.Context, ref string) (runtime.Clo
 		return read, nil
 	}
 	granted, err := cloudflareGranted(token.Policies)
-	// Read, a token whose policies grant HQ nothing is an empty list, never nil (null).
-	read.Granted = append([]string{}, granted...)
+	read.Granted = &granted
 	return read, err
 }
 

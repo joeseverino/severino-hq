@@ -170,7 +170,7 @@ class WorkerRecord(ObservationRecord):
     cpu_time_us: int | None = _INVOCATIONS
     cpu_time_p50_us: float | None = _INVOCATIONS
     cpu_time_p99_us: float | None = _INVOCATIONS
-    answers: tuple[WorkerAnswersRecord, ...] | None = _INVOCATIONS
+    answers: tuple[WorkerAnswersRecord, ...] | None = None
 
     @property
     def workers_dev(self) -> str:

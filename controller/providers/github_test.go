@@ -1003,7 +1003,7 @@ func TestGitHubRepositoryParts(t *testing.T) {
 			func(r GitHubRepositoryRecord) bool { return r.Pins == nil && r.CalledWorkflows == nil }, runtime.FailureClassUnclassified},
 		{"a repository without workflows has nothing to pin",
 			map[string]int{"/pins": 404}, "",
-			func(r GitHubRepositoryRecord) bool { return r.Pins != nil && len(r.Pins) == 0 }, ""},
+			func(r GitHubRepositoryRecord) bool { return r.Pins != nil && len(*r.Pins) == 0 }, ""},
 		{"rules a plan does not offer", map[string]int{"/rules/branches/main": 403}, runtime.PartBranchRules,
 			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnoffered},
 		{"environments refused read as none", map[string]int{"/environments": 403}, runtime.PartEnvironments,

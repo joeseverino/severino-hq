@@ -867,14 +867,11 @@ func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.Tails
 		return runtime.TailscaleOAuthClientRecord{}, err
 	}
 	// A credential that may not read OAuth keys (oauth_keys:read) is answered
-	// the key without its scopes and tags, with or without its type: its
-	// grants were not read. Tailscale makes no client without a scope, so an
-	// answer listing none withheld them, as cloudflareToken reads a token's
-	// policies.
-	if key.KeyType == "" || len(key.Scopes) == 0 {
+	// the key without its scopes and tags: its grants were not read.
+	if key.Scopes == nil {
 		return read, nil
 	}
-	read.KeyType, read.Tags, read.Scopes = key.KeyType, key.Tags, key.Scopes
+	read.KeyType, read.Tags, read.Scopes = key.KeyType, key.Tags, &key.Scopes
 	return read, nil
 }
 

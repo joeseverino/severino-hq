@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,7 +43,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	}
 	record := records[0].(runtime.CloudflareAPITokenRecord)
 	want := []string{"API Tokens Read (user)", "D1 Write (account)", "Zone Read (zone)"}
-	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || !slices.Equal(record.Granted, want) {
+	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || record.Granted == nil || !slices.Equal(*record.Granted, want) {
 		t.Errorf("%+v", record)
 	}
 }
@@ -76,7 +75,7 @@ func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
 		if err != nil || len(records) != 1 {
 			t.Fatalf("%s: %v %+v", name, err, records)
 		}
-		encoded, _ := json.Marshal(records[0])
+		encoded, _ := runtime.EncodePayload(records[0])
 		if want := `{"connection_ref":"example-api","granted":null,"id":"tok-1","status":"active"}`; string(encoded) != want {
 			t.Errorf("%s: %s, want %s", name, encoded, want)
 		}
@@ -88,7 +87,7 @@ func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
 		}}),
 	})
 	records, err := r.cloudflareTokens(t.Context())
-	if encoded, _ := json.Marshal(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
+	if encoded, _ := runtime.EncodePayload(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
 		t.Errorf("%v %s", err, encoded)
 	}
 }

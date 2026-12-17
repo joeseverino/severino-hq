@@ -2132,10 +2132,10 @@ type ClientAssertionSeconds = int
 
 // CloudflareAPITokenRecord The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
 type CloudflareAPITokenRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Granted       []string `json:"granted"`
-	ID            string   `json:"id"`
-	Status        string   `json:"status,omitempty"`
+	ConnectionRef string    `json:"connection_ref"`
+	Granted       *[]string `json:"granted"`
+	ID            string    `json:"id"`
+	Status        string    `json:"status,omitempty"`
 }
 
 // CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.
@@ -2741,31 +2741,31 @@ type GitHubOpenPullRequestPullFile struct {
 
 // GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
-	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
-	Apps            []map[string]any                `json:"apps,omitempty"`
-	ArtifactProblem []string                        `json:"artifact_problem,omitempty"`
-	Author          string                          `json:"author,omitempty"`
-	Base            string                          `json:"base,omitempty"`
-	BaseBranch      string                          `json:"base_branch,omitempty"`
-	Branch          string                          `json:"branch,omitempty"`
-	Carried         bool                            `json:"carried,omitempty"`
-	ChangedFiles    int                             `json:"changed_files,omitempty"`
-	CheckRuns       []GitHubOpenPullRequestCheckRun `json:"check_runs,omitempty"`
-	Checks          GitHubOpenPullRequestChecks     `json:"checks,omitempty"`
-	ConnectionRef   string                          `json:"connection_ref"`
-	CreatedAt       string                          `json:"created_at,omitempty"`
-	Draft           bool                            `json:"draft,omitempty"`
-	Files           []GitHubOpenPullRequestPullFile `json:"files,omitempty"`
-	Head            string                          `json:"head,omitempty"`
-	HeadRepository  string                          `json:"head_repository,omitempty"`
-	Labels          []string                        `json:"labels,omitempty"`
-	MergeableState  string                          `json:"mergeable_state,omitempty"`
-	Number          int                             `json:"number,omitempty"`
-	Repository      string                          `json:"repository"`
-	ReviewState     string                          `json:"review_state,omitempty"`
-	Title           string                          `json:"title,omitempty"`
-	UpdatedAt       string                          `json:"updated_at,omitempty"`
-	URL             string                          `json:"url,omitempty"`
+	Alerts          map[string]map[string]int        `json:"alerts,omitempty"`
+	Apps            *[]map[string]any                `json:"apps,omitempty"`
+	ArtifactProblem []string                         `json:"artifact_problem,omitempty"`
+	Author          string                           `json:"author,omitempty"`
+	Base            string                           `json:"base,omitempty"`
+	BaseBranch      string                           `json:"base_branch,omitempty"`
+	Branch          string                           `json:"branch,omitempty"`
+	Carried         bool                             `json:"carried,omitempty"`
+	ChangedFiles    int                              `json:"changed_files,omitempty"`
+	CheckRuns       []GitHubOpenPullRequestCheckRun  `json:"check_runs,omitempty"`
+	Checks          GitHubOpenPullRequestChecks      `json:"checks,omitempty"`
+	ConnectionRef   string                           `json:"connection_ref"`
+	CreatedAt       string                           `json:"created_at,omitempty"`
+	Draft           bool                             `json:"draft,omitempty"`
+	Files           *[]GitHubOpenPullRequestPullFile `json:"files,omitempty"`
+	Head            string                           `json:"head,omitempty"`
+	HeadRepository  string                           `json:"head_repository,omitempty"`
+	Labels          []string                         `json:"labels,omitempty"`
+	MergeableState  string                           `json:"mergeable_state,omitempty"`
+	Number          int                              `json:"number,omitempty"`
+	Repository      string                           `json:"repository"`
+	ReviewState     string                           `json:"review_state,omitempty"`
+	Title           string                           `json:"title,omitempty"`
+	UpdatedAt       string                           `json:"updated_at,omitempty"`
+	URL             string                           `json:"url,omitempty"`
 }
 
 // GitHubOpenPullRequestWithheldLog One log a failed job withheld from its public log and sealed: its file
@@ -2983,7 +2983,7 @@ type GitHubRepositoryRecord struct {
 	Archived        bool                             `json:"archived,omitempty"`
 	Artifacts       []map[string]any                 `json:"artifacts,omitempty"`
 	Builds          []map[string]any                 `json:"builds,omitempty"`
-	CalledWorkflows []string                         `json:"called_workflows,omitempty"`
+	CalledWorkflows *[]string                        `json:"called_workflows,omitempty"`
 	Carried         bool                             `json:"carried,omitempty"`
 
 	// Checks A commit's checks, each standing as its last run did, and why each
@@ -2993,13 +2993,13 @@ type GitHubRepositoryRecord struct {
 	ComposeImages     []map[string]any             `json:"compose_images,omitempty"`
 	ConnectionRef     string                       `json:"connection_ref"`
 	DefaultBranch     string                       `json:"default_branch,omitempty"`
-	DependabotAlerts  []map[string]any             `json:"dependabot_alerts,omitempty"`
+	DependabotAlerts  *[]map[string]any            `json:"dependabot_alerts,omitempty"`
 	Deployments       []GitHubRepositoryDeployment `json:"deployments,omitempty"`
 	Environments      []map[string]any             `json:"environments,omitempty"`
 	Fingerprint       string                       `json:"fingerprint,omitempty"`
 	Head              map[string]any               `json:"head,omitempty"`
 	Images            []map[string]any             `json:"images,omitempty"`
-	Pins              []map[string]any             `json:"pins,omitempty"`
+	Pins              *[]map[string]any            `json:"pins,omitempty"`
 	Private           bool                         `json:"private,omitempty"`
 	PullRequestChecks []string                     `json:"pull_request_checks,omitempty"`
 	PushedAt          string                       `json:"pushed_at,omitempty"`
@@ -3010,7 +3010,7 @@ type GitHubRepositoryRecord struct {
 	Runners           []map[string]any             `json:"runners,omitempty"`
 	Updater           string                       `json:"updater,omitempty"`
 	URL               string                       `json:"url,omitempty"`
-	Variables         []string                     `json:"variables,omitempty"`
+	Variables         *[]string                    `json:"variables,omitempty"`
 	Waiting           []map[string]any             `json:"waiting,omitempty"`
 }
 
@@ -4574,11 +4574,11 @@ type TailscaleDNSRecord struct {
 
 // TailscaleOAuthClientRecord The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.
 type TailscaleOAuthClientRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	ID            string   `json:"id"`
-	KeyType       string   `json:"key_type,omitempty"`
-	Scopes        []string `json:"scopes"`
-	Tags          []string `json:"tags,omitempty"`
+	ConnectionRef string    `json:"connection_ref"`
+	ID            string    `json:"id"`
+	KeyType       string    `json:"key_type,omitempty"`
+	Scopes        *[]string `json:"scopes"`
+	Tags          []string  `json:"tags,omitempty"`
 }
 
 // TailscaleScope A scope a Tailscale credential is granted, which a refused read or change names.

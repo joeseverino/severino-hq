@@ -85,16 +85,16 @@ type GitHubRepositoryRecord struct {
 	Release           *GitHubRelease                             `json:"release"`
 	Deployments       []GitHubDeployment                         `json:"deployments"`
 	Alerts            map[runtime.ReadingPartName]map[string]int `json:"alerts"`
-	DependabotAlerts  []GitHubDependabotAlert                    `json:"dependabot_alerts"`
+	DependabotAlerts  *[]GitHubDependabotAlert                   `json:"dependabot_alerts"`
 	Artifacts         []GitHubArtifact                           `json:"artifacts"`
 	Rules             *GitHubRules                               `json:"rules"`
 	Environments      []GitHubEnvironment                        `json:"environments"`
 	Runners           []GitHubRunner                             `json:"runners"`
 	Images            []GitHubImage                              `json:"images"`
 	Access            *GitHubAccess                              `json:"access"`
-	Variables         []string                                   `json:"variables"`
-	Pins              []GitHubPin                                `json:"pins"`
-	CalledWorkflows   []string                                   `json:"called_workflows"`
+	Variables         *[]string                                  `json:"variables"`
+	Pins              *[]GitHubPin                               `json:"pins"`
+	CalledWorkflows   *[]string                                  `json:"called_workflows"`
 	// Compose is each app's Compose files on the default branch, read for a
 	// repository opted in to updates (github_compose.go).
 	Compose []string `json:"compose"`
@@ -149,10 +149,10 @@ type GitHubOpenPullRequestRecord struct {
 	// GitHub says it changes, and Apps the images it moves, read for an
 	// update's pull request (its branch an update's, isUpdateBranch) and nil or
 	// 0 for any other; Apps is read in a repository opted in to updates.
-	Checks       *GitHubChecks     `json:"checks"`
-	Files        []GitHubPullFile  `json:"files"`
-	ChangedFiles int               `json:"changed_files"`
-	Apps         []GitHubAppChange `json:"apps"`
+	Checks       *GitHubChecks      `json:"checks"`
+	Files        *[]GitHubPullFile  `json:"files"`
+	ChangedFiles int                `json:"changed_files"`
+	Apps         *[]GitHubAppChange `json:"apps"`
 	// ArtifactProblem is what the updater's run said it could not update
 	// (githubArtifactProblem), read for an update's pull request whose
 	// checks fail.
@@ -628,7 +628,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		ComposeImages: []GitHubComposeImage{}, Builds: []GitHubBuild{},
 	}
 	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
-		record.Pins, record.CalledWorkflows = uses.pins, uses.called
+		record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
 	}
 	// layout is nil where the apps are not read, so no update's images are.
 	var layout []string
@@ -716,14 +716,16 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	if access, ok := part(ctx, g, runtime.PartAccess, func() (GitHubAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
 		record.Access = &access
 	}
-	record.Variables, _ = part(ctx, g, runtime.PartVariables, func() ([]string, error) {
+	if names, ok := part(ctx, g, runtime.PartVariables, func() ([]string, error) {
 		found, err := json200(g.api.ActionsListRepoVariablesWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoVariablesParams{PerPage: new(githubListPage)}))
 		names := []string{}
 		for _, variable := range found.Variables {
 			names = append(names, variable.Name)
 		}
 		return names, err
-	})
+	}); ok {
+		record.Variables = &names
+	}
 	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
 }
 

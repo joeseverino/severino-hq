@@ -90,7 +90,8 @@ const instant = "2030-01-01T00:00:00Z"
 // closed set of words, a pattern) and "example" is not one, by its type and
 // field name. HQ holds every golden record to its kind's schema
 // (hq/domains/control_plane/tests/test_golden_records_admitted.py), so a
-// member missing here fails there.
+// member missing here fails there. A record read is not carried, as
+// githubCarried is.
 var admittedMembers = map[string]any{
 	"GitHubDependencyRunRecord.Repositories": []string{"example/example"},
 	"GitHubDependencyRunRecord.Outcome":      "ok",
@@ -133,6 +134,8 @@ var admittedMembers = map[string]any{
 	"HostRehearsalRehearsedCheck.Outcome":    "failed,3",
 	"HostRehearsalRehearsedPage.Page":        "/",
 	"HostRehearsalRehearsedPage.Status":      200,
+	"GitHubRepositoryRecord.Carried":         false,
+	"GitHubOpenPullRequestRecord.Carried":    false,
 }
 
 // filled is a value of the type with every member it can hold set: each
@@ -193,8 +196,27 @@ func filled(t reflect.Type, depth int) reflect.Value {
 	return value
 }
 
+// unread is the filled record with each list it may leave unread (a pointer
+// to a slice) not read, or nothing when it has none.
+func unread(record reflect.Value) []any {
+	cleared := reflect.New(record.Type()).Elem()
+	cleared.Set(record)
+	found := false
+	for i := range record.NumField() {
+		if field := cleared.Field(i); field.Kind() == reflect.Pointer && field.Type().Elem().Kind() == reflect.Slice {
+			field.SetZero()
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return []any{cleared.Interface()}
+}
+
 // Every reader's record types are named here, and the golden file is each
-// of them filled as the controller writes it.
+// of them filled, and again with its lists unread, as the bridge carries
+// it to HQ.
 func TestRecordsGoldenHoldsEveryReadersRecords(t *testing.T) {
 	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), &fakeHTTP{}).readers))
 	named := []string{}
@@ -208,13 +230,19 @@ func TestRecordsGoldenHoldsEveryReadersRecords(t *testing.T) {
 	records := map[runtime.ResourceKind][]any{}
 	for kind, types := range recordTypes {
 		for _, record := range types {
-			records[kind] = append(records[kind], filled(reflect.TypeOf(record), 0).Interface())
+			value := filled(reflect.TypeOf(record), 0)
+			records[kind] = append(append(records[kind], value.Interface()), unread(value)...)
 		}
 	}
-	written, err := json.MarshalIndent(records, "", "  ")
+	sent, err := runtime.EncodePayload(records)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, sent, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	written := indented.Bytes()
 	written = append(written, '\n')
 	if *updateGolden {
 		if err := os.WriteFile(recordsGolden, written, 0o644); err != nil {

@@ -118,6 +118,17 @@ class GoldenRecordsAdmittedTests(SimpleTestCase):
                     self.assertEqual(refused, 0)
                     self.assertNotIn(UNNAMED, json.dumps(kept))
 
+    def test_a_list_left_unread_arrives_unread_and_one_read_arrives_a_list(self):
+        for kind, records in _golden().items():
+            members = json_schema(OBSERVATIONS[kind].record)["properties"]
+            kept, _ = OBSERVATIONS[kind].clean(record for record in records if not record.get("carried"))
+            for name, member in members.items():
+                if {"array", "null"} <= {each.get("type") for each in member.get("anyOf", ())}:
+                    with self.subTest(kind=kind, member=name):
+                        arrived = [record.get(name) for record in kept]
+                        self.assertIn(None, arrived)
+                        self.assertTrue(any(isinstance(each, list) for each in arrived))
+
     def test_each_example_is_refused_by_its_field_or_kept_as_it_says(self):
         golden = _golden()
         for kind, examples in _examples().items():
