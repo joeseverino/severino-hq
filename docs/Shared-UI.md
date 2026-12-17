@@ -1632,7 +1632,7 @@ the viewport). The browser dismisses it on an outside press or Escape, and the f
 shows it again after a swap that replaces it, found by its id, so a ticked box leaves its menu
 open. No script places or closes it.
 
-**A filter whose values grow with the records is typed.** A `ListFilter` with no `choices` (a
+**A filter whose values grow with the records is typed.** A `typed` `ListFilter` (a
 subject, a delivery id) draws a panel holding one search field for its value, matched whole by the
 list, so the page weighs the same however many values the records hold. A list that declares its
 span (`ListSpan`) draws one more such menu, named for the moment it narrows by, with a date-time

@@ -420,6 +420,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter(
                         "correlation",
                         "Correlation",
+                        typed=True,
                         pattern=several_like(CORRELATION_CHARACTER, CORRELATION_LONGEST),
                         narrows=asked_with,
                     ),

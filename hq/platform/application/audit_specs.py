@@ -191,7 +191,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter("source", "Where", history.SOURCES),
                     ListFilter("action", "Action", AuditLog.Action.choices),
                     # Every row of one chain (``AuditLog.trace``), asked by its id.
-                    ListFilter(history.CHAIN, "Chain", lookup="trace", pattern=history.CHAIN_PATTERN),
+                    ListFilter(history.CHAIN, "Chain", typed=True, lookup="trace", pattern=history.CHAIN_PATTERN),
                 ),
                 # Off until asked for: an ask for a fresh reading, or routine work, changes nothing.
                 toggles=(

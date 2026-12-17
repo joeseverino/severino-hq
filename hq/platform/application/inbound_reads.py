@@ -200,6 +200,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter(
                         "subject",
                         "Subject",
+                        typed=True,
                         pattern=_SUBJECTS,
                         description="Only the events about these subjects, each as its provider names it "
                         "(`example/site`, a repository's full name), comma-separated; absent, every subject.",
@@ -210,6 +211,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter(
                         "delivery",
                         "Delivery",
+                        typed=True,
                         lookup="delivery_id",
                         pattern=_DELIVERY,
                         description="Only the event of this delivery, by the provider's delivery id; "
