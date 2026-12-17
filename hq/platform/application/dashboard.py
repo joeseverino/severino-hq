@@ -33,7 +33,7 @@ from .findings.derived import finding_key
 from .findings.fold import said_beneath
 from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
-from .findings.steps import Press, WrittenStep
+from .findings.steps import WrittenStep
 from .json_schemas import as_written
 from .plugins import DashboardPlace, source_overview
 from .projection import iso, projection_scope
@@ -234,11 +234,10 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
     url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
     # What it leads with: the page it opens, else the first command HQ runs
-    # for it now, else, where a page shows its steps, the first step a person
-    # takes, so its row always offers what to do.
+    # for it now; a step a person takes elsewhere is said among its steps,
+    # never as the words of a link to somewhere it is not done.
     lead = primary or next((press for press in finding.presses if not press.refusal), None)
-    steps = (step.label for step in finding.steps if not isinstance(step, Press))
-    action = lead.label if lead else next(steps, "") if url else ""
+    action = lead.label if lead else ""
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {

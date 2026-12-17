@@ -356,6 +356,21 @@ class RowTests(TestCase):
             ["Map neighborhood", "Open run", "Open machines", "Open example-host"],
         )
 
+    def test_a_step_done_elsewhere_is_never_the_words_of_a_link(self):
+        # No page of its own: its rule's list of findings is not where it is done.
+        finding = Finding(
+            rule="certificate-expiring",
+            subject="",
+            severity="attention",
+            claim="Expires soon",
+            steps=(Do("Renew it at its provider.", label="Renew certificate"),),
+        )
+
+        (item,) = finding_rows("example", "Example", (finding,))
+
+        self.assertEqual(decision(item)["actions"], [])
+        self.assertEqual([step["text"] for step in decision(item)["steps"]], ["Renew it at its provider."])
+
     def test_a_row_with_a_press_opens_its_pages_below_it(self):
         press = {"name": "remedy", "label": "Restart", "effect": "remote_write", "url": "/restart/", "method": "POST"}
         item = {
