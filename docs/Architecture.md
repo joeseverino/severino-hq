@@ -1813,8 +1813,11 @@ so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flows`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while that preview's `host.recap` says a task would change,
-and raises a finding until the apply queued once for that preview runs. The preview's page draws what each
+stands at Approve while that preview's `host.recap` says a task would change
+and it is still a preview of the playbook as adopted now
+(`automation_verdict.outdated`), and raises a finding until the apply queued
+once for that preview runs. A preview of a playbook adopted anew since offers
+no Apply, anywhere it is drawn or asked, and says to preview it again. The preview's page draws what each
 machine would change and the press that applies it,
 `automation.run.apply`, which queues the same playbook as adopted then, on
 the same machines with the same inputs, acting, once for that preview, as
@@ -1857,6 +1860,15 @@ one capability checkpoint like any command (authority, retry key, validation,
 pause, approval) and queues an operation for the automation worker; nothing
 runs in the request, and the controller never claims one. How the worker
 holds its lease and reports: [The controller](#the-controller).
+
+Whether a run can be made now is one verdict,
+`automation_verdict.run_verdict`, the run command's `refused_when`: its
+machines and the logins that reach them, the playbook as adopted and switched
+on, a worker that will take it, the run in its way, and the finding it was
+started from, judged as its asker sees that finding. Its press asks it as it
+is drawn, its held request as it is asked, its Approve as it is drawn and the
+run as it is queued, under the record's lock, so none offers what the next
+refuses. It only withholds: authority stays with the runner.
 
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable

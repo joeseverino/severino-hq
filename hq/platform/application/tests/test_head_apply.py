@@ -15,7 +15,7 @@ from hq.platform.core.testing import run_ended
 from ..capabilities import run_capability
 from ..controller import claim_next_operation
 from ..security import internal_principal
-from .procedures import APP, Supply, manifest
+from .procedures import APP, NEXT_REVISION, Supply, manifest
 from .test_app_update_approval import PERSON, WORKER, Revision
 
 APPLY = "automation.run.apply"
@@ -42,7 +42,7 @@ class HeadApplyTests(TestCase):
         from hq.platform.core.testing import managing_everything
 
         managing_everything()
-        Supply(self, previews())
+        self.supply = Supply(self, previews())
         patcher = mock.patch("hq.platform.application.automation_sources.source_head", return_value=HEAD)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -152,6 +152,24 @@ class HeadApplyTests(TestCase):
 
         self.assertFalse(answer["ok"])
         self.assertFalse(self.runs().exclude(input__has_key="check").exists())
+
+    def test_a_preview_of_a_playbook_adopted_anew_since_offers_no_apply_and_is_never_applied(self):
+        from hq.domains.jobs.models import JobState
+
+        from ..automation_runs import apply_action
+
+        self.swept()
+        preview = self.worked(stated=recap(1))
+        self.supply(previews(revision=NEXT_REVISION))
+
+        run = {"id": str(preview.pk), "check": True, "state": JobState.SUCCEEDED, "effect": "infrastructure_change"}
+        refused = apply_action(run).refusal
+        answer = self.apply(preview)
+
+        self.assertTrue(refused)
+        self.assertEqual((answer["ok"], answer["error"]["message"]), (False, refused))
+        self.assertFalse(self.runs().exclude(input__has_key="check").exists())
+        self.assertEqual(self.way().at.title, "Preview")
 
     def test_an_approved_apply_stands_on_its_way_alone_and_raises_no_second_card(self):
         from django.contrib.auth import get_user_model
