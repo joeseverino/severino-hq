@@ -5,7 +5,7 @@ from unittest import mock
 
 from hq.platform.application.action_links import command_action
 from hq.platform.application.effects import Effect
-from hq.platform.application.integration_specs import CapabilitySpec
+from hq.platform.application.integration_specs import CapabilitySpec, Refused
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,10 @@ def example_command(
     )
     with (
         mock.patch("hq.platform.application.action_links.capabilities.command_spec", return_value=spec),
-        mock.patch("hq.platform.application.action_links.capabilities.refusal", return_value=refusal),
+        mock.patch(
+            "hq.platform.application.action_links.capabilities.refusal",
+            return_value=Refused(refusal, settles=False) if refusal else None,
+        ),
     ):
         return command_action(
             name, capability, url, target=target, method=method, reason=reason, recommended=recommended

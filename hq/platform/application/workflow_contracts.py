@@ -43,3 +43,10 @@ class ActionLink:
             "as unusable with it. Empty when it would run."
         ),
     ] = ""
+    settles: Annotated[
+        bool,
+        Describe(
+            "Whether its refusal ends by itself while HQ watches, such as checks running or a run in the way, "
+            "so nothing about it is the reader's to do. False when it would run."
+        ),
+    ] = False

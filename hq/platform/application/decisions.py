@@ -50,15 +50,18 @@ _APPROVES = "approve"
 
 def doing(item: Mapping[str, Any]) -> Doing:
     """What ``item`` asks of its reader, from its own fields, never its
-    rule's remedy: what settles on its own (work under way, a set time)
+    rule's remedy: what settles on its own (work under way, a set time, or
+    every press it has refused only for what ends by itself, ``settles``)
     waits, whatever it offers meanwhile; a request held for a decision, or
     a press that approves a change, is approved; any other press HQ carries
     out runs; and the rest (a link to where it is done, a step in words, a
-    refused press) is theirs."""
+    press refused for what a person clears) is theirs."""
 
-    if item.get("under_way") or item.get("until"):
+    buttons = _buttons(item)
+    usable = [action for action in buttons if not action.refusal]
+    settling = bool(buttons) and not usable and all(action.settles for action in buttons)
+    if item.get("under_way") or item.get("until") or settling:
         return Doing.WAITING
-    usable = [action for action in _buttons(item) if not action.refusal]
     if item.get("held") or any(action.capability.rpartition(".")[2] == _APPROVES for action in usable):
         return Doing.APPROVE
     return Doing.RUN if usable else Doing.YOURS

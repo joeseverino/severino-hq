@@ -249,7 +249,7 @@ class PageAction:
         return cls._built(
             label=spec.words(variant),
             url=url,
-            refusal=capability_refusal(name, target, query),
+            refusal=refused.said if (refused := capability_refusal(name, target, query)) else "",
             method="post" if (not answers_get if posts is None else posts) else "get",
             danger=destroys,
             **built,

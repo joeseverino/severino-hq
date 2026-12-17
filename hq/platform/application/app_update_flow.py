@@ -45,7 +45,7 @@ WAITING = Read(Standing(IDLE))
 def _login_refused(state: UpdateState) -> Read:
     """The person's step while a machine the run logs in to refuses its login, in its finding's words."""
 
-    return Read(Standing(FAILED, state.approval.held, word="Login refused"), yours=True)
+    return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
 
 
 # The kinds of update HQ moves through its steps; the rest a person moves by
@@ -179,7 +179,7 @@ def _approve(state: UpdateState) -> Read:
         return fixed
     if state.approval.adopt:
         return Read(
-            Standing(IDLE, state.approval.held, word="Needs a playbook", url=reverse("control_plane:playbooks")),
+            Standing(IDLE, state.unoffered, word="Needs a playbook", url=reverse("control_plane:playbooks")),
             yours=True,
         )
     if state.approval.login:

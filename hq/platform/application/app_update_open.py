@@ -72,7 +72,7 @@ lazy from hq.domains.jobs.models import JobState
 from .app_update_approval import App, Holder
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused, refused_when
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
 lazy from .app_update_approval import applies_on, held_back, merge_fix
@@ -190,13 +190,13 @@ def fix_press(item: Any, check_id: str) -> Does | None:
     return Does(FIX, {"address": item.address, "check": check_id}, method="POST")
 
 
-def _fix_refused(named: Named) -> str:
+def _fix_refused(named: Named) -> Refused | None:
     """Why a Fix of the container ``named`` is held back now: what would
     apply it cannot (``held_back``)."""
 
     address = named.get("address") if isinstance(named, Mapping) else None
     item = next((each for each in containers() if each.address == address), None)
-    return held_back((item,)) if item is not None else ""
+    return held_back((item,)) if item is not None else None
 
 
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:

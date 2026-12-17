@@ -28,7 +28,7 @@ lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused, refused_when
 from .projection import projected
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
@@ -521,14 +521,16 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
 
-def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]) -> Callable[[Named], str]:
+def _held(
+    capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]
+) -> Callable[[Named], Refused | None]:
     """Why a press of ``capability`` on what it names is held back now, as the
     update of a container ``offered_on`` gives it stands (``update_state``):
-    "" where no update offers that press, which the handler answers."""
+    None where no update offers that press, which the handler answers."""
 
-    def held(named: Named) -> str:
+    def held(named: Named) -> Refused | None:
         if not isinstance(named, Mapping):
-            return ""
+            return None
 
         def offers(state: UpdateState | None) -> bool:
             press = state.action if state is not None else None
@@ -539,7 +541,7 @@ def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Conta
             )
 
         states = (update_state(item) for item in offered_on(named))
-        return next((state.approval.held for state in states if offers(state) and state.approval.held), "")
+        return next((state.approval.held for state in states if offers(state) and state.approval.held), None)
 
     return held
 
@@ -612,47 +614,60 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
 
 
 class _Refused(NamedTuple):
-    """Why an update cannot be approved as it stands, the few words on the
-    control of what clears it, both "" where it can, and the run that shows
-    why, where one does."""
+    """Why an update cannot be approved as it stands, "" where it can, the
+    few words on the control of what clears it, whether it ends by itself
+    (``Refused.settles``), and the run that shows why, where one does."""
 
     why: Sentence
     clears: str
+    settles: bool
     run: ActionLink | None = None
     # Whether it waits on someone outside, so nothing about it is anyone's here now.
     waits: bool = False
+
+    @property
+    def held(self) -> Refused | None:
+        return Refused(self.why, settles=self.settles) if self.why else None
+
+
+_APPROVABLE = _Refused("", "", settles=False)
+
+
+def _review(said: Sentence) -> _Refused:
+    """Refused for what a person reads on GitHub before approving it there."""
+
+    return _Refused(said, "Review it on GitHub", settles=False)
 
 
 def _unapprovable(update: AppUpdate) -> _Refused:
     """Why ``update`` cannot be approved as it stands (``_Refused``)."""
 
-    review = "Review it on GitHub"
     if not update.renovates:
-        return _Refused(worded("HQ did not open it from this repository. Review it on GitHub."), review)
+        return _review(worded("HQ did not open it from this repository. Review it on GitHub."))
     if not update.onto_default:
-        return _Refused(worded("It merges into a branch other than its default. Review it on GitHub."), review)
+        return _review(worded("It merges into a branch other than its default. Review it on GitHub."))
     if not update.whole:
-        return _Refused(worded("HQ could not read every file it changes. Review it on GitHub."), review)
+        return _review(worded("HQ could not read every file it changes. Review it on GitHub."))
     if not update.within_apps:
-        return _Refused(worded("It changes files outside the apps it updates. Review it on GitHub."), review)
+        return _review(worded("It changes files outside the apps it updates. Review it on GitHub."))
     if not update.readable:
-        return _Refused(
-            worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub."),
-            review,
+        return _review(
+            worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub.")
         )
     if (checks := update.checks.state if update.checks else "") == "pending":
-        return _Refused(worded("Its checks are running. Approve it once they pass."), "Wait for its checks")
+        return _Refused(worded("Its checks are running. Approve it once they pass."), "Wait for its checks", True)
     if checks != "success":
         failed = update.checks_said.run
         # A refusal that waits on someone outside clears once a newer head passes, with nothing to open now.
         if (known := update.checks_said.refused) is not None and known.waits:
-            return _Refused(known.waits, known.waits.removesuffix("."), waits=True)
+            return _Refused(known.waits, known.waits.removesuffix("."), True, waits=True)
         return _Refused(
             worded("Its checks are not passing. Approve it once they pass."),
             "Open its checks",
+            False,
             opens("Open failing check", failed) if failed else None,
         )
-    return _Refused("", "")
+    return _APPROVABLE
 
 
 # Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
@@ -851,17 +866,17 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
     )
 
 
-def held_back(items: tuple[Container, ...]) -> str:
+def held_back(items: tuple[Container, ...]) -> Refused | None:
     """Why a change to ``items`` could not be applied now, as an approval of it
-    would be held back (``_approval``); "" where it could."""
+    would be held back (``_approval``); None where it could."""
 
-    return _approval(items, _Refused("", ""), "", "").held
+    return _approval(items, _APPROVABLE, "", "").held
 
 
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, _Refused("", ""), f"Applies {repository} at {short_commit(head)}", identity)
+    return _approval(items, _APPROVABLE, f"Applies {repository} at {short_commit(head)}", identity)
 
 
 def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identity: str) -> Approval:
@@ -873,21 +888,21 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identi
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
-    if refused.why:
-        return Approval(refused.why, clears=refused.clears, run=refused.run, waits=refused.waits)
+        return Approval(Refused(str(refusal), settles=False), clears="Adopt its playbook", adopt=True)
+    if held := refused.held:
+        return Approval(held, clears=refused.clears, run=refused.run, waits=refused.waits)
     try:
         hosts = applied_on(manifest, items)
     except ReleasedElsewhere as refusal:
-        return Approval(str(refusal), clears="Released by another playbook")
+        return Approval(Refused(str(refusal), settles=False), clears="Released by another playbook")
     except PolicyError as refusal:
-        return Approval(str(refusal), clears="Check where its playbook runs")
+        return Approval(Refused(str(refusal), settles=False), clears="Check where its playbook runs")
     # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
     if logins_refused(manifest, hosts):
-        return Approval(LOGIN_REFUSED, clears="Authorize its run's login", login=True)
+        return Approval(Refused(LOGIN_REFUSED, settles=False), clears="Authorize its run's login", login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
     if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
-        return Approval(busy.sentence, clears=busy.waits, run=opens(busy.link, busy.href))
+        return Approval(Refused(busy.sentence, settles=True), clears=busy.waits, run=opens(busy.link, busy.href))
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)

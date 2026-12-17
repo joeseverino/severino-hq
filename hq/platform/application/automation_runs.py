@@ -41,7 +41,7 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
-from .integration_specs import CapabilitySpec, Named, command_adapter, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused, command_adapter, refused_when
 from .process_caches import kept
 from .projection import projected
 from .quoted import Quoted
@@ -120,6 +120,13 @@ def runs_procedure(name: str) -> bool:
     """Whether the command named ``name`` runs a procedure (``capability_name``), the only names an adoption moves."""
 
     return name.startswith(RUN_START) and name.endswith(RUN_END)
+
+
+def started_from(capability: str, asked: Mapping[str, Any]) -> str:
+    """The key of the finding a call of ``capability`` that sent ``asked``
+    was started from (``RunCommand.finding``), "" for none."""
+
+    return str(asked.get("finding") or "") if runs_procedure(capability) else ""
 
 
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:
@@ -425,27 +432,29 @@ def _refused_for(holder: OperationRequest, key: str, hosts: list[str]) -> Policy
     )
 
 
-def _refuse_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> str:
-    """Raise the refusal of a run of ``manifest`` on ``hosts`` asked now while
-    another run is in its way (``_holding``), as its handler would; "" where none is."""
+def _refuse_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> Refused | None:
+    """The refusal of a run of ``manifest`` on ``hosts`` asked now while
+    another run is in its way (``_holding``), as its handler gives it, which
+    settles once that run ends; None where none is."""
 
     asked, key = list(hosts), resource_key(manifest.id)
-    if (holder := _holding(key, asked)) is not None:
-        raise _refused_for(holder, key, asked)
-    return ""
+    if (holder := _holding(key, asked)) is None:
+        return None
+    refused = _refused_for(holder, key, asked)
+    return Refused(refused.reason, settles=True, details=refused.details)
 
 
-def run_refused(manifest: OperationManifest, named: Named) -> str:
+def run_refused(manifest: OperationManifest, named: Named) -> Refused | None:
     """Why a run of ``manifest`` asked now would be refused (``refused_when``):
     on the machines it names, or those of the run it asks again (``AGAIN``'s
-    press); "" for a press that names none yet, whose form chooses them."""
+    press); None for a press that names none yet, whose form chooses them."""
 
     if not isinstance(named, Mapping):
-        return ""
+        return None
     again = named.get(AGAIN)
     hosts = _hosts_of(str(again)) if again else named.get("hosts") or ()
     if not hosts:
-        return ""
+        return None
     return _refuse_in_way(manifest, resolved_hosts(manifest, tuple(hosts) if isinstance(hosts, tuple) else (hosts,)))
 
 
@@ -695,9 +704,9 @@ def _passed_preview(operation_id: str) -> OperationRequest:
     raise RecordNotFound("No preview has that id.")
 
 
-def _apply_refused(named: Named) -> str:
+def _apply_refused(named: Named) -> Refused | None:
     """Why applying the preview ``named`` names would be refused now for a run
-    in its way; "" for one no longer applied, which its own refusal says."""
+    in its way; None for one no longer applied, which its own refusal says."""
 
     operation = named.get("operation_id") if isinstance(named, Mapping) else None
     with suppress(PolicyError, RecordNotFound):
@@ -705,7 +714,7 @@ def _apply_refused(named: Named) -> str:
         manifest = operation_registry().get(str(asked.get("operation", "")))
         if manifest is not None:
             return _refuse_in_way(manifest, asked.get("hosts") or ())
-    return ""
+    return None
 
 
 @transaction.atomic

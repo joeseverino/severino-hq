@@ -51,6 +51,7 @@
               "steps.link.reason",
               "steps.link.recommended",
               "steps.link.refusal",
+              "steps.link.settles",
               "steps.kind",
               "steps.label",
               "steps.command",
@@ -71,6 +72,7 @@
               "actions.reason",
               "actions.recommended",
               "actions.refusal",
+              "actions.settles",
               "subject",
               "subject.name",
               "subject.label",
@@ -82,6 +84,7 @@
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
+              "subject.settles",
               "notice",
               "observed_at",
               "facts",
@@ -100,6 +103,7 @@
               "links.reason",
               "links.recommended",
               "links.refusal",
+              "links.settles",
               "*"
             ],
             "type": "string"
@@ -405,6 +409,7 @@
               "actions.reason",
               "actions.recommended",
               "actions.refusal",
+              "actions.settles",
               "dependencies",
               "dependencies.label",
               "dependencies.url",
@@ -465,6 +470,7 @@
               "reads.ability.action.reason",
               "reads.ability.action.recommended",
               "reads.ability.action.refusal",
+              "reads.ability.action.settles",
               "reads.newest",
               "reads.newest.label",
               "reads.newest.url",
@@ -497,6 +503,7 @@
               "changes.action.reason",
               "changes.action.recommended",
               "changes.action.refusal",
+              "changes.action.settles",
               "family_label",
               "used_for",
               "secret_store",
@@ -555,6 +562,7 @@
               "read_now.reason",
               "read_now.recommended",
               "read_now.refusal",
+              "read_now.settles",
               "read_requested_at",
               "*"
             ],
@@ -1944,6 +1952,7 @@
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
+              "subject.settles",
               "since",
               "*"
             ],
@@ -3103,6 +3112,7 @@
               "findings.steps.link.reason",
               "findings.steps.link.recommended",
               "findings.steps.link.refusal",
+              "findings.steps.link.settles",
               "findings.steps.kind",
               "findings.steps.label",
               "findings.steps.command",
@@ -3122,6 +3132,7 @@
               "findings.offers.reason",
               "findings.offers.recommended",
               "findings.offers.refusal",
+              "findings.offers.settles",
               "findings.investigations",
               "findings.investigations.name",
               "findings.investigations.label",
@@ -3133,6 +3144,7 @@
               "findings.investigations.reason",
               "findings.investigations.recommended",
               "findings.investigations.refusal",
+              "findings.investigations.settles",
               "unread",
               "unread.kind",
               "unread.label",
@@ -5536,6 +5548,11 @@
             "description": "Why its command would be refused now, in the command's words. When set, the link shows as unusable with it. Empty when it would run.",
             "type": "string"
           },
+          "settles": {
+            "default": false,
+            "description": "Whether its refusal ends by itself while HQ watches, such as checks running or a run in the way, so nothing about it is the reader's to do. False when it would run.",
+            "type": "boolean"
+          },
           "target": {
             "default": "",
             "description": "The record its command runs on; empty when the command takes none.",
@@ -5556,7 +5573,8 @@
           "target",
           "reason",
           "recommended",
-          "refusal"
+          "refusal",
+          "settles"
         ],
         "type": "object"
       },
@@ -5587,6 +5605,9 @@
           },
           "refusal": {
             "$ref": "#/components/schemas/ActionLink/properties/refusal"
+          },
+          "settles": {
+            "$ref": "#/components/schemas/ActionLink/properties/settles"
           },
           "target": {
             "$ref": "#/components/schemas/ActionLink/properties/target"

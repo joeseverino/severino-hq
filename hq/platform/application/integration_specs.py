@@ -4,7 +4,7 @@ import annotationlib
 import inspect
 from annotationlib import Format
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field, fields as dataclass_fields, is_dataclass, replace
+from dataclasses import KW_ONLY, dataclass, field, fields as dataclass_fields, is_dataclass, replace
 from functools import cache
 from types import FunctionType
 from typing import (
@@ -39,6 +39,7 @@ lazy from .resources import PageNumber, WholeLimit, several_of
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
+    from .refusal_status import RefusalDetails
     from .service_context import ServiceSection
 
 
@@ -221,9 +222,26 @@ type Named = str | Mapping[str, str | tuple[str, ...]]
 _REFUSED = "refused_when"
 
 
-def refused_when[Handler: Callable[..., Any]](why: Callable[[Named], str]) -> Callable[[Handler], Handler]:
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """Why a call would be refused now, in the words a person reads, and
+    whether it ``settles``: ends by itself while HQ watches (checks running,
+    a run in the way), so nothing about it is the reader's to do, rather than
+    waiting on someone (a grant, a step by hand). Each reason says which, so
+    Needs you lists a press it refuses under what its reader does
+    (``decisions.doing``). ``details`` is what the call's refusal carries."""
+
+    said: str
+    _: KW_ONLY
+    settles: bool
+    details: RefusalDetails | None = None
+
+
+def refused_when[Handler: Callable[..., Any]](
+    why: Callable[[Named], Refused | None],
+) -> Callable[[Handler], Handler]:
     """Declare why a call of a handler on what a press names would be refused
-    now, from what HQ holds, "" where it would run.
+    now, from what HQ holds, None where it would run.
 
     Asked without effect of every press drawn for it, which is drawn as that
     sentence, and again by the runner before the handler, so a call made
@@ -237,7 +255,7 @@ def refused_when[Handler: Callable[..., Any]](why: Callable[[Named], str]) -> Ca
     return declare
 
 
-def refusal_declared(spec: CapabilitySpec) -> Callable[[Named], str] | None:
+def refusal_declared(spec: CapabilitySpec) -> Callable[[Named], Refused | None] | None:
     """A capability's ``refused_when``, read from its handler's own attributes,
     so a stand-in that answers every name (a mock) declares none."""
 

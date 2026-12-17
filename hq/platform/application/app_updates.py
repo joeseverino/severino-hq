@@ -26,6 +26,7 @@ from .display_words import Code
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef, later_in_line, version
+from .integration_specs import Refused
 from .projection import projected, projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
@@ -462,10 +463,10 @@ class UpdateAction:
 @dataclass(frozen=True, slots=True)
 class Approval:
     """Whether a state's press is held back, as its page, its finding and its
-    record each show it: why (``held``, "" when it is offered), and what the
+    record each show it: why (``held``, None when it is offered), and what the
     press does when it is."""
 
-    held: str = ""
+    held: Refused | None = None
     said: str = ""
     # What clears what holds it, in the few words of its step's control (``Do.label``).
     clears: str = ""
@@ -548,7 +549,7 @@ class UpdateState:
     def unoffered(self) -> str:
         """Why it offers no step: what holds it back, else its words."""
 
-        return self.approval.held or self.words
+        return self.approval.held.said if self.approval.held else self.words
 
     @property
     def working(self) -> Standing | None:
@@ -665,7 +666,8 @@ def _standing(item: Container) -> UpdateState | None:
         branch = built.repository.default_branch or "its branch"
         words = ended(f"{capfirst(branch)} is ahead of production")
         deploy = Approval(
-            ended(f"Deploy {branch} from {built.repository.name}"), clears="Deploy it through its release"
+            Refused(ended(f"Deploy {branch} from {built.repository.name}"), settles=False),
+            clears="Deploy it through its release",
         )
         return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy, step=deploy_from(built.repository.name))
     managed = managed_by(item)
@@ -673,7 +675,7 @@ def _standing(item: Container) -> UpdateState | None:
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            unmatched_by = Approval(why, clears="Match its Compose files")
+            unmatched_by = Approval(Refused(why, settles=False), clears="Match its Compose files")
             return UpdateState(
                 UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan, target=_target(plan)
             )

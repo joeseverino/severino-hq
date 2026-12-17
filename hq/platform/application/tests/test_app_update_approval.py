@@ -361,7 +361,7 @@ class ApproveUpdateTests(TestCase):
                 # The card holds Approve back for the reason the press is
                 # refused, and sends it to Playbooks only when none is adopted.
                 approval = approval_of(app_updates()[0])
-                self.assertEqual((approval.held, approval.adopt), (answer["error"]["message"], supplied == ()))
+                self.assertEqual((approval.held.said, approval.adopt), (answer["error"]["message"], supplied == ()))
                 self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_playbook_written_for_more_machines_applies_only_where_the_app_runs(self):
@@ -491,7 +491,7 @@ class ApproveUpdateTests(TestCase):
                 page = self.container_page()
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
-                self.assertEqual(act.refusal, state.approval.held)
+                self.assertEqual(act.refusal, state.unoffered)
                 # Its Approve step says what clears it, linked to the run in its way.
                 (approve,) = [step for step in state.flow.steps if step.title == "Approve"]
                 self.assertEqual(approve.standing.label, state.approval.clears)
