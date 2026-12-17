@@ -24,6 +24,7 @@ from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
 from .sequences import Sequence, SequenceSpec, declared, named as named_spec
 from .tone import Tone
+from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import pending
@@ -129,11 +130,14 @@ def way(name: str) -> Sequence | None:
 class Evidence:
     """What a row carries of the instance it is the row of: its name, ""
     for none; each held request waiting in it, by id (a change's own while
-    it waits); and how the work moving it stands while that is under way."""
+    it waits); how the work moving it stands while that is under way; and,
+    while the row waits on that work, the step it waits on, which it leads
+    with in place of its own page."""
 
     instance: str = ""
     asked: tuple[str, ...] = ()
     under_way: Standing | None = None
+    lead: ActionLink | None = None
 
 
 def evidence(finding: Finding) -> Evidence:
@@ -146,10 +150,12 @@ def evidence(finding: Finding) -> Evidence:
     held = held_in()
     name = next(iter(names), "")
     lines = each.spec.lines(each.sequence) if (each := instances().get(name)) is not None else None
+    waits = lines.step if lines is not None and lines.under_way else None
     return Evidence(
         name,
         tuple(dict.fromkeys(pk for name in names for pk in held.get(name, ()))),
         finding.under_way or (lines.under_way if lines is not None else None),
+        opens(f"Open {lower_first(waits.title)}", waits.standing.url) if waits and waits.standing.url else None,
     )
 
 

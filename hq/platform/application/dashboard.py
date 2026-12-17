@@ -252,7 +252,7 @@ def _queue_item(
     problems are rows of their own."""
 
     rule = rule_for(finding.rule)
-    primary = finding.primary
+    primary = (carried.lead if carried else None) or finding.primary
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
     url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
     # What it leads with: the page it opens, else the first command HQ runs

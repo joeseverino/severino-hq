@@ -145,12 +145,17 @@ class BuiltTests(TestCase):
                     subject = spec.now().get(example.key)
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
                     sequence = spec.read(example.key) if subject else listed(instance)
-                    # Its instance has one row on Needs you, in the group its step puts it in.
+                    # Its instance has one row on Needs you, in the group its step puts it in,
+                    # leading, while it waits on work under way, to that work.
+                    rows = [item for item in queue if item["instance"] == instance]
                     self.assertEqual(
-                        [doing(item) for item in queue if item["instance"] == instance],
+                        [doing(item) for item in rows],
                         [example.row] if example.row else [],
                         f"{name}: the rows of {instance}",
                     )
+                    for item in rows:
+                        if waits_on := (item["under_way"] or {}).get("url"):
+                            self.assertEqual(item["url"], waits_on, f"{name}: the lead of {instance}")
                     # An agent reads the same row in the workflow's answer.
                     if subject:
                         read = get_sequence(instance, principal=web_principal(owner))
