@@ -549,10 +549,10 @@ class OneThreadDerivesTests(TransactionTestCase):
             release.wait(10)
             return _readings()
 
-        def awaiting(key):
+        def awaiting(key, name):
             if key in flight._IN_FLIGHT:
                 waiting.set()
-            return awaited(key)
+            return awaited(key, name)
 
         with (
             declared("test.flight.slow", reads=(READING,)) as (register, calls),
@@ -586,10 +586,10 @@ class OneThreadDerivesTests(TransactionTestCase):
                 release.wait(10)
             return _readings()
 
-        def awaiting(key):
+        def awaiting(key, name):
             # The pass waits on the request's answer: let the request finish.
             release.set()
-            return awaited(key)
+            return awaited(key, name)
 
         with declared("test.flight.handed", reads=(READING,)) as (register, calls):
             read = register(slow)
@@ -807,6 +807,32 @@ class ServedWhileRefreshedTests(TransactionTestCase):
         answered = self._while_the_pass_is_busy(_write, reader)
 
         self.assertEqual(answered, [(0, {}), (1, {})])
+
+    def test_a_request_never_waits_on_the_pass_deriving_its_own_answer(self):
+        from hq.platform.application import derived_flight as flight
+
+        started, release = threading.Event(), threading.Event()
+
+        def slow():
+            if derivations.asked_ahead():
+                started.set()
+                release.wait(60)
+            return _readings()
+
+        # Long enough that a request waiting on the pass is never answered in time.
+        with mock.patch.object(flight, "WAITS", 60.0), declared("test.refresh.own", reads=(READING,)) as (register, _):
+            page = register(slow)
+            with projection_scope():
+                page()
+            with ahead.keeping():
+                try:
+                    _write()
+                    self.assertTrue(started.wait(30), "The pass never began.")
+                    answered = self._asked_by(("web", "reader"), page)
+                finally:
+                    release.set()
+
+        self.assertEqual(answered, (0, {}))
 
     def test_a_reader_whose_own_write_outdated_the_answer_is_never_served_it(self):
         writer, other = ("web", "writer"), ("web", "other")

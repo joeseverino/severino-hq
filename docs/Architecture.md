@@ -653,6 +653,10 @@ and only when all of these hold:
   plus the longest it gives way between questions, plus the longest a thread
   waits for another's answer. A stuck keeper holds no page to an old answer.
 
+A request whose stored answer qualifies takes it before it would wait on
+another thread deriving the same answer, so it never waits on the keeper's
+own derivation of it.
+
 An answer is only served to the variant it was derived for, since the variant
 is its key, and every reader-narrowed derivation's `vary` carries the reader's
 actor, door or capabilities. Anything else derives, as where no keeper runs (a
@@ -667,8 +671,9 @@ request records its row there. A process started afresh knows nobody's writes,
 so no answer stamped before its keeper's first pass is served this way.
 
 Each response's `Server-Timing` names, beside `app`, every derivation the
-request ran itself, as `ran` with its time, and every answer it was served
-while refreshed, as `refreshing`.
+request ran itself, as `ran` with its time, every answer it waited for another
+thread to derive, as `awaited` with the time it waited, and every answer it was
+served while refreshed, as `refreshing`.
 
 | Of the pass | Rule |
 |---|---|

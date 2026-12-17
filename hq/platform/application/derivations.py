@@ -392,13 +392,14 @@ def _answer(
     entry = _stored_for_the_page(declared, variant, key)
     found = entry is not None and key is not None and entry.stamp == key.stamp
     value, until = (entry.value, entry.until) if entry is not None and found else (None, None)
-    if not found and not holds_write_lock() and (handed := derived_flight.awaited(key)) is not None:
-        # Another thread derived this very answer and stores it under ``key``.
-        (value, until), found = handed, True
     if not found and entry is not None and key is not None and _refreshing(declared, variant, key, entry):
-        # Outdated only by writes the keeper has in hand: served while it refreshes it.
+        # Outdated only by writes the keeper has in hand: served while it
+        # refreshes it, never waiting on the keeper's own derivation of it.
         derived_flight.note("refreshing", declared.name)
         return entry.value, entry.until, None
+    if not found and not holds_write_lock() and (handed := derived_flight.awaited(key, declared.name)) is not None:
+        # Another thread derived this very answer and stores it under ``key``.
+        (value, until), found = handed, True
     if found:
         SERVED[declared.name] += 1
     else:

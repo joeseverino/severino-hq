@@ -7,8 +7,8 @@ themselves. A request whose stored answer was outdated by writes the keeper
 has in hand, none of them its reader's own, is served that answer while the
 pass refreshes it, and the page is told once it has (``live.HUB.told``).
 
-What a request derived, and what it was served while refreshed, is named in
-its ``Server-Timing`` (``timed``).
+What a request derived, waited for another thread to derive, and was served
+while refreshed, is named in its ``Server-Timing`` (``timed``).
 """
 
 import logging
@@ -48,18 +48,23 @@ _IN_FLIGHT_LOCK = threading.Lock()
 WAITS = 5.0
 
 
-def awaited(key: Hashable | None) -> tuple[Any, datetime | None] | None:
+def awaited(key: Hashable | None, name: str) -> tuple[Any, datetime | None] | None:
     """The answer and its moment another thread derives for ``key``, waited
-    for; None when none is deriving it, or it failed or took too long.
-    Never asked while this thread holds the write lock: the other thread may
-    need it to read what it derives from, and would wait on it.
+    for and timed as ``awaited``; None when none is deriving it, or it failed
+    or took too long. Never asked while this thread holds the write lock: the
+    other thread may need it to read what it derives from, and would wait on it.
     """
 
     if key is None:
         return None
     with _IN_FLIGHT_LOCK:
         flight = _IN_FLIGHT.get(key)
-    if flight is None or not flight.done.wait(WAITS) or not flight.answer:
+    if flight is None:
+        return None
+    began = monotonic()
+    done = flight.done.wait(WAITS)
+    note("awaited", name, (monotonic() - began) * 1000)
+    if not done or not flight.answer:
         return None
     return pickle.loads(flight.answer)  # noqa: S301 - pickled by this process, as the cache's values are
 
@@ -277,8 +282,9 @@ _TIMED: ContextVar[list[tuple[str, str, float | None]] | None] = ContextVar("hq_
 
 @contextmanager
 def timed() -> Iterator[list[tuple[str, str, float | None]]]:
-    """Collect what the block derives (``ran``) and is served while refreshed
-    (``refreshing``): each by kind, derivation and milliseconds."""
+    """Collect what the block derives (``ran``), waits for another thread to
+    derive (``awaited``) and is served while refreshed (``refreshing``): each
+    by kind, derivation and milliseconds."""
 
     found: list[tuple[str, str, float | None]] = []
     with _TIMED.set(found):
