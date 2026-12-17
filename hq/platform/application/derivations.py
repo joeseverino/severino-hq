@@ -62,7 +62,7 @@ SERVED: Counter[str] = Counter()
 
 
 # The tables a statement reads, as Django and this repository's own SQL quote them.
-_TABLES_READ = re.compile(r'(?:FROM|JOIN)\s+"(\w+)"')
+TABLES_READ = re.compile(r'(?:FROM|JOIN)\s+"(\w+)"')
 # Tables the block in progress reads as written with what its derivation
 # reads (``written_with``).
 _WRITTEN_WITH: ContextVar[frozenset[str]] = ContextVar("hq_derivation_written_with", default=frozenset())
@@ -101,7 +101,7 @@ def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, co
 
     if FRAME.get() is not frame or frame.given_up():
         return execute(sql, params, many, context)
-    for table in _TABLES_READ.findall(sql):
+    for table in TABLES_READ.findall(sql):
         if (
             table not in frame.tables
             and table not in _bookkeeping()

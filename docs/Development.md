@@ -76,7 +76,9 @@ auditor may run any of them; `mise tasks --hidden` lists them, and
 `mise tasks info <task>` says what each takes. mise runs most in its OS
 sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
-`.venv` before it opens, since the sandbox refuses uv's write. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
+`.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
+reads a real database only through a copy it makes in the temporary
+directory. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
 `audit:css-usage` and `audit:refusals` write as they measure, so they run
 outside it.
 

@@ -39,6 +39,9 @@ What the listing does not say:
   test it makes redundant.
 - In a worktree of your own, try a change on `dev:scratch`, a throwaway
   server, never on `dev`, the main checkout's server on real data.
+- Before changing how the estate's findings are derived, or what their read
+  sets declare, profile them with `mise run audit:findings`: the stress
+  estate, or with `--path` a copy of a real database, which it never writes.
 
 A CI job is named for the task it runs (`lint`, `test`, `browser`, `build`,
 `scan`), so a gate goes in its job's file under `mise-tasks/`

@@ -1,0 +1,18 @@
+#!/bin/sh
+#MISE description="What deriving the estate's findings costs cold: each run's time, the statements one run sends, where its time goes by cumulative time, and each table its read sets declare that it never read; on the stress estate, or on a copy of a real database it never writes to"
+#MISE hide=true
+#MISE extends="audit"
+#USAGE flag "--path <database>" help="A database file to copy and read, such as Dev HQ's: its copy is migrated to this tree in the temporary directory; the stress estate without"
+#USAGE flag "--user <name>" help="Whose findings, by username; the active operator who signed in last without"
+#USAGE flag "--host-alone" help="With no extension composed; without it, the set dev:scratch composes"
+set -eu
+
+if [ "${usage_host_alone:-}" != true ]; then
+    # shellcheck source=tools/lib/extension-set.sh
+    . ./tools/lib/extension-set.sh
+    compose_extensions
+fi
+set -- findings_profile
+[ -z "${usage_path:-}" ] || set -- "$@" --path "${usage_path}"
+[ -z "${usage_user:-}" ] || set -- "$@" --user "${usage_user}"
+exec uv run python manage.py "$@"
