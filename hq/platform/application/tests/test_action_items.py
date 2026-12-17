@@ -252,6 +252,8 @@ class PageTests(TestCase):
         self.assertEqual(self.shown(page, "aside_groups"), [ITEM["label"]])
         self.assertEqual(page.context["profile_action_count"], 1)
         self.assertEqual(self.client.get(reverse("action_item_count")).context["profile_action_count"], 1)
+        # A dismissed item is not one the filters hid, so nothing is counted as hidden.
+        self.assertNotContains(page, "data-filter-bar-shown")
 
     def test_the_dashboard_counts_what_waits_and_items_not_the_numbers_they_carry(self):
         # ITEM stands for two widgets and still waits: one thing needs you.

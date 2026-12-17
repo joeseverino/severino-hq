@@ -72,8 +72,8 @@ class ActionItemsView(PageMixin, TemplateView):
             show_action_count=True,
             action_sources=sources,
             action_urgencies=_URGENCIES,
-            # What is open on the page: a dismissed item waits in its closed fold.
-            action_shown=len(doing) + len(told),
+            # What the filters keep, a dismissed item among them in its fold.
+            action_shown=len(items),
             action_total=len(all_items),
             action_query=query,
             action_status=status,
