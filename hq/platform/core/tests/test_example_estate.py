@@ -34,9 +34,12 @@ from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.tests.browser.estate_pages import (
+    each_route,
     estate_pages,
     fragments_of,
     landings,
+    links_in,
+    press_each,
 )
 
 
@@ -301,6 +304,38 @@ class WalkedStatesTests(TestCase):
 
     def setUp(self):
         sign_in(self.client, self.user)
+
+    def test_every_press_a_walked_page_draws_rests_on_what_it_did(self):
+        """Each press a walked page or a part of one draws enabled, pressed once
+        as a page's script sends it, in a session of its own: none rests on an
+        error, nor on its command's form again, which would ask for it twice."""
+
+        def ask(client, url, **headers):
+            return client.get(url, follow=True, **headers)
+
+        pages = dict(self.landed)
+        for record in each_route(list(pages), lambda at: links_in(at, [pages.get(at, "")])):
+            page = self.client.get(record)
+            if page.status_code == 200 and "html" in page.get("Content-Type", ""):
+                pages[record] = page.content.decode()
+            else:
+                # A file it streams stays open until read to its end.
+                page.getvalue()
+        drawn = {}
+        for address, body in pages.items():
+            parts: dict = {}
+            fragments_of(self.client, address, body, parts, ask)
+            drawn[address] = (body, *parts.values())
+
+        walk = press_each(drawn, self.signed_in)
+
+        self.assertTrue(walk.pressed)
+        self.assertEqual(walk.wrong, {})
+
+    def signed_in(self):
+        client = Client()
+        sign_in(client, self.user)
+        return client
 
     def walked(self, address):
         self.assertIn(address, estate_pages())

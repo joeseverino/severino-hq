@@ -448,17 +448,6 @@ class CommandResultProjectionTests(SignedInTestCase):
         self.assertNotIn("open", raw.attrs)
         self.assertIn('"resolver": "Example"', raw.words)
 
-    def test_a_press_that_queued_work_lands_on_the_works_page(self):
-        """Never on the command's form again, which would ask for the same work twice."""
-
-        work = reverse("jobs:list")
-        payload = {"ok": True, "queued": True, "operation": {"id": "example", "state": "queued", "url": work}}
-
-        response = self._run("lookup.name.read", payload, {"name": "example.test"})
-
-        self.assertRedirects(response, work)
-        self.assertEqual([each.level_tag for each in response.context["messages"]], ["success"])
-
     def test_a_shape_the_rules_do_not_fit_shows_the_json_open(self):
         payload = {"ok": True, "nested": {"deep": [1, 2]}, "mixed": [{"a": 1}, {"b": {"c": 2}}]}
 
