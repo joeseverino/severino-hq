@@ -358,6 +358,11 @@ class RefusedRunTests(RunTestCase):
         self.assertEqual(claimed["resource"]["spec"]["delegates_to"], [DB])
         self.assertEqual(claimed["input"]["hosts"], [APP])
 
+    def test_an_agent_s_ask_from_a_finding_it_cannot_see_is_a_missing_record_before_a_person_is_asked(self):
+        self.refused(run_payload(APP, finding="example-no-finding"), "not_found", principal=AGENT)
+
+        self.assertFalse(ApprovalRequest.objects.exists())
+
     def test_an_agent_s_change_no_login_reaches_is_refused_before_a_person_is_asked(self):
         from hq.domains.control_plane.models import ApprovalRequest
 
@@ -569,13 +574,6 @@ class PreviewPageTests(RunTestCase):
         self.assertNotIn("required", confirmation.attrs)
         (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
         self.assertEqual(button.words, command_spec(RESTART_RUN).words("preview"))
-
-
-class InvalidRunTests(RunTestCase):
-    def test_a_finding_key_that_names_no_finding_is_a_missing_record(self):
-        self.refused(run_payload(APP, finding="example-no-finding"), "not_found")
-
-        self.assertFalse(OperationRequest.objects.exists())
 
 
 class FindingInvestigationTests(TestCase):

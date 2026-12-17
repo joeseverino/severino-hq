@@ -71,7 +71,7 @@ lazy from .automation_runs import (
     reads,
     resource_key,
 )
-lazy from .automation_verdict import run_in_way
+lazy from .automation_verdict import OUTDATED, outdated, run_in_way
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url
@@ -681,10 +681,17 @@ class HeadWay:
         found = standings(each for each in (preview, apply) if each is not None)
         return (found.pop(0) if preview is not None else None), (found.pop(0) if apply is not None else None)
 
+    @cached_property
+    def outdated(self) -> bool:
+        """Whether its preview is no longer its playbook's (``outdated``)."""
+
+        preview = self.asked[0]
+        return preview is not None and outdated(preview.input or {})
+
     @property
     def passed(self) -> bool:
         preview = self.stands[0]
-        return preview is not None and preview.state == DONE
+        return preview is not None and preview.state == DONE and not self.outdated
 
     @cached_property
     def changes(self) -> str:
@@ -713,6 +720,8 @@ def _preview(way: HeadWay) -> Read | None:
         # HQ asks for it as it reads the head; a run on its machines refuses that ask.
         held = run_in_way(way.manifest, way.manifest.hosts) if way.manifest else None
         return Read(Standing(IDLE, held.sentence, url=held.href) if held else Standing(IDLE))
+    if way.outdated:
+        return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))))
     standing = way.stands[0] or Standing(IDLE)
     if not way.passed:
         return Read(standing)
@@ -853,6 +862,8 @@ HEAD = SequenceSpec(
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
+        # HQ's passed preview of a head, its playbook adopted anew since: no Apply, and its finding not raised.
+        "outdated": Example("head-previewed-then-adopted", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
     },
 )
 RULES = HEAD.rules()

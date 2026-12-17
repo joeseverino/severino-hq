@@ -28,7 +28,7 @@ lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, refused_when
 from .projection import projected
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
@@ -482,7 +482,6 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
     if (repeated := _at_work(items)) is not None:
         return repeated
     hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
     flow = updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha)
     bound = _run_input(manifest, command.head_sha, hosts, SEQUENCE.then(repository=command.repository))
     return queue_run(manifest, bound, reason="", consented=consented, flows=(flow,))
@@ -521,14 +520,12 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
 
-def _held(
-    capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]
-) -> Callable[[Named], Refused | None]:
+def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]) -> RefusedWhen:
     """Why a press of ``capability`` on what it names is held back now, as the
     update of a container ``offered_on`` gives it stands (``update_state``):
     None where no update offers that press, which the handler answers."""
 
-    def held(named: Named) -> Refused | None:
+    def held(named: Named, _asker: object) -> Refused | None:
         if not isinstance(named, Mapping):
             return None
 

@@ -190,7 +190,7 @@ def fix_press(item: Any, check_id: str) -> Does | None:
     return Does(FIX, {"address": item.address, "check": check_id}, method="POST")
 
 
-def _fix_refused(named: Named) -> Refused | None:
+def _fix_refused(named: Named, _asker: object) -> Refused | None:
     """Why a Fix of the container ``named`` is held back now: what would
     apply it cannot (``held_back``)."""
 

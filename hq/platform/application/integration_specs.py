@@ -237,11 +237,14 @@ class Refused:
     details: RefusalDetails | None = None
 
 
-def refused_when[Handler: Callable[..., Any]](
-    why: Callable[[Named], Refused | None],
-) -> Callable[[Handler], Handler]:
+# Asked with the call's asker where one is known; a press drawn has none.
+type RefusedWhen = Callable[[Named, Principal | None], Refused | None]
+
+
+def refused_when[Handler: Callable[..., Any]](why: RefusedWhen) -> Callable[[Handler], Handler]:
     """Declare why a call of a handler on what a press names would be refused
-    now, from what HQ holds, None where it would run.
+    now, from what HQ holds, None where it would run. It only withholds:
+    authority stays the runner's.
 
     Asked without effect of every press drawn for it, which is drawn as that
     sentence, and again by the runner before the handler, so a call made
@@ -255,7 +258,7 @@ def refused_when[Handler: Callable[..., Any]](
     return declare
 
 
-def refusal_declared(spec: CapabilitySpec) -> Callable[[Named], Refused | None] | None:
+def refusal_declared(spec: CapabilitySpec) -> RefusedWhen | None:
     """A capability's ``refused_when``, read from its handler's own attributes,
     so a stand-in that answers every name (a mock) declares none."""
 

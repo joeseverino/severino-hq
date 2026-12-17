@@ -115,29 +115,29 @@ def refusal(
     key = sorted(named.items()) if isinstance(named, Mapping) else named
 
     def answer() -> Refused | None:
-        declared = _declared(spec, named)
+        declared = _declared(spec, named, None)
         return Refused(declared[0].said, settles=declared[1]) if declared is not None else None
 
     return read_once(f"capabilities.refusal:{name}:{key}", answer)
 
 
-def declared_refusal(spec: CapabilitySpec, named: Named) -> Refusal | None:
-    """The refusal ``spec``'s ``refused_when`` gives a call that names
-    ``named`` now: the one its handler would raise, its own sentence as a
-    precondition, or None where it would run."""
+def declared_refusal(spec: CapabilitySpec, named: Named, asker: Principal) -> Refusal | None:
+    """The refusal ``spec``'s ``refused_when`` gives a call ``asker`` makes
+    that names ``named`` now: the one its handler would raise, its own
+    sentence as a precondition, or None where it would run."""
 
-    declared = _declared(spec, named)
+    declared = _declared(spec, named, asker)
     return declared[0] if declared is not None else None
 
 
-def _declared(spec: CapabilitySpec, named: Named) -> tuple[Refusal, bool] | None:
+def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tuple[Refusal, bool] | None:
     """``declared_refusal``, and whether it settles by itself (``Refused.settles``)."""
 
     why = refusal_declared(spec)
     if why is None:
         return None
     try:
-        refused = why(named)
+        refused = why(named, asker)
     except HostRefusal as exc:
         # The handler's own refusal of what it is named (a record not there), which nothing settles.
         return Refusal(exc.code, exc.reason, exc.details), False
@@ -739,9 +739,9 @@ def _run(
 
     # The decision every press of it was drawn by, asked again of the call
     # itself, so access or state that changed since the page drew refuses it.
-    if (refused := declared_refusal(spec, named_by(spec, command, target))) is not None:
-        return refused.answer()
     principal = consent(consented).principal
+    if (refused := declared_refusal(spec, named_by(spec, command, target), principal)) is not None:
+        return refused.answer()
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,

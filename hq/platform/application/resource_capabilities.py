@@ -6,7 +6,7 @@ the resource list read this instead of testing kinds.
 """
 
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
@@ -25,7 +25,7 @@ from hq.domains.control_plane.providers import (
 
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
 from .findings.steps import ByHand, Why
-from .integration_specs import Named, Refused
+from .integration_specs import Named, Refused, RefusedWhen
 from .projection import projected, read_once
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
@@ -211,13 +211,13 @@ def resource_capabilities(
     )
 
 
-def refused_by_verb(verb: str) -> Callable[[Named], Refused | None]:
+def refused_by_verb(verb: str) -> RefusedWhen:
     """Why the record a press names cannot be asked for ``verb`` now, as its
     own page draws it, None where it can: what the command that asks for the
     verb declares (``refused_when``). A key HQ holds no record by is its
     handler's to answer."""
 
-    def why(named: Named) -> Refused | None:
+    def why(named: Named, _asker: object) -> Refused | None:
         if not isinstance(named, str) or not named:
             return None
         # Read once for every press a page derives; a record switched off is read alone.

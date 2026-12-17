@@ -108,7 +108,7 @@ class HoldTests(TestCase):
 
                     # A call its command refuses for this record is answered
                     # with that refusal and never held; any other waits.
-                    refused = declared_refusal(spec, target or "") if target else None
+                    refused = declared_refusal(spec, target or "", agent(key)) if target else None
                     self.assertEqual(
                         result.get("status") or result["error"]["message"],
                         refused.message if refused else "awaiting_approval",

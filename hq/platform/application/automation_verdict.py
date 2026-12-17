@@ -16,15 +16,26 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 
 from .integration_specs import Named, Refused
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError, RecordNotFound, worded
 from .security import Principal
 lazy from . import automation_adoption
 lazy from .automation_manifest import OperationManifest
-lazy from .automation_runs import AGAIN, CHECK, operation_registry, pinned, resource_key, run_title
+lazy from .automation_runs import (
+    AGAIN,
+    CHECK,
+    capability_name,
+    claimant,
+    operation_registry,
+    pinned,
+    resource_key,
+    run_title,
+)
+lazy from .cadence import automation_standing
 lazy from .display_words import Code
+lazy from .findings.runs import finding_run
 lazy from .labels import lower_first, say, short_run
 lazy from .moments import moment, since_when
-lazy from .playbook_reach import resolved_hosts
+lazy from .playbook_reach import reached, resolved_hosts
 lazy from .resource_operations import serialize_operation
 lazy from .tone import Phrase
 lazy from .ui import agreed
@@ -34,24 +45,71 @@ if TYPE_CHECKING:
     from .pages import PageAction
 
 
+# Said where a playbook's record no longer pins the playbook adopted now.
+CHANGED = worded("The playbook changed since this was asked for. Ask again.")
+IN_WAY = worded(
+    "Another run is using this playbook or one of these machines; details.holding is that run. Ask again once it ends."
+)
+# Said of a preview whose playbook was adopted at another revision since it ran.
+OUTDATED = worded("The playbook changed after this preview, so it is not applied. Preview it again.")
+
+
+def run_verdict(
+    manifest: OperationManifest, hosts: Iterable[str], *, finding: str = "", asker: Principal | None = None
+) -> Refused | None:
+    """Why a run of ``manifest`` on ``hosts`` would be refused now, None
+    where it would run: the one verdict its press, its held request, its
+    Approve and its queueing each ask (docs/Architecture.md, "Running a
+    playbook"). Raises every refusal but the run in its way, the one that
+    settles by itself; the finding, which ``asker`` must see offer it, is
+    asked last, since its offer's own press, drawn with no asker, asks the rest."""
+
+    asked = resolved_hosts(manifest, tuple(hosts))
+    reached(manifest, asked)
+    record = _stored(resource_key(manifest.id))
+    if record is None or not _pins(record, manifest):
+        raise PolicyError(CHANGED)
+    if untaken := automation_standing(claimant(manifest.privilege)).cannot("run"):
+        raise PolicyError(untaken)
+    if not record.enabled:
+        raise PolicyError("This playbook is switched off in HQ.")
+    if (holder := _holding(record.key, list(asked))) is not None:
+        return Refused(IN_WAY, settles=True, details=_held_by(holder, record.key, list(asked)))
+    if finding and asker is not None:
+        finding_run(capability_name(manifest.id), finding, asker)
+    return None
+
+
 def adopted_record(manifest: OperationManifest) -> ManagedResource:
     """The procedure's record, locked, as the adopted catalog pins ``manifest``;
     refused where it does not, as after an adoption that moved it. Read, never
     written: adoption writes it (``automation_adoption.derive_records``)."""
 
     resource = ManagedResource.objects.select_for_update().filter(key=resource_key(manifest.id)).first()
-    if resource is None or resource.kind != OPERATION_KIND or resource.spec != pinned(manifest):
-        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
+    if resource is None or not _pins(resource, manifest):
+        raise PolicyError(CHANGED)
     return resource
 
 
-def holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = ()) -> OperationRequest | None:
+@projected
+def _stored(key: str) -> ManagedResource | None:
+    """A procedure's record, read once for every press a page weighs."""
+
+    return ManagedResource.objects.filter(key=key).first()
+
+
+def _pins(resource: ManagedResource, manifest: OperationManifest) -> bool:
+    return resource.kind == OPERATION_KIND and resource.spec == pinned(manifest)
+
+
+def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = ()) -> OperationRequest | None:
     """A run waiting or working on the procedure ``key`` names, else the oldest
     on any of these hosts, ``apart`` from those given.
 
     One run per procedure is also the database's rule
     (``one_active_operation_per_resource_action``); one writer per host is
-    this, read where no other writer commits before the run it queues.
+    this, read where no other writer commits before the run it queues, its
+    lapsed claims ended first (``controller.release_lapsed``).
     """
 
     active = [run for run in _active() if run not in apart]
@@ -102,32 +160,11 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     }
 
 
-def refused_for(holder: OperationRequest, key: str, hosts: list[str]) -> PolicyError:
-    """The refusal of a run asked while ``holder`` waits or works in its way."""
-
-    return PolicyError(
-        "Another run is using this playbook or one of these machines; details.holding is that run. "
-        "Ask again once it ends.",
-        details=_held_by(holder, key, hosts),
-    )
-
-
-def _refuse_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> Refused | None:
-    """The refusal of a run of ``manifest`` on ``hosts`` asked now while
-    another run is in its way (``holding``), as its handler gives it, which
-    settles once that run ends; None where none is."""
-
-    asked, key = list(hosts), resource_key(manifest.id)
-    if (holder := holding(key, asked)) is None:
-        return None
-    refused = refused_for(holder, key, asked)
-    return Refused(refused.reason, settles=True, details=refused.details)
-
-
-def run_refused(manifest: OperationManifest, named: Named) -> Refused | None:
-    """Why a run of ``manifest`` asked now would be refused (``refused_when``):
-    on the machines it names, or those of the run it asks again (``AGAIN``'s
-    press); None for a press that names none yet, whose form chooses them."""
+def run_refused(manifest: OperationManifest, named: Named, asker: Principal | None) -> Refused | None:
+    """``run_verdict`` of a call of ``manifest``'s run (``refused_when``): on
+    the machines it names, or those of the run it asks again (``AGAIN``'s
+    press), started from the finding it names; None for a press that names
+    none yet, whose form chooses them."""
 
     if not isinstance(named, Mapping):
         return None
@@ -135,7 +172,8 @@ def run_refused(manifest: OperationManifest, named: Named) -> Refused | None:
     hosts = _hosts_of(str(again)) if again else named.get("hosts") or ()
     if not hosts:
         return None
-    return _refuse_in_way(manifest, resolved_hosts(manifest, tuple(hosts) if isinstance(hosts, tuple) else (hosts,)))
+    finding = str(named.get("finding") or "")
+    return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,), finding=finding, asker=asker)
 
 
 def _hosts_of(run: str) -> tuple[str, ...]:
@@ -154,13 +192,13 @@ def run_in_way(
     manifest: OperationManifest, hosts: Iterable[str], own: Collection[OperationRequest] = ()
 ) -> HeldWords | None:
     """Why a run of ``manifest`` on ``hosts`` asked now would be refused for
-    another run waiting or working (``holding``), as a page says it; None when
+    another run waiting or working (``_holding``), as a page says it; None when
     none is in its way, so a page offers no press it refuses. A run of the
     work it would carry on (``own``) is never in its own way: that work's
     standing says it."""
 
     asked, key = list(hosts), resource_key(manifest.id)
-    holder = holding(key, asked, own)
+    holder = _holding(key, asked, own)
     return held_words(_held_by(holder, key, asked)) if holder is not None else None
 
 
@@ -219,14 +257,25 @@ def passed_preview(operation_id: str) -> OperationRequest:
     raise RecordNotFound("No preview has that id.")
 
 
-def apply_refused(named: Named) -> Refused | None:
-    """Why applying the preview ``named`` names would be refused now for a run
-    in its way; None for one no longer applied, which its own refusal says."""
+def outdated(asked: Mapping[str, Any]) -> bool:
+    """Whether a preview that ran as ``asked`` is no longer its playbook's:
+    the playbook was adopted at another revision since, as Terraform refuses
+    a saved plan whose state moved (``OUTDATED``). What its Apply, its held
+    request and its way on a head each ask."""
+
+    manifest = operation_registry().get(str(asked.get("operation", "")))
+    return manifest is None or manifest.revision != asked.get("revision")
+
+
+def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
+    """Why applying the preview ``named`` names would be refused now: one that
+    is no passed preview, one no longer its playbook's (``outdated``), and
+    what its run's own verdict refuses (``run_verdict``)."""
 
     operation = named.get("operation_id") if isinstance(named, Mapping) else None
-    with suppress(PolicyError, RecordNotFound):
-        asked = passed_preview(str(operation)).input or {} if operation else {}
-        manifest = operation_registry().get(str(asked.get("operation", "")))
-        if manifest is not None:
-            return _refuse_in_way(manifest, asked.get("hosts") or ())
-    return None
+    if not operation:
+        return None
+    asked = passed_preview(str(operation)).input or {}
+    if outdated(asked):
+        return Refused(OUTDATED, settles=False)
+    return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or (), asker=asker)

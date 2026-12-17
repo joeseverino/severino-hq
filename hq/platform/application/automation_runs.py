@@ -24,7 +24,6 @@ from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.models import (
     ApprovalRequest,
-    ManagedResource,
     OperationHost,
     OperationRequest,
 )
@@ -40,35 +39,35 @@ from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter, refused_when
 from .process_caches import kept
 from .quoted import Quoted
-from .record_errors import PolicyError
+from .record_errors import HostRefusal, PolicyError
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .automation_verdict import (
-    HeldWords,
+    IN_WAY,
+    OUTDATED,
     adopted_record,
     apply_refused,
     held_words,
-    holding,
+    outdated,
     passed_preview,
-    refused_for,
     run_in_way,
     run_refused,
+    run_verdict,
 )
-lazy from .cadence import ask, automation_standing
+lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
 lazy from .finding_flow import FINDING_RUN
-lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
 lazy from .labels import say
 lazy from .moments import Span
 lazy from .playbook_about import about, reading_words, run_preview, run_said
-lazy from .playbook_reach import reachable, reached, resolved_hosts
+lazy from .playbook_reach import reachable, resolved_hosts
 lazy from .resource_operations import (
     Prepared,
     RunAsked,
@@ -83,6 +82,7 @@ lazy from .tone import Phrase
 lazy from .ui import ended
 
 if TYPE_CHECKING:
+    from .automation_verdict import HeldWords
     from .pages import PageAction
 
 
@@ -312,18 +312,11 @@ def run_profile(operation: OperationRequest) -> str:
     return claimant((operation.resource.spec or {}).get("privilege"))
 
 
-def _playbook_profile(resource: ManagedResource) -> str:
-    """The profile of the logins a playbook's runs go through."""
-
-    return claimant((resource.spec or {}).get("privilege"))
-
-
 def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
     """What a run of ``command`` binds to: the procedure, its parameters as
-    validated, and its hosts as resolved, each one the worker can reach."""
+    validated, and its hosts as resolved."""
 
     hosts = resolved_hosts(manifest, command.hosts)
-    reached(manifest, hosts)
     return {
         "operation": manifest.id,
         "revision": manifest.revision,
@@ -364,10 +357,8 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
     procedure's one active run refuses the second.
     """
 
-    flows = ()
-    if command.finding:
-        finding_run(capability_name(manifest.id), command.finding, consent(consented).principal)
-        flows = (FINDING_RUN.flow(command.finding),)
+    # The runner asked its verdict of the finding it is started from (``run_refused``).
+    flows = (FINDING_RUN.flow(command.finding),) if command.finding else ()
     bound = _bound(manifest, command)
     return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flows=flows)
 
@@ -403,7 +394,7 @@ def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: 
     try:
         with transaction.atomic():
             _enqueue_run(manifest, bound, principal, reason="", once=once)
-    except PolicyError as refused:
+    except HostRefusal as refused:
         held = held_words(refused.details)
         return held.sentence if held is not None else str(refused)
     return ""
@@ -469,19 +460,11 @@ def _enqueue_run(
 ) -> tuple[OperationRequest, bool]:
     def prepare() -> Prepared:
         resource = adopted_record(manifest)
-        # A run no worker will take would wait for nothing: the finding that
-        # says so (``automation_findings``) carries how to set one up.
-        untaken = automation_standing(_playbook_profile(resource)).cannot("run")
-        if untaken:
-            raise PolicyError(untaken)
-        if not resource.enabled:
-            raise PolicyError("This playbook is switched off in HQ.")
         # A claim whose lease ran out is ended or put back first, by the rule
         # a claim applies too, so a worker that went quiet holds nothing.
         release_lapsed(timezone.now())
-        holder = holding(resource.key, bound["hosts"])
-        if holder is not None:
-            raise refused_for(holder, resource.key, bound["hosts"])
+        if (in_way := run_verdict(manifest, bound["hosts"])) is not None:
+            raise PolicyError(IN_WAY, details=in_way.details)
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = (*flows, *head_flows(manifest, bound))
@@ -530,11 +513,10 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
 
     preview = passed_preview(command.operation_id)
     asked = preview.input or {}
-    manifest = operation_registry().get(str(asked.get("operation", "")))
-    if manifest is None or manifest.revision != asked.get("revision"):
-        raise PolicyError("The playbook changed after the preview, so nothing ran. Preview it again.")
+    if outdated(asked):
+        raise PolicyError(OUTDATED)
+    manifest = operation_registry()[str(asked["operation"])]
     may_run(manifest, consent(consented).principal)
-    reached(manifest, tuple(asked["hosts"]))
     bound = {
         name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
     }
@@ -739,6 +721,7 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         run,
         execution_notes=(
             "Find each machine named, and refuse one the playbook is not written for.",
+            "Refuse it before anyone is asked to approve it while the playbook is off or no worker takes it.",
             "Refuse while another run waits or works on this playbook or on one of those machines.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
             # What ``waits_for_a_person`` above holds, for an agent to read before it asks.
