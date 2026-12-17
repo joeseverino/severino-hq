@@ -1986,8 +1986,9 @@ than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
 denies it), a head that moved, an update open against any branch but the
 repository's default, an update whose diff GitHub did not give,
-checks that are not passing, and an approval at that head that is merging,
-applying or merged. Otherwise it writes the `github.pull_request` record at
+checks that are not passing, an approval at that head that is merging,
+applying or merged, and what would refuse the apply it leads to
+(`run_verdict`), which its press asks too as it is drawn. Otherwise it writes the `github.pull_request` record at
 that head and queues its merge as the person
 (`resource_operations.request_merge`), carrying the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply

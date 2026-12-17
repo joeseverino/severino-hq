@@ -30,7 +30,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, refused_when
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -61,7 +61,6 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
-lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     may_run,
@@ -69,7 +68,7 @@ lazy from .automation_runs import (
     queue_follow_up,
     queue_run,
 )
-lazy from .automation_verdict import outdated, run_in_way
+lazy from .automation_verdict import CHANGED, held_words, outdated, run_verdict, runnable
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
@@ -82,7 +81,7 @@ lazy from .infrastructure import ManagedResourceCommand, save_carried, save_mana
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
-lazy from .playbook_reach import logins_refused, reached
+lazy from .playbook_reach import LoginRefused
 lazy from .security import held_now
 lazy from .sequences import Flow
 
@@ -286,7 +285,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     if (repeated := _at_work(items)) is not None:
         return repeated
     hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
+    runnable(manifest, hosts)
 
     def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
         save_managed_resource(declared, consented=consented, current_key=current_key)
@@ -320,8 +319,8 @@ def merge_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) ->
     commit HQ made, as the approval of the press ``asked`` is, once for that
     press and head: as its requester, carrying the apply on the machines and
     with the playbook the press fixed (``carried``). None while its checks
-    run; refused once they fail, which ends the press, and where anything
-    else would refuse an approval or its requester may no longer run the playbook."""
+    or a run in its apply's way run; refused once they fail, which ends the
+    press, where anything else would refuse an approval, or its requester may not run it."""
 
     updates = tuple(
         update
@@ -343,6 +342,8 @@ def merge_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) ->
         if reason := _unapprovable(update).why:
             raise PolicyError(reason)
     manifest, hosts = _approved_playbook(carried)
+    if run_verdict(manifest, hosts) is not None:
+        return None
     acting = acting_for(asked)
     may_run(manifest, held_now(acting))
 
@@ -358,14 +359,11 @@ def merge_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) ->
 
 def _approved_playbook(then: Mapping[str, Any]) -> tuple[OperationManifest, tuple[str, ...]]:
     """The playbook a step carries, refused unless it is still at the revision
-    approved, and the machines it runs on, refused where it may not reach them."""
+    approved, and the machines it runs on, whose run's verdict its queueing asks."""
 
     if outdated(then):
-        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
-    manifest = operation_registry()[str(then["operation"])]
-    hosts = tuple(str(host) for host in then.get("hosts") or ())
-    reached(manifest, hosts)
-    return manifest, hosts
+        raise PolicyError(CHANGED)
+    return operation_registry()[str(then["operation"])], tuple(str(host) for host in then.get("hosts") or ())
 
 
 def _applier_for(consented: Consented) -> OperationManifest:
@@ -383,7 +381,7 @@ def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[st
 
     manifest = _applier_for(consented)
     hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
+    runnable(manifest, hosts)
     return _bound(manifest, hosts)
 
 
@@ -879,8 +877,8 @@ def apply_of(repository: str, head: str, items: tuple[Container, ...], identity:
 def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identity: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
     ``refused`` (why, and what clears it), that playbook does not run where
-    ``items`` run, or a run other than the update's own (``identity``,
-    ``update_id``) is in its way."""
+    ``items`` run, or its run's ``run_verdict`` refuses, where a run of the
+    update's own (``identity``, ``update_id``) is never in its way."""
 
     try:
         manifest = applier()
@@ -890,15 +888,14 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identi
         return Approval(held, clears=refused.clears, run=refused.run, waits=refused.waits)
     try:
         hosts = applied_on(manifest, items)
+        in_way = run_verdict(manifest, hosts, own=SEQUENCE.filed().get(identity, ()))
     except ReleasedElsewhere as refusal:
         return Approval(Refused(str(refusal), settles=False), clears="Released by another playbook")
-    except PolicyError as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Check where its playbook runs")
-    # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
-    if logins_refused(manifest, hosts):
-        return Approval(Refused(LOGIN_REFUSED, settles=False), clears="Authorize its run's login", login=True)
-    # A press while another run holds the playbook or its machines is refused (``queue_run``).
-    if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
+    except LoginRefused as refusal:
+        return Approval(Refused(str(refusal), settles=False), clears="Authorize its run's login", login=True)
+    except HostRefusal as refusal:
+        return Approval(Refused(str(refusal), settles=False), clears="Check its playbook")
+    if in_way is not None and (busy := held_words(in_way.details)) is not None:
         return Approval(Refused(busy.sentence, settles=True), clears=busy.waits, run=opens(busy.link, busy.href))
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")

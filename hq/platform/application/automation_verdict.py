@@ -74,7 +74,7 @@ def run_verdict(
     Approve and its queueing each ask (docs/Architecture.md, "Running a
     playbook"). Raises every refusal but the run in its way, the one that
     settles by itself, where a run of the work it carries on (``own``) is
-    never in its own way; the finding, which ``asker`` must see offer it, is
+    never in its own way, since that work's standing says it; the finding, which ``asker`` must see offer it, is
     asked last, since its offer's own press, drawn with no asker, asks the rest."""
 
     asked = resolved_hosts(manifest, tuple(hosts))
@@ -94,9 +94,7 @@ def run_verdict(
 
 
 def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
-    """Refuse what ``run_verdict`` refuses, the run in its way included: what
-    a handler asks again under its transaction before it queues what leads to
-    the run, so a press drawn offered and then raced still refuses."""
+    """``run_verdict`` raised whole, as a handler asks it again under its transaction."""
 
     if (in_way := run_verdict(manifest, hosts)) is not None:
         raise PolicyError(IN_WAY, details=in_way.details)
@@ -202,17 +200,13 @@ def run_refused(manifest: OperationManifest, named: Named, asker: Principal | No
     return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,), finding=finding, asker=asker)
 
 
-def run_in_way(
-    manifest: OperationManifest, hosts: Iterable[str], own: Collection[OperationRequest] = ()
-) -> HeldWords | None:
+def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> HeldWords | None:
     """Why a run of ``manifest`` on ``hosts`` asked now would be refused for
     another run waiting or working (``_holding``), as a page says it; None when
-    none is in its way, so a page offers no press it refuses. A run of the
-    work it would carry on (``own``) is never in its own way: that work's
-    standing says it."""
+    none is in its way, so a page offers no press it refuses."""
 
     asked, key = list(hosts), resource_key(manifest.id)
-    holder = _holding(key, asked, own)
+    holder = _holding(key, asked)
     return held_words(_held_by(holder, key, asked)) if holder is not None else None
 
 
@@ -261,12 +255,16 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     )
 
 
-def passed_preview(operation_id: str) -> OperationRequest:
+def applicable(operation_id: str) -> OperationRequest:
+    """The preview ``operation_id`` names, refused unless it passed and is still its playbook's (``outdated``)."""
+
     with suppress(ValueError, DjangoValidationError):
         found = OperationRequest.objects.filter(pk=operation_id, action=OperationRequest.Action.RUN).first()
-        if found is not None and (found.input or {}).get(CHECK) is True:
+        if found is not None and (asked := found.input or {}).get(CHECK) is True:
             if found.state != OperationRequest.State.SUCCEEDED:
                 raise PolicyError("Only a preview that passed is applied.")
+            if outdated(asked):
+                raise PolicyError(OUTDATED)
             return found
     raise RecordNotFound("No preview has that id.")
 
@@ -281,21 +279,9 @@ def outdated(asked: Mapping[str, Any]) -> bool:
     return manifest is None or manifest.revision != asked.get("revision")
 
 
-def applicable(operation_id: str) -> OperationRequest:
-    """The passed preview ``operation_id`` names, refused once it is no longer
-    its playbook's (``outdated``): what its Apply's press and its handler,
-    under its transaction, each ask."""
-
-    preview = passed_preview(operation_id)
-    if outdated(preview.input or {}):
-        raise PolicyError(OUTDATED)
-    return preview
-
-
 def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
-    """Why applying the preview ``named`` names would be refused now: one that
-    is no passed preview or no longer its playbook's (``applicable``), and
-    what its run's own verdict refuses (``run_verdict``)."""
+    """Why applying the preview ``named`` names would be refused now
+    (``applicable``, then its run's ``run_verdict``)."""
 
     operation = named.get("operation_id") if isinstance(named, Mapping) else None
     if not operation:

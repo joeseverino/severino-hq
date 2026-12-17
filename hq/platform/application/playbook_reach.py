@@ -15,7 +15,7 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 from .automation_manifest import ProcedureTerms
 from .record_errors import PolicyError, RecordNotFound
 lazy from .automation_adoption import scan_result
-lazy from .automation_logins import LOGIN_REFUSED, LoginRow, refused_details, refused_logins
+lazy from .automation_logins import LOGIN_REFUSED, refused_details, refused_logins
 lazy from .machines import machine_catalog
 
 
@@ -128,27 +128,24 @@ def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, 
     return resolved
 
 
-def logins_refused(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[LoginRow, ...]:
-    """Each login a run on ``hosts`` needs that its machine refused when the
-    worker last tried it, the machines it delegates to among them."""
-
-    machines, refused = _machines(), refused_logins(login_profile(terms))
-    named = dict.fromkeys(name for host in (*hosts, *terms.delegates_to) for name in machines.get(host, (host,)))
-    return tuple(refused[name] for name in named if name in refused)
+class LoginRefused(PolicyError):
+    """A machine a run logs in to refused that login: authorizing it there clears it."""
 
 
 def reached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> None:
     """Refuse a run on a machine ``reachable`` does not name: one whose login
-    the machine refused (``logins_refused``), before one the worker has no
-    login to.
+    the machine refused when the worker last tried it, the machines it
+    delegates to among them, before one the worker has no login to.
 
     The worker's own word, so it can make this check wrong and nothing more:
     the worker refuses at the claim a machine it cannot reach as the profile.
     """
 
-    if refused := logins_refused(terms, hosts):
-        raise PolicyError(LOGIN_REFUSED, details={"refused": refused_details(refused)})
-    profile = login_profile(terms)
+    profile, machines = login_profile(terms), _machines()
+    refused = refused_logins(profile)
+    named = dict.fromkeys(name for host in (*hosts, *terms.delegates_to) for name in machines.get(host, (host,)))
+    if rows := tuple(refused[name] for name in named if name in refused):
+        raise LoginRefused(LOGIN_REFUSED, details={"refused": refused_details(rows)})
     missing = [{"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))]
     if missing:
         raise PolicyError(
