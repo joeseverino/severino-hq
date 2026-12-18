@@ -26,6 +26,7 @@ from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Does, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
+from .record_errors import PolicyError, worded
 from .tone import Tone
 from .ui import ended
 lazy from .command_routes import command_reach, command_url
@@ -36,8 +37,8 @@ lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
-lazy from .record_errors import PolicyError
 lazy from .references import Kind
+lazy from .resource_operations import serialize_operation
 lazy from .routes import reverse
 lazy from .security import cli_principal
 lazy from .topology import derive_topology
@@ -519,6 +520,10 @@ def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> 
 INSTANCE: Final = "flow"
 # What a press is refused with when the instance its link names no longer offers it.
 STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+# What a press is refused with while the work its step asked is under way, which ends by itself.
+UNDER_WAY: Final = worded(
+    "The work this step asks is already under way; details.holding is that work. Ask again once it ends."
+)
 
 
 def _aimed(aim: Named, call: Named) -> bool:
@@ -555,6 +560,8 @@ def filed_for(capability: str, call: Named, reader: Principal, instance: str = "
     for spec in declared():
         if spec.presses(capability):
             keys = [key for key, aim in spec.offers(capability, reader).items() if _aimed(aim, call)]
+            if not keys:
+                spec.refuse_under_way(capability, call)
             found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
     return tuple(found)
 
@@ -576,6 +583,8 @@ def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceS
     spec = named(name)
     aim = spec.offers(capability, reader, key).get(key) if spec is not None and spec.presses(capability) else None
     if spec is None or aim is None:
+        if spec is not None and spec.presses(capability):
+            spec.refuse_under_way(capability, None, key)
         raise PolicyError(STALE_INSTANCE)
     return spec, key, aim
 
@@ -773,8 +782,33 @@ class SequenceSpec[Subject]:
             instance: press.target or key
             for key, subject in self.now().items()
             if (press := self.press(subject)) is not None and press.capability == capability
+            if self._yours(key, subject, capability)
             if (instance := self.instance(key, subject))
         }
+
+    def _yours(self, key: str, subject: Subject, capability: str) -> bool:
+        """Whether the subject's way waits on the person's press of
+        ``capability`` now: the step that takes it is theirs, and no work
+        moves the way meanwhile (``Sequence.yours``)."""
+
+        step = self.of(subject, key).yours
+        return step is not None and self._declared(step).takes == capability
+
+    def refuse_under_way(self, capability: str, call: Named | None, instance: str = "") -> None:
+        """Refuse a press of ``capability`` naming ``call`` (any, for None)
+        on an instance, the one ``instance`` names where given, whose way the
+        work it asked moves now: answered with that work, which ends by
+        itself, never held for a person or filed where nothing waits on it."""
+
+        for key, subject in self.now().items():
+            press = self.press(subject)
+            if press is None or press.capability != capability or not (filed := self.instance(key, subject)):
+                continue
+            if instance not in ("", filed) or (call is not None and not _aimed(press.target or key, call)):
+                continue
+            moving = next((work for work in self.filed().get(filed, ()) if work.completed_at is None), None)
+            if moving is not None and not self._yours(key, subject, capability):
+                raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
 
     def row_key(self, finding: Finding) -> str:
         """The key of the instance ``finding`` is the row of (``row_of``), ""

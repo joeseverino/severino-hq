@@ -479,7 +479,10 @@ def _authorized_run(
     command = validate_command(spec, payload, target)
     # A held request has acted on nothing, so it is answered afresh each
     # time: the same key runs the command once a person has agreed.
-    filed = filed_for(spec.name, named_by(spec, command, target), principal, instance)
+    # A retry of a call that ran is answered as it was (``_once``), whatever
+    # its workflow's instance offers since: the work it started may be what moves it.
+    replay = bool(key) and first_answer(principal, key) is not None
+    filed = () if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance)
     consented = _consent(spec, payload, command, target, principal, filed)
     if not isinstance(consented, Consented):
         return Ran({**consented})

@@ -173,9 +173,15 @@ class CommandViewTests(SignedInTestCase):
         """A press a workflow's step takes opens holding the instance its link
         names, and is refused, saying where to start, with no link or a stale one."""
 
+        from datetime import timedelta
+
+        from django.utils import timezone
+
         from hq.platform.application.certificate_renewal import RENEWALS
 
-        declare("example-certificate", "tls.certificate")
+        # Inside its renewal window, so its renewal is the person's to press.
+        expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        declare("example-certificate", "tls.certificate", status={"not_after": expires})
         renew = RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate")
 
         opened = self.client.get(renew)

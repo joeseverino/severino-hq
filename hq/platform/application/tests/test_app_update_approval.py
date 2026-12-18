@@ -180,12 +180,14 @@ class ApproveUpdateTests(TestCase):
 
         self.assertTrue(self.press()["ok"])
         self.assertTrue(self.press()["ok"])
-        # A second press of its own, while the first is under way, is answered
-        # with where that one stands: never a refusal, and never a second run.
-        again = self.press(key="example-approve-2")
-        self.assertTrue(again["ok"], again)
-        self.assertTrue(again["standing"]["live"])
-        self.assertEqual((again["queued"], again["operation"]["id"]), (False, str(self.merge().pk)))
+        # A second press, the person's or an agent's, while the first is under
+        # way is refused with that work, which ends by itself: never a second
+        # run, nor a request held for a person.
+        for asker, key in ((PERSON, "example-approve-2"), (AGENT, "example-approve-agent")):
+            again = self.press(principal=asker, key=key)
+            self.assertFalse(again["ok"], again)
+            self.assertEqual(again["error"]["details"]["holding"]["id"], str(self.merge().pk))
+        self.assertFalse(ApprovalRequest.objects.exists())
 
         follow(self.settle())
 
@@ -472,7 +474,7 @@ class ApproveUpdateTests(TestCase):
         (card,) = [item for item in queued() if "app" in named(item, "Container")]
         self.assertIsNotNone(card.under_way)
 
-    def test_a_second_apply_while_one_runs_is_answered_with_where_it_stands(self):
+    def test_a_second_apply_while_one_runs_is_refused_with_that_run(self):
         from ..app_update_approval import APPLY as APPLY_UPDATE
 
         self.merged()
@@ -484,9 +486,8 @@ class ApproveUpdateTests(TestCase):
         again = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-apply-2").answer
 
         self.assertTrue(first["ok"], first)
-        self.assertTrue(again["ok"], again)
-        self.assertTrue(again["standing"]["live"])
-        self.assertEqual((again["queued"], again["operation"]["id"]), (False, first["operation"]["id"]))
+        self.assertFalse(again["ok"], again)
+        self.assertEqual(again["error"]["details"]["holding"]["id"], first["operation"]["id"])
         self.assertEqual(self.applies().count(), 2)
 
     def test_no_press_is_offered_while_another_run_holds_its_playbook_or_its_machine(self):

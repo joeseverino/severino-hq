@@ -9,10 +9,12 @@ it acts on, however far down the catalog, and every link the findings, the
 action queue and the service pages emit is followed and checked.
 """
 
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
 from django.urls import Resolver404, resolve, reverse
+from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
@@ -81,9 +83,14 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             if kind not in PROVIDERS:
                 continue
             key = f"z-{kind.replace('.', '-')}"
+            way = taken_by(spec.name)
             ManagedResource.objects.get_or_create(key=key, kind=kind, defaults={"spec": {}})
+            if way is not None:
+                # A workflow's press is offered while its step is the person's:
+                # a certificate's renewal, once it is inside its window.
+                due = {"not_after": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                ManagedResource.objects.filter(key=key).update(status=due)
             with self.subTest(command=spec.name):
-                way = taken_by(spec.name)
                 # A workflow's press opens from the link its step builds.
                 url = way.press_url(key, spec.name, key) if way is not None else command_url(spec.name, key)
                 response = self.client.get(url)
