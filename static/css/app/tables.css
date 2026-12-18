@@ -232,7 +232,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table:has(> * > tr > .select-column) > tbody > tr:not(.row-detail) > td[colspan]:only-child > :first-child { margin-inline-start: var(--row-lead); }
 /* A row with nothing to press gives its words the room the cell's padding would keep. */
 .data-table td.row-actions:not(:has(> *)) { padding-inline: 0; }
-/* A row whose controls end its line (`DataTable(controls_in_line=True)`, the queue): they follow its words at the line's end, side by side, as tall on the line as a word, their rise taken from the row's pad as a cell of controls takes it, so a row holding them is as tall as a row of words. The words before them give way first, the latest word (`data-phrase`) down to nothing, and they take a line of their own only where they do not fit beside what cannot give way, and wrap between them only where that line is too narrow for them all. */
+/* A row whose controls end its line (`DataTable(controls_per_row=True)`, the queue): they follow its words at the line's end, side by side, as tall on the line as a word, their rise taken from the row's pad as a cell of controls takes it, so a row holding them is as tall as a row of words. The words before them give way first, the latest word (`data-phrase`) down to nothing, and they take a line of their own only where they do not fit beside what cannot give way, and wrap between them only where that line is too narrow for them all. */
 .data-table .row-line > .row-actions {
   display: flex; flex-wrap: wrap; flex: 0 1 auto; min-inline-size: 0; align-self: center; gap: var(--space-2) var(--space-4);
   margin-inline-start: auto; margin-block: calc(-1 * var(--control-rise)); white-space: nowrap; font-weight: 400;
@@ -243,19 +243,19 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); font-weight: 600; }
 /* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit, where it wraps whole. Its narrowest is its longest name held whole up to the column's share (base.css), so a name that does not fit beside the title takes the gist to a line of its own, and its column keeps room for it. It stands at the line's top, never on the title's baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit), which would push the title down off the row's first line and its toggle. */
 .data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
-/* In a narrow box a queue row's title (`DataTable(controls_in_line=True)`)
+/* In a narrow box a queue row's title (`DataTable(controls_per_row=True)`)
    has its own line, findings and work alike, and what follows it the next:
    who asked, the mark, what it means and its presses at that line's end,
    so a short mark never pulls them up beside the title in one row and not
    another. A short meaning asks only its own length there, so it shares
    that line with the presses; a long one wraps whole on it. */
 @container table-region (width < 36rem) {
-  .data-table[data-controls-in-line] .row-line { row-gap: 0; }
-  .data-table[data-controls-in-line] .row-line::after { content: ""; flex-basis: 100%; order: 1; }
-  .data-table[data-controls-in-line] .row-line > :not(:first-child, .count) { order: 2; margin-block-start: var(--space-2); }
-  .data-table[data-controls-in-line] .row-line > .row-gist:not([data-phrase]) { flex-basis: auto; align-self: baseline; }
+  .data-table[data-controls-per-row] .row-line { row-gap: 0; }
+  .data-table[data-controls-per-row] .row-line::after { content: ""; flex-basis: 100%; order: 1; }
+  .data-table[data-controls-per-row] .row-line > :not(:first-child, .count) { order: 2; margin-block-start: var(--space-2); }
+  .data-table[data-controls-per-row] .row-line > .row-gist:not([data-phrase]) { flex-basis: auto; align-self: baseline; }
   /* Its presses stand on that line at their own height, their words on the line's, so a press that wraps under them keeps a line's gap. */
-  .data-table[data-controls-in-line] .row-line > .row-actions { align-self: baseline; margin-block: var(--space-2) 0; }
+  .data-table[data-controls-per-row] .row-line > .row-actions { align-self: baseline; margin-block: var(--space-2) 0; }
   /* There they rise into no pad, so a row at the frame's edge keeps the pad every row has. */
   .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { --row-content-start: var(--row-pad); padding-block-start: var(--row-pad); }
   .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { padding-block-end: var(--row-pad); }

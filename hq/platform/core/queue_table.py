@@ -28,7 +28,7 @@ from hq.platform.core.templatetags.value_tags import _is_this_page, _request
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
-_QUEUE: dict[str, Any] = {"headed": False, "controls_in_line": True}
+_QUEUE: dict[str, Any] = {"headed": False, "controls_per_row": True}
 
 
 def _shaped(where: Where) -> dict[str, Any]:

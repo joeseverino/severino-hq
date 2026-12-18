@@ -396,7 +396,7 @@ DATA_TABLE = Part(
     no column (*Gate:* the layout gate's `opens_every_fold`). So their controls would widen a column
     shared down the table for every row, and a table of one column with no headings, whose rows each
     say one thing (the queue), may draw each row's controls at the end of its line
-    (`DataTable(controls_in_line=True)`), after its words, which give way first: no column is shared,
+    (`DataTable(controls_per_row=True)`), after its words, which give way first: no column is shared,
     so opening a fold moves no other row's words or controls.
 
     The server writes each cell once. A cell cannot also stand on a line beneath its row, so

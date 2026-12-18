@@ -631,7 +631,7 @@ class DataTable:
     # controls end its line, after its words, rather than standing in a
     # column shared down the table: a row is one line of words and presses at
     # every width, and a fold that opens moves no other row.
-    controls_in_line: bool = False
+    controls_per_row: bool = False
     # Each column as wide as its values, the room past them left at the
     # row's end rather than given to the column that names the rows: a
     # table of a few short values (a change's fields), each read beside its name.
@@ -647,12 +647,12 @@ class DataTable:
 
     def __post_init__(self) -> None:
         held_data(self.data, "A table")
-        if self.controls_in_line and (self.headed or len(self.columns) != 1):
+        if self.controls_per_row and (self.headed or len(self.columns) != 1):
             raise ValueError("Only a table of one column with no headings draws its rows' controls in their line.")
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
         self._share()
-        held = not self.controls_in_line and any(row.controls for group in self.bodies for row in group.rows)
+        held = not self.controls_per_row and any(row.controls for group in self.bodies for row in group.rows)
         object.__setattr__(self, "has_actions", held)
         # A column past its grid's last track would be drawn over that one.
         if (drawn := len(self.columns) + self.has_actions) > TRACKS:

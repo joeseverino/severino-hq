@@ -99,7 +99,7 @@ class DrawnRow:
     blocks: list[SafeString] = field(default_factory=list)
     entries: list[tuple[str, SafeString]] = field(default_factory=list)
     # A cell for its tick-box and one for its actions, each with its marks;
-    # or its actions at the end of its line (``DataTable.controls_in_line``), drawn.
+    # or its actions at the end of its line (``DataTable.controls_per_row``), drawn.
     select: DrawnCell | None = None
     actions: DrawnCell | None = None
     in_line: bool = False
@@ -273,7 +273,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
             Cell(), CellFacts(classes=("select-column",), says_nothing=not ticked, controls=ticked, fields=ticked)
         )
         drawn_row.facts.cells.insert(0, drawn_row.select.facts)
-    if table.has_actions or (table.controls_in_line and row.controls):
+    if table.has_actions or (table.controls_per_row and row.controls):
         actions = DrawnCell(Cell(), _actions(row))
         # An ask shows its state's word alone in the row, so its open line
         # says its note whole, where ask.js keeps it (``_ask.html``): how its
@@ -301,7 +301,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         if row.gap:
             actions.facts.moved.append(Moved("below", row.gap.needs, Below(row.gap.needs, (Cell(row.gap.reason),))))
         # In line, what its controls say beneath the row is its line's cell's to hold.
-        if table.controls_in_line:
+        if table.controls_per_row:
             drawn_row.in_line = True
             cells[0].facts.moved += actions.facts.moved
         else:

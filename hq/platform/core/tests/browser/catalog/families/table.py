@@ -85,7 +85,7 @@ def _many_actions() -> DataTable:
     return DataTable("Example findings", (TableColumn("Finding"),), rows, headed=False)
 
 
-def _controls_in_line() -> DataTable:
+def _controls_per_row() -> DataTable:
     """Two folds whose rows' actions differ in length, as the queue's families do."""
 
     groups = tuple(
@@ -111,7 +111,7 @@ def _controls_in_line() -> DataTable:
         groups=groups,
         headed=False,
         data={"line": "flat"},
-        controls_in_line=True,
+        controls_per_row=True,
     )
 
 
@@ -337,8 +337,8 @@ ENTRIES = {
     # them where it has not.
     "table/many-actions": Example(_sectioned(findings="Example findings"), lambda: {"findings": _many_actions()}),
     # A queue's folds, each row's controls at the end of its line
-    # (``controls_in_line``): opening one fold moves no row of another.
-    "table/controls-in-line": Example(_sectioned(queue="Example queue 2"), lambda: {"queue": _controls_in_line()}),
+    # (``controls_per_row``): opening one fold moves no row of another.
+    "table/controls-per-row": Example(_sectioned(queue="Example queue 2"), lambda: {"queue": _controls_per_row()}),
     # A table whose rows are selected together: the heading that selects
     # every row, then each row's tick-box, and a row with no key whose cell
     # stays empty.

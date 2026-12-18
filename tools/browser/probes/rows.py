@@ -266,7 +266,7 @@ def _toggles_beside_controls() -> DataTable:
         )
         for at in (1, 2)
     )
-    return DataTable("Example findings", (TableColumn("Finding"),), rows, headed=False, controls_in_line=True)
+    return DataTable("Example findings", (TableColumn("Finding"),), rows, headed=False, controls_per_row=True)
 
 
 _TOGGLES_BESIDE_CONTROLS = Example("{% data_table findings %}", values={"findings": _toggles_beside_controls()})
