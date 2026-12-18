@@ -750,6 +750,9 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
         return entity(context, value.link, code=value.readout)
     if value.url and value.external:
         return entity(context, outside(value.url), label=value.text)
+    # A gist cut to its line is cut by its own box, its words a box inside it the line can hide.
+    if value.cut and value.shows == "gist":
+        return _safe("<span>", _text(value), "</span>")
     if value.cut:
         return cell_line(value.text, value.url)
     if value.url:

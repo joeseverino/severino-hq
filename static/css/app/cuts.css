@@ -33,8 +33,12 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    work's page its title links. It claims no width of its own, so a long
    word never widens the row's column past its frame. */
 .data-table .row-line > .row-gist[data-phrase] {
-  flex: 1 1 0; min-inline-size: 0; contain: inline-size; align-self: baseline;
+  flex: 1 1 0; min-inline-size: 0; container: phrase / inline-size; align-self: baseline;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Left less room than a short word and its ellipsis, it says nothing there. */
+@container phrase (width < 6ch) {
+  .data-table .row-line > .row-gist[data-phrase] > span { visibility: hidden; }
 }
 .data-table .row-line > .row-gist[data-phrase] :is(.token, .whole, .part) { display: inline; }
 /* Page furniture: a label, a name or a note held to its line. */

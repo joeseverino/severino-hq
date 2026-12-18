@@ -206,7 +206,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     ]
     if detail := item.get("detail"):
         hooks = {"attention-detail": "", **({"phrase": ""} if work else {})}
-        line.insert(-1, Cell(detail, shows="gist", data=hooks, title=detail if work else ""))
+        line.insert(-1, Cell(detail, shows="gist", data=hooks, title=detail if work else "", cut=bool(work)))
     said = [] if where.grouped else [Cell(item["source"])]
     if late := item.get("late"):
         said.append(Cell.reading(reading=late))
