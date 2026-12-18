@@ -17,7 +17,6 @@ from django.db.models import OuterRef, Subquery
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND, certificate_expiry
 
-from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
@@ -133,7 +132,8 @@ def _renewal(certificate: Certificate) -> Read | None:
     standing = Standing(
         FAILED if serious else QUEUED, capfirst(expiry_words(days)), since=certificate.opens, word=word, url=url
     )
-    return Read(standing, yours=reached(certificate.opens), until=certificate.opens)
+    # Inside its window HQ asks for it itself; the person's only once it has not run in time.
+    return Read(standing, yours=serious, until=certificate.opens)
 
 
 DUE = Finds(

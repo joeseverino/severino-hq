@@ -782,16 +782,17 @@ class SequenceSpec[Subject]:
             instance: press.target or key
             for key, subject in self.now().items()
             if (press := self.press(subject)) is not None and press.capability == capability
-            if self._yours(key, subject, capability)
+            if self._yours(self.of(subject, key), capability)
             if (instance := self.instance(key, subject))
         }
 
-    def _yours(self, key: str, subject: Subject, capability: str) -> bool:
-        """Whether the subject's way waits on the person's press of
-        ``capability`` now: the step that takes it is theirs, and no work
-        moves the way meanwhile (``Sequence.yours``)."""
+    def _yours(self, sequence: Sequence, capability: str) -> bool:
+        """Whether ``sequence`` waits on the person's press of ``capability``
+        now: the step that takes it is theirs, and no work moves the way
+        meanwhile (``Sequence.yours``). What its finding draws and what its
+        instance offers are both this."""
 
-        step = self.of(subject, key).yours
+        step = sequence.yours
         return step is not None and self._declared(step).takes == capability
 
     def refuse_under_way(self, capability: str, call: Named | None, instance: str = "") -> None:
@@ -807,7 +808,7 @@ class SequenceSpec[Subject]:
             if instance not in ("", filed) or (call is not None and not _aimed(press.target or key, call)):
                 continue
             moving = next((work for work in self.filed().get(filed, ()) if work.completed_at is None), None)
-            if moving is not None and not self._yours(key, subject, capability):
+            if moving is not None and not self._yours(self.of(subject, key), capability):
                 raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
 
     def row_key(self, finding: Finding) -> str:
@@ -908,11 +909,12 @@ class SequenceSpec[Subject]:
             return None
         at = lines.step
         since = at.standing.since
-        press = self.press(subject) if at.by == PERSON else None
+        own = self.press(subject)
+        press = own if own is not None and self._yours(lines.sequence, own.capability) else None
         # A person's step no press here takes is decided on its page (a
         # preview's apply): it waits for that person as a held request does,
         # its lead the control its remedy names for that page.
-        waits = at.by == PERSON and press is None
+        waits = at.by == PERSON and own is None
         lead = self.leads(key, lines.sequence)
         if waits and isinstance(finds.remedy, Yours):
             lead = opens(finds.remedy.step.label, lead.url)
