@@ -30,7 +30,7 @@ from hq.platform.core.lapses import Lapse
 from .asks import FAILED, Standing
 from .findings.model import Finding, opens
 from .labels import dotted, lower_first
-from .projection import projected
+from .projection import projected, read_once
 from .record_errors import PolicyError, RecordNotFound
 from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
@@ -372,7 +372,11 @@ def taken_by(capability: str) -> SequenceSpec[Any] | None:
     """The workflow one of whose steps ``capability`` is the press of, whose
     form is opened only from that step; None for a press no step takes."""
 
-    return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
+    def taken() -> dict[str, SequenceSpec[Any]]:
+        return {step.takes: spec for spec in reversed(declared()) for step in spec.steps if step.takes}
+
+    # Asked of every press a page draws: the workflows are read once a projection.
+    return read_once("instances.taken_by", taken).get(capability)
 
 
 def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None:
