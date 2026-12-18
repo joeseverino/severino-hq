@@ -103,11 +103,10 @@ PAGE_ACTION = _part(
     passes where the head draws it to the ask (`head`, `menu`).
 
     A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
-    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-    stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
-    and the line its row opens to, or, `said_by`, the
-    step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
-    in a title alone. One that names the view it is
+    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why where it stands: the
+    word after it, which opens the sentence as its panel (and in a row, the line the row opens to), or,
+    `said_by`, the notice that draws it, whose own sentence is the reason, so a reason is said once and
+    never in a title alone. One that names the view it is
     drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
     unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
     which sends what it carries.
@@ -120,10 +119,11 @@ WRITE_GAP = _part(
     "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
     purpose=Purpose.CONTROLS,
     rules="""
-    Every page that would offer a change its connection cannot make offers this instead: what the change
+    A form or a row that would offer a change its connection cannot make offers this instead: what the change
     needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
     after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-    to, and a form through its `gap`, in its verb's place.
+    to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
+    verbs say the reason in their panels.
     """,
     example=tags.WRITE_GAP,
     states=tags.WRITE_GAP_STATES,

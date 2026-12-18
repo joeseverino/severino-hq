@@ -24,6 +24,7 @@ from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing
 from hq.platform.application.instances import instances
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
 from hq.platform.application.sequences import declared
@@ -175,6 +176,12 @@ class BuiltTests(TestCase):
                     for item in rows:
                         if waits_on := (item["under_way"] or {}).get("url"):
                             self.assertEqual(item["url"], waits_on, f"{name}: the lead of {instance}")
+                    # The page of the record it is a way of holds that row, and only it says the way.
+                    if spec.record and subject:
+                        url = reverse("control_plane:detail", kwargs={"key": example.key})
+                        here = way_here(url, web_principal(owner), (sequence,))
+                        held = [item["key"] for item in here.problems if item["key"] in {row["key"] for row in rows}]
+                        self.assertEqual(held, [row["key"] for row in rows], f"{name}: the page of {example.key}")
                     # An agent reads the same row in the workflow's answer.
                     if subject:
                         read = get_sequence(instance, principal=web_principal(owner))

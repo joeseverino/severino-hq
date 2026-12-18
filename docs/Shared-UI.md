@@ -1726,8 +1726,7 @@ keep their room. Under way that is "Refreshing…" for any work; a failure's sen
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
 line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
-one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
-head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
+one stands as it does everywhere (below). Its copy in
 the head's menu says nothing until there is something to say, then says it at the menu's inset. The
 head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
 section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -1767,10 +1766,13 @@ In a table's row the note takes no line: it is heard alone, saying the state's w
 "Failed"), and the button says the state in its own box, busy while the work is live and, once it
 failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
 The sentence is the button's title, and the line the row opens to says the word and the sentence
-under the button's label, so a reader with no title to hover still reads why. A refused one's note
-never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
-press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
-the survey's `refused presses saying why`, on every page and catalog entry it reads.
+under the button's label, so a reader with no title to hover still reads why.
+
+**A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
+it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
+button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
+`refused presses saying why`, on every page and catalog entry it reads.
 
 Each thing is said once. A sentence that only says the state's word again ("Waiting" and
 "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -1798,21 +1800,21 @@ copy beside the title, whose ask is heard there and seen on the head's reading l
 passes where the head draws it to the ask (`head`, `menu`).
 
 A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
-back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
-and the line its row opens to, or, `said_by`, the
-step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
-in a title alone. One that names the view it is
+back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why where it stands: the
+word after it, which opens the sentence as its panel (and in a row, the line the row opens to), or,
+`said_by`, the notice that draws it, whose own sentence is the reason, so a reason is said once and
+never in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
 unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
 which sends what it carries.
 
 #### partials/_write_gap.html (host only)
 
-Every page that would offer a change its connection cannot make offers this instead: what the change
+A form or a row that would offer a change its connection cannot make offers this instead: what the change
 needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
 after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-to, and a form through its `gap`, in its verb's place.
+to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
+verbs say the reason in their panels.
 
 #### run_evidence (host only)
 
@@ -2053,7 +2055,9 @@ A command stands without its label where a control beside it already says it, an
 it is the person's: the command itself shows what to do.
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-which encloses nothing: one list read down at every width in the workflow's order, each step led
+which encloses nothing: its steps in the workflow's order, laid out as numbered steps are (as
+many columns as its frame holds, filled in rows), so a short way in a wide frame fills it rather
+than stacking down its start and a narrow frame reads it down, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
 its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
@@ -2063,9 +2067,9 @@ once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
 its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-`Sequence.yours`) stands alone in that step's line. A refused one keeps its reason as its
-description, never a line of the page, and beside it stand the step's few words linked to what
-holds it (the run in its way, named `|short_run`), on one line with the press. The line a page
+`Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
+does, its word after it opening its reason as a panel, never a line of the page, and beside it the
+step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. The line a page
 leads a workflow with names its subject, never the step state its steps draw. While a step of it
 is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
