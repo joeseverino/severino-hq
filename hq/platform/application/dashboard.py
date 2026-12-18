@@ -190,6 +190,8 @@ class QueueItem(TypedDict):
     # How the step it stands at stands, the mark its row draws on its line;
     # null where it stands at none.
     standing: StandingAnswer | None
+    # Who asked for the work it is the row of (``Finding.asked_by``), or "".
+    asked_by: str
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
     # ISO 8601 of when it settles on its own (``Finding.until``), or "".
@@ -300,7 +302,9 @@ def _queue_item(
         "under_way": under_way.as_json()
         if (under_way := carried.under_way if carried else finding.under_way)
         else None,
-        "standing": under_way.as_json() if under_way else None,
+        # Its step's own standing, else the work it waits on: the one mark its row draws.
+        "standing": standing.as_json() if (standing := finding.standing or under_way) else None,
+        "asked_by": finding.asked_by,
         "says_its_work": finding.says_its_work,
         "until": iso(finding.until) or "",
         "family": family,

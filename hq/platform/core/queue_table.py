@@ -188,10 +188,11 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     work = _of_work(item)
     # What raised it opens from its urgency, drawn on its line and never seen
     # there. A row of work is one line in every state its work stands in: its
-    # claim, how its step stands as the mark, and its latest word, cut to the
+    # claim, who asked, how its step stands as the mark, and its latest word, cut to the
     # room the line leaves and whole in its title.
     line = [
         mark,
+        *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
