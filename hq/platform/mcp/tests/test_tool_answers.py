@@ -88,7 +88,9 @@ class UnlistedCodeTests(TestCase):
                 await client.session.validate_tool_result("execute_capability", result)
                 return result
 
-        patched = mock.patch("hq.platform.mcp.services.execute_application_capability", return_value=raw)
+        from hq.platform.application.capabilities import Ran
+
+        patched = mock.patch("hq.platform.mcp.services.run_capability", return_value=Ran(raw))
         # A caller that may run some capability, so the call reaches the handler.
         writer = Principal("example-writer", "mcp", frozenset({Capability.READ, "write_projects"}))
         with set_principal(writer), patched, self.assertLogs("severino.capabilities", "ERROR") as logged:

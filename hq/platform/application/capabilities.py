@@ -365,15 +365,15 @@ def run_capability(
     expected_updated_at: str | None = None,
     idempotency_key: str | None = None,
     key_in_payload: bool = True,
-    instance: str = "",
+    instance: str | None = None,
 ) -> Ran:
     """Run one capability: the one place a retry key is read, required and kept.
 
     ``execute_capability`` is this with the answer alone, the signature
     ``hq_sdk`` publishes. A door with no place beside the payload sends the key
     as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
-    ``instance`` is the workflow instance a link HQ built names
-    (``sequences.INSTANCE``), which only the web's command page hands on.
+    ``instance`` is the workflow instance the call is the press of
+    (``call_envelope.InstanceName``), None where it names none.
     """
 
     # Its checks (authority, shape, consent) share one projection; its
@@ -409,7 +409,7 @@ def _named_run(
     expected_updated_at: str | None,
     idempotency_key: str | None,
     key_in_payload: bool,
-    instance: str,
+    instance: str | None,
 ) -> Ran:
     spec = capability_spec(name)
     if spec is None:
@@ -456,7 +456,7 @@ def _authorized_run(
     expected_updated_at: str | None,
     sent_key: str | None,
     key_in_payload: bool,
-    instance: str = "",
+    instance: str | None = None,
 ) -> Ran:
     """Check authority, the target, the retry key, shape and consent, then run once under the caller's key."""
 
@@ -464,7 +464,7 @@ def _authorized_run(
     # may not run this at all is told exactly that, and learns nothing about
     # what target it would have taken.
     spec.authorize(principal)
-    refused = _target_refusal(spec, target, expected_updated_at)
+    refused = _target_refusal(spec, target, expected_updated_at, instance)
     if refused is not None:
         return Ran(refused)
     key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
@@ -485,7 +485,7 @@ def _authorized_run(
     # A retry of a call that ran is answered as it was (``_once``), whatever
     # its workflow's instance offers since: the work it started may be what moves it.
     replay = bool(key) and first_answer(principal, key) is not None
-    filed = () if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance)
+    filed = () if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
     consented = _consent(spec, payload, command, target, principal, filed)
     if not isinstance(consented, Consented):
         return Ran({**consented})
@@ -595,7 +595,7 @@ def _once(
 
 
 def _target_refusal(
-    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None
+    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None = None
 ) -> dict[str, Any] | None:
     """The error for a target the capability requires and lacks or refuses, or for what the call carries.
 
@@ -616,7 +616,7 @@ def _target_refusal(
             f"{spec.name} does not accept a target: send the call without one.",
             {"field": "target"},
         )
-    sent = {"target": target, "expected_updated_at": expected_updated_at}
+    sent = {"target": target, "expected_updated_at": expected_updated_at, "instance": instance}
     call = read_call(spec, {field: value for field, value in sent.items() if value is not None})
     return call.answer() if isinstance(call, Refusal) else None
 

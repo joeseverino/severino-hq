@@ -36,6 +36,7 @@ from hq.platform.application.integration_specs import (
 )
 from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.run_reads import RUNS
+from hq.platform.application.sequence_reads import SEQUENCES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
@@ -43,10 +44,11 @@ from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase, 
 
 # The records whose writes stay in HQ's database, which a scenario's rollback undoes whole.
 LOCAL_RECORDS = frozenset({"projects", "assets", "content"})
-# Their reads, and the reads a held change and a playbook's run lead to. Every
-# other read is api_properties' to generate; spread over all of them, a walk
-# this long would reach each list's next page too rarely to hold it.
-WALKED = LOCAL_RECORDS | {HELD, RUNS}
+# Their reads, the reads a held change and a playbook's run lead to, and the
+# workflow instances those name. Every other read is api_properties' to
+# generate; spread over all of them, a walk this long would reach each list's
+# next page too rarely to hold it.
+WALKED = LOCAL_RECORDS | {HELD, RUNS, SEQUENCES}
 # Only the links the document declares are walked, never ones Schemathesis infers.
 CONFIG = SchemathesisConfig.from_dict(
     {"phases": {"stateful": {"inference": {"algorithms": []}, "generation": {"mode": "positive"}}}}

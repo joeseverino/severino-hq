@@ -1193,6 +1193,7 @@
               "done",
               "operation",
               "answer",
+              "instance",
               "*"
             ],
             "type": "string"
@@ -1420,6 +1421,10 @@
               "press.offered",
               "press.refusal",
               "press.settles",
+              "press.call",
+              "press.call.target",
+              "press.call.payload",
+              "press.call.instance",
               "*"
             ],
             "type": "string"
@@ -2620,6 +2625,7 @@
               "preview",
               "preview.host",
               "preview.lines",
+              "instance",
               "*"
             ],
             "type": "string"
@@ -3103,6 +3109,7 @@
               "findings.gist",
               "findings.no_help_reason",
               "findings.since",
+              "findings.instance",
               "findings.evidence",
               "findings.evidence.label",
               "findings.evidence.value",
@@ -3880,21 +3887,6 @@
           }
         }
       },
-      "FindingsSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/FindingsSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "Forbidden": {
         "content": {
           "application/json": {
@@ -3910,21 +3902,6 @@
           },
           "WWW-Authenticate": {
             "$ref": "#/components/headers/InsufficientScopeWWWAuthenticate"
-          }
-        }
-      },
-      "HeldRequestRecordSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/HeldRequestRecordSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
           }
         }
       },
@@ -4521,21 +4498,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RootDataSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "RunItemSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/RunItemSuccess"
             }
           }
         },
@@ -5369,10 +5331,13 @@
       },
       "ActionItemRestoreRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -5483,10 +5448,13 @@
       },
       "ActionItemSetAsideRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6214,10 +6182,13 @@
       },
       "AppUpdateApplyRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6250,10 +6221,13 @@
       },
       "AppUpdateApproveRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6292,10 +6266,13 @@
       },
       "AppUpdateOpenRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6596,10 +6573,13 @@
       },
       "AppearanceThemeSetRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6654,10 +6634,13 @@
       },
       "ApprovalWithdrawRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -6837,10 +6820,13 @@
       },
       "AssetCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -7006,10 +6992,13 @@
       },
       "AssetDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -7466,10 +7455,13 @@
       },
       "AssetUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -7977,10 +7969,13 @@
       },
       "AutomationRunApplyRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8004,10 +7999,13 @@
       },
       "AutomationRunCancelRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8302,10 +8300,13 @@
       },
       "CalendarEntryCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8415,10 +8416,13 @@
       },
       "CalendarEntryDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -8503,10 +8507,13 @@
       },
       "CalendarEntryUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8646,10 +8653,13 @@
       },
       "CalendarSourceChooseRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8678,10 +8688,13 @@
       },
       "CalendarSubscriptionCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8714,10 +8727,13 @@
       },
       "CalendarSubscriptionDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -8739,10 +8755,13 @@
       },
       "CalendarSubscriptionRefreshRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -8766,10 +8785,13 @@
       },
       "CalendarSubscriptionUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -9288,10 +9310,13 @@
       },
       "CertificateRenewRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -11056,10 +11081,13 @@
       },
       "ContactSubmissionDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -11090,10 +11118,13 @@
       },
       "ContactSubmissionReviewRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -11374,10 +11405,13 @@
       },
       "ContainerHardeningApplyRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -11755,10 +11789,13 @@
       },
       "ContentCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -11905,10 +11942,13 @@
       },
       "ContentDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -12303,10 +12343,13 @@
       },
       "ContentUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -12822,10 +12865,13 @@
       },
       "DashboardMachineSelectRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -12893,10 +12939,13 @@
       },
       "DashboardPanelsRefreshRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DashboardRefreshCommand"
@@ -12943,10 +12992,13 @@
       },
       "DashboardSettingsUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -13644,10 +13696,13 @@
       },
       "DocumentationCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -13836,10 +13891,13 @@
       },
       "DocumentationDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -14229,10 +14287,13 @@
       },
       "DocumentationSyncRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -14343,10 +14404,13 @@
       },
       "DocumentationUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -15352,10 +15416,13 @@
       },
       "ExpenseCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -15510,10 +15577,13 @@
       },
       "ExpenseDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -16022,10 +16092,13 @@
       },
       "ExpenseUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -16516,6 +16589,18 @@
         },
         "type": "object"
       },
+      "FiledIn": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The workflow instance it was filed in, `<workflow>:<key>`, which the `sequences` read reads by while its subject stands; null for none.",
+        "title": "Filed in"
+      },
       "FindingEvidence": {
         "additionalProperties": false,
         "description": "One line of what a finding rests on, with the page of what it names.",
@@ -16580,6 +16665,17 @@
             "description": "The problem's id, the same at every read while it is open.",
             "type": "string"
           },
+          "instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none."
+          },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
           },
@@ -16639,7 +16735,8 @@
           "severity",
           "gist",
           "no_help_reason",
-          "since"
+          "since",
+          "instance"
         ],
         "type": "object"
       },
@@ -16655,6 +16752,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/FindingFacts/properties/id"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingFacts/properties/instance"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
@@ -16704,7 +16804,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 5
+            "const": 6
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -17020,10 +17120,13 @@
       },
       "GithubProfileReadRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -17490,6 +17593,9 @@
           "id": {
             "$ref": "#/components/schemas/HeldRequest/properties/id"
           },
+          "instance": {
+            "$ref": "#/components/schemas/FiledIn"
+          },
           "operation": {
             "description": "The id of the work its call queued once approved, which `runs` reads a playbook's run by; empty while it waits, or for a call that queued nothing.",
             "type": "string"
@@ -17544,7 +17650,8 @@
           "said",
           "done",
           "operation",
-          "answer"
+          "answer",
+          "instance"
         ],
         "type": "object"
       },
@@ -17572,6 +17679,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/HeldRequestPartial/properties/id"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FiledIn"
           },
           "operation": {
             "$ref": "#/components/schemas/HeldRequestRecord/properties/operation"
@@ -18061,10 +18171,13 @@
       },
       "HqImportRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -18644,10 +18757,13 @@
       },
       "InfrastructureAccessNameRemoveRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -18668,10 +18784,13 @@
       },
       "InfrastructureControllerRefreshRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -18734,10 +18853,13 @@
       },
       "InfrastructureResourceAcceptObservedRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -18758,10 +18880,13 @@
       },
       "InfrastructureResourceAdoptRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -18805,10 +18930,13 @@
       },
       "InfrastructureResourceCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -18946,10 +19074,13 @@
       },
       "InfrastructureResourceReconcileRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -18970,10 +19101,13 @@
       },
       "InfrastructureResourceRemoveRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -18994,10 +19128,13 @@
       },
       "InfrastructureResourceResetFailedRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19021,10 +19158,13 @@
       },
       "InfrastructureResourceRestartRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19051,10 +19191,13 @@
       },
       "InfrastructureResourceStopRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19075,10 +19218,13 @@
       },
       "InfrastructureResourceUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -19215,10 +19361,13 @@
       },
       "InfrastructureResourceUploadsAllowRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19239,10 +19388,13 @@
       },
       "InfrastructureServiceAdoptRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -19269,10 +19421,13 @@
       },
       "InfrastructureWorkerWorkersDevCloseRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19293,10 +19448,13 @@
       },
       "InfrastructureZoneAdoptRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -19325,10 +19483,13 @@
       },
       "InfrastructureZoneChallengesDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19349,10 +19510,13 @@
       },
       "InfrastructureZoneTlsUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -19734,6 +19898,11 @@
           "data"
         ],
         "type": "object"
+      },
+      "InstanceName": {
+        "description": "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read names it in `instance` and its `press.call` carries. A press its instance no longer offers is refused `precondition`, and an instance HQ holds none of `not_found`; without it the call is filed under the one instance that offers it.",
+        "pattern": "^[^:]+:.+$",
+        "type": "string"
       },
       "InternalServerErrorRefusal": {
         "additionalProperties": false,
@@ -20220,10 +20389,13 @@
       },
       "LookupAddressReadRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -20264,10 +20436,13 @@
       },
       "LookupNameReadRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -24153,10 +24328,13 @@
       },
       "PinChooseRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -24204,10 +24382,13 @@
       },
       "PinMoveRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -24315,10 +24496,13 @@
       },
       "PinToggleRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -25388,6 +25572,18 @@
         "additionalProperties": false,
         "description": "The press of the person's next step, as the row on Needs you draws it.",
         "properties": {
+          "call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PressCall",
+                "title": "Press call"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to send `capability` while it is offered: its target or its command's fields, and the instance it is the press of; null while it is not."
+          },
           "capability": {
             "description": "The command the person's next step is taken by.",
             "type": "string"
@@ -25409,7 +25605,8 @@
           "capability",
           "offered",
           "refusal",
-          "settles"
+          "settles",
+          "call"
         ],
         "type": "object"
       },
@@ -25417,6 +25614,9 @@
         "additionalProperties": false,
         "description": "The press of the person's next step, as the row on Needs you draws it.",
         "properties": {
+          "call": {
+            "$ref": "#/components/schemas/PressAnswer/properties/call"
+          },
           "capability": {
             "$ref": "#/components/schemas/PressAnswer/properties/capability"
           },
@@ -25428,6 +25628,24 @@
           },
           "settles": {
             "$ref": "#/components/schemas/PressAnswer/properties/settles"
+          }
+        },
+        "type": "object"
+      },
+      "PressCall": {
+        "additionalProperties": false,
+        "description": "What a press sends, as ``execute_capability`` and the API's call take it.",
+        "properties": {
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "description": "The fields its instance already knows.",
+            "type": "object"
+          },
+          "target": {
+            "description": "The record it acts on, where its command takes one.",
+            "type": "string"
           }
         },
         "type": "object"
@@ -25620,10 +25838,13 @@
       },
       "ProjectCreateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -25743,10 +25964,13 @@
       },
       "ProjectDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -25768,10 +25992,13 @@
       },
       "ProjectDependencyUpdatesRunRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -25785,10 +26012,13 @@
       },
       "ProjectDependencyUpdatesSetRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -26064,10 +26294,13 @@
       },
       "ProjectRefreshRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -26310,10 +26543,13 @@
       },
       "ProjectUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -27793,10 +28029,13 @@
       },
       "ReceiptDeleteRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommand"
@@ -28244,10 +28483,13 @@
       },
       "ReceiptUpdateRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -29660,10 +29902,13 @@
       },
       "ReportYearSummaryExportRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -30503,6 +30748,9 @@
           "id": {
             "$ref": "#/components/schemas/WorkItem/properties/id"
           },
+          "instance": {
+            "$ref": "#/components/schemas/FiledIn"
+          },
           "kind": {
             "$ref": "#/components/schemas/WorkItem/properties/kind"
           },
@@ -30606,7 +30854,8 @@
           "requested_interface",
           "condition",
           "result",
-          "preview"
+          "preview",
+          "instance"
         ],
         "type": "object"
       },
@@ -30667,6 +30916,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/WorkItemPartial/properties/id"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FiledIn"
           },
           "kind": {
             "$ref": "#/components/schemas/WorkItemPartial/properties/kind"
@@ -31367,6 +31619,9 @@
           "id": {
             "$ref": "#/components/schemas/FindingFacts/properties/id"
           },
+          "instance": {
+            "$ref": "#/components/schemas/FindingFacts/properties/instance"
+          },
           "investigations": {
             "description": "Where on the map to look around its subject: its neighborhood and what it affects.",
             "items": {
@@ -31417,6 +31672,7 @@
           "gist",
           "no_help_reason",
           "since",
+          "instance",
           "evidence",
           "steps",
           "offers",
@@ -31443,6 +31699,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/FindingFactsPartial/properties/id"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingFactsPartial/properties/instance"
           },
           "investigations": {
             "description": "Where on the map to look around its subject: its neighborhood and what it affects.",
@@ -33857,10 +34116,13 @@
       },
       "TailnetPolicyRemoveEmptyGroupsRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -33909,10 +34171,13 @@
       },
       "TailnetReachAllowRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -33933,10 +34198,13 @@
       },
       "TailnetRoutesApproveRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "$ref": "#/components/schemas/OperationCommand"
@@ -35748,10 +36016,13 @@
       },
       "VisitRefreshRequest": {
         "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
         "properties": {
           "expected_updated_at": {
             "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
             "additionalProperties": false,
@@ -42736,10 +43007,13 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+                "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
                 "properties": {
                   "expected_updated_at": {
                     "$ref": "#/components/schemas/ExpectedUpdatedAt"
+                  },
+                  "instance": {
+                    "$ref": "#/components/schemas/InstanceName"
                   },
                   "payload": {
                     "description": "The command: the fields its input schema names.",
@@ -42923,7 +43197,27 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/FindingsSuccess"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getSequencesV2": {
+                "operationId": "getSequencesV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/findings/0/instance"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -43565,7 +43859,27 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/HeldRequestRecordSuccess"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldRequestRecordSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getSequencesV2": {
+                "operationId": "getSequencesV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/instance"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -49092,7 +49406,27 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/RunItemSuccess"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunItemSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getSequencesV2": {
+                "operationId": "getSequencesV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/instance"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"

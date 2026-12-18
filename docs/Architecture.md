@@ -1865,17 +1865,24 @@ The instance comes from HQ, never from what an asker sends. The capability
 runner works it out once per call (`instances.filed_for`) and carries it in
 the call's consent:
 
-- A press opened from a link HQ built (`SequenceSpec.press_url`, the one
-  builder of a step's press link) names its instance in the link's `flow`. The
-  command page opens holding what that instance knows of the press (a
-  finding's machines and inputs, the record it acts on), and the runner files
-  the call there only while that instance offers that exact press to that
-  person now; a forged or stale link is refused, never trusted.
-- A call with no link, such as an agent's over MCP, is filed under the one
-  instance of each workflow taking the press that offers that exact call to
-  its asker, and under none where several do.
-- A press a workflow's step takes (`StepSpec.takes`) opened with no link is
-  refused, saying where to start.
+- A call names its instance in the envelope every door shares (`instance`,
+  `call_envelope.InstanceName`): a link HQ built (`SequenceSpec.press_url`,
+  the one builder of a step's press link) carries it as `flow`, and an
+  agent sends the `instance` the `sequences` read names, whose `press.call` is
+  the whole call. The command page opens holding what that instance knows of
+  the press (a finding's machines and inputs, the record it acts on), and the
+  runner files the call there only while that instance offers that exact
+  press to that caller now; a forged or stale instance is refused, never
+  trusted.
+- A call that names none is filed under the one instance of each workflow
+  taking the press that offers that exact call to its asker, and under none
+  where several do.
+- A press a workflow's step takes (`StepSpec.takes`) is drawn and accepted
+  only where an instance offers it (`instances.unoffered`, asked by the one
+  refusal every drawn press and every call reads), on a record's page as on
+  its row; elsewhere it is the refused press, in the words of the step that
+  takes it. Its command page opened with no link is refused, saying where to
+  start.
 
 A filing grants nothing: who may make the call, and whether it waits for a
 person, are decided as for any call.

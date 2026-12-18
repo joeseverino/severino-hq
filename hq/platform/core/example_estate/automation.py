@@ -1269,7 +1269,7 @@ def _asked(
     *,
     approver: Principal | None,
     correlation="",
-    instance="",
+    instance: str | None = None,
     parameters=None,
     check=False,
 ) -> None:
@@ -1345,7 +1345,7 @@ def _ran(
     principal: Principal,
     key: str | None,
     target: str | None = None,
-    instance: str = "",
+    instance: str | None = None,
 ) -> dict[str, Any]:
     """What ``principal`` pressing ``name`` answers, through the runner as its
     page asks it, pressed for the workflow ``instance`` where its link names

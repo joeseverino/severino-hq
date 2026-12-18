@@ -623,6 +623,13 @@ class FindingFacts(TypedDict):
         str | None,
         Describe("When it was first seen open, an ISO 8601 instant; null where no read has recorded it."),
     ]
+    instance: Annotated[
+        str | None,
+        Describe(
+            "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
+            "where it stands and whether its next press is offered. Null for none."
+        ),
+    ]
 
 
 class SerializedFinding(FindingFacts):
@@ -638,7 +645,7 @@ class SerializedFinding(FindingFacts):
 
 
 def _computed(finding: Finding) -> dict[str, Any]:
-    return {"id": finding_id(finding), "title": finding.said}
+    return {"id": finding_id(finding), "title": finding.said, "instance": next(iter(instances.names_of(finding)), None)}
 
 
 def finding_facts(finding: Finding) -> FindingFacts:
@@ -684,7 +691,7 @@ FindingsQuery = create_model(
 
 
 # The shape findings answers in; it moves when that shape does.
-FINDINGS_SCHEMA_VERSION = 5
+FINDINGS_SCHEMA_VERSION = 6
 
 
 class FindingsSummary(TypedDict):

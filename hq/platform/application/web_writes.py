@@ -65,7 +65,7 @@ def run_posted(
         target=target,
         expected_updated_at=expected_updated_at,
         idempotency_key=_call_key(request),
-        instance=request.GET.get(INSTANCE, ""),
+        instance=request.GET.get(INSTANCE),
     )
 
 

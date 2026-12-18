@@ -34,7 +34,7 @@ from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..instances import OUTCOME_SHOWN, instances, opened, way
 from ..projection import projection_scope
-from ..record_errors import PolicyError
+from ..record_errors import HostRefusal
 from ..security import Principal, web_principal
 from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
@@ -193,6 +193,8 @@ if HYPOTHESIS:
             self.offered: dict[str, set[tuple[str, str]]] = {}
             # Each instance a person pressed or asked in, listed at the last step.
             self.listed: set[str] = set()
+            # What each press the person was offered was offered holding, by its address: its target and fields.
+            self.calls: dict[str, tuple[str, dict]] = {}
 
         def teardown(self):
             self._head.stop()
@@ -245,20 +247,25 @@ if HYPOTHESIS:
             self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
         @precondition(lambda self: self._stale())
-        @rule()
-        def person_presses_a_stale_link(self):
-            """A link a row offered once, pressed after: the instance it names
-            files it only while that instance still offers its press."""
+        @rule(door=sampled_from(("web", "api")))
+        def person_presses_a_stale_link(self, door):
+            """A link a row offered once, pressed after from its page, or sent
+            as the call it was offered with by the person's API token: the
+            instance it names files it only while that instance still offers
+            its press."""
 
             capability, url = min(self._stale())
             try:
                 opened(_named(url), capability, self.test.person)
-            except PolicyError:
+            except HostRefusal:
                 offers = False
             else:
                 offers = True
             before = self._written()
-            self._post(url)
+            if door == "api":
+                self._call(capability, url)
+            else:
+                self._post(url)
             assert offers or self._written() == before, f"a press its instance no longer offers wrote work: {url}"
 
         @rule(head=sampled_from((HEAD, MOVED)))
@@ -550,11 +557,13 @@ if HYPOTHESIS:
                     assert name == item["instance"] or not item["instance"], (
                         f"{item['key']} of {item['instance']} offers a press of {name}"
                     )
-                    opened(name, link.capability, reader)
+                    held = opened(name, link.capability, reader)
+                    if reader is self.test.person:
+                        self.calls[link.url] = (link.target, held)
                     forged = f"{name.partition(':')[0]}:example-forged"
                     try:
                         opened(forged, link.capability, reader)
-                    except PolicyError:
+                    except HostRefusal:
                         continue
                     raise AssertionError(f"{link.capability} opened on a forged instance {forged}")
 
@@ -569,7 +578,7 @@ if HYPOTHESIS:
                     continue
                 try:
                     opened(name, capability, reader)
-                except PolicyError:
+                except HostRefusal:
                     continue
                 raise AssertionError(f"{capability} opens on {name} for {reader.actor}, an instance that is gone")
 
@@ -676,6 +685,32 @@ if HYPOTHESIS:
             with self.test.captureOnCommitCallbacks(execute=True):
                 return act()
 
+        def _call(self, capability: str, url: str):
+            """The press at ``url`` as the person's API token sends it: the
+            call it was offered with, naming the instance its address names."""
+
+            from dataclasses import replace
+
+            from ..security import API_INTERFACE
+            from ..sequence_reads import _call as call_of
+
+            target, held = self.calls.get(url, ("", {}))
+            call = call_of(held or target or {}, _named(url))
+            payload = call.get("payload", {})
+            if capability == capability_name(SCHEDULE.id):
+                payload = {**payload, "parameters": {"restart_schedule_at": "03:00"}}
+            api = replace(self.test.person, interface=API_INTERFACE)
+            return self._acting(
+                lambda: run_capability(
+                    capability,
+                    payload,
+                    principal=api,
+                    target=call.get("target"),
+                    instance=call.get("instance"),
+                    idempotency_key=self._key(),
+                )
+            )
+
         def _post(self, url: str):
             """``url`` pressed as the person's browser presses it: a control
             posts alone, and a form posts what it opens holding, confirmed."""
@@ -685,7 +720,7 @@ if HYPOTHESIS:
                 capability = urlsplit(url).path.strip("/").split("/")[-1]
                 try:
                     held = opened(name, capability, self.test.person)
-                except PolicyError:
+                except HostRefusal:
                     held = {}
                 sent |= {field: list(value) if isinstance(value, tuple) else value for field, value in held.items()}
                 sent |= (

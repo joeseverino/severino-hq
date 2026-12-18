@@ -31,7 +31,7 @@ from .asks import FAILED, Standing
 from .findings.model import Finding, opens
 from .labels import dotted, lower_first
 from .projection import projected
-from .record_errors import PolicyError
+from .record_errors import PolicyError, RecordNotFound
 from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
 from .sequences import Flow, Sequence, SequenceSpec, aimed, declared, named
@@ -204,6 +204,17 @@ def evidence(finding: Finding) -> Evidence:
     )
 
 
+def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
+    """The workflow instance ``work`` was filed in first, as ``<workflow>:<key>``,
+    while its subject stands, so the ``sequences`` read finds it; None for none."""
+
+    for name, key in work.filings.order_by("pk").values_list("sequence", "key"):
+        spec = named(name)
+        if spec is not None and spec.subject_of(key) is not None:
+            return f"{name}:{key}"
+    return None
+
+
 def names_of(finding: Finding) -> tuple[str, ...]:
     """The instance of each workflow ``finding`` is the row of, by name."""
 
@@ -292,7 +303,9 @@ def _asked_change(shown: ChangePreview) -> str:
 
 # What a press is refused with when the instance its link names no longer offers it.
 STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
-# What a workflow's press is refused with where no instance of it is what the press names.
+# What a call is refused with that names a workflow instance HQ holds none of.
+NO_INSTANCE: Final = "No workflow instance answers to that name. The `sequences` read names each."
+# What a press of a workflow whose instances are its offers is refused with where none offers it.
 NOT_OFFERED: Final = "No workflow offers this press now."
 
 
@@ -345,9 +358,11 @@ def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceS
 
     name, _, key = instance.partition(":")
     spec = named(name)
-    aim = spec.offers(capability, reader, key).get(key) if spec is not None and spec.presses(capability) else None
-    if spec is None or aim is None:
-        if spec is not None and spec.presses(capability):
+    if spec is None or (spec.offering is None and spec.subject_of(key) is None):
+        raise RecordNotFound(NO_INSTANCE)
+    aim = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
+    if aim is None:
+        if spec.presses(capability):
             spec.refuse_under_way(capability, None, key)
         raise PolicyError(STALE_INSTANCE)
     return spec, key, aim
@@ -366,7 +381,8 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     it ``reader`` now: in the words of the step that takes it, on the instance
     the call names. Every door and every drawing of the press asks this
     (``capabilities.refusal``), so a record's page offers it only where its
-    instance does. None where one offers it, or no step takes it."""
+    instance does. None where one offers it, no step takes it, or the call
+    names no subject of its workflow."""
 
     spec = taken_by(capability)
     if spec is None:
@@ -385,7 +401,8 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
         step = next((step for step in way.steps if step.title in takes), way.at)
         if step is not None:
             return Refused(ended(dotted(step.said, step.standing.note)), settles=way.under_way)
-    return Refused(NOT_OFFERED, settles=False)
+    # A call naming nothing the workflow holds is its command's to answer (a record not there).
+    return None
 
 
 def record_way(kind: str) -> SequenceSpec[Any] | None:

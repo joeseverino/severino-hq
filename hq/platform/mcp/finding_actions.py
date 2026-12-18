@@ -1,18 +1,21 @@
 """The open problems as ``get_findings`` answers them: each action the tool call that carries it out.
 
 An agent cannot follow a web path, so each action is a call built from what the
-finding holds, never read back out of a URL. One none of these derives is left
-out.
+finding holds, never read back out of a URL but for the workflow instance a
+press names there, which no other field of the finding holds. One none of these
+derives is left out.
 """
 
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ConfigDict, with_config
 
 from hq.platform.application.action_links import INVESTIGATIONS, READ_NOW_CAPABILITY
 from hq.platform.application.answer_fields import Pinned, SchemaVersion
 from hq.platform.application.cadence import CONTROLLER_REFRESH
+from hq.platform.application.call_envelope import InstanceName
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.describe import Describe
 from hq.platform.application.findings.derived import (
@@ -24,13 +27,13 @@ from hq.platform.application.findings.derived import (
 )
 from hq.platform.application.findings.model import Finding, SaidEvidence, said_fact
 from hq.platform.application.findings.steps import ByHand, Do, Press
-from hq.platform.application.instances import names_of
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
+from hq.platform.application.sequences import INSTANCE
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 9
+AGENT_FINDINGS_SCHEMA_VERSION = 10
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -53,6 +56,7 @@ class CapabilityArguments(TypedDict):
             "any field `describe_capabilities` marks required."
         ),
     ]
+    instance: NotRequired[InstanceName]
 
 
 @with_config(_CLOSED)
@@ -154,13 +158,6 @@ class AgentFinding(FindingFacts):
     investigations: Annotated[
         list[TopologyCall], Describe("Traces around its subject: its neighborhood and what depends on it.")
     ]
-    workflow: Annotated[
-        str,
-        Describe(
-            "The workflow instance it is the row of, `<workflow>:<key>`: `get_resource` of `sequences` by that key "
-            "reads where it stands and whether its next press is offered. Empty for none."
-        ),
-    ]
 
 
 @with_config(_CLOSED)
@@ -173,11 +170,16 @@ class AgentFindings(TypedDict):
     findings: Annotated[list[AgentFinding], Describe("The problems, most severe first.")]
 
 
-def _command(label: str, capability: str, target: str, payload: dict[str, Any] | None = None) -> CapabilityCall:
+def _command(
+    label: str, capability: str, target: str, payload: dict[str, Any] | None = None, url: str = ""
+) -> CapabilityCall:
     # A target where the capability takes one, or execute_capability refuses the call.
     spec = command_spec(capability)
     takes = bool(target) and bool(spec.target_kind)
     arguments: CapabilityArguments = {"name": capability, "target": target if takes else None, "payload": payload or {}}
+    # The workflow instance the press belongs to, which its address names.
+    if instance := next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), ""):
+        arguments["instance"] = instance
     return {"label": label, "tool": "execute_capability", "arguments": arguments, "effect": spec.effect}
 
 
@@ -240,7 +242,7 @@ def _steps(finding: Finding) -> tuple[list[AgentStep], list[ActionLink]]:
         elif not (link := step.link).capability:
             pages.append(link)
         else:
-            steps.append({"kind": "press", "call": _command(link.label, link.capability, link.target)})
+            steps.append({"kind": "press", "call": _command(link.label, link.capability, link.target, url=link.url)})
     return steps, pages
 
 
@@ -253,7 +255,6 @@ def agent_finding(finding: Finding) -> AgentFinding:
         "check": _check(finding),
         "offers": _unique([_read(link, finding) for link in (*finding.offers, *pages)]),
         "investigations": _unique([_trace(link, finding) for link in finding.investigations]),
-        "workflow": next(iter(names_of(finding)), ""),
     }
 
 
