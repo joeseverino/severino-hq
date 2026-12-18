@@ -36,15 +36,20 @@ def instance_of(way: Sequence) -> str:
 
 
 def way_here(
-    url: str, principal: Principal, ways: Iterable[Sequence | None] = (), problems: Run[Mapping[str, Any]] | None = None
+    url: str,
+    principal: Principal,
+    ways: Iterable[Sequence | None] = (),
+    problems: Run[Mapping[str, Any]] | None = None,
+    moving: Iterable[str] = (),
 ) -> WayHere:
     """The problems of the record at ``url`` as ``principal`` reads its page
     (``problems``, else those about ``url``), holding the row of each of its
-    ``ways`` wherever that row is about."""
+    ``ways`` and of each instance ``moving`` it (``instances.moving``),
+    wherever that row is about."""
 
     found = tuple(problems_about(url, principal) if problems is None else problems)
     drawn = tuple(way for way in ways if way is not None)
-    names = {name for way in drawn if (name := instance_of(way))}
+    names = {name for way in drawn if (name := instance_of(way))} | set(moving)
     rows = [item for item in readable_queue(principal) if item["instance"] in names] if names else []
     if not rows:
         return WayHere(found, waits=next((way.at for way in drawn), None))

@@ -795,6 +795,7 @@ SEEDS: dict[str, Seed] = {
             "not-applied-merged-since",
             "applying",
             "applied",
+            "applied-unread",
             "applied-behind",
             "applying-beside-stale",
             "apply-queued",

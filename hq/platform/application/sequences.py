@@ -30,7 +30,7 @@ from .tone import Tone
 from .ui import ended
 lazy from .command_routes import command_reach, command_url
 lazy from .domains import host_specs
-lazy from .entity_links import entity_link
+lazy from .entity_links import entity_link, kind_label
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
 lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
@@ -877,7 +877,7 @@ class SequenceSpec[Subject]:
         a held request."""
 
         if self.record:
-            return opens("Open record", entity_link("resource", key).url)
+            return opens(f"Open {lower_first(kind_label(self.record))}", entity_link("resource", key).url)
         subject = self.now().get(key)
         filed = self.instance(key, subject) if subject is not None else key
         if work := self.filed().get(filed):

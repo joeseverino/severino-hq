@@ -152,10 +152,12 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
 
 
 def _set_going(state: UpdateState) -> bool:
-    """Whether work a person set going moves ``state``'s update now: its
-    workflow instance is listed, and that work is under way."""
+    """Whether work a person set going moves ``state``'s update: its
+    workflow instance is listed, from their press until its outcome was
+    shown (``instances.OUTCOME_SHOWN``), its last step included, and no
+    step waits on that person's press, which this finding offers."""
 
-    return state.working is not None and f"{UPDATE_FLOW.name}:{state.identity}" in instances()
+    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.identity}" in instances()
 
 
 def _head(item: Container) -> str:

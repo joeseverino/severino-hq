@@ -504,6 +504,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             web_principal(self.request.user),
             (of_record(kind, record["key"]), state.flow if state is not None else None),
             problems=sorted_out["page"] if sorted_out else None,
+            moving=container.get("moving", ()),
         )
         if self.container is not None:
             context["container"] = self.container

@@ -9,7 +9,7 @@ its own; an instance no domain speaks for is drawn from its way.
 Which instance a press belongs to is decided here too, the one place every
 door asks (``filed_for``), and the work it starts is filed there (``file_in``)."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -22,12 +22,15 @@ from hq.domains.control_plane.models import (
     ApprovalRequest,
     Filing,
     ManagedResource,
+    OperationHost,
     OperationRequest,
     OperationState,
 )
 from hq.platform.core.lapses import Lapse
 
 from .asks import FAILED, IDLE, QUEUED, Held, Standing
+from .derivations import derivation
+from .derived_inputs import QUEUE_READS
 from .findings.model import Finding, opens
 from .labels import dotted, lower_first, say
 from .projection import projected, read_once
@@ -174,6 +177,40 @@ def _end_of(spec: SequenceSpec[Any], key: str, sequence: Sequence) -> datetime |
     work = spec.filed().get(key, ())
     ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in work]
     return max((end for end in ends if end), default=None) or sequence.steps[-1].standing.since
+
+
+def moving(host: str, keyed: Callable[[str], bool] | None = None) -> tuple[str, ...]:
+    """The name of each listed instance (``instances``) whose work acts on
+    the machine ``host`` (``OperationHost``), from under way until its outcome
+    was shown; of those, where ``keyed`` is given, only one whose work there
+    is filed under a key it holds of (an app's update, of all a pull request moves)."""
+
+    on = _moved().get(host, {})
+    return tuple(name for name, keys in on.items() if keyed is None or any(keyed(key) for key in keys))
+
+
+@derivation("instances.moved", reads=QUEUE_READS)
+def _moved() -> dict[str, dict[str, tuple[str, ...]]]:
+    """Each machine some listed instance's work acts on, by its name: each
+    such instance by its name, with the keys that work is filed under,
+    derived once per change."""
+
+    work = {name: {each.pk for each in each.spec.filed().get(each.key, ())} for name, each in instances().items()}
+    every = set().union(*work.values())
+    if not every:
+        return {}
+    hosts: dict[Any, set[str]] = {}
+    for operation, host in OperationHost.objects.filter(operation__in=every).values_list("operation", "host"):
+        hosts.setdefault(operation, set()).add(host)
+    keys: dict[Any, set[str]] = {}
+    for operation, key in Filing.objects.filter(operation__in=hosts).values_list("operation", "key"):
+        keys.setdefault(operation, set()).add(key)
+    moved: dict[str, dict[str, set[str]]] = {}
+    for name, filed in work.items():
+        for operation in filed & hosts.keys():
+            for host in hosts[operation]:
+                moved.setdefault(host, {}).setdefault(name, set()).update(keys.get(operation, ()))
+    return {host: {name: tuple(sorted(found)) for name, found in each.items()} for host, each in moved.items()}
 
 
 def way(name: str) -> Sequence | None:

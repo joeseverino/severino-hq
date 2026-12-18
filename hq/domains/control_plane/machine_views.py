@@ -39,8 +39,10 @@ lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
 lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
+lazy from hq.platform.application.instances import moving
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import beside, grouped, problems_by_part
+lazy from hq.platform.application.record_ways import way_here
 lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
@@ -513,7 +515,14 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # Each line under the part it is about, as HQ's own page draws them.
         by_part = grouped(problems_by_part(problem_parts(record), principal))
         cards = [row for part, rows in by_part.items() if part != "page" for row in rows]
-        context["problems_in"] = {**by_part, "page": beside(by_part.get("page", ()), cards)}
+        # Its own rows, with the row of each workflow instance whose work acts on it (``instances.moving``).
+        page = way_here(
+            self.request.path,
+            principal,
+            problems=beside(by_part.get("page", ()), cards),
+            moving=moving(normalized_hostname(record["name"])),
+        )
+        context["problems_in"] = {**by_part, "page": page.problems}
         # The same panel as the tailnet page, started on this machine. Asked
         # here it is nearly always about this one, so both ends default to it
         # and changing either is one dropdown rather than three.

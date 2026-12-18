@@ -462,6 +462,8 @@ UPDATE = SequenceSpec(
         # Approved, merged, and its apply queued behind the runs on its machine.
         "apply-queued": Example("update-apply-queued", _APPLYING, APPLY, QUEUED, row="waiting"),
         # Applied: its container runs the release it moved to, so its row says the apply for a while.
+        # Applied, its Health check waits on HQ's next read of its containers.
+        "health-unread": Example("update-applied-unread", _APPLYING, HEALTH, IDLE, row="yours"),
         "applied": Example("update-applied", _APPLIED, row="yours"),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
         # Another playbook releases it on its machine, so its apply is held back saying so.

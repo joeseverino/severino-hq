@@ -40,6 +40,8 @@ APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-
 BESIDE_STALE = "applying-beside-stale"
 # Merged, its apply queued and not yet taken by a worker.
 APPLY_QUEUED = "apply-queued"
+# Applied, its containers not read since, so its Health check waits on that read.
+APPLIED_UNREAD = "applied-unread"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4-ubu2404-ls46"
@@ -284,6 +286,9 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     # Ended as the controller's report ends it.
     with doors.controller("report"):
         release_anchor(merge)
+    if ended == APPLIED_UNREAD:
+        # Its apply ended just now, after HQ last read its containers.
+        OperationRequest.objects.filter(pk=applied.pk).update(completed_at=timezone.now(), updated_at=timezone.now())
 
 
 def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool) -> None:
