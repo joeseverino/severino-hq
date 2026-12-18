@@ -64,19 +64,13 @@ RUN = StepSpec("Run", _run, HOST, asked=PERSON)
 
 def _changes() -> dict[str, Change]:
     """Each change that waits for a person, or whose work is under way or
-    ended within ``instances.OUTCOME_SHOWN`` and no other workflow takes, by
-    its request's id, with the newest work it queued; work no request held, by its own id."""
+    ended within ``instances.OUTCOME_SHOWN``, by its request's id, with the
+    newest work it queued; work no request held, by its own id. Work another
+    workflow files is never filed here (``instances.file_in``)."""
 
     work = CHANGE.filed()
     waiting = pending(principal=internal_principal("action-queue"), limit=None)
-    # Only filings of work: a request's filing has no operation, and one NULL
-    # in a NOT IN subquery makes it exclude every row.
-    taken = Filing.objects.exclude(sequence=NAME).exclude(operation=None).values("operation")
-    current = set(
-        Filing.objects.filter(sequence=NAME, operation__in=current_work())
-        .exclude(operation__in=taken)
-        .values_list("key", flat=True)
-    )
+    current = set(Filing.objects.filter(sequence=NAME, operation__in=current_work()).values_list("key", flat=True))
     found = ApprovalRequest.objects.filter(
         Q(filings__sequence=NAME) & (Q(pk__in=[held.pk for held in waiting]) | Q(filings__key__in=current))
         | Q(pk__in=unfiled_asks())
