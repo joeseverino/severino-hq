@@ -28,12 +28,10 @@ held request writes nothing and queues nothing by design.
 {% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% include "partials/_problems.html" with problems=way.problems %}{% endif %}
 
 {% comment %}
-The way of a record a workflow is the subject of, while its instance is
-listed (record_ways.WayHere): its row's tone at its edge and its row's press
-in the step it takes, the one place the page says either. A short card, so a
-member of the flow that follows.
+The record's problems hold its way's row while its instance is listed, the
+row Needs you draws of it (record_ways.WayHere), so the page says its way
+there alone; otherwise the step its way waits at is one of its facts.
 {% endcomment %}
-{% partialdef way %}{% if way.card %}{% section way.sequence.about edge=way.tone %}{% steps of=way.sequence press=way.press %}{% endsection %}{% endif %}{% endpartialdef %}
 {% partialdef waits %}{% if way.waits %}{% fact way.waits.title value=way.waits.words|default:way.waits.standing.label %}{% endif %}{% endpartialdef %}
 
 {% comment %}
@@ -51,16 +49,13 @@ declaration's machinery: the controller's actions are the buttons above, and
 {% endif %}
 
 {% if resource.certificate %}
-  {% layout %}
-    {% partial way %}
+  {% layout kind="pair" %}
     {% section "Certificate" %}
       {% facts %}
         {% fact "Name" value=resource.certificate.certificate_name %}
-        {% comment %}Who issued it and when it expires are its way's steps while that is drawn.{% endcomment %}
-        {% if not way.card %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
-        {% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
-        {% endif %}
+        {% comment %}When it expires is its way's row while that is listed.{% endcomment %}
+        {% if not way.listed %}{% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}{% endif %}
         {% partial waits %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
@@ -192,7 +187,6 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% endif %}
 
 {% layout %}
-{% if not resource.certificate %}{% partial way %}{% endif %}
 {% comment %}
 A certificate from the side of what it serves: each service served with it,
 and the names on it nothing is served under. The service's own page names the
