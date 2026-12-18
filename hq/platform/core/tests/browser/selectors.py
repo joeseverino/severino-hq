@@ -197,8 +197,13 @@ _DECLARED = {
     "row_opener": _S("main [data-row-toggle]:not([data-fold-toggle])", "partials/_row_toggle.html", optional=True),
     # A table's own rows of records, the lines beneath them left out.
     "own_records": _S(":scope > tbody > tr:not(.row-detail)", optional=True),
-    # Read inside one row of the queue, so it names nothing above the row's own cell.
-    "decision_controls": _S(".row-line > .row-actions :is(a, button):not([hidden])", "partials/_row_actions.html"),
+    # Read inside one row of the queue, so it names nothing above the row's own cell:
+    # what the line draws to press, a refused press among them, never a link in
+    # a panel one of them opens.
+    "decision_controls": _S(
+        '.row-line > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
+        "partials/_row_actions.html",
+    ),
     "decision_title": _S("[data-attention-title]", "partials/_work_queue.html"),
     "decision_steps": _S(".step-list", "steps"),
     # What an item means, after its title.
