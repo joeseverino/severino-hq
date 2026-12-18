@@ -312,26 +312,22 @@ def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, Na
     found = playbook_named(capability)
     if found is None or RULE not in (*found.fixes, *found.investigates):
         return {}
-    seen = _seen(reader)
     hosts = _checkers().get(found.id) or reachable(found)
     return {
         name: {"hosts": (restart.host,)}
         for name, restart in RESTART.now().items()
-        if key in ("", name) and restart.node in seen and restart.host in hosts
+        if key in ("", name) and restart.host in hosts and _sees(reader, restart.node)
         if (way := RESTART.of(restart, name)).at is not None
         and (RULE in found.investigates or (way.yours is not None and way.yours.title == SCHEDULE.title))
     }
 
 
-def _seen(reader: Principal) -> frozenset[str]:
-    """The machines ``reader`` is told a waiting restart of, by node, as its findings narrow it (``read_gate``)."""
+def _sees(reader: Principal, node_id: str) -> bool:
+    """Whether ``reader`` is told a waiting restart of the machine ``node_id``, as its findings narrow it (``read_gate``)."""
 
-    told = Finding(rule=RULE, subject="", scope=REBOOT_KIND, claim=RULE, severity=Tone.ATTENTION)
-    return frozenset(
-        node.id
-        for node in derive_topology(principal=reader).nodes
-        if (gate := read_gate(replace(told, subject=node.id), node)) is not None and reader.permits(*gate)
-    )
+    node = next((each for each in derive_topology(principal=reader).nodes if each.id == node_id), None)
+    told = Finding(rule=RULE, subject=node_id, scope=REBOOT_KIND, claim=RULE, severity=Tone.ATTENTION)
+    return node is not None and (gate := read_gate(told, node)) is not None and reader.permits(*gate)
 
 
 def _row_of(finding: Finding) -> str:
