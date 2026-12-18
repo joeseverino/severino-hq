@@ -919,13 +919,17 @@ def moved(held: ApprovalRequest, spec, command: Any) -> bool:
 
 def ended_under(held: ApprovalRequest) -> bool:
     """Whether a workflow instance ``held`` was filed in, as the press of a
-    step of it, has ended with its subject, so nothing waits on what it
-    asks: it is stale, left out wherever requests are listed, judged moved
-    by its Approve and its approval, and settled so by ``lapse_expired``."""
+    step of it, has ended with its subject, or no longer needs what it asks
+    (``SequenceSpec.needs``), so nothing waits on it: it is stale, left out
+    wherever requests are listed, judged moved by its Approve and its
+    approval, and settled so by ``lapse_expired``."""
 
     for filed in held.filings.all():
         spec = sequences.named(filed.sequence)
-        if spec is not None and spec.presses(held.capability) and spec.subject_of(filed.key) is None:
+        if spec is None or not spec.presses(held.capability):
+            continue
+        found = spec.subject_of(filed.key)
+        if found is None or (spec.needs is not None and not spec.needs(found[1])):
             return True
     return False
 

@@ -311,10 +311,11 @@ NOT_OFFERED: Final = "No workflow offers this press now."
 
 def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
     """File ``work``, an operation or a held request, under each key of each
-    of ``flows``, once each; a held request in none, as ``SequenceSpec.asks`` says."""
+    of ``flows``, once each; a held request in none, and work a person or an
+    agent asked in none, under its own id, as ``SequenceSpec.asks`` says."""
 
     filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    if not filed and isinstance(work, ApprovalRequest):
+    if not filed and (isinstance(work, ApprovalRequest) or work.requested_interface in _ASKERS):
         filed = dict.fromkeys((spec.name, str(work.pk)) for spec in declared() if spec.asks)
     target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
     Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)

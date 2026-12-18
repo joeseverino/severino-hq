@@ -35,7 +35,7 @@ from ..derivation_testing import frozen
 from ..instances import OUTCOME_SHOWN, instances, opened, way
 from ..projection import projection_scope
 from ..record_errors import HostRefusal
-from ..security import Principal, web_principal
+from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 
@@ -383,6 +383,21 @@ if HYPOTHESIS:
             self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
 
         @rule()
+        def person_runs_a_playbook_no_workflow_takes(self):
+            """The person's own run, from its command's page, which nobody has to approve."""
+
+            from ..command_routes import command_url
+            from .procedures import RESTART_RUN
+
+            sent = {
+                "hosts": [MACHINE],
+                "parameters.service": "web",
+                RETRY_KEY_FIELD: self._key(),
+                "__confirm_effect": "on",
+            }
+            self._acting(lambda: self.test.client.post(command_url(RESTART_RUN), sent))
+
+        @rule()
         def agent_asks_a_run_no_workflow_takes(self):
             from .procedures import RESTART_RUN, run_payload
 
@@ -527,6 +542,8 @@ if HYPOTHESIS:
             if reader is self.test.person:
                 rowless = sorted(set(listed) - set(named))
                 assert not rowless, f"an instance with no row on Needs you: {rowless}"
+                unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
+                assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
             asked = sorted(pk for item in queue for pk in item["asked"])
             waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
             if reader is self.test.person:
@@ -643,6 +660,20 @@ if HYPOTHESIS:
 
             claimed = self._work(action, OperationRequest.State.CLAIMED)
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
+
+        def _asked_work(self) -> list[OperationRequest]:
+            """The work a person or an agent asked that has not ended, or ended within ``OUTCOME_SHOWN``."""
+
+            asked = OperationRequest.objects.filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
+            return [
+                work
+                for work in asked
+                if (end := work.completed_at or self._lapsed(work)) is None or self.clock.at - end < OUTCOME_SHOWN
+            ]
+
+        @staticmethod
+        def _listed(work: OperationRequest, listed) -> bool:
+            return any(f"{name}:{key}" in listed for name, key in work.filings.values_list("sequence", "key"))
 
         def _lapsed(self, work: OperationRequest):
             """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""

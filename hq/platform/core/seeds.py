@@ -675,7 +675,18 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
 
 
 # Each place a restart stands in that a set leaves it at.
-RESTART_STANDS = ("unread", "ready", "blocked", "asked", "refused", "scheduled", "cancelled", "verifying", "verified")
+RESTART_STANDS = (
+    "unread",
+    "ready",
+    "blocked",
+    "asked",
+    "cleared",
+    "refused",
+    "scheduled",
+    "cancelled",
+    "verifying",
+    "verified",
+)
 # Each builder is reached through a function, so reading the registry imports none.
 # The example estate is a set-up HQ, so public DNS changes are on, as its installer sets them.
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})

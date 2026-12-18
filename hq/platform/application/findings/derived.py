@@ -319,8 +319,9 @@ def _steps(
 def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
     """``steps``, each press that queues work or moves a declaration named as
     a step of the run started from ``finding`` (``finding_flow``), where no
-    other workflow's step takes it: the one door every finding's press passes,
-    so no work a finding starts is filed nowhere."""
+    other workflow's step takes it, and left out while that way is at work:
+    the one door every finding's press passes, so no work a finding starts
+    is filed nowhere, and no row waiting on it offers it again."""
 
     def unfiled(link: ActionLink) -> bool:
         return (
@@ -329,10 +330,12 @@ def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
             and instances.taken_by(link.capability) is None
         )
 
+    filed = [step for step in steps if isinstance(step, Press) and unfiled(step.link)]
+    # Its way offers such a press only while no work or ask of it moves, as ``_playbooks`` offers a run's.
+    if filed and finding_at_work(finding):
+        return tuple(step for step in steps if step not in filed)
     naming = FINDING_RUN.naming(finding_key(finding))
-    return tuple(
-        Press(carrying(step.link, naming)) if isinstance(step, Press) and unfiled(step.link) else step for step in steps
-    )
+    return tuple(Press(carrying(step.link, naming)) if step in filed else step for step in steps)
 
 
 def _remedy(finding: Finding) -> Remedy | None:

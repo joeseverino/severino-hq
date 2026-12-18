@@ -558,8 +558,13 @@ class SequenceSpec[Subject]:
     # The step the newest work filed in an instance stands as once its
     # subject is gone (an applied update); None where it ends with its subject.
     moved_on: StepSpec[Subject] | None = None
-    # Whether each held request no other workflow takes is an instance of it (``file_in``).
+    # Whether each held request, and each run a person or an agent asked, that
+    # no other workflow takes is an instance of it (``file_in``).
     asks: bool = False
+    # Whether a subject still needs what a request held as its press asks,
+    # where that ends before the subject does (a restart whose flag went);
+    # None where it needs it while it stands (``approvals.ended_under``).
+    needs: Callable[[Subject], bool] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None

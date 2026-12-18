@@ -1588,6 +1588,7 @@ def restarting(owner, stand: str) -> None:
     and schedule it adopted, standing as ``stand`` says: "unread" before
     HQ's check, "ready" once it found nothing blocking, "blocked" once it
     found a lock, "asked" with the agent's schedule held for ``owner``,
+    "cleared" once the flag went while that schedule waited, and HQ asked its check,
     "refused" once ``owner``'s schedule failed for want of its unit,
     "scheduled" once it holds, "cancelled" once a reading after it holds
     none, "verifying" once the machine is back and HQ's check runs, and
@@ -1605,12 +1606,16 @@ def restarting(owner, stand: str) -> None:
     _checked(LOCK_BLOCKS if stand == "blocked" else NOTHING_BLOCKS, timedelta(hours=10))
     schedule = operation_registry()[_SCHEDULE_RESTART["declaration"]["id"]]
     at = {"restart_schedule_at": "03:00"}
-    if stand == "asked":
+    if stand in ("asked", "cleared"):
         agent = token_principal(CLAIMS, MCP_INTERFACE)
         with doors.mcp():
             observe(agent)
         ruled(owner, capability_name(schedule.id), CapabilityRule.Rule.APPROVE)
         _asked(schedule, MACHINE, agent, timedelta(minutes=5), _reported(SCHEDULED_AT), approver=None, parameters=at)
+        if stand == "cleared":
+            _restart_read(pending=False, since="", packages=[])
+            with doors.controller("sweep"):
+                ask_due(("host.reboot",), principal=internal_principal(doors.CONTROLLER))
         return
     if stand in ("ready", "blocked"):
         return

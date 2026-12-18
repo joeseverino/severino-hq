@@ -21,7 +21,7 @@ from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.approvals import pending
 from hq.platform.application.dashboard import readable_queue
-from hq.platform.application.decisions import doing
+from hq.platform.application.decisions import Doing, decision, doing
 from hq.platform.application.instances import instances
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import WEB_INTERFACE, web_principal
@@ -141,6 +141,16 @@ class BuiltTests(TestCase):
             with self.subTest(seed=seed):
                 self.assertEqual(
                     sorted(pk for item in queue for pk in item["asked"]), sorted(str(row.pk) for row in waiting)
+                )
+                # A row under Waiting asks the person for nothing: it offers no press.
+                self.assertEqual(
+                    [
+                        item["key"]
+                        for item in queue
+                        if doing(item) == Doing.WAITING
+                        and any(link.capability and not link.refusal for link in decision(item)["actions"])
+                    ],
+                    [],
                 )
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():

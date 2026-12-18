@@ -353,11 +353,15 @@ RESTART = SequenceSpec(
     subjects=_subjects,
     offering=_offering,
     row_of=_row_of,
+    # A schedule asked for waits only while its machine waits on a restart none has scheduled.
+    needs=lambda restart: restart.waiting and restart.scheduled_at is None,
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
         "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="run"),
         "asked": Example("restart-asked", _WAITING, SCHEDULE, IDLE, row="approve"),
+        # The flag went while an agent's schedule waited: nothing needs it, and HQ checks the machine came back.
+        "cleared": Example("restart-cleared", _WAITING, BACK, QUEUED, row="waiting"),
         "refused": Example("restart-refused", _WAITING, SCHEDULE, FAILED, SCHEDULE, row="run"),
         "scheduled": Example("restart-scheduled", _WAITING, SCHEDULED, IDLE, row="waiting"),
         "cancelled": Example("restart-cancelled", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
