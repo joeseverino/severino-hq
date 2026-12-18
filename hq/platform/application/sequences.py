@@ -315,6 +315,13 @@ class Read:
         return self.as_of >= moment if self.as_of is not None else reached(moment)
 
 
+def held_step(approval_id: object, since: datetime | None = None) -> Read:
+    """A step a request held for a person asks for: "Asked", linked to that request."""
+
+    entry = reverse("core:approval_entry", kwargs={"approval_id": approval_id})
+    return Read(Standing(IDLE, since=since, word="Asked", url=entry))
+
+
 @dataclass(frozen=True, slots=True)
 class Lines:
     """What a subject's way says where a finding speaks of it, the one wording
@@ -812,6 +819,14 @@ class SequenceSpec[Subject]:
         newest first: one read for every subject in a projection scope."""
 
         return read_once(f"sequences.{self.name}.filed", self._filed)
+
+    def filed_keys(self) -> frozenset[str]:
+        """Each key anything was filed under in this workflow, an ask or a run."""
+
+        def keys() -> frozenset[str]:
+            return frozenset(Filing.objects.filter(sequence=self.name).values_list("key", flat=True))
+
+        return read_once(f"sequences.{self.name}.keys", keys)
 
     def _filed(self) -> dict[str, tuple[OperationRequest, ...]]:
         flows = Filing.objects.filter(sequence=self.name).select_related("operation")

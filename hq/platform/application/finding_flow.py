@@ -20,11 +20,9 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .automation_runs import manifest_of, playbook_named
 from .freshness import FIRST_SEEN
-from .projection import projected
 from .readings import stored
-from .routes import reverse
 from .security import Principal, cli_principal
-from .sequences import INSTANCE, PERSON, Example, Read, SequenceSpec, StepSpec
+from .sequences import INSTANCE, PERSON, Example, Read, SequenceSpec, StepSpec, held_step
 lazy from .findings.derived import estate_findings, finding_key, rule_of
 lazy from .findings.rules import rule_for
 lazy from .work_runs import standing
@@ -57,8 +55,7 @@ class FindingRun:
 
 def _run(way: FindingRun) -> Read | None:
     if way.asked is not None:
-        entry = reverse("core:approval_entry", kwargs={"approval_id": way.asked.id})
-        return Read(Standing(IDLE, since=way.asked.created_at, word="Asked", url=entry))
+        return held_step(way.asked.id, way.asked.created_at)
     return Read(standing(way.run)) if way.run is not None else None
 
 
@@ -168,14 +165,7 @@ def _subjects() -> dict[str, FindingRun]:
 def _row_of(finding: Finding) -> str:
     """The key of ``finding`` while anything is filed under it, an ask or a run."""
 
-    return key if (key := finding_key(finding)) in _filed_keys() else ""
-
-
-@projected
-def _filed_keys() -> frozenset[str]:
-    """Each finding something was filed under, an ask or a run."""
-
-    return frozenset(Filing.objects.filter(sequence=NAME).values_list("key", flat=True))
+    return key if (key := finding_key(finding)) in FINDING_RUN.filed_keys() else ""
 
 
 def _about(way: FindingRun) -> str:
