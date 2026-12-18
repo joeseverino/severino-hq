@@ -216,6 +216,9 @@ class Finding:
     # its page: its row says it and asks again until that work ends, so it
     # says where it stands without a refresh.
     under_way: Standing | None = field(default=None, kw_only=True)
+    # How the step its row stands at stands, in every state that step can be
+    # in (waiting, running, done, failed): the mark its row draws on its line.
+    standing: Standing | None = field(default=None, kw_only=True)
     # Its claim and gist are that work's own words (a way's step,
     # ``sequences.Lines``), so its row says nothing of the work but its page.
     says_its_work: bool = field(default=False, kw_only=True)

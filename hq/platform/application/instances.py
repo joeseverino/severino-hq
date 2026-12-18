@@ -267,6 +267,7 @@ def row(instance: Instance) -> Finding | None:
         primary=spec.leads(sequence.key.partition(":")[2], sequence),
         since=at.standing.since,
         under_way=waiting,
+        standing=at.standing,
         says_its_work=True,
     )
 
