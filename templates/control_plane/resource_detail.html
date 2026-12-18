@@ -25,7 +25,7 @@ held request writes nothing and queues nothing by design.
   {% title %}{{ awaiting_approval|length|counted:"change waiting for your approval,changes waiting for your approval" }}{% endnotice %}
 {% endif %}
 
-{% include "partials/_problems.html" with problems=way.problems %}
+{% include "partials/_problems.html" %}
 
 {% comment %}
 The record's problems hold its way's row while its instance is listed, the

@@ -524,7 +524,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         )
         context["problems_in"] = {**by_part, "page": page.problems}
         # The rows the head's Refresh reads again (action_tags.page_refresh), every part's.
-        context["cut"] = (*page.problems, *cards)
+        context["problems"] = (*page.problems, *cards)
         # The same panel as the tailnet page, started on this machine. Asked
         # here it is nearly always about this one, so both ends default to it
         # and changing either is one dropdown rather than three.

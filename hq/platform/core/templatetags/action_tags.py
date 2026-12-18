@@ -32,7 +32,8 @@ lazy from hq.platform.application.command_forms import CONFIRMATION
 lazy from hq.platform.application.dashboard import QueueItem, gathered_rows
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
-lazy from hq.platform.application.pages import PageAction, offered_now
+lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
+lazy from hq.platform.application.problems import problems_about
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.tables import DataTable
@@ -148,15 +149,19 @@ def queue_refresh(
 @answers(register, takes_context=True)
 def page_refresh(context: Context) -> Ask | None:
     """``{% page_refresh as refresh %}``: the head's one Refresh, which reads
-    again what the rows of the page's cut of the queue rest on, those its
-    view gathered (``cut``); none on a page that gathers none."""
+    again what the rows of the page's cut of the queue rest on: those its
+    view gathered (``problems``, every part's), else on a record's page, which
+    draws its own (``{% open_problems %}``), those about its address; none on
+    any other page."""
 
     request = _request(context)
     user = signed_in(request)
-    rows = context.get("cut")
-    if request is None or user is None or not rows:
+    if request is None or user is None:
         return None
-    return queue_tables.refresh(rows, web_principal(user), request.get_full_path())
+    rows = context.get("problems")
+    if rows is None and isinstance(context.get("view"), RecordPageMixin):
+        rows = problems_about(request.path, web_principal(user))
+    return queue_tables.refresh(rows, web_principal(user), request.get_full_path()) if rows else None
 
 
 @register.filter
