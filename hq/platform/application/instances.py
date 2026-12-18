@@ -128,8 +128,16 @@ def unfiled_asks() -> tuple[str, ...]:
 def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
     if not keys:
         return
-    for key in sorted(keys):
-        own, subject = spec.subject_of(key) or (key, None)
+    # Work filed under each key a change moves (each app of one pull request)
+    # is one instance's: the one whose subject stands, else the first.
+    standing = {key: found for key in keys if (found := spec.subject_of(key)) is not None}
+    seen: set[Any] = set()
+    for key in sorted(keys, key=lambda each: (each not in standing, each)):
+        work = {each.pk for each in spec.filed().get(key, ())}
+        if work and work <= seen:
+            continue
+        seen |= work
+        own, subject = standing.get(key) or (key, None)
         sequence = spec.of(subject, own) if subject is not None else spec.left(key)
         if sequence is None or not sequence.steps:
             continue

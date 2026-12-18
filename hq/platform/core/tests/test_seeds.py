@@ -137,11 +137,18 @@ class BuiltTests(TestCase):
                 # A row carries a held request only while it waits (``instances.held_in``), so
                 # a set where none waits and no example stands has nothing on Needs you to hold.
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
+                # One piece of work is one instance of a workflow, however many keys it is filed under.
+                filed = [
+                    (each.spec.name, work.pk)
+                    for each in instances().values()
+                    for work in each.spec.filed().get(each.key, ())
+                ]
             # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(
                     sorted(pk for item in queue for pk in item["asked"]), sorted(str(row.pk) for row in waiting)
                 )
+                self.assertEqual(sorted({str(each) for each in filed if filed.count(each) > 1}), [])
                 # A row under Waiting asks the person for nothing: it offers no press.
                 self.assertEqual(
                     [
