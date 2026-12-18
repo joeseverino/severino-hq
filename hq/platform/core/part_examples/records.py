@@ -39,6 +39,7 @@ lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
+lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
@@ -1027,15 +1028,16 @@ def _glance() -> dict[str, Any]:
     standing linked to that run."""
 
     held = "00000000-0000-4000-8000-000000000001"
+    page = reverse("approvals:request", kwargs={"approval_id": held})
     asked = Finding(
         "approval",
         held,
         "Upgrade packages on example-host-01",
         Tone.ATTENTION,
         "Asked Dec 18",
-        primary=opens("", f"/audit/approval/{held}/"),
+        primary=opens("", page),
         held=True,
-        standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=f"/audit/approval/{held}/"),
+        standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=page),
         asked_by="example-agent",
     )
     approved = [
