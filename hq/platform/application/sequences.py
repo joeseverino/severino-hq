@@ -810,6 +810,9 @@ class SequenceSpec[Subject]:
         work it asked moves now: answered with that work, which ends by
         itself, never held for a person or filed where nothing waits on it."""
 
+        if self.press is _no_press:
+            # No subject of it has a press to refuse: its offers are its offering's.
+            return
         for key, subject in self._named(instance):
             press = self.press(subject)
             if press is None or press.capability != capability or not (filed := self.instance(key, subject)):
