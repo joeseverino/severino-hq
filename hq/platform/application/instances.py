@@ -261,7 +261,8 @@ def row(instance: Instance) -> Finding | None:
         subject=instance.key,
         severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
         claim=sequence.about,
-        gist=str(dotted(sequence.said, lines.explanation)),
+        # Its mark says how it stands, so only an ended row says more: what its work stated, or where it failed.
+        gist="" if waiting is not None else lines.explanation,
         evidence=(*lines.stopped, *lines.facts),
         primary=spec.leads(sequence.key.partition(":")[2], sequence),
         since=at.standing.since,

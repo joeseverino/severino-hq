@@ -867,25 +867,27 @@ class SequenceSpec[Subject]:
 
         sequence = sequence or self.read(key)
         if (at := sequence.at) is None or not at.standing.url:
-            return opens(f"Open {lower_first(sequence.about)}", self.page(key))
+            return self.page(key)
         return opens(f"Open {lower_first(at.title)}", at.standing.url)
 
-    def page(self, key: str) -> str:
+    def page(self, key: str) -> ActionLink:
         """The page of the instance of the subject ``key`` (or of the instance
-        ``key`` whose subject is gone): its record's, for a workflow of
-        records; else the newest work filed in it, a run or a held request."""
+        ``key`` whose subject is gone), named for what it is: its record's,
+        for a workflow of records; else the newest work filed in it, a run or
+        a held request."""
 
         if self.record:
-            return entity_link("resource", key).url
+            return opens("Open record", entity_link("resource", key).url)
         subject = self.now().get(key)
         filed = self.instance(key, subject) if subject is not None else key
         if work := self.filed().get(filed):
-            return run_url(str(work[0].pk))
+            return opens("Open run", run_url(str(work[0].pk)))
         held = Filing.objects.filter(sequence=self.name, key=filed, approval__isnull=False).order_by(
             "-approval__created_at"
         )
         asked = held.values_list("approval", flat=True).first()
-        return reverse("core:approval_entry", kwargs={"approval_id": asked}) if asked is not None else ""
+        url = reverse("core:approval_entry", kwargs={"approval_id": asked}) if asked is not None else ""
+        return opens("Open request", url)
 
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)
