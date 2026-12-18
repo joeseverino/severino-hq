@@ -24,7 +24,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip
-from hq.platform.core.templatetags.value_tags import _is_this_page
+from hq.platform.core.templatetags.value_tags import _is_this_page, _request
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
@@ -158,6 +158,9 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
 
     # A row of work leads to the work itself, from anywhere it is drawn.
     url = item["page"] if where.glance and not _of_work(item) else "" if where.here else item["href"]
+    # A held request's page sends its reader back to the page they opened it from once decided.
+    if url and item.get("held") and (request := _request(context)) is not None:
+        url = with_query(url, {"next": request.get_full_path()})
     words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
     return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
 
