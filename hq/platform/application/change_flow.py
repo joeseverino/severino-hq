@@ -10,7 +10,9 @@ from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRe
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
+from .doors import Attribution
 from .instances import asked_row, current_work, unfiled_asks
+from .projection import projected
 from .routes import reverse
 from .security import internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
@@ -67,15 +69,20 @@ def _changes() -> dict[str, Change]:
     return {str(held.pk): Change(held, work.get(str(held.pk), (None,))[0]) for held in found}
 
 
+@projected
+def _askers() -> dict[str, Attribution]:
+    """Who asked for each change, by its request's id, read once for all of them."""
+
+    return asked_by(ApprovalRequest, [change.held for change in CHANGE.now().values()])
+
+
 # The example estate's agent's package upgrade, approved (``example_estate.automation.approved_held``).
 _UPGRADE = "bbd3eddd-0c8c-5bd5-8bab-aa05ef2607f6"
 
 CHANGE = SequenceSpec(
     NAME,
     (DECISION, RUN),
-    about=lambda change: str(
-        asked(change.held, who=asked_by(ApprovalRequest, (change.held,)).get(str(change.held.pk)))
-    ),
+    about=lambda change: str(asked(change.held, who=_askers().get(str(change.held.pk)))),
     subjects=_changes,
     asks=True,
     draws=lambda change: asked_row(change.held, f"{NAME}:{change.held.pk}") if change.work is None else None,
