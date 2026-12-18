@@ -259,6 +259,11 @@ def row(instance: Instance) -> Finding | None:
     at = lines.step
     newest = next(iter(spec.filed().get(instance.key, ())), None)
     who = asked_by(OperationRequest, (newest,)).get(str(newest.pk)) if newest is not None else None
+    # Work a person approved was asked for by whoever asked for the held
+    # request, which its row named while it waited: the run's own record
+    # names the approver as its actor.
+    held = ApprovalRequest.objects.filter(pk=who.approval).first() if who is not None and who.approval else None
+    asker = asked_by(ApprovalRequest, (held,)).get(str(held.pk)) if held is not None else who
     # Work that waits or runs past its step's stall still moves it: the row waits on it.
     waiting = lines.under_way or next((work_standing(each) for each in _open(spec, instance.key)), None)
     return Finding(
@@ -272,7 +277,7 @@ def row(instance: Instance) -> Finding | None:
         since=at.standing.since,
         under_way=waiting,
         standing=at.standing,
-        asked_by=who.named if who else "",
+        asked_by=asker.named if asker else "",
         says_its_work=True,
     )
 
