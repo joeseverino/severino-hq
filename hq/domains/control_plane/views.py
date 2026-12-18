@@ -506,6 +506,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             problems=sorted_out["page"] if sorted_out else None,
             moving=container.get("moving", ()),
         )
+        # The rows the head's Refresh reads again (action_tags.page_refresh).
+        context["cut"] = context["way"].problems
         if self.container is not None:
             context["container"] = self.container
             # Its State names the machine it runs on only where the trail does not.

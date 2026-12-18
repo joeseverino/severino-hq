@@ -15,6 +15,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
+
+from django.urls import Resolver404, resolve
 
 lazy from hq.domains.control_plane.models import Filing, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
@@ -69,6 +72,20 @@ _OPEN = (IDLE, QUEUED, RUNNING, FAILED)
 _UNDER_WAY = (IDLE, QUEUED, RUNNING)
 # The mark a part is drawn with, by how it stands.
 _MARKS = {DONE: "check-circle", FAILED: "x-circle", RUNNING: "clock", QUEUED: "clock", IDLE: "circle"}
+
+
+# What a lead names an HQ page of work by, by its route, wherever a row leads to one.
+_RUN, _REQUEST = "jobs:run", "approvals:request"
+_PAGES: Final = {_RUN: "run", _REQUEST: "request"}
+
+
+def _page_kind(url: str) -> str:
+    """The kind of HQ page of work ``url`` opens (a run, a request), "" for any other page."""
+
+    try:
+        return _PAGES.get(resolve(urlsplit(url).path).view_name, "")
+    except Resolver404:
+        return ""
 
 
 def _admitted(mover: str) -> bool:
@@ -558,6 +575,9 @@ class SequenceSpec[Subject]:
     # The step the newest work filed in an instance stands as once its
     # subject is gone (an applied update); None where it ends with its subject.
     moved_on: StepSpec[Subject] | None = None
+    # What an instance whose subject is gone is about, from the work filed in
+    # it, newest first (an applied update's release); None for its newest work's name.
+    moved_about: Callable[[tuple[OperationRequest, ...]], str] | None = None
     # Whether each held request, and each run a person or an agent asked, that
     # no other workflow takes is an instance of it (``file_in``).
     asks: bool = False
@@ -679,7 +699,8 @@ class SequenceSpec[Subject]:
         if self.moved_on is None or not (work := self.filed().get(key)):
             return None
         step = Step(self.moved_on.title, work_standing(work[0]), by=self.moved_on.by)
-        return Sequence(f"{self.name}:{key}", operation_name(work[0]), (step,))
+        about = (self.moved_about(work) if self.moved_about is not None else "") or operation_name(work[0])
+        return Sequence(f"{self.name}:{key}", about, (step,))
 
     def presses(self, capability: str) -> bool:
         """Whether a press of ``capability`` may be a step of this workflow."""
@@ -868,7 +889,7 @@ class SequenceSpec[Subject]:
         sequence = sequence or self.read(key)
         if (at := sequence.at) is None or not at.standing.url:
             return self.page(key)
-        return opens(f"Open {lower_first(at.title)}", at.standing.url)
+        return opens(f"Open {_page_kind(at.standing.url) or lower_first(at.title)}", at.standing.url)
 
     def page(self, key: str) -> ActionLink:
         """The page of the instance of the subject ``key`` (or of the instance
@@ -881,13 +902,13 @@ class SequenceSpec[Subject]:
         subject = self.now().get(key)
         filed = self.instance(key, subject) if subject is not None else key
         if work := self.filed().get(filed):
-            return opens("Open run", run_url(str(work[0].pk)))
+            return opens(f"Open {_PAGES[_RUN]}", run_url(str(work[0].pk)))
         held = Filing.objects.filter(sequence=self.name, key=filed, approval__isnull=False).order_by(
             "-approval__created_at"
         )
         asked = held.values_list("approval", flat=True).first()
-        url = reverse("approvals:request", kwargs={"approval_id": asked}) if asked is not None else ""
-        return opens("Open request", url)
+        url = reverse(_REQUEST, kwargs={"approval_id": asked}) if asked is not None else ""
+        return opens(f"Open {_PAGES[_REQUEST]}", url)
 
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)

@@ -25,7 +25,7 @@ and what needs you.
     {% if page_facts %}<p class="page-facts">{{ page_facts }}</p>{% endif %}
   </div>
   {% if page_aside and page_facts %}{% include page_aside %}{% endif %}
-  {% if page.actions %}
+  {% page_refresh as refresh %}{% if page.actions or refresh %}
     {% comment %}
     The lead control and the next the page names beside the title (as many as
     `page_beside` names, where a decision takes several side by side), and a
@@ -36,12 +36,12 @@ and what needs you.
     {% endcomment %}
     {% head_split page.actions as split %}
     <div class="page-actions"{% if split.0|length > 2 %} data-many{% endif %}>
-      {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True stands="head" %}{% endfor %}
-      {% if split.1 or split.2 %}
+      {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True stands="head" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh heard=True stands="head" place="head-refresh" %}{% endif %}
+      {% if split.1 or split.2 or refresh %}
         <div class="overflow-menu" data-menu>
           {% button "" icon="more" popovertarget="page-actions-more" heard="More actions" %}
           <div class="overflow-menu-panel" id="page-actions-more" popover>
-            {% if split.1 %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}</div>{% endif %}
+            {% if split.1 or refresh %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh extra="menu" stands="menu" place="head-refresh-menu" %}{% endif %}</div>{% endif %}
             {% for action in split.2 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}
           </div>
         </div>

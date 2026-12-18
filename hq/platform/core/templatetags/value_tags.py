@@ -69,15 +69,12 @@ from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import freshness, references, security
-lazy from hq.platform.application.decisions import Doing, doing
-lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
 lazy from hq.platform.application.request import identity as request_identity
 lazy from hq.platform.application.security import Principal
-lazy from hq.platform.application.sequences import named
 lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
@@ -799,28 +796,6 @@ def urgent(problems: Iterable[object] | None) -> list[object]:
 def not_urgent(problems: Iterable[object] | None) -> list[object]:
     """The rest of ``problems``, each drawn as a line."""
     return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
-
-
-def _moving(row: Mapping[str, Any]) -> bool:
-    """Whether ``row`` is no problem of its reader's: it waits on work
-    moving on its own (``decisions.doing``), or it is a workflow instance's
-    own row whose step has not failed (work a person set going)."""
-
-    if doing(row) is Doing.WAITING:
-        return True
-    return named(rule_of(row["key"])) is not None and row.get("status") != Tone.SERIOUS
-
-
-@register.filter
-def under_way(rows: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
-    """The rows of ``rows`` of work under way or just ended (``_moving``)."""
-    return [row for row in rows or () if _moving(row)]
-
-
-@register.filter
-def not_under_way(rows: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
-    """The rest of ``rows``: what is open for someone to do."""
-    return [row for row in rows or () if not _moving(row)]
 
 
 @answers(register)

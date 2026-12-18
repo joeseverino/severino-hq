@@ -145,6 +145,20 @@ def queue_refresh(
     return queue_tables.refresh(rows, web_principal(user), request.get_full_path())
 
 
+@answers(register, takes_context=True)
+def page_refresh(context: Context) -> Ask | None:
+    """``{% page_refresh as refresh %}``: the head's one Refresh, which reads
+    again what the rows of the page's cut of the queue rest on, those its
+    view gathered (``cut``); none on a page that gathers none."""
+
+    request = _request(context)
+    user = signed_in(request)
+    rows = context.get("cut")
+    if request is None or user is None or not rows:
+        return None
+    return queue_tables.refresh(rows, web_principal(user), request.get_full_path())
+
+
 @register.filter
 def families(items: Iterable[dict[str, Any]] | None, fold: object) -> list[dict[str, Any]]:
     """``{{ items|families:fold }}``: the queue's entries, a family folded under its name when ``fold``."""

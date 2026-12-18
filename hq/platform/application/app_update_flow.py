@@ -23,6 +23,7 @@ from .app_updates import UpdateKind, UpdateState, app_updates, of_app, update_st
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
 from .containers.running import Container, containers
 from .github_estate import NO_CAUSE, check_state, check_step
+from .images import ImageRef
 from .labels import capfirst, dotted, say
 from .moments import when
 from .projection import projected
@@ -35,7 +36,7 @@ lazy from .app_update_approval import REFUSED, pull_applied, waits_on
 lazy from .containers.findings import UPDATE as IMAGE_UPDATE
 lazy from .findings.steps import Does
 lazy from .history import asked_by
-lazy from .resource_operations import OperationAsked, operation_asked, refusal
+lazy from .resource_operations import THEN, OperationAsked, operation_asked, refusal
 lazy from .topology_estate import machine_nodes
 lazy from .work_runs import run_rows, standing_of
 
@@ -411,6 +412,24 @@ MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening, asked=APPROVE_PRESS)
 APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
 HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=OperationRequest.Action.RUN)
 
+
+def _tag(target: str) -> str:
+    """A release an update moves to, by its tag where its reference names one."""
+
+    ref = ImageRef.parse(target)
+    return ref.tag if ref is not None and ref.tag else target
+
+
+def _moved_about(work: tuple[OperationRequest, ...]) -> str:
+    """What an update its apply moved on is about: each app it moved and the
+    release it moved it to, as its approval carried them to its merge."""
+
+    carried = (each.input.get(THEN, {}).get("targets") for each in work)
+    targets = next((list(found) for found in carried if found), [])
+    moved = [f"{app} to {_tag(target)}" for app, target in targets if target]
+    return f"Update {get_text_list(moved, 'and')}" if moved else ""
+
+
 UPDATE = SequenceSpec(
     "app_update",
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
@@ -426,6 +445,7 @@ UPDATE = SequenceSpec(
     filed_as=lambda state: state.identity,
     row_of=_row_of,
     moved_on=APPLY,
+    moved_about=_moved_about,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING),
