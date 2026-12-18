@@ -5,7 +5,7 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from django.db import transaction
 from django.test import TestCase
@@ -224,7 +224,8 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(
             page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
         )
-        self.assertContains(page, "/approve/?next=")
+        # Drawn once, on the update's row where the page lists it, else in its step.
+        self.assertContains(page, urlsplit(approve.url).path, count=1)
         # It names the update it is the press of, so a press of another, or of none, files nothing.
         instance = f"app_update:{page.context['container']['state'].identity}"
         forged = approve.url.replace(quote(instance), quote("app_update:example-other"))

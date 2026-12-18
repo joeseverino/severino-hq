@@ -2083,7 +2083,10 @@ A step not reached yet (`Sequence.later`) is its title alone, quiet: no step nar
 its place does not say ("Once it is due"). The press that takes the person's step (`press`,
 `Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
 does, its word after it opening its reason as a panel, never a line of the page, and beside it the
-step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. The line a page
+step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
+where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
+carries the press, offered or refused, and the person's step is its mark and title alone, with no
+press, no words and no sentence. The line a page
 leads a workflow with names its subject, never the step state its steps draw. While a step of it
 is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
