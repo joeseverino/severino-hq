@@ -322,12 +322,14 @@ def row(instance: Instance) -> Finding | None:
 def _latest(standing: Standing, who: Attribution | None) -> str:
     """An instance's latest status as one phrase beside its mark, never
     restating it: who approved its work while it waits its turn, else what
-    its step says (the task under way, the result stated, where it failed)."""
+    its step says (the task under way, the result stated), or where it failed
+    and what that said, once and unclosed, as a cut line is read."""
 
     if standing.state == QUEUED and who is not None and who.approved_by:
         return say(t"Approved by {Quoted(who.approved_by)}")
-    # Its own typed words, so a moment in them is said when drawn, never kept as words.
-    return str(dotted(standing.note, standing.stated)) if standing.state == FAILED else standing.note
+    note = standing.note.removesuffix(".")
+    told = str(standing.stated).removesuffix(".") if standing.state == FAILED else ""
+    return f"{note}: {lower_first(told)}" if note and told else note or told
 
 
 def asked_row(held: ApprovalRequest, instance: str) -> Finding:

@@ -36,7 +36,7 @@ from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
 from .projection import Combined, projected, read_once
 from .quoted import Quoted
-from .run_evidence import STOPPED_REPORTING, RunEvidence, TaskOutcome, run_events, run_said, stated
+from .run_evidence import STOPPED_REPORTING, RunEvidence, run_events, run_said, stated, stopped_at
 from .run_outcome import OUTCOME, Ending
 from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
@@ -155,17 +155,7 @@ class WorkRun:
         """The task it stopped on, once it ended badly, and what that said; the
         task "" where it stopped before any ran, said by its note."""
 
-        failed = next(
-            (
-                event
-                for event in self.evidence.events
-                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE, TaskOutcome.REFUSED)
-            ),
-            None,
-        )
-        if failed is None:
-            return "", self.note
-        return str(failed.get("task") or ""), Quoted(str(failed.get("message") or ""))
+        return stopped_at(self.evidence.events) or ("", self.note)
 
     @property
     def record(self) -> EntityLink | None:

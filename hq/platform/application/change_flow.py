@@ -13,14 +13,13 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
 from .instances import asked_row, current_work, unfiled_asks
-from .quoted import Quoted
 from .routes import reverse
 from .security import internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
 lazy from .approvals import pending
 lazy from .derivations import as_of
-lazy from .run_evidence import run_events
+lazy from .run_evidence import run_events, stopped_at
 lazy from .work_runs import operation_name, standings
 
 # The workflow's name, which its instances are filed under.
@@ -53,9 +52,11 @@ def _run(change: Change) -> Read | None:
     said = standings((work,), as_of(OPERATION_LAPSE, OperationRequest.objects.filter(pk=work.pk)))[0]
     if said.state != FAILED:
         return Read(said)
-    # What the task that failed said, in its own words.
-    told = next((each["message"] for each in run_events(work.result or {}) if each.get("outcome") == "failed"), "")
-    return Read(replace(said, stated=Quoted(told)) if told else said)
+    # The task that failed, by its name, and what it said, in its own words.
+    if (stopped := stopped_at(run_events(work.result or {}))) is None:
+        return Read(said)
+    task, told = stopped
+    return Read(replace(said, note=task or said.note, stated=told))
 
 
 DECISION = StepSpec("Approval", _approval, PERSON)

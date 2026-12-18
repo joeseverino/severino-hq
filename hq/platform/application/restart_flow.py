@@ -34,7 +34,7 @@ lazy from .facts import stored_snapshots
 lazy from .findings.derived import read_gate
 lazy from .findings.model import Finding, opens
 lazy from .playbook_reach import reachable
-lazy from .run_evidence import run_events
+lazy from .run_evidence import run_events, stopped_at
 lazy from .topology import derive_topology
 lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
@@ -222,9 +222,9 @@ def _schedule(restart: Restart) -> Read | None:
     run = restart.schedules[0] if restart.schedules else None
     said = standing(run) if run is not None else Standing(IDLE)
     if said.state == FAILED and run is not None:
-        # What the playbook's failed task said, in its own words.
-        told = next((each["message"] for each in run_events(run.result or {}) if each.get("outcome") == "failed"), "")
-        return Read(Standing(FAILED, said.note, word="Refused", stated=Quoted(told), url=said.url), yours=ready)
+        # The playbook's failed task, by its name, and what it said, in its own words.
+        task, told = stopped_at(run_events(run.result or {})) or ("", Quoted(""))
+        return Read(Standing(FAILED, task or said.note, word="Refused", stated=told, url=said.url), yours=ready)
     read_at = moment(restart.reading.read_at) if restart.reading else None
     if said.state == DONE and run and run.completed_at and (read_at is None or read_at < run.completed_at):
         return Read(Standing(RUNNING, since=run.completed_at, word="Waiting on a reading", url=said.url))

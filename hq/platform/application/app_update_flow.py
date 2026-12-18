@@ -138,7 +138,7 @@ def _ran(run: WorkRun, *, ended: str = "") -> Standing:
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
     stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
-    words = (f"At “{task}”" if task else "", *(line for line in lines if not isinstance(line, Quoted)))
+    words = (task, *(line for line in lines if not isinstance(line, Quoted)))
     return Standing(
         FAILED, str(dotted(*words)), since=standing.since, word=ended or standing.label, url=standing.url, stated=stated
     )
