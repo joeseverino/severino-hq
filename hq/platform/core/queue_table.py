@@ -180,18 +180,28 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         tip=origin_tip(item, "mark"),
         data={"origin": dialog},
     )
-    # What raised it opens from its urgency, drawn on its line and never seen there.
-    line = [mark, Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words=""))]
-    if item.get("detail"):
-        line.insert(1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
+    standing = Standing.of(said) if (said := item.get("standing")) else None
+    # Away from the queue a row of work is its claim, its mark and its press:
+    # what the work did and how is its page's, one press away.
+    brief = where.glance and bool(item.get("instance") or standing)
+    # What raised it opens from its urgency, drawn on its line and never seen
+    # there. How its step stands is the mark beside its claim, on the line it
+    # holds in every state, so the row keeps its shape as its work moves.
+    line = [
+        mark,
+        *((Cell.toned(standing.label, standing.tone, standing.url),) if standing else ()),
+        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
+    ]
+    if item.get("detail") and not brief:
+        line.insert(-1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
     said = [] if where.grouped else [Cell(item["source"])]
     if late := item.get("late"):
         said.append(Cell.reading(reading=late))
-    under = item.get("under_way")
-    # How the work HQ does on it now stands; since when it stands so is among the row's facts.
-    worked = Cell.standing(Standing.of(under), says_its_work=item["says_its_work"]) if under else None
-    lines = (*((worked,) if worked else ()), *((Cell(muted=True, parts=Listed(*said)),) if said else ()))
-    return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=_below(item, refused))
+    lines = (Cell(muted=True, parts=Listed(*said)),) if said else ()
+    # What the work does now, where its claim is not that work's own words, is said in its fold.
+    doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
+    below = () if brief else _below(item, refused, doing)
+    return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=below)
 
 
 def _marked(status: str, where: Where) -> bool:
@@ -201,11 +211,11 @@ def _marked(status: str, where: Where) -> bool:
     return status == "serious" and str(Tone(status).urgency) != where.heading
 
 
-def _below(item: Mapping[str, Any], refused: frozenset[str]) -> tuple[Below, ...]:
-    """What was read, what to do and why it cannot be done here (unless a
-    refused press says it), and the pages that help."""
+def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None) -> tuple[Below, ...]:
+    """What the work on it does now, what was read, what to do and why it
+    cannot be done here (unless a refused press says it), and the pages that help."""
 
-    lines = []
+    lines = [doing] if doing else []
     if item["facts"]:
         lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
     if item["advice"]:
