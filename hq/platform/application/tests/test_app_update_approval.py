@@ -204,6 +204,17 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(held.state, ApprovalRequest.State.STALE)
         self.assertEqual(outcome(held)["error"]["code"], "stale")
 
+    def test_an_agents_ask_of_an_update_since_closed_is_stale_without_a_press(self):
+        from ..approvals import lapse_expired, outcome, pending
+
+        self.press(principal=AGENT)
+        store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[])
+
+        self.assertEqual(pending(principal=PERSON, limit=None), ())
+        lapse_expired()
+        held = ApprovalRequest.objects.get()
+        self.assertEqual((held.state, outcome(held)["error"]["code"]), (ApprovalRequest.State.STALE, "stale"))
+
     def test_the_container_page_draws_the_press_that_merges_the_update(self):
         page = self.container_page()
         approve = page.context["container"]["act"]

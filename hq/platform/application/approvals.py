@@ -47,7 +47,7 @@ from .security import (
 )
 from .titled import Titled
 from .workflow_contracts import ActionLink
-lazy from . import agent_access, capabilities, instances, resources, roles, sequences
+lazy from . import agent_access, capabilities, resources, roles, sequences
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
 lazy from .automation_verdict import held_words
@@ -324,6 +324,8 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
     state = held.state
     if APPROVAL_LAPSE.holds(held, timezone.now()):
         state = ApprovalRequest.State.EXPIRED
+    if state == ApprovalRequest.State.PENDING and ended_under(held):
+        state = ApprovalRequest.State.STALE
     if state == ApprovalRequest.State.PENDING:
         return None
     if state == ApprovalRequest.State.APPROVED:
@@ -337,7 +339,8 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
 
 
 def lapse_expired() -> int:
-    """Mark every request past its expiry lapsed, and say how many moved.
+    """Mark every request past its expiry lapsed, and every one whose
+    workflow instance ended stale, and say how many moved.
 
     For the hourly sweep: an expired request is already out of ``pending`` and
     refused by ``approve``, so this makes the record say what is already true.
@@ -363,6 +366,11 @@ def lapse_expired() -> int:
                     principal=principal,
                 )
                 lapsed += 1
+    # And every request whose workflow instance ended, as stale: nothing waits on it.
+    for held in ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).prefetch_related("filings"):
+        if ended_under(held):
+            _settle(held, ApprovalRequest.State.STALE, ENDED_NOTE, operation=OVERTAKE, principal=principal)
+            lapsed += 1
     return lapsed
 
 
@@ -397,7 +405,10 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
             requested_person_key=principal.person_key,
         )
     # The answer changes as the first of them expires.
-    return tuple(waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")[:limit])
+    live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
+    # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
+    found = [held for held in live.prefetch_related("filings") if not ended_under(held)]
+    return tuple(found[:limit])
 
 
 def _settle(held: ApprovalRequest, state: str, note: str, *, operation: str, principal: Principal) -> None:
@@ -466,8 +477,9 @@ DECISIONS: Final = (APPROVE, REJECT)
 # Why a request whose subject moved since it was asked is not approved: where
 # its Approve would be, and what its press answers.
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
-# HQ settling a request whose step's work started by another route.
+# HQ settling a request whose step's work started by another route, or whose workflow instance ended.
 OVERTAKE = Titled("approval.overtake", "Approval request overtaken")
+ENDED_NOTE: Final = "The workflow it asked in ended without it."
 
 
 @dataclass(frozen=True, slots=True)
@@ -902,18 +914,18 @@ def moved(held: ApprovalRequest, spec, command: Any) -> bool:
     target = held.target or None
     current = approval_subject(spec, command, target)
     baseline = current.baseline if current is not None else {}
-    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or _ended_under(
-        held
-    )
+    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or ended_under(held)
 
 
-def _ended_under(held: ApprovalRequest) -> bool:
+def ended_under(held: ApprovalRequest) -> bool:
     """Whether a workflow instance ``held`` was filed in, as the press of a
-    step of it, has ended with its subject, so nothing waits on what it asks."""
+    step of it, has ended with its subject, so nothing waits on what it
+    asks: it is stale, left out wherever requests are listed, judged moved
+    by its Approve and its approval, and settled so by ``lapse_expired``."""
 
-    for name, key in held.filings.values_list("sequence", "key"):
-        spec = sequences.named(name)
-        if spec is not None and spec.presses(held.capability) and instances.way(f"{name}:{key}") is None:
+    for filed in held.filings.all():
+        spec = sequences.named(filed.sequence)
+        if spec is not None and spec.presses(held.capability) and spec.subject_of(filed.key) is None:
             return True
     return False
 
