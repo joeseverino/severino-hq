@@ -9,6 +9,7 @@ agent may ask for, a held request said as what it wants done to its target.
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from typing import Any
 
 from django.test import TestCase
 from django.urls import reverse
@@ -150,11 +151,11 @@ class EveryHeldRequestTests(TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def said(self, held) -> tuple[str, str]:
+    def said(self, held) -> tuple[str, Any]:
         page = self.client.get(reverse("core:approval_entry", kwargs={"approval_id": held.id}), follow=True)
         # The card's heading is what was asked.
         card = next(element.words for element in within(page, "data-approval") if element.tag in ("h2", "h3"))
-        (bell,) = [item.said for item in queued_rows() if item.subject == str(held.id)]
+        (bell,) = [item for item in queued_rows() if item.subject == str(held.id)]
         return card, bell
 
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):
@@ -172,11 +173,13 @@ class EveryHeldRequestTests(TestCase):
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
             with self.subTest(command=spec.name):
-                for said in self.said(held):
-                    words = said.split()
-                    self.assertIn("example-agent", words, said)
+                card, bell = self.said(held)
+                # The card says who asked in its sentence; the bell's row names them beside its title.
+                self.assertIn("example-agent", card.split(), card)
+                self.assertEqual(bell.asked_by, "example-agent")
+                for said in (card, bell.said):
                     if target:
-                        self.assertIn(target, words, said)
+                        self.assertIn(target, said.split(), said)
             held.delete()
         # The commands an agent may ask for are walked.
         self.assertIn("infrastructure.resource.update", {spec.name for spec in asked})

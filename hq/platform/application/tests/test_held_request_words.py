@@ -10,7 +10,6 @@ from hq.domains.projects.services import DEPENDENCY_UPDATES
 from ..approval_review import asked, preview
 from ..approval_subjects import DECLARATIONS
 from ..capabilities import capability_registry, command_spec
-from ..instances import _asked_change
 from ..integration_specs import capability_schema
 
 # What a Python dump of a dict or a list leaves in the text.
@@ -76,6 +75,6 @@ class EveryCapabilityPreviewTests(TestCase):
                 shown = preview(
                     ApprovalRequest(capability=spec.name, target=target, payload=payload, baseline=baseline)
                 )
-                said = [_asked_change(shown)] + [part for row in shown.rows for part in (row.before, row.after)]
+                said = [shown.label] + [part for row in shown.rows for part in (row.before, row.after)]
                 with self.subTest(capability=spec.name, target=target):
                     self.assertEqual(dumped(" ".join(said)), [], said)

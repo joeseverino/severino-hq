@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from hq.platform.application.approval_review import preview
-from hq.platform.application.instances import _asked_change
 
 LIVE = {
     "grants": [{"src": ["example-laptop"], "dst": ["example-server"], "ip": ["443"]}],
@@ -41,9 +40,6 @@ class PolicyChangeWordsTests(SimpleTestCase):
         self.assertTrue(heading.startswith("Opens"))
         # The detail stays beneath it.
         self.assertTrue(shown.changes)
-
-    def test_the_needs_you_row_reads_the_same_words(self):
-        self.assertTrue(_asked_change(preview(held(LIVE, OPENED))).startswith(preview(held(LIVE, OPENED)).label))
 
     def test_a_change_that_only_narrows_keeps_the_plain_heading(self):
         narrowed = {**LIVE, "grants": []}

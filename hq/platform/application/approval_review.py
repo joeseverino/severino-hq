@@ -4,7 +4,7 @@ Apart from ``approvals``, which holds, fingerprints and decides a request, so
 the words and the diff move without touching the gate.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
@@ -400,8 +400,16 @@ def title(held: ApprovalRequest) -> str:
     record and is never its title."""
 
     hosts = held.baseline.get("hosts")
-    on = _named(held) if held.target else ", ".join(map(str, hosts)) if isinstance(hosts, list) else ""
-    return f"{capabilities.capability_title(held.capability)}{f' on {on}' if on else ''}"
+    on = _named(held) if held.target else hosts if isinstance(hosts, list) else ()
+    return titled(capabilities.capability_title(held.capability), on)
+
+
+def titled(what: str, on: str | Iterable[object]) -> str:
+    """What work is and where, the same words while it is asked, runs and
+    once it ended: "Write a note on scratch-host"."""
+
+    where = on if isinstance(on, str) else ", ".join(map(str, on))
+    return f"{what} on {where}" if where else what
 
 
 def _wanted(spec, held: ApprovalRequest) -> str:

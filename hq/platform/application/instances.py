@@ -27,10 +27,11 @@ from hq.domains.control_plane.models import (
 )
 from hq.platform.core.lapses import Lapse
 
-from .asks import FAILED, Standing
+from .asks import FAILED, IDLE, QUEUED, Standing
 from .findings.model import Finding, opens
-from .labels import dotted, lower_first
+from .labels import dotted, lower_first, say
 from .projection import projected, read_once
+from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
@@ -38,15 +39,17 @@ from .sequences import Flow, Sequence, SequenceSpec, aimed, declared, named
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
-lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
+lazy from .approval_review import ENDS_ON, ends, title
 lazy from .approvals import pending
 lazy from .derivations import as_of
 lazy from .history import asked_by
 lazy from .integration_specs import Refused
-lazy from .ui import counted, ended
+lazy from .moments import when
+lazy from .ui import ended
 lazy from .work_runs import standing as work_standing
 
 if TYPE_CHECKING:
+    from .doors import Attribution
     from .integration_specs import Named
     from .security import Principal
 
@@ -254,6 +257,8 @@ def row(instance: Instance) -> Finding | None:
     if (lines := spec.lines(sequence)) is None:
         return None
     at = lines.step
+    newest = next(iter(spec.filed().get(instance.key, ())), None)
+    who = asked_by(OperationRequest, (newest,)).get(str(newest.pk)) if newest is not None else None
     # Work that waits or runs past its step's stall still moves it: the row waits on it.
     waiting = lines.under_way or next((work_standing(each) for each in _open(spec, instance.key)), None)
     return Finding(
@@ -261,54 +266,54 @@ def row(instance: Instance) -> Finding | None:
         subject=instance.key,
         severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
         claim=sequence.about,
-        # Its mark says how it stands, so only an ended row says more: what its work stated, or where it failed.
-        gist="" if waiting is not None else lines.explanation,
+        gist=_latest(at.standing, who),
         evidence=(*lines.stopped, *lines.facts),
         primary=spec.leads(sequence.key.partition(":")[2], sequence),
         since=at.standing.since,
         under_way=waiting,
         standing=at.standing,
+        asked_by=who.named if who else "",
         says_its_work=True,
     )
 
 
+def _latest(standing: Standing, who: Attribution | None) -> str:
+    """An instance's latest status as one phrase beside its mark, never
+    restating it: who approved its work while it waits its turn, else what
+    its step says (the task under way, the result stated, where it failed)."""
+
+    if standing.state == QUEUED and who is not None and who.approved_by:
+        return say(t"Approved by {Quoted(who.approved_by)}")
+    # Its own typed words, so a moment in them is said when drawn, never kept as words.
+    return str(dotted(standing.note, standing.stated)) if standing.state == FAILED else standing.note
+
+
 def asked_row(held: ApprovalRequest, instance: str) -> Finding:
     """A held request's row while it waits for a person, as the row of the
-    instance it is filed in."""
+    instance it is filed in: what it asks and where, as long as it waits."""
 
-    shown = preview(held)
-    sentence = asked(held, shown, asked_by(ApprovalRequest, (held,)).get(str(held.pk)))
     ending = ends(held)
     workflow, _, key = instance.partition(":")
+    entry = reverse("core:approval_entry", kwargs={"approval_id": held.id})
+    who = asked_by(ApprovalRequest, (held,)).get(str(held.pk))
     return Finding(
         rule=workflow,
         subject=key,
         severity=Tone.ATTENTION,
-        claim=str(sentence),
+        claim=title(held),
         why="An agent asked for this change. " + HELD,
-        # A claim that says the whole change leaves nothing more to say of it.
-        gist="" if sentence.whole else _asked_change(shown),
+        gist=say(t"Asked {when(held.created_at)}"),
         evidence=((ENDS_ON, ending),) if ending else (),
-        primary=opens("", reverse("core:approval_entry", kwargs={"approval_id": held.id})),
+        primary=opens("", entry),
         since=held.created_at,
         held=True,
+        standing=Standing(IDLE, since=held.created_at, word=NEEDS_APPROVAL, url=entry),
+        asked_by=who.named if who else "",
     )
 
 
-def _asked_change(shown: ChangePreview) -> str:
-    """What an asked-for change would do, as far as its first three fields."""
-
-    moves = [
-        (
-            f"{lower_first(row.named)} from {row.before} to {row.after or 'empty'}"
-            if row.before
-            else f"{lower_first(row.named)} set to {row.after}"
-        )
-        for row in shown.changes[:3]
-    ]
-    more = len(shown.changes) - len(moves)
-    rest = f", and {counted(more, 'more field', 'more fields')}" if more > 0 else ""
-    return ended(f"{shown.label}: {', '.join(moves)}{rest}") if moves else ""
+# What a held request's mark says while it waits.
+NEEDS_APPROVAL: Final = "Needs approval"
 
 
 # What a press is refused with when the instance its link names no longer offers it.

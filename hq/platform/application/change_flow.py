@@ -3,25 +3,25 @@
 queued; or work a person or an agent asked that nobody had to approve, its
 run alone."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from django.db.models import Q
 
-from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.domains.control_plane.models import OPERATION_LAPSE, ApprovalRequest, Filing, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
-from .doors import Attribution
 from .instances import asked_row, current_work, unfiled_asks
-from .projection import projected
+from .quoted import Quoted
 from .routes import reverse
 from .security import internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
-lazy from .approval_review import asked
+lazy from .approval_review import title, titled
 lazy from .approvals import pending
-lazy from .history import asked_by
-lazy from .work_runs import operation_name, standing
+lazy from .derivations import as_of
+lazy from .run_evidence import run_events
+lazy from .work_runs import operation_name, standings
 
 # The workflow's name, which its instances are filed under.
 NAME = "change"
@@ -47,7 +47,15 @@ def _approval(change: Change) -> Read | None:
 
 
 def _run(change: Change) -> Read | None:
-    return Read(standing(change.work)) if change.work is not None else None
+    if (work := change.work) is None:
+        return None
+    # As of the derivation's instant, held until the run's lease lapses, never the clock read directly.
+    said = standings((work,), as_of(OPERATION_LAPSE, OperationRequest.objects.filter(pk=work.pk)))[0]
+    if said.state != FAILED:
+        return Read(said)
+    # What the task that failed said, in its own words.
+    told = next((each["message"] for each in run_events(work.result or {}) if each.get("outcome") == "failed"), "")
+    return Read(replace(said, stated=Quoted(told)) if told else said)
 
 
 DECISION = StepSpec("Approval", _approval, PERSON)
@@ -77,17 +85,13 @@ def _changes() -> dict[str, Change]:
     return held | {key: Change(None, work[key][0]) for key in current - held.keys()}
 
 
-@projected
-def _askers() -> dict[str, Attribution]:
-    """Who asked for each change, by its request's id, read once for all of them."""
-
-    return asked_by(ApprovalRequest, [change.held for change in CHANGE.now().values() if change.held is not None])
-
-
 def _about(change: Change) -> str:
-    if change.held is None:
-        return operation_name(change.work) if change.work is not None else ""
-    return str(asked(change.held, who=_askers().get(str(change.held.pk))))
+    """What the change is and where, in the words its request's page says it."""
+
+    if change.held is not None:
+        return title(change.held)
+    work = change.work
+    return titled(operation_name(work), (work.input or {}).get("hosts") or ()) if work is not None else ""
 
 
 # The example estate's agent's package upgrade, approved (``example_estate.automation.approved_held``).

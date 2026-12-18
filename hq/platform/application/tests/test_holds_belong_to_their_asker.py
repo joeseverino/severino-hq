@@ -76,6 +76,8 @@ class HoldsBelongToTheirAskerTests(TestCase):
         (listed,) = list_held(principal=agent)["items"]
         (card,) = queued_rows()
         record = AuditLog.objects.get(object_id=answered["approval"]["id"])
-        for said in (listed["asks"], card.claim, record.message):
+        for said in (listed["asks"], record.message):
             with self.subTest(said=said):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
+        # The card names who asked beside what is asked, which its title says alone.
+        self.assertEqual(card.asked_by, "operator, through example-agent")
