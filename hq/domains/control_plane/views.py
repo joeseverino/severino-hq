@@ -23,7 +23,7 @@ from hq.platform.application.entity_links import entity_link, kind_label, page_u
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
-from hq.platform.application.instances import record_way, taken_by
+from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
@@ -480,7 +480,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         kind = record["kind"]
         context["page_visit"] = page_visit("resource", record["key"])
         context["status"] = record["standing"]
-        context["way"] = way_here(kind, record["key"], self.request.path, web_principal(self.request.user))
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
@@ -497,6 +496,15 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
+        # Its ways (the record's own, a running container's update) said once, as their rows.
+        container = self.container or {}
+        state, sorted_out = container.get("state"), container.get("problems")
+        context["way"] = way_here(
+            self.request.path,
+            web_principal(self.request.user),
+            (of_record(kind, record["key"]), state.flow if state is not None else None),
+            problems=sorted_out["page"] if sorted_out else None,
+        )
         if self.container is not None:
             context["container"] = self.container
             # Its State names the machine it runs on only where the trail does not.
