@@ -1,6 +1,6 @@
-"""Every press HQ offers for a finding, and each a record's page draws in
-its head of a command a workflow's step takes, what pressing it leaves
-behind, and which workflow files that work: on the stress estate, the data
+"""Every press HQ offers for a finding, each a record's page draws in its
+head of a command a workflow's step takes, and each adopted playbook's own
+run from its command's page, what pressing it leaves behind, and which workflow files that work: on the stress estate, the data
 sets named, or on a copy of a real database (``--path``), which it never
 writes to.
 
@@ -40,7 +40,8 @@ from hq.domains.control_plane.models import (
     ReadRequest,
 )
 from hq.platform.application import capabilities, sequences
-from hq.platform.application.command_routes import command_reach
+from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules
 from hq.platform.application.findings.derived import estate_findings
@@ -178,6 +179,7 @@ class Command(BaseCommand):
                 for link in (step.link for step in finding.steps if isinstance(step, Press))
             ]
             drawn.extend(_record_presses(owner))
+            drawn.extend(_command_presses())
             for rule, link in drawn:
                 if not link.capability:
                     continue
@@ -201,7 +203,8 @@ class Command(BaseCommand):
                 if left.starts_work and not left.filed:
                     uncovered.setdefault(row[:5], []).append(name)
         self._table(
-            "Presses offered for a finding or in a record's head, each pressed as its link submits it and rolled back",
+            "Presses offered for a finding, in a record's head or on a playbook's command page, each pressed as its "
+            "link submits it and rolled back",
             ("rule", "capability", "effect", "method", "pressing it", "filed under", "data sets"),
             [(*row, _sets(names)) for row, names in sorted(rows.items())],
         )
@@ -257,6 +260,15 @@ def _record_presses(owner: Any) -> Iterator[tuple[str, _Head]]:
                     f"page of {record.kind}",
                     _Head(name, record.key, action.url, action.method.upper(), action.refusal, _effect(name)),
                 )
+
+
+def _command_presses() -> Iterator[tuple[str, _Head]]:
+    """Each adopted playbook's own run, as its command's page offers it to a
+    person with no workflow naming it."""
+
+    for name in sorted(capability_name(each) for each in operation_registry()):
+        if url := command_url(name):
+            yield "command page", _Head(name, "", url, "GET", "", _effect(name))
 
 
 def _sets(names: list[str]) -> str:
@@ -340,8 +352,11 @@ def _submitted(link: Any, owner: Any) -> str:
         value = field.value()
         if value is True or (isinstance(field.field, forms.BooleanField) and field.field.required):
             sent[field.html_name] = "on"
-        elif value not in (None, False, ""):
+        elif value not in (None, False, "", []):
             sent[field.html_name] = value
+        elif field.field.required and (choices := [key for key, _ in getattr(field.field, "choices", ()) if key]):
+            # A choice nothing chose (the machines a run reaches): the first, as a person would pick one.
+            sent[field.html_name] = [choices[0]] if isinstance(field.field, forms.MultipleChoiceField) else choices[0]
     return _posted(link, owner, sent)
 
 

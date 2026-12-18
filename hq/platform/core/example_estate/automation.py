@@ -1658,5 +1658,9 @@ def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
         ask_due(("host.reboot",), principal=hq)
     for run in OperationRequest.objects.filter(filings__sequence=RESTART.name, state=OperationRequest.State.QUEUED):
         at = timezone.now() - ago
+        # Ahead of every other run waiting, so the worker's claim takes it however long ago the estate was built.
+        waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exclude(pk=run.pk)
+        if (first := waiting.order_by("created_at").values_list("created_at", flat=True).first()) and first <= at:
+            at = first - timedelta(seconds=1)
         OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
         _carry_out(run, at, _working(()) if working else _reported(ended))
