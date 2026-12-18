@@ -42,6 +42,7 @@ lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import pending
 lazy from .derivations import as_of
 lazy from .history import asked_by
+lazy from .integration_specs import Refused
 lazy from .ui import counted, ended
 lazy from .work_runs import standing as work_standing
 
@@ -291,6 +292,8 @@ def _asked_change(shown: ChangePreview) -> str:
 
 # What a press is refused with when the instance its link names no longer offers it.
 STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+# What a workflow's press is refused with where no instance of it is what the press names.
+NOT_OFFERED: Final = "No workflow offers this press now."
 
 
 def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
@@ -355,6 +358,34 @@ def taken_by(capability: str) -> SequenceSpec[Any] | None:
     form is opened only from that step; None for a press no step takes."""
 
     return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
+
+
+def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None:
+    """Why a press of ``capability`` naming ``call`` is refused, where a
+    workflow's step takes it (``taken_by``) and none of its instances offers
+    it ``reader`` now: in the words of the step that takes it, on the instance
+    the call names. Every door and every drawing of the press asks this
+    (``capabilities.refusal``), so a record's page offers it only where its
+    instance does. None where one offers it, or no step takes it."""
+
+    spec = taken_by(capability)
+    if spec is None:
+        return None
+    if spec.offering is not None:
+        offered = any(aimed(aim, call) for aim in spec.offers(capability, reader).values())
+        return None if offered else Refused(NOT_OFFERED, settles=False)
+    takes = {step.title for step in spec.steps if step.takes == capability}
+    for key, subject in spec.now().items():
+        press = spec.press(subject)
+        if press is None or press.capability != capability or not aimed(press.target or key, call):
+            continue
+        way = spec.of(subject, key)
+        if way.yours is not None and way.yours.title in takes:
+            return None
+        step = next((step for step in way.steps if step.title in takes), way.at)
+        if step is not None:
+            return Refused(ended(dotted(step.said, step.standing.note)), settles=way.under_way)
+    return Refused(NOT_OFFERED, settles=False)
 
 
 def record_way(kind: str) -> SequenceSpec[Any] | None:

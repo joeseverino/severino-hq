@@ -1,6 +1,8 @@
-"""Every press HQ offers for a finding, what pressing it leaves behind, and
-which workflow files that work: on the stress estate, the data sets named, or
-on a copy of a real database (``--path``), which it never writes to.
+"""Every press HQ offers for a finding, and each a record's page draws in
+its head of a command a workflow's step takes, what pressing it leaves
+behind, and which workflow files that work: on the stress estate, the data
+sets named, or on a copy of a real database (``--path``), which it never
+writes to.
 
     python manage.py press_census [<seed>...] [--every-seed] [--path <database>] [--user <name>]
 
@@ -38,12 +40,16 @@ from hq.domains.control_plane.models import (
     ReadRequest,
 )
 from hq.platform.application import capabilities, sequences
+from hq.platform.application.command_routes import command_reach
+from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.steps import Plays, Press, Runs
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.references import Kind
 from hq.platform.application.security import web_principal
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
+from hq.platform.application.workflow_contracts import ActionLink
 from hq.platform.core import seeds
 from hq.platform.core.database_copy import on_a_copy
 from hq.platform.core.example_estate import doors
@@ -166,31 +172,36 @@ class Command(BaseCommand):
             self.stdout.write(f"{name}: {len(found)} findings, {len(tally)} rules")
             pressed: dict[tuple[str, str, str], Left] = {}
             raised.update(tally)
-            for finding in found:
-                for link in (step.link for step in finding.steps if isinstance(step, Press)):
-                    if not link.capability:
-                        continue
-                    if link.refusal:
-                        row = (
-                            finding.rule,
-                            link.capability,
-                            link.effect,
-                            link.method,
-                            f"drawn refused: {link.refusal}",
-                            "",
-                        )
-                        rows.setdefault(row, []).append(name)
-                        continue
-                    once = (link.capability, str(link.target), link.url)
-                    if once not in pressed:
-                        pressed[once] = _press(link, owner)
-                    left = pressed[once]
-                    row = (finding.rule, link.capability, link.effect, link.method, left.said, ", ".join(left.filed))
+            drawn: list[tuple[str, ActionLink | _Head]] = [
+                (finding.rule, link)
+                for finding in found
+                for link in (step.link for step in finding.steps if isinstance(step, Press))
+            ]
+            drawn.extend(_record_presses(owner))
+            for rule, link in drawn:
+                if not link.capability:
+                    continue
+                if link.refusal:
+                    row = (
+                        rule,
+                        link.capability,
+                        link.effect,
+                        link.method,
+                        f"drawn refused: {link.refusal}",
+                        "",
+                    )
                     rows.setdefault(row, []).append(name)
-                    if left.starts_work and not left.filed:
-                        uncovered.setdefault(row[:5], []).append(name)
+                    continue
+                once = (link.capability, str(link.target), link.url)
+                if once not in pressed:
+                    pressed[once] = _press(link, owner)
+                left = pressed[once]
+                row = (rule, link.capability, link.effect, link.method, left.said, ", ".join(left.filed))
+                rows.setdefault(row, []).append(name)
+                if left.starts_work and not left.filed:
+                    uncovered.setdefault(row[:5], []).append(name)
         self._table(
-            "Presses offered for a finding, each pressed as its link submits it and rolled back",
+            "Presses offered for a finding or in a record's head, each pressed as its link submits it and rolled back",
             ("rule", "capability", "effect", "method", "pressing it", "filed under", "data sets"),
             [(*row, _sets(names)) for row, names in sorted(rows.items())],
         )
@@ -213,6 +224,39 @@ class Command(BaseCommand):
             ("rule", "capability", "effect", "method", "pressing it", "data sets"),
             [(*row, _sets(names)) for row, names in sorted(uncovered.items())],
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _Head:
+    """A press a record's page draws in its head, as the census presses it."""
+
+    capability: str
+    target: str
+    url: str
+    method: str
+    refusal: str
+    effect: str
+
+
+def _record_presses(owner: Any) -> Iterator[tuple[str, _Head]]:
+    """Each press of a command a workflow's step takes (``StepSpec.takes``)
+    that the page of a record a workflow is of draws in its head, by the
+    record's kind, as ``owner`` opens that page."""
+
+    taken = {step.takes for spec in sequences.declared() for step in spec.steps if step.takes}
+    kinds = {spec.record for spec in sequences.declared() if spec.record}
+    client = Client()
+    client.force_login(owner)
+    for record in ManagedResource.objects.filter(kind__in=kinds, enabled=True).order_by("key"):
+        reached = {command_reach(name, record.key)[0]: name for name in taken}
+        page = client.get(page_url(Kind.RESOURCE, record.key))
+        for action in page.context["page"].actions if page.context else ():
+            name = reached.get(getattr(action, "url", "").partition("?")[0])
+            if name is not None:
+                yield (
+                    f"page of {record.kind}",
+                    _Head(name, record.key, action.url, action.method.upper(), action.refusal, _effect(name)),
+                )
 
 
 def _sets(names: list[str]) -> str:

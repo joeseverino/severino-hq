@@ -50,12 +50,13 @@ from .security import (
     PolicyDenied,
     Principal,
     agent_subject,
+    cli_principal,
     could_ever_hold,
     is_interactive,
 )
 lazy from . import agent_registry, automation_runs, history
 lazy from .cadence import ringing
-lazy from .instances import filed_for
+lazy from .instances import filed_for, taken_by, unoffered
 
 if TYPE_CHECKING:
     from .sequences import Flow
@@ -103,7 +104,7 @@ def refusal(
     rows draw it."""
 
     spec = capability_spec(name)
-    if spec is None or refusal_declared(spec) is None:
+    if spec is None or (refusal_declared(spec) is None and taken_by(name) is None):
         return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
@@ -135,16 +136,18 @@ def declared_refusal(spec: CapabilitySpec, named: Named, asker: Principal) -> Re
 
 
 def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tuple[Refusal, bool] | None:
-    """``declared_refusal``, and whether it settles by itself (``Refused.settles``)."""
+    """``declared_refusal``, and whether it settles by itself (``Refused.settles``):
+    the command's own, else its workflow's, where a step takes it and no
+    instance offers it now (``instances.unoffered``)."""
 
     why = refusal_declared(spec)
-    if why is None:
-        return None
     try:
-        refused = why(named, asker)
+        refused = why(named, asker) if why is not None else None
     except HostRefusal as exc:
         # The handler's own refusal of what it is named (a record not there), which nothing settles.
         return Refusal(exc.code, exc.reason, exc.details), False
+    if refused is None:
+        refused = unoffered(spec.name, named, asker or cli_principal())
     if refused is None:
         return None
     return Refusal(Code.PRECONDITION, refused.said, refused.details), refused.settles
