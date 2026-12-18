@@ -5,7 +5,8 @@ back, kept as live, switched off and on, removed and adopted, between sweeps
 that list AdGuard, carry it or read another kind. A fake AdGuard holds the
 records and a fake controller does what HQ hands it. After each step HQ keeps
 the promises below; a broken one prints the shortest list of steps that breaks
-it.
+it. A machine whose steps choose among records by their ids draws those ids
+with ``example_estate.automation.numbered()``, so a failure it finds replays.
 """
 
 from datetime import timedelta

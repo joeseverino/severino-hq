@@ -149,16 +149,26 @@ if HYPOTHESIS:
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
             assert self._written() == (0, 0, 0), f"an example began with another's work: {self._written()}"
+            # Signed in afresh: the browser's cookie outlives the rollback, and
+            # a session an example timed out would leave the next one signed out.
+            test.client.force_login(test.user)
             self.merged = False
             # Each reader's Needs you as the last step left it, by reader.
             self.queues: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
             self.offered: dict[str, set[tuple[str, str]]] = {}
+            # Each instance a person pressed or asked in, listed at the last step.
+            self.listed: set[str] = set()
 
         def teardown(self):
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
-            self.test.supply.manifests, self.test.supply.generation = self._manifests
+            manifests, generation = self._manifests
+            if self.test.supply.generation != generation:
+                # The process builds its playbooks' commands from the catalog
+                # adopted last, which the rollback leaves as this example
+                # adopted it: adopted again as the test supplied it.
+                self.test.supply(*manifests)
             self._ids.__exit__(None, None, None)
             self._clock.__exit__(None, None, None)
 
@@ -200,10 +210,19 @@ if HYPOTHESIS:
         @precondition(lambda self: self._stale())
         @rule()
         def person_presses_a_stale_link(self):
-            url = min(self._stale())
+            """A link a row offered once, pressed after: the instance it names
+            files it only while that instance still offers its press."""
+
+            capability, url = min(self._stale())
+            try:
+                opened(_named(url), capability, self.test.person)
+            except PolicyError:
+                offers = False
+            else:
+                offers = True
             before = self._written()
             self._post(url)
-            assert self._written() == before, f"a press no row offers any more wrote work: {url}"
+            assert offers or self._written() == before, f"a press its instance no longer offers wrote work: {url}"
 
         @rule(head=sampled_from((HEAD, MOVED)))
         def agent_asks_to_approve(self, head):
@@ -243,21 +262,29 @@ if HYPOTHESIS:
         def controller_claims_the_merge(self):
             self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=(("github.pull_request", "merge"),)))
 
-        @precondition(lambda self: self._work(OperationRequest.Action.MERGE, OperationRequest.State.CLAIMED))
+        @precondition(lambda self: self._held_runs(OperationRequest.Action.MERGE))
         @rule(success=sampled_from((True, False)))
         def controller_reports_the_merge(self, success):
-            merge = self._work(OperationRequest.Action.MERGE, OperationRequest.State.CLAIMED)[0]
+            merge = self._held_runs(OperationRequest.Action.MERGE)[0]
             status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
             self._acting(lambda: report_operation(str(merge.pk), report, controller_id=CONTROLLER))
             self.merged = self.merged or success
 
-        @precondition(lambda self: self._work(OperationRequest.Action.RUN, OperationRequest.State.QUEUED))
         @rule()
-        def worker_claims_a_run(self):
+        def worker_arrives(self):
+            """The playbook worker's timer starts it: it arrives, as its claim
+            notes it, and takes the next run waiting, where one does."""
+
+            from ..automation_runs import READ_PROFILE
+            from ..cadence import note_automation
+            from ..playbook_reach import login_profile
+
+            for profile in {READ_PROFILE, *(login_profile(each) for each in self.test.supply.manifests)}:
+                note_automation(profile)
             self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
 
-        @precondition(lambda self: self._work(OperationRequest.Action.RUN, OperationRequest.State.CLAIMED))
+        @precondition(lambda self: self._held_runs())
         @rule(ending=sampled_from(("succeeded", "otherwise", "task_failed")))
         def worker_reports_a_run(self, ending):
             """The worker's report of the run it holds, as its playbook states
@@ -265,17 +292,19 @@ if HYPOTHESIS:
             blocking ``otherwise``), and the machine's start (long before
             ``otherwise``); the apply, what it released."""
 
-            run = self._work(OperationRequest.Action.RUN, OperationRequest.State.CLAIMED)[0]
+            run = self._held_runs()[0]
             if ending == "task_failed":
                 said = {"ending": ending, "task": "Do what it does", "host": MACHINE}
                 self._acting(lambda: run_ended(str(run.pk), WORKER, **said))
                 return
             otherwise = ending == "otherwise"
+            from .test_app_update_approval import APPLY
+
             stated = {
                 READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
                 BACK.id: {"stated": _boot(self.clock.at, otherwise)},
-                SCHEDULE.id: {},
-            }.get(run.input["operation"], {"stated": _released()})
+                APPLY: {"stated": _released()},
+            }.get(run.input["operation"], {})
             self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
 
         # What the machine says of its restart.
@@ -308,11 +337,22 @@ if HYPOTHESIS:
             self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
 
         @rule()
+        def agent_asks_a_run_no_workflow_takes(self):
+            from .procedures import RESTART_RUN, run_payload
+
+            payload = run_payload()
+            self._acting(
+                lambda: run_capability(RESTART_RUN, payload, principal=self.test.agent, idempotency_key=self._key())
+            )
+
+        @rule()
         def playbook_adopted_anew(self):
+            """The playbook that applies app updates adopted at a newer revision, the others as they were."""
+
             from .procedures import NEXT_REVISION
             from .test_app_update_approval import applies
 
-            self.test.supply(applies(revision=NEXT_REVISION))
+            self.test.supply(applies(revision=NEXT_REVISION), *self.test.supply.manifests[1:])
 
         # The clock.
 
@@ -337,6 +377,7 @@ if HYPOTHESIS:
                     if reader is self.test.person:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
+                self.listed = set(listed)
 
         def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
             named = [item["instance"] for item in queue if item["instance"]]
@@ -414,11 +455,14 @@ if HYPOTHESIS:
                     or at.until
                 )
                 assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
-            before = {item["instance"] for item in self.queues.get(self.test.person.actor, ()) if item["instance"]}
-            for name in before - rows.keys():
+            # An instance a person pressed or asked in is listed until its
+            # outcome has been shown; any other's row is a finding of its
+            # domain's, there while that finding stands.
+            for name in self.listed - rows.keys():
                 workflow, _, key = name.partition(":")
                 filed = Filing.objects.filter(sequence=workflow, key=key)
-                assert not filed.filter(approval__state=ApprovalRequest.State.PENDING).exists(), (
+                waiting = {held.pk for held in pending(principal=self.test.person, limit=None)}
+                assert not filed.filter(approval__in=waiting).exists(), (
                     f"{name} left Needs you while a request filed in it waits"
                 )
                 assert not filed.filter(operation__completed_at__isnull=True, operation__isnull=False).exists(), (
@@ -443,12 +487,20 @@ if HYPOTHESIS:
                 if link.capability not in _DECISIONS
             }
 
-        def _stale(self) -> set[str]:
-            ever = {url for _capability, url in self.offered.get(self.test.person.actor, set())}
-            return {url for url in ever if _named(url)} - self._presses()
+        def _stale(self) -> set[tuple[str, str]]:
+            """Each press, by its command and address, a row once offered the operator and offers no more."""
+
+            ever = self.offered.get(self.test.person.actor, set())
+            return {(capability, url) for capability, url in ever if _named(url) and url not in self._presses()}
 
         def _held(self) -> list[str]:
             return [str(held.pk) for held in pending(principal=self.test.person, limit=None)]
+
+        def _held_runs(self, action: str = OperationRequest.Action.RUN) -> list[OperationRequest]:
+            """The work of ``action`` its claimant holds a live lease on: one whose lease ran out is not its to report."""
+
+            claimed = self._work(action, OperationRequest.State.CLAIMED)
+            return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
 
         @staticmethod
         def _work(action, state) -> list[OperationRequest]:
@@ -494,7 +546,7 @@ class WorkflowTests(TestCase):
         from hq.platform.core.testing import managing_everything, operator
 
         from ..machines import Machine
-        from .procedures import Supply
+        from .procedures import Supply, manifest
         from .test_app_update_approval import AGENT, APP, PERSON, applies
         from .test_app_updates import arranged, moved, pull
 
@@ -502,10 +554,63 @@ class WorkflowTests(TestCase):
         managing_everything()
         operator(self.client, username=PERSON.actor)
         arranged(pull(moves=[moved()]))
-        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK)
+        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
-        self.person = web_principal(get_user_model().objects.get(username=PERSON.actor))
+        self.user = get_user_model().objects.get(username=PERSON.actor)
+        self.person = web_principal(self.user)
         self.agent = AGENT
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
+        # CI's run is derandomized, so it replays the same orders every time;
+        # an order a local run found is replayed below, so CI holds it too.
         run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=25, deadline=None))
+
+    def test_an_agent_asking_a_press_whose_work_runs_is_answered_with_that_work(self):
+        """The order the machine found: an ask of the press the person's
+        merge answers was held, and listed as waiting while it asked a decision."""
+
+        machine = Workflows(self)
+        try:
+            machine.promises_hold()
+            machine.person_presses()
+            machine.promises_hold()
+            machine.agent_asks_to_approve(HEAD)
+            machine.promises_hold()
+            self.assertFalse(ApprovalRequest.objects.exists())
+        finally:
+            machine.teardown()
+
+    def test_a_persons_press_makes_an_agents_ask_of_it_stale(self):
+        """The other order: the agent asked first, and the person's own press
+        ran the work it asked, so the ask is stale rather than left waiting."""
+
+        machine = Workflows(self)
+        try:
+            machine.promises_hold()
+            machine.agent_asks_to_approve(HEAD)
+            machine.promises_hold()
+            machine.person_presses_a_stale_link()
+            machine.promises_hold()
+            self.assertEqual(
+                list(ApprovalRequest.objects.values_list("state", flat=True)), [ApprovalRequest.State.STALE]
+            )
+        finally:
+            machine.teardown()
+
+    def test_a_run_waiting_on_an_absent_worker_stays_listed_waiting(self):
+        """The order the machine found: an approved run still queued for a
+        worker gone six hours was read as ended, and its row left."""
+
+        machine = Workflows(self)
+        try:
+            machine.promises_hold()
+            machine.agent_asks_a_run_no_workflow_takes()
+            machine.promises_hold()
+            machine.person_decides("approval.approve")
+            machine.promises_hold()
+            machine.time_passes(360)
+            machine.promises_hold()
+            (row,) = [item for item in machine.queues[self.person.actor] if item["instance"].startswith("change:")]
+            self.assertEqual(doing(row), Doing.WAITING)
+        finally:
+            machine.teardown()
