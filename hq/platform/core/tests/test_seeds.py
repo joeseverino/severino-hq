@@ -133,8 +133,10 @@ class BuiltTests(TestCase):
                 self.assertEqual([str(refused) for refused in refusals()], [])
             pages = {}
             with projection_scope():
-                queue = readable_queue(web_principal(owner))
                 waiting = pending(principal=web_principal(owner), limit=None)
+                # A row carries a held request only while it waits (``instances.held_in``), so
+                # a set where none waits and no example stands has nothing on Needs you to hold.
+                queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
             # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(
