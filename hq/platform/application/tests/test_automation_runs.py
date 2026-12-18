@@ -231,6 +231,18 @@ class HeldRunCardTests(RunTestCase):
         OperationRequest.objects.update(completed_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.card(), [])
 
+    def test_an_approved_card_waits_on_its_queued_run_while_no_worker_reports(self):
+        from datetime import timedelta
+
+        from ..derivation_testing import frozen
+        from .test_approval_staleness import decided
+
+        decided(self.held)
+        with frozen() as clock:
+            clock.shift(timedelta(hours=6))
+            (card,) = self.card()
+        self.assertIsNotNone(card.under_way)
+
 
 class PreviewTests(RunTestCase):
     """Any playbook previews through its own run command, in check mode, held

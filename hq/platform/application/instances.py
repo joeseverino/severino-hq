@@ -13,7 +13,14 @@ from typing import Any
 
 from django.db.models import Q
 
-from hq.domains.control_plane.models import UNENDED, ApprovalRequest, Filing, OperationRequest, OperationState
+from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
+    UNENDED,
+    ApprovalRequest,
+    Filing,
+    OperationRequest,
+    OperationState,
+)
 from hq.platform.core.lapses import Lapse
 
 from .asks import FAILED, Standing
@@ -31,6 +38,7 @@ lazy from .approvals import pending
 lazy from .derivations import as_of
 lazy from .history import asked_by
 lazy from .ui import counted, ended
+lazy from .work_runs import standing as work_standing
 
 # How long an instance's row stays once it ended, so how it ended is read
 # where it was asked; dismissed sooner like any row that is not a decision.
@@ -115,17 +123,36 @@ def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
         sequence = spec.of(subject, own) if subject is not None else spec.left(key)
         if sequence is None or not sequence.steps:
             continue
-        if not _ended(sequence) or ((at := _end_of(spec, key, sequence)) and not reached(at + OUTCOME_SHOWN)):
+        # An instance ends only once its work has: a step read stalled while
+        # its work waits or runs says what it waits on, and stays.
+        if (
+            _open(spec, key)
+            or not _ended(sequence)
+            or ((at := _end_of(spec, key, sequence)) and not reached(at + OUTCOME_SHOWN))
+        ):
             yield Instance(spec, key, subject, sequence)
 
 
-def _end_of(spec: SequenceSpec[Any], key: str, sequence: Sequence) -> datetime | None:
-    """When the instance's last work ended, else when its last step stood as it ends."""
+def _open(spec: SequenceSpec[Any], key: str) -> tuple[OperationRequest, ...]:
+    """The work filed under ``key`` that has not ended: waiting its turn, or
+    claimed with its lease still held (``OPERATION_LAPSE``). ``current_work``
+    selects every instance this keeps, and more, for this to judge."""
 
     work = spec.filed().get(key, ())
-    return max((each.completed_at for each in work if each.completed_at), default=None) or (
-        sequence.steps[-1].standing.since
-    )
+    unended = [each for each in work if each.completed_at is None]
+    if not unended:
+        return ()
+    now = as_of(OPERATION_LAPSE, OperationRequest.objects.filter(pk__in=[each.pk for each in unended]))
+    return tuple(each for each in unended if not OPERATION_LAPSE.holds(each, now))
+
+
+def _end_of(spec: SequenceSpec[Any], key: str, sequence: Sequence) -> datetime | None:
+    """When the instance's last work ended, a lapsed lease ending it where
+    it ran out, else when its last step stood as it ends."""
+
+    work = spec.filed().get(key, ())
+    ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in work]
+    return max((end for end in ends if end), default=None) or sequence.steps[-1].standing.since
 
 
 def way(name: str) -> Sequence | None:
@@ -198,6 +225,8 @@ def row(instance: Instance) -> Finding | None:
     if (lines := spec.lines(sequence)) is None:
         return None
     at = lines.step
+    # Work that waits or runs past its step's stall still moves it: the row waits on it.
+    waiting = lines.under_way or next((work_standing(each) for each in _open(spec, instance.key)), None)
     return Finding(
         rule=spec.name,
         subject=instance.key,
@@ -207,7 +236,7 @@ def row(instance: Instance) -> Finding | None:
         evidence=(*lines.stopped, *lines.facts),
         primary=opens(f"Open {lower_first(at.title)}", at.standing.url) if at.standing.url else None,
         since=at.standing.since,
-        under_way=lines.under_way,
+        under_way=waiting,
         says_its_work=True,
     )
 
