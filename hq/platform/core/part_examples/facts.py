@@ -249,6 +249,25 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     }
 
 
+# A new install's estate as the dashboard draws it beside another card, in
+# a phone's card, a 1000px window's and a 1435px window's: four figures, the
+# connections' detail a line of parts, which raises the band's floor.
+def _new_estate() -> dict[str, Any]:
+    estate = figures(
+        Estate(
+            machines=(_Machine("example-01", machine_states.MachineState.ONLINE),),
+            services=(_Service("app.example.com", service_health.Health(Tone.GOOD, "Healthy")),),
+        ),
+        ConnectionTotal(total=4, built_in=4),
+    )
+    widths = (("a phone's", "372px"), ("a 1000px window's", "432px"), ("a 1435px window's", "644px"))
+    return {
+        "cards": tuple(
+            {"title": f"Example estate in {where} card", "width": width, "estate": estate} for where, width in widths
+        )
+    }
+
+
 # Each band's cells stand in even rows on columns every row shares, a cell
 # that takes its row whole (one whose legend or value needs more than its
 # share) standing apart from the count, and two cells in a row never take a row
@@ -259,27 +278,30 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 # dots two rows at most, the first full, leaving dots out only where both
 # are full; in a headline band a run of dots or a line of readings
 # stands beside its value wherever the line holds both at the drawing's least
-# width, each inside its cell; of three or four led by the
-# first, all share one row wherever the band holds the lead at two cells'
-# least width and each other at one, the lead no wider than that or its
-# content's least, and elsewhere the lead has a row of its own, so the lead
-# never shares its row with only some of them.
+# width, each inside its cell; of four led by a figure with no drawing, no
+# figure takes a row alone where its value stands whole on half of one; of
+# three led by the first, or four led by a line of readings or a bar of parts, all
+# share one row wherever the band holds the lead at two cells' least width
+# and each other at one, the lead no wider than that or its content's least,
+# and elsewhere the lead has a row of its own, so the lead never shares its
+# row with only some of them.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
   const rows = new Map(), facts = [...band.children].filter((child) => child.matches('.fact'));
-  const led = band.matches('.is-lead') && [3, 4].includes(facts.length);
+  const led = band.matches('.is-lead') && [3, 4].includes(facts.length), apart = led && (facts.length === 3 || !!facts[0].querySelector('.figure-trend, .allocation'));
   const whole = band.getBoundingClientRect().width - 1;
-  for (const cell of [...band.children].filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width < whole)) {
+  for (const cell of [...band.children].filter((c) => !(apart && c === facts[0]) && c.getBoundingClientRect().width < whole)) {
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
     rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
   }
-  const alone = facts.filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.chart-legend'));
+  const alone = facts.filter((c) => !(apart && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.chart-legend'));
   const least = (cell) => { const value = cell.querySelector('.fact-value'), was = value.style.cssText; value.style.cssText += ';inline-size:max-content'; const at = value.getBoundingClientRect().width; value.style.cssText = was; return at; };
   const half = (whole + 1 - parseFloat(getComputedStyle(band).columnGap)) / 2;
   for (const [cell, next] of alone.map((c) => [c, c.nextElementSibling]).filter(([, n]) => alone.includes(n))) {
     if (least(cell) <= half && least(next) <= half) found.push(`${cell.querySelector('.fact-label').textContent.trim()} and ${next.querySelector('.fact-label').textContent.trim()} take a row each where they would share one`);
   }
+  if (facts.length === 4) for (const cell of alone.filter((c) => least(c) <= half)) found.push(`${cell.querySelector('.fact-label').textContent.trim()} stands alone on a row it would share`);
   const counts = [...rows.values()].map((lefts) => lefts.length);
   if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
   else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
@@ -304,7 +326,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     const room = run.parentElement.getBoundingClientRect().right - boxes[counts[0] - 1].right, pitch = boxes[0].width + parseFloat(getComputedStyle(run).columnGap);
     if ((counts.length > 1 || left) && room >= pitch) found.push(`a run of dots leaves room for another after ${counts[0]}`);
   }
-  if (led) {
+  if (apart) {
     const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
     const sharing = rest.filter((box) => box.top < lead.bottom - 1).length, gap = parseFloat(getComputedStyle(band).columnGap);
     const probe = facts[0].appendChild(document.createElement('div'));
@@ -498,6 +520,13 @@ FACTS_STATES = {
         '{% endsection %}{% section card.title|add:", its runs" %}{% facts layout="band" size="lead" items=card.moving %}'
         "{% endsection %}</div>{% endfor %}",
         _estate,
+        premise=(_EVEN_AND_WHOLE, ".facts-band"),
+    ),
+    "figure-estate-new": Example(
+        '{% for card in cards %}<div style="inline-size: {{ card.width }}; max-inline-size: 100%">'
+        '{% section card.title %}{% facts layout="band" size="lead" items=card.estate %}{% endsection %}'
+        "</div>{% endfor %}",
+        _new_estate,
         premise=(_EVEN_AND_WHOLE, ".facts-band"),
     ),
     # Figures in a row of their own, as a report's year draws them: a line
