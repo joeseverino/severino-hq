@@ -238,6 +238,14 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); font-weight: 600; }
 /* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit, where it wraps whole. Its narrowest is its longest name held whole up to the column's share (base.css), so a name that does not fit beside the title takes the gist to a line of its own, and its column keeps room for it. It stands at the line's top, never on the title's baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit), which would push the title down off the row's first line and its toggle. */
 .data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
+/* In a narrow box a row of work's title has its own line in every state, and
+   who asked, the mark and the word the next, so a short mark never pulls
+   them up beside the title in one state and not another. */
+@container table-region (width < 36rem) {
+  .data-table .row-line:has(> [data-work]) { row-gap: 0; }
+  .data-table .row-line:has(> [data-work])::after { content: ""; flex-basis: 100%; order: 1; }
+  .data-table .row-line:has(> [data-work]) > :not([data-work]) { order: 2; margin-block-start: var(--space-2); }
+}
 /* What the row says under its title stands as close to it as a line's own leading. */
 .data-table .row-line ~ :is(p, .dot-list) { margin: var(--space-1) 0 0; }
 
@@ -441,8 +449,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > tbody > tr > .row-gutter { position: relative; --row-first-line: calc(var(--row-content-start, var(--row-pad)) + 0.5lh); }
 /* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge. */
 .data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { padding-inline-start: var(--row-gutter); }
-/* A queue none of whose rows opens (the dashboard's cut) stands no toggle in a gutter: its rows start where its frame's words do, as the cards beside it. */
-.data-table[data-line="flat"]:not(:has(.row-gutter)) { --row-gutter: var(--space-9); }
+/* The dashboard's cut of the queue (`data-glance`) with no row that opens stands no toggle in a gutter: its rows start where its frame's words do, as the cards beside it. The queue page keeps its gutter whichever rows it holds. */
+.data-table[data-glance]:not(:has(.row-gutter)) { --row-gutter: var(--space-9); }
 /* Words in the muted voice on a row's line are its quiet words, never as strong as its title. */
 .data-table .row-line > .muted { font-weight: 400; }
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */

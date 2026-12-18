@@ -28,7 +28,13 @@ from hq.platform.core.templatetags.value_tags import _is_this_page, _request
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
-_QUEUE: dict[str, Any] = {"headed": False, "data": {"line": "flat"}, "controls_per_row": True}
+_QUEUE: dict[str, Any] = {"headed": False, "controls_per_row": True}
+
+
+def _shaped(where: Where) -> dict[str, Any]:
+    """The queue's table options, the cut drawn away from the queue (``glance``) marked so."""
+
+    return {**_QUEUE, "data": {"line": "flat", **({"glance": ""} if where.glance else {})}}
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +59,7 @@ def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
     """The queue drawn whole: its entries, a family folded under its name when ``fold``."""
 
     found = action_items.families(list(items), fold=fold)
-    return DataTable("Queue", _COLUMNS, tuple(_entries(context, found, where)), **_QUEUE)
+    return DataTable("Queue", _COLUMNS, tuple(_entries(context, found, where)), **_shaped(where))
 
 
 def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
@@ -69,7 +75,7 @@ def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool
         )
         for group in groups
     )
-    return DataTable("Queue", _COLUMNS, groups=bodies, **_QUEUE)
+    return DataTable("Queue", _COLUMNS, groups=bodies, **_shaped(where))
 
 
 def _entries(context: Any, entries: Iterable[Mapping[str, Any]], where: Where) -> Iterable[Row]:
@@ -162,7 +168,9 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     if url and item.get("held") and (request := _request(context)) is not None:
         url = with_query(url, {"next": request.get_full_path()})
     words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
-    return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
+    return Cell(
+        words, url, role="prose", lead=True, data={"attention-title": "", **({"work": ""} if _of_work(item) else {})}
+    )
 
 
 def _refused(offers: tuple[PageAction, ...]) -> frozenset[str]:
