@@ -79,5 +79,6 @@ class HoldsBelongToTheirAskerTests(TestCase):
         for said in (listed["asks"], record.message):
             with self.subTest(said=said):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
-        # The card names who asked beside what is asked, which its title says alone.
-        self.assertEqual(card.asked_by, "operator, through example-agent")
+        # The card names the one that asked beside what is asked, which its title says
+        # alone; whose authority it asked under is the request's own words above.
+        self.assertEqual(card.asked_by, "example-agent")

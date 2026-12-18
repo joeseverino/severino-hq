@@ -314,7 +314,7 @@ def row(instance: Instance) -> Finding | None:
         since=at.standing.since,
         under_way=waiting,
         standing=at.standing,
-        asked_by=asker.named if asker else "",
+        asked_by=asker.one_who_asked if asker else "",
         says_its_work=True,
     )
 
@@ -352,7 +352,7 @@ def asked_row(held: ApprovalRequest, instance: str) -> Finding:
         since=held.created_at,
         held=True,
         standing=Standing(IDLE, since=held.created_at, word=Held.NEEDS_APPROVAL, url=entry),
-        asked_by=who.named if who else "",
+        asked_by=who.one_who_asked if who else "",
     )
 
 
