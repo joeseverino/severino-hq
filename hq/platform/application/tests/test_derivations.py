@@ -707,6 +707,7 @@ SAMPLES = {
     "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
     "attention.work": lambda s: _of("dashboard", "work_queue")(),
+    "attention.going": lambda s: _of("dashboard", "going")(),
     "attention.count": lambda s: _of("dashboard", "waiting")(web_principal(s.user), s.user.pk),
     "attention.readable": lambda s: _of("dashboard", "readable_queue")(web_principal(s.user)),
     "dashboard.sections": lambda s: _of("domains", "domain_dashboard_sections")(web_principal(s.user)),

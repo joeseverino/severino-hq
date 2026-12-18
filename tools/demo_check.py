@@ -885,10 +885,9 @@ class DemoSiteTests(unittest.TestCase):
             page.goto(self.origin + "/action-items/", wait_until="load")
             waiting = int(page.locator("[data-action-count]").first.text_content())
             # A queue row's own Dismiss (action_tags.triage), pressed as a
-            # reader finds it, on a row HQ is acting on: a live region of
-            # its own (queue_table), answered as any row's press is.
+            # reader finds it; a row HQ is acting on offers none until that ends.
             dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-            row = page.locator("[data-attention-item][data-fragment-live]").filter(has=dismiss).first
+            row = page.locator("[data-queue] [data-attention-item]").filter(has=dismiss).first
             key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
             row.get_by_role("button", name="Dismiss", exact=True).click()
             # Drawn as HQ draws it, at once and after a reload: under the

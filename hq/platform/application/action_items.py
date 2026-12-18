@@ -100,9 +100,10 @@ def item_revision(finding: Finding) -> str:
 
 def sortable(item: Mapping[str, Any]) -> bool:
     """Whether a reader may set ``item`` aside: a held request is decided,
-    never set aside, so it waits until decided and no mark hides it."""
+    never set aside, so it waits until decided, and work under way is
+    followed until it ends; no mark hides either."""
 
-    return not item.get("held")
+    return not item.get("held") and not item.get("under_way")
 
 
 def with_aside_state(items: Sequence[Mapping[str, Any]], user) -> list[dict[str, Any]]:
@@ -167,7 +168,7 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
     are kept for a while, then forgotten.
     """
 
-    live = {item["key"]: item["revision"] for item in current}
+    live = {item["key"]: item["revision"] for item in current if not aside or sortable(item)}
     wanted = [key for key in dict.fromkeys(keys) if key in live]
     now = timezone.now()
     with transaction.atomic():
@@ -191,6 +192,20 @@ def by_doing(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for item in items:
         groups[urgent if item["status"] == Tone.SERIOUS else doing(item).label].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
+
+
+def at_a_glance(items: list[dict[str, Any]], short: int) -> list[dict[str, Any]]:
+    """What a glance at the queue reads of ``items``, what waits: the held
+    requests and the work a person set going, at any length, which stays from
+    their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
+    then what is urgent while the whole stays ``short``; each in the order
+    its page lists them (``by_doing``)."""
+
+    listed = [item for group in by_doing(items) for item in group["items"]]
+    going = dashboard.going()
+    kept = [item for item in listed if item.get("held") or item.get("instance") in going]
+    urgent = [item for item in listed if item["status"] == Tone.SERIOUS and item not in kept]
+    return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
 
 
 def whole(items: list[dict[str, Any]], label: str = "") -> list[dict[str, Any]]:

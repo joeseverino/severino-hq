@@ -42,7 +42,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
-lazy from .instances import Evidence, evidence
+lazy from .instances import Evidence, evidence, instances
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -126,6 +126,14 @@ def readable_queue(principal: Principal) -> list[QueueItem]:
 
     devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal))
     return [*readable_by(principal, work_queue()), *devices]
+
+
+@derivation("attention.going", reads=QUEUE_READS)
+def going() -> tuple[str, ...]:
+    """Each workflow instance a person set going whose row stands, by name
+    (``instances.instances``), derived once per change."""
+
+    return tuple(sorted(instances()))
 
 
 def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:

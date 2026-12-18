@@ -176,8 +176,9 @@ class AgentAskedRunTests(RunTestCase):
 
 class HeldRunCardTests(RunTestCase):
     """A held run's card, once approved, stands as the run it queued, ending
-    as its outcome linked to it, and a reader sets it aside like any other
-    item; waiting on Approve or Reject, it is never set aside."""
+    as its outcome linked to it, and once it ended a reader sets it aside like
+    any other item; waiting on Approve or Reject, or while its run is under
+    way, it is never set aside."""
 
     def setUp(self):
         super().setUp()
@@ -216,7 +217,7 @@ class HeldRunCardTests(RunTestCase):
 
         (card,) = self.card()
         self.assertTrue(card.under_way.live)
-        self.assertTrue(self.can_be_set_aside(card))
+        self.assertFalse(self.can_be_set_aside(card))
         # Approve and Reject are gone from it, so its own button opens the run.
         self.assertEqual(
             (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))

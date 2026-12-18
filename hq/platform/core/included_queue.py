@@ -94,9 +94,10 @@ WORK_QUEUE = _part(
     wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
     filter being by rule.
 
-    A queue of three or fewer is read on the dashboard, under the greeting, as the queue's own rows
-    (`glance`), under no heading of their own. A longer one is a count and a link to its page, except
-    the held requests, which are read there first at any length. There a row is its title, what it
+    The dashboard reads, under the greeting, as the queue's own rows (`glance`) under no heading of
+    their own (`action_items.at_a_glance`): the held requests and the work you set going, at any
+    length, a row of work staying from the press until its outcome was shown, then what is urgent
+    while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
     means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
     rest, steps included, or a held request's own page.
 
@@ -107,7 +108,7 @@ WORK_QUEUE = _part(
     The header and the dashboard count what waits; a dashboard with only dismissed items says so and
     links to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
-    (`action_items.sortable`). It is composed with no decision on it: each reader is offered only the
+    (`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
     decisions the rule that refuses them lets that reader take (`approvals.offers`), and a decision
     withheld says why among the row's facts.
 
