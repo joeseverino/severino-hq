@@ -194,6 +194,16 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.merges().count(), 1)
         self.assertEqual(self.runs().count(), 1)
 
+    def test_a_persons_own_press_makes_an_agents_ask_of_it_stale(self):
+        from ..approvals import outcome
+
+        self.press(principal=AGENT)
+        self.assertTrue(self.press()["ok"])
+
+        held = ApprovalRequest.objects.get()
+        self.assertEqual(held.state, ApprovalRequest.State.STALE)
+        self.assertEqual(outcome(held)["error"]["code"], "stale")
+
     def test_the_container_page_draws_the_press_that_merges_the_update(self):
         page = self.container_page()
         approve = page.context["container"]["act"]

@@ -7,7 +7,7 @@ for the kinds that matter most a person has to agree; what a held request may
 and may not do is docs/Security.md#what-hq-enforces.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import wraps
@@ -47,7 +47,7 @@ from .security import (
 )
 from .titled import Titled
 from .workflow_contracts import ActionLink
-lazy from . import agent_access, capabilities, resources, roles, sequences
+lazy from . import agent_access, capabilities, instances, resources, roles, sequences
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
 lazy from .automation_verdict import held_words
@@ -55,6 +55,7 @@ lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .integration_specs import capability_fields
+lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
@@ -465,6 +466,8 @@ DECISIONS: Final = (APPROVE, REJECT)
 # Why a request whose subject moved since it was asked is not approved: where
 # its Approve would be, and what its press answers.
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
+# HQ settling a request whose step's work started by another route.
+OVERTAKE = Titled("approval.overtake", "Approval request overtaken")
 
 
 @dataclass(frozen=True, slots=True)
@@ -863,6 +866,33 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     return _record_subject(spec, target)
 
 
+def overtake(capability: str, filed: Iterable[sequences.Flow], result: Mapping[str, Any], *, by: Principal) -> None:
+    """Settle stale every other request held for ``capability`` in a
+    workflow instance of ``filed``, now that a call of it ran there (a
+    person's own press, or another request approved, ``by``): what each asks
+    is under way without it, so nobody is asked to decide it. Its note names
+    the work that overtook it, and its asker hears ``stale``."""
+
+    instances = [(flow.sequence, key) for flow in filed for key in flow.keys]
+    if not instances or not result.get("ok", True):
+        return
+    overtaken = (
+        ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)
+        .filter(
+            filings__sequence__in={name for name, _key in instances}, filings__key__in={key for _name, key in instances}
+        )
+        .exclude(pk__in=[by.approval] if by.approval else [])
+        .distinct()
+    )
+    work = (result.get("operation") or {}).get("url") or ""
+    note = ended(dotted("Its step's work started without it", work))
+    for held in overtaken:
+        if set(held.filings.values_list("sequence", "key")) & set(instances):
+            _settle(
+                held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals")
+            )
+
+
 def moved(held: ApprovalRequest, spec, command: Any) -> bool:
     """Whether what ``held`` acts on no longer measures as it did when it was
     asked, so approving it would apply something other than its card shows:
@@ -872,7 +902,20 @@ def moved(held: ApprovalRequest, spec, command: Any) -> bool:
     target = held.target or None
     current = approval_subject(spec, command, target)
     baseline = current.baseline if current is not None else {}
-    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint
+    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or _ended_under(
+        held
+    )
+
+
+def _ended_under(held: ApprovalRequest) -> bool:
+    """Whether a workflow instance ``held`` was filed in, as the press of a
+    step of it, has ended with its subject, so nothing waits on what it asks."""
+
+    for name, key in held.filings.values_list("sequence", "key"):
+        spec = sequences.named(name)
+        if spec is not None and spec.presses(held.capability) and instances.way(f"{name}:{key}") is None:
+            return True
+    return False
 
 
 def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:

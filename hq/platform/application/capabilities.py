@@ -15,7 +15,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
 from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
-from .approvals import Approved, approval, hold_for_approval
+from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide
 from .contracts import DOTTED_NAME, Effect
@@ -788,6 +788,9 @@ def _run(
                 message=str(result.get("message") or ""),
                 required=True,
             )
+        # A press that ran settles every other request held for it in the
+        # same workflow instance: its work is what they asked.
+        overtake(spec.name, consent(consented).filed, result, by=principal)
         if spec.effect.changes:
             # Every write a person or credential makes passes here, so this is
             # the one place that starts the controller at once rather than at
