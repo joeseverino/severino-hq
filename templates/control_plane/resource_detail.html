@@ -25,10 +25,16 @@ held request writes nothing and queues nothing by design.
   {% title %}{{ awaiting_approval|length|counted:"change waiting for your approval,changes waiting for your approval" }}{% endnotice %}
 {% endif %}
 
-{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% open_problems %}{% endif %}
+{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% include "partials/_problems.html" with problems=way.problems %}{% endif %}
 
-{% comment %}The way of a record a workflow is the subject of (sequences.of_record).{% endcomment %}
-{% if sequence %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endif %}
+{% comment %}
+The way of a record a workflow is the subject of, while its instance is
+listed (record_ways.WayHere): its row's tone at its edge and its row's press
+in the step it takes, the one place the page says either. A short card, so a
+member of the flow that follows.
+{% endcomment %}
+{% partialdef way %}{% if way.card %}{% section way.sequence.about edge=way.tone %}{% steps of=way.sequence press=way.press %}{% endsection %}{% endif %}{% endpartialdef %}
+{% partialdef waits %}{% if way.waits %}{% fact way.waits.title value=way.waits.words|default:way.waits.standing.label %}{% endif %}{% endpartialdef %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the
@@ -45,13 +51,17 @@ declaration's machinery: the controller's actions are the buttons above, and
 {% endif %}
 
 {% if resource.certificate %}
-  {% layout kind="pair" %}
+  {% layout %}
+    {% partial way %}
     {% section "Certificate" %}
-      {% include "control_plane/_record_says.html" %}
       {% facts %}
         {% fact "Name" value=resource.certificate.certificate_name %}
+        {% comment %}Who issued it and when it expires are its way's steps while that is drawn.{% endcomment %}
+        {% if not way.card %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
         {% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
+        {% endif %}
+        {% partial waits %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}
@@ -97,7 +107,7 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% comment %}A running container says all of this in its Upgrade and Runtime sections.{% endcomment %}
   {% if not container.item and not resource.certificate %}
   {% partialdef says %}
-    {% include "control_plane/_record_says.html" %}
+    {% if way.waits %}{% facts %}{% partial waits %}{% endfacts %}{% endif %}
     {% comment %}
     The names this serves, and the way through to them: the hostname, and the
     service page where the rest of what answers for that name lives, rather
@@ -182,6 +192,7 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% endif %}
 
 {% layout %}
+{% if not resource.certificate %}{% partial way %}{% endif %}
 {% comment %}
 A certificate from the side of what it serves: each service served with it,
 and the names on it nothing is served under. The service's own page names the

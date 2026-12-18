@@ -139,6 +139,14 @@ def _reading(owner: AbstractBaseUser) -> None:
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
 
 
+def _overdue_reading(owner: AbstractBaseUser) -> None:
+    """The certificate 5 days from expiring, its renewal not run, through a
+    connection that only reads."""
+
+    _certificate(5)(owner)
+    _reading(owner)
+
+
 def _hq_as_run(owner: AbstractBaseUser) -> None:
     """The example estate with HQ as production runs it (``work.hq_as_run``),
     so its release and how it is run say what that leaves HQ to read."""
@@ -754,6 +762,8 @@ SEEDS: dict[str, Seed] = {
         f"certificate-{at}": _on_estate(_certificate(days))
         for at, days in (("waiting", 60), ("overdue", 5), ("lapsed", -27))
     },
+    # Its renewal not run with 5 days left, through a connection that only reads.
+    "certificate-overdue-reading": _on_estate(_overdue_reading),
     # The certificate's renewal, queued by the controller inside its window,
     # under way, under way with 5 days left, failed or done.
     **{

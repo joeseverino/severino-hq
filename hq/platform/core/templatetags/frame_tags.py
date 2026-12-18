@@ -123,7 +123,9 @@ slotted(
         it is the person's: the command itself shows what to do.
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-        which encloses nothing: one list read down at every width in the workflow's order, each step led
+        which encloses nothing: its steps in the workflow's order, laid out as numbered steps are (as
+        many columns as its frame holds, filled in rows), so a short way in a wide frame fills it rather
+        than stacking down its start and a narrow frame reads it down, each step led
         by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
         in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
         its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
@@ -133,9 +135,9 @@ slotted(
         A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
         ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
         its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-        `Sequence.yours`) stands alone in that step's line. A refused one keeps its reason as its
-        description, never a line of the page, and beside it stand the step's few words linked to what
-        holds it (the run in its way, named `|short_run`), on one line with the press. The line a page
+        `Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
+        does, its word after it opening its reason as a panel, never a line of the page, and beside it the
+        step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. The line a page
         leads a workflow with names its subject, never the step state its steps draw. While a step of it
         is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
         key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and

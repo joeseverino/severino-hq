@@ -22,8 +22,7 @@ ASK = _part(
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
     drawn again, its line saying the new reading's age. A head with no reading line says it on one
     line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
-    one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
-    head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
+    one stands as it does everywhere (below). Its copy in
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
     head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
     section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -63,10 +62,13 @@ ASK = _part(
     "Failed"), and the button says the state in its own box, busy while the work is live and, once it
     failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
     The sentence is the button's title, and the line the row opens to says the word and the sentence
-    under the button's label, so a reader with no title to hover still reads why. A refused one's note
-    never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
-    press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
-    the survey's `refused presses saying why`, on every page and catalog entry it reads.
+    under the button's label, so a reader with no title to hover still reads why.
+
+    **A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
+    it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
+    button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+    page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
+    `refused presses saying why`, on every page and catalog entry it reads.
 
     Each thing is said once. A sentence that only says the state's word again ("Waiting" and
     "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,

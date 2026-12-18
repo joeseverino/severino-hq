@@ -23,12 +23,13 @@ from hq.platform.application.entity_links import entity_link, kind_label, page_u
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
-from hq.platform.application.instances import of_record
+from hq.platform.application.instances import record_way, taken_by
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context
 from hq.platform.application.payload_words import value_words
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response, refuse
@@ -41,7 +42,6 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.resource_context import (
     awaiting_approval,
     capabilities_of,
-    controller_summary,
     record_list,
     stored,
 )
@@ -431,6 +431,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         capabilities = self.capabilities
         drifted = bool(holding(record["conditions"], DRIFTED))
         provider = PROVIDERS[record["kind"]]
+        # A press a step of the record's way takes is that way's, drawn in its card alone.
+        way = record_way(record["kind"])
         actions = [
             verb_action(
                 verb,
@@ -441,6 +443,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                 variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
             )
             for verb in capabilities.page_verbs
+            if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way
         ]
         if drifted:
             # Changed outside HQ. Keeping that loses nothing, so it leads, and
@@ -461,9 +464,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
-        if gap := capabilities.write_gap:
-            # Beside the verbs it holds back: what they need, at the step that gives it.
-            actions.append(PageAction(gap.needs, gap.setup_url, title=gap.reason))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if provider.material_capability:
@@ -479,11 +479,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         record = self.record
         kind = record["kind"]
         context["page_visit"] = page_visit("resource", record["key"])
-        context["controller"] = controller_summary(
-            self.capabilities.actions, lambda verb: capability_words(ACTION_CAPABILITY[verb])
-        )
         context["status"] = record["standing"]
-        context["sequence"] = of_record(kind, record["key"])
+        context["way"] = way_here(kind, record["key"], self.request.path, web_principal(self.request.user))
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
