@@ -192,7 +192,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     # room the line leaves and whole in its title.
     line = [
         mark,
-        *((Cell.toned(standing.label, standing.tone, standing.url),) if standing else ()),
+        *((_mark_of(standing),) if standing else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
     if detail := item.get("detail"):
@@ -207,6 +207,14 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     # Away from the queue a row of work folds nothing: what it did is its page's.
     below = () if where.glance and work else _below(item, refused, doing)
     return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=below)
+
+
+def _mark_of(standing: Standing) -> Cell:
+    """How a row's step stands: its declared state's pill, as the work's own page draws it."""
+
+    if (state := standing.mark) is not None:
+        return Cell.state(state, standing.url)
+    return Cell.toned(standing.label, standing.tone, standing.url)
 
 
 def _of_work(item: Mapping[str, Any]) -> bool:

@@ -27,7 +27,7 @@ from hq.domains.control_plane.models import (
 )
 from hq.platform.core.lapses import Lapse
 
-from .asks import FAILED, IDLE, QUEUED, Standing
+from .asks import FAILED, IDLE, QUEUED, Held, Standing
 from .findings.model import Finding, opens
 from .labels import dotted, lower_first, say
 from .projection import projected, read_once
@@ -307,13 +307,9 @@ def asked_row(held: ApprovalRequest, instance: str) -> Finding:
         primary=opens("", entry),
         since=held.created_at,
         held=True,
-        standing=Standing(IDLE, since=held.created_at, word=NEEDS_APPROVAL, url=entry),
+        standing=Standing(IDLE, since=held.created_at, word=Held.NEEDS_APPROVAL, url=entry),
         asked_by=who.named if who else "",
     )
-
-
-# What a held request's mark says while it waits.
-NEEDS_APPROVAL: Final = "Needs approval"
 
 
 # What a press is refused with when the instance its link names no longer offers it.
