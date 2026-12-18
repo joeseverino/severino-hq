@@ -733,7 +733,10 @@ lead at those two, or its figure's width where wider, its bar of parts no longer
 the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
 bar across it, and the others share the rows under it in even shares: two share a row where
 each holds a short figure's floor, a detail wrapping at its words, and take a row each where
-not; three stand three across. Beside
+not; three stand three across where the lead holds a line of readings or a bar of parts. A lead
+of four with no such drawing stands beside the first figure after it, each half the row, over
+the other two, so no row holds it alone beside empty room; one whose figure is wider than the
+room a third leaves takes its row, over the three. Beside
 the lead each of the others is never narrower than its longest word and wraps its words in
 its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
 readings, stands beside its value as any figure's does, a run of dots in two rows at most where
