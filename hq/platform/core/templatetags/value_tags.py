@@ -69,6 +69,7 @@ from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import freshness, references, security
+lazy from hq.platform.application.decisions import Doing, doing
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
@@ -796,6 +797,18 @@ def urgent(problems: Iterable[object] | None) -> list[object]:
 def not_urgent(problems: Iterable[object] | None) -> list[object]:
     """The rest of ``problems``, each drawn as a line."""
     return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
+
+
+@register.filter
+def under_way(rows: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
+    """The rows of ``rows`` that wait on work moving on its own (``decisions.doing``): no problem of the reader's."""
+    return [row for row in rows or () if doing(row) is Doing.WAITING]
+
+
+@register.filter
+def not_under_way(rows: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
+    """The rest of ``rows``: what is open for someone to do."""
+    return [row for row in rows or () if doing(row) is not Doing.WAITING]
 
 
 @answers(register)

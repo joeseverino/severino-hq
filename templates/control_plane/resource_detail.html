@@ -52,11 +52,12 @@ declaration's machinery: the controller's actions are the buttons above, and
   {% layout kind="pair" %}
     {% section "Certificate" %}
       {% facts %}
-        {% fact "Name" value=resource.certificate.certificate_name %}
+        {% if resource.certificate.certificate_name != page.title %}{% fact "Name" value=resource.certificate.certificate_name %}{% endif %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
         {% comment %}When it expires is its way's row while that is listed.{% endcomment %}
         {% if not way.listed %}{% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}{% endif %}
-        {% partial waits %}
+        {% comment %}When HQ renews it, by the day its renewal's window opens, while that is to come.{% endcomment %}
+        {% if way.waits.until %}{% fact "Renews" %}{{ way.waits.until|when:"day" }}{% endfact %}{% endif %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}

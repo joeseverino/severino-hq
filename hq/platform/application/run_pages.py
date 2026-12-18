@@ -23,6 +23,7 @@ from .routes import reverse
 from .run_preview import MachinePreview
 from .run_reads import evidence_of
 from .security import web_principal
+from .sequences import named
 from .work_runs import NOT_STARTED
 
 
@@ -49,10 +50,13 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # Each workflow it is filed in as a step, its step opening the run that replaced it.
+        # Each workflow it is filed in as a step, its step opening the run
+        # that replaced it; not a held request's own (``SequenceSpec.asks``),
+        # whose steps are its approval and this run, which the page states.
         "sequences": tuple(
             found
             for name, key in Filing.objects.filter(operation=operation).values_list("sequence", "key")
+            if (spec := named(name)) is not None and not spec.asks
             if (found := way(f"{name}:{key}")) is not None
         ),
     }

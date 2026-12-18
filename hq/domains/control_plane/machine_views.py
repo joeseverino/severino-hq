@@ -485,6 +485,11 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             if section.id != RUNS_SECTION and not (context["docker"] and section.id == "docker-environment")
         )
         context["playbooks_here"] = self.playbooks_here
+        # A playbook a run is in the way of, as every refused press stands: its reason in its own panel.
+        context["playbook_entries"] = tuple(
+            (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
+            for here in self.playbooks_here
+        )
         # How many names the page's own table lists, which the band then counts.
         context["names_listed"] = next(
             (len(section.records) for section in context["sections"] if section.id == "names"), 0

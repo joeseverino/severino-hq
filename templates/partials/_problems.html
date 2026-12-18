@@ -1,28 +1,35 @@
 {% comment %}
-The open problems about the thing a page shows. A page draws those found by
-its own address with `{% open_problems %}`, and a set its view gathered by
-part with `{% include "partials/_problems.html" with problems=... %}`. Under
-the thing's own name a problem does not say where it came from, and its title
-is not a link back to the page it is on.
+The open problems about the thing a page shows, and the work under way on it.
+A page draws those found by its own address with `{% open_problems %}`, and a
+set its view gathered by part with `{% include "partials/_problems.html" with
+problems=... %}`. Under the thing's own name a row does not say where it came
+from, and its title is not a link back to the page it is on.
 
 Each is the queue's own row (`_work_queue.html`), a family folded under its
-name; an urgent one is in a box above the page. The page's other problems
-share an "Open problems" section under that box; a page made of parts draws a part's problems in that part's card, as `rest`:
+name; an urgent one is in a box above the page, as many rows as it holds and
+no more. A row waiting on work that moves on its own (`|under_way`) is no
+problem of the reader's, so it stands under "Under way", and the page's other
+rows under "Open problems". A page made of parts draws a part's problems in
+that part's card, as `rest`:
 
     {% include "partials/_problems.html#rest" with rest=part_problems %}
 
-Open problems' one Refresh stands over the urgent box's rows too. Nothing
-is drawn when nothing is open.
+The one Refresh stands over the last section's rows, and covers every row.
+Nothing is drawn when nothing is open.
 {% endcomment %}
 {% partialdef rest %}{% if rest %}{% include "partials/_work_queue.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
-{% with urgent=problems|urgent rest=problems|not_urgent %}
+{% with urgent=problems|urgent moving=problems|not_urgent|under_way open=problems|not_urgent|not_under_way %}
 {% if urgent %}
 {% card css="problems-here tone-serious" id="problems-here" heading="problems-here-heading" %}
   <h2 class="visually-hidden" id="problems-here-heading">{{ urgent|length|counted:"urgent problem,urgent problems" }}</h2>
   {% include "partials/_work_queue.html" with items=urgent grouped=True here=True fold=True only %}
 {% endcard %}
 {% endif %}
-{% if rest %}
-{% section "Open problems" id="problems" counts=rest %}{% partial rest %}{% aside %}{% include "partials/_work_queue.html#refresh" with items=problems only %}{% endsection %}
+{% if moving %}
+{% if open %}{% section "Under way" id="under-way" counts=moving %}{% include "partials/_work_queue.html" with items=moving grouped=True here=True fold=True only %}{% endsection %}
+{% else %}{% section "Under way" id="under-way" counts=moving %}{% include "partials/_work_queue.html" with items=moving grouped=True here=True fold=True only %}{% aside %}{% include "partials/_work_queue.html#refresh" with items=problems only %}{% endsection %}{% endif %}
+{% endif %}
+{% if open %}
+{% section "Open problems" id="problems" counts=open %}{% with rest=open %}{% partial rest %}{% endwith %}{% aside %}{% include "partials/_work_queue.html#refresh" with items=problems only %}{% endsection %}
 {% endif %}
 {% endwith %}

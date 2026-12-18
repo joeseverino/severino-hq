@@ -528,10 +528,11 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit;
   text-decoration: underline; text-underline-offset: .18em; cursor: pointer;
 }
-/* After the button on its line, as the next control stands, on the line
-   of the words beside it, so the controls keep one line. */
+/* After the button on its line, as the next control stands: centered on
+   the controls in a row of them, on the line of the words in a line of
+   text, so the controls keep one line. */
 .is-refused > .ask-said {
-  display: inline-flex; flex: none; order: 0; align-items: baseline; align-self: baseline; vertical-align: baseline;
+  display: inline-flex; flex: none; order: 0; align-items: baseline; align-self: center; vertical-align: baseline;
   min-block-size: 0; margin-inline-start: var(--space-4); contain: none;
 }
 .ask-note > .ask-sentence[popover]:not(:popover-open) { display: none; }
