@@ -36,7 +36,7 @@ from ..instances import OUTCOME_SHOWN, instances, way
 from ..projection import projection_scope
 from ..record_errors import PolicyError
 from ..security import Principal, web_principal
-from ..sequences import INSTANCE, PERSON as BY_PERSON, opened
+from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec, opened
 from ..web_writes import RETRY_KEY_FIELD
 
 try:
@@ -148,6 +148,14 @@ def _named(url: str) -> str:
     """The instance a press's address names, "" for none."""
 
     return next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), "")
+
+
+def _subject(name: str):
+    """The subject of the instance ``name`` names, None where it is gone, as
+    ``instances.way`` finds it, without reading the way."""
+
+    workflow, _, key = name.partition(":")
+    return spec.subject_of(key) if (spec := named_spec(workflow)) is not None else None
 
 
 if HYPOTHESIS:
@@ -556,7 +564,7 @@ if HYPOTHESIS:
             ever |= offered
             for capability, url in ever - offered:
                 name = _named(url)
-                if capability in _DECISIONS or not name or way(name) is not None:
+                if capability in _DECISIONS or not name or _subject(name) is not None:
                     continue
                 try:
                     opened(name, capability, reader)
