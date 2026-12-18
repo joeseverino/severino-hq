@@ -6,7 +6,7 @@ pressed from a finding (``press_url``) is filed under its finding's key, so
 each step is read from a record HQ already keeps: the run, and the look."""
 
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -41,6 +41,9 @@ class FindingRun:
     key: str
     run: OperationRequest | None
     asked: ApprovalRequest | None = None
+    # When what the finding names was read, where its reader holds the finding
+    # already: as a tuple, since None is a reading that says no time.
+    seen: tuple[datetime | None] | None = None
 
     @cached_property
     def fixes(self) -> bool:
@@ -72,7 +75,7 @@ def _settled(way: FindingRun) -> Read | None:
         return Read(Standing(DONE, word="Cleared"))
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
-    read_at = _read_at(way.key)
+    read_at = way.seen[0] if way.seen is not None else _read_at(way.key)
     if read_at is None or read_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Waiting on a reading"))
     return Read(Standing(FAILED, word="Still found"))
@@ -95,6 +98,16 @@ NAME = "finding_run"
 RUN = StepSpec("Run", _run, HOST, asked=PERSON)
 # A look a day after it ran that cannot say has stalled.
 SETTLED = StepSpec("Settled", _settled, HOST, stalls_after=timedelta(days=1))
+
+
+def at_work(finding: Finding) -> bool:
+    """Whether a run of ``finding``, or an ask of one, moves its way now
+    (``Sequence.at_work``), so its press waits as a step's does, read from
+    the finding itself rather than derived again."""
+
+    key = finding_key(finding)
+    way = FINDING_RUN.now().get(key)
+    return way is not None and FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), key).at_work
 
 
 def finding_offers(capability: str, principal: Principal, key: str = "") -> dict[str, Named]:

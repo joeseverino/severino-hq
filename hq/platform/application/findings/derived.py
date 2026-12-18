@@ -72,7 +72,7 @@ from .model import (
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
 lazy from .. import automation_runs, cadence, capabilities, playbook_reach, references, sequences
 lazy from ..domains import composition, resources_of
-lazy from ..finding_flow import FINDING_RUN
+lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
 lazy from .gathered import gather_findings
 
@@ -188,6 +188,10 @@ def _playbooks(
         ),
         (FINDING_RUN, finding_key(finding)),
     )
+    # A finding's own way offers its press only while no work or ask of it moves
+    # (``Sequence.at_work``), as a step's press is offered only while it is the person's.
+    if owner is FINDING_RUN and finding_at_work(finding):
+        return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
         if owner is not FINDING_RUN and key not in owner.offers(name, principal, key):
