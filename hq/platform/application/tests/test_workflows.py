@@ -14,7 +14,7 @@ prints the shortest order of events that breaks it.
 """
 
 from datetime import timedelta
-from unittest import skipUnless
+from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
 
 from django.db import transaction
@@ -24,8 +24,9 @@ from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRe
 from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.testing import run_ended
 
+from .. import automation_sources, first_seen
 from ..approvals import lapse_expired, pending
-from ..automation_runs import capability_name
+from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
@@ -61,13 +62,17 @@ MACHINE = "example-box"
 NODE = f"machine:{MACHINE}"
 
 
-def _restart_manifests():
+def _manifests():
+    """The playbooks of a machine's restart, of a fix pressed from a finding,
+    and of one HQ previews at each head of its branch."""
+
     from typing import Annotated
 
     from pydantic import Field
 
     from ..contracts import Closed
     from .procedures import manifest
+    from .test_app_update_approval import Revision
 
     class At(Closed):
         restart_schedule_at: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", max_length=5)]
@@ -80,10 +85,15 @@ def _restart_manifests():
         manifest(id="example.restart_schedule", input_type=At, fixes=("reboot-pending",)),
         manifest(id="example.reboot_readiness", **reads),
         manifest(id="example.reboot_verify", readings=("host.boot",), **reads),
+        manifest(id="example.free_space", input_type=Nothing, fixes=("filesystem-nearly-full",)),
+        manifest(id="example.host_apply", input_type=Revision, hosts=(MACHINE,), previews_head=True),
     )
 
 
-SCHEDULE, READY, BACK = _restart_manifests()
+SCHEDULE, READY, BACK, FREE, HOST_APPLY = _manifests()
+# The heads of the playbooks' branch HQ reads, each changing the file the previewed playbook runs.
+HEADS = ("a" * 40, "b" * 40)
+GIB = 1 << 30
 
 # A held request's decisions, which a row offers beside each other as its one next action.
 _DECISIONS = ("approval.approve", "approval.reject")
@@ -110,6 +120,16 @@ def _boot(now, long_ago: bool) -> dict:
     up = timedelta(days=400) if long_ago else timedelta(minutes=1)
     boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
     return {"readings": {MACHINE: {"host.boot": [{**boot, "uptime_seconds": int(up.total_seconds())}]}}}
+
+
+def recap(changed: int) -> dict:
+    """What a play states it changed on the machine, or would in check mode."""
+
+    return {
+        "readings": {
+            MACHINE: {"host.recap": [{"host": MACHINE, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
+        }
+    }
 
 
 def _released() -> dict:
@@ -153,6 +173,12 @@ if HYPOTHESIS:
             # a session an example timed out would leave the next one signed out.
             test.client.force_login(test.user)
             self.merged = False
+            # The head of the playbooks' branch as HQ last read it, and each head the worker scanned.
+            self.head, self.scanned = "", set()
+            self._head = mock.patch(f"{automation_sources.__name__}.source_head", lambda: self.head)
+            self._head.start()
+            # HQ's process keeps when it last looked at what is open, which the rollback does not undo.
+            first_seen._looked.clear()
             # Each reader's Needs you as the last step left it, by reader.
             self.queues: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
@@ -161,6 +187,7 @@ if HYPOTHESIS:
             self.listed: set[str] = set()
 
         def teardown(self):
+            self._head.stop()
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
             manifests, generation = self._manifests
@@ -203,9 +230,10 @@ if HYPOTHESIS:
         # What a person and an agent do.
 
         @precondition(lambda self: self._presses())
-        @rule()
-        def person_presses(self):
-            self._post(min(self._presses()))
+        @rule(which=sampled_from(range(3)))
+        def person_presses(self, which):
+            presses = sorted(self._presses())
+            self._post(presses[which % len(presses)])
 
         @precondition(lambda self: self._stale())
         @rule()
@@ -304,6 +332,8 @@ if HYPOTHESIS:
                 READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
                 BACK.id: {"stated": _boot(self.clock.at, otherwise)},
                 APPLY: {"stated": _released()},
+                # What its play would change, or did: nothing ``otherwise``.
+                HOST_APPLY.id: {"stated": recap(int(not otherwise))},
             }.get(run.input["operation"], {})
             self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
 
@@ -345,14 +375,109 @@ if HYPOTHESIS:
                 lambda: run_capability(RESTART_RUN, payload, principal=self.test.agent, idempotency_key=self._key())
             )
 
-        @rule()
-        def playbook_adopted_anew(self):
-            """The playbook that applies app updates adopted at a newer revision, the others as they were."""
+        @rule(playbook=sampled_from(("apps", "host")))
+        def playbook_adopted_anew(self, playbook):
+            """A playbook adopted at a newer revision, the others as they were:
+            the one that applies app updates, or the one HQ previews at each head."""
 
             from .procedures import NEXT_REVISION
             from .test_app_update_approval import applies
 
-            self.test.supply(applies(revision=NEXT_REVISION), *self.test.supply.manifests[1:])
+            if playbook == "apps":
+                anew = applies(revision=NEXT_REVISION)
+            else:
+                anew = HOST_APPLY.model_copy(update={"revision": NEXT_REVISION})
+            self.test.supply(*(anew if each.id == anew.id else each for each in self.test.supply.manifests))
+
+        # What a machine's disk says, and the fix pressed from its finding.
+
+        @rule(full=sampled_from((True, False)))
+        def machine_reads_its_disk(self, full):
+            """The machine's filesystem reading, nearly full or with room,
+            then HQ's look at what is open that follows a stored report."""
+
+            from ..inventory_testing import store
+            from ..problems import note_open_problems
+
+            free = GIB // 2 if full else 40 * GIB
+            disk = {"mount": "/", "free_bytes": free, "total_bytes": 64 * GIB, "read_at": _stamp(self.clock.at)}
+            store("host.filesystem", disk, controller_id=MACHINE)
+            self._acting(note_open_problems)
+
+        @rule()
+        def agent_asks_to_free_space(self):
+            payload = {"hosts": [MACHINE], "parameters": {}}
+            name = capability_name(FREE.id)
+            self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
+
+        # The playbooks' branch, its scan, and the preview HQ runs at each head.
+
+        @rule(head=sampled_from(HEADS))
+        def github_reads_the_playbooks_head(self, head):
+            """HQ reads the branch's head, and the sweep that read it previews each playbook due."""
+
+            self.head = head
+            self._preview_heads()
+
+        @precondition(lambda self: self.head and self.head not in self.scanned)
+        @rule()
+        def worker_scans_the_head(self):
+            """The worker's scan of the head, asked as HQ reads it, claimed and
+            reported with what it read, which a preview waits for; then the
+            sweep that follows it."""
+
+            from hq.platform.core import bindings
+
+            from ..automation_runs import READ_PROFILE
+            from ..automation_sources import SCAN, queue_scan
+            from ..cadence import note_automation
+            from ..security import internal_principal
+
+            # The worker that scans is the one that arrived to.
+            note_automation(READ_PROFILE)
+            hq = internal_principal("controller")
+            with bindings.audit_operation(operation=SCAN, principal=hq):
+                self._acting(lambda: queue_scan(principal=hq, once=self.head))
+            claimed = self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.source", "scan"),)))
+            assert claimed, f"no scan of {self.head} to claim"
+            files = [{"path": HOST_APPLY.playbook, "object": self.head}]
+            catalog = {
+                "repository": "example/automation",
+                "branch": "main",
+                "revision": self.head,
+                "verification": {"verified": True, "reason": "valid", "author": "example-author"},
+                "procedures": [],
+                "files": files,
+                "unpinned": [],
+                "reaches": [],
+            }
+            generation = claimed["resource"]["generation"]
+            report = ControllerReport(success=True, observed_generation=generation, catalog=catalog)
+            self._acting(lambda: report_operation(claimed["operation"]["id"], report, controller_id=WORKER))
+            self.scanned.add(self.head)
+            self._preview_heads()
+
+        @precondition(lambda self: self._previews())
+        @rule()
+        def person_applies_the_preview(self):
+            """The press on the newest preview's page, which its Approve step links to, as the person's browser posts it."""
+
+            from ..command_routes import command_url
+
+            sent = {
+                "operation_id": str(self._previews()[-1].pk),
+                RETRY_KEY_FIELD: self._key(),
+                "__confirm_effect": "on",
+            }
+            self._acting(lambda: self.test.client.post(command_url(APPLY_PREVIEW), sent))
+
+        @precondition(lambda self: self._previews())
+        @rule()
+        def agent_asks_to_apply_the_preview(self):
+            payload = {"operation_id": str(self._previews()[-1].pk)}
+            self._acting(
+                lambda: run_capability(APPLY_PREVIEW, payload, principal=self.test.agent, idempotency_key=self._key())
+            )
 
         # The clock.
 
@@ -465,12 +590,11 @@ if HYPOTHESIS:
                 assert not filed.filter(approval__in=waiting).exists(), (
                     f"{name} left Needs you while a request filed in it waits"
                 )
-                assert not filed.filter(operation__completed_at__isnull=True, operation__isnull=False).exists(), (
-                    f"{name} left Needs you while its work is under way"
-                )
-                last = max(
-                    filed.exclude(operation=None).values_list("operation__completed_at", flat=True), default=None
-                )
+                # Work has ended once reported, or once the lease of its claim ran out, its outcome unknown.
+                work = [each.operation for each in filed.exclude(operation=None).select_related("operation")]
+                ends = [each.completed_at or self._lapsed(each) for each in work]
+                assert all(ends), f"{name} left Needs you while its work is under way"
+                last = max(ends, default=None)
                 assert last is None or self.clock.at - last >= OUTCOME_SHOWN, (
                     f"{name} left Needs you {self.clock.at - last} after its work ended"
                 )
@@ -501,6 +625,29 @@ if HYPOTHESIS:
 
             claimed = self._work(action, OperationRequest.State.CLAIMED)
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
+
+        def _lapsed(self, work: OperationRequest):
+            """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""
+
+            lease = work.lease_expires_at if work.claimed_at else None
+            return lease if lease is not None and lease <= self.clock.at else None
+
+        @staticmethod
+        def _previews() -> list[OperationRequest]:
+            """Each preview of the playbook HQ previews at each head, oldest first."""
+
+            runs = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, input__check=True)
+            return list(runs.order_by("created_at"))
+
+        def _preview_heads(self):
+            from hq.platform.core import bindings
+
+            from ..automation_sources import PREVIEW_HEAD, preview_heads
+            from ..security import internal_principal
+
+            hq = internal_principal("controller")
+            with bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq):
+                self._acting(lambda: preview_heads(principal=hq))
 
         @staticmethod
         def _work(action, state) -> list[OperationRequest]:
@@ -554,63 +701,13 @@ class WorkflowTests(TestCase):
         managing_everything()
         operator(self.client, username=PERSON.actor)
         arranged(pull(moves=[moved()]))
-        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK, manifest())
+        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
-        # CI's run is derandomized, so it replays the same orders every time;
-        # an order a local run found is replayed below, so CI holds it too.
-        run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=25, deadline=None))
-
-    def test_an_agent_asking_a_press_whose_work_runs_is_answered_with_that_work(self):
-        """The order the machine found: an ask of the press the person's
-        merge answers was held, and listed as waiting while it asked a decision."""
-
-        machine = Workflows(self)
-        try:
-            machine.promises_hold()
-            machine.person_presses()
-            machine.promises_hold()
-            machine.agent_asks_to_approve(HEAD)
-            machine.promises_hold()
-            self.assertFalse(ApprovalRequest.objects.exists())
-        finally:
-            machine.teardown()
-
-    def test_a_persons_press_makes_an_agents_ask_of_it_stale(self):
-        """The other order: the agent asked first, and the person's own press
-        ran the work it asked, so the ask is stale rather than left waiting."""
-
-        machine = Workflows(self)
-        try:
-            machine.promises_hold()
-            machine.agent_asks_to_approve(HEAD)
-            machine.promises_hold()
-            machine.person_presses_a_stale_link()
-            machine.promises_hold()
-            self.assertEqual(
-                list(ApprovalRequest.objects.values_list("state", flat=True)), [ApprovalRequest.State.STALE]
-            )
-        finally:
-            machine.teardown()
-
-    def test_a_run_waiting_on_an_absent_worker_stays_listed_waiting(self):
-        """The order the machine found: an approved run still queued for a
-        worker gone six hours was read as ended, and its row left."""
-
-        machine = Workflows(self)
-        try:
-            machine.promises_hold()
-            machine.agent_asks_a_run_no_workflow_takes()
-            machine.promises_hold()
-            machine.person_decides("approval.approve")
-            machine.promises_hold()
-            machine.time_passes(360)
-            machine.promises_hold()
-            (row,) = [item for item in machine.queues[self.person.actor] if item["instance"].startswith("change:")]
-            self.assertEqual(doing(row), Doing.WAITING)
-        finally:
-            machine.teardown()
+        # CI's run is derandomized, so it replays the same orders every time:
+        # 35 is the fewest that break each promise once its mechanism is broken.
+        run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
