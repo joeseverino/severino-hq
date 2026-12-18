@@ -55,7 +55,9 @@ def _changes() -> dict[str, Change]:
 
     work = CHANGE.filed()
     waiting = pending(principal=internal_principal("action-queue"), limit=None)
-    taken = Filing.objects.exclude(sequence=NAME).values("operation")
+    # Only filings of work: a request's filing has no operation, and one NULL
+    # in a NOT IN subquery makes it exclude every row.
+    taken = Filing.objects.exclude(sequence=NAME).exclude(operation=None).values("operation")
     current = Filing.objects.filter(sequence=NAME, operation__in=current_work()).exclude(operation__in=taken)
     found = ApprovalRequest.objects.filter(
         Q(filings__sequence=NAME)
