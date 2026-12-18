@@ -164,6 +164,29 @@ class AsideStateTests(TestCase):
         )
         self.assertEqual(waiting_count([ITEM, held], self.user), 1)
 
+    def test_work_that_waits_its_turn_runs_or_ended_well_is_counted_nowhere(self):
+        from ..asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Standing
+
+        def work(state, **fields):
+            under_way = Standing(state) if state in LIVE else None
+            return Finding(
+                "example",
+                state,
+                f"Work {state}",
+                "attention",
+                "",
+                standing=Standing(state),
+                under_way=under_way,
+                **fields,
+            )
+
+        following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE))))
+        asks = (work(FAILED), work(IDLE, held=True), Finding("example", "x", "Example", "attention", ""))
+        waiting = list(finding_rows("example", "Example", asks))
+
+        self.assertEqual(waiting_count(following, self.user), 0)
+        self.assertEqual(waiting_count([*following, *waiting], self.user), 3)
+
     def test_an_item_raised_again_after_it_cleared_is_back_and_one_still_open_stays_dismissed(self):
         now = timezone.now()
         still_open = {**ITEM, "since": (now - timedelta(days=3)).isoformat()}

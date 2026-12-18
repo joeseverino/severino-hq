@@ -21,6 +21,7 @@ from pydantic import Field
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import ActionItemRead, AuditLog
 
+from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
 from .moments import moment
 from .projection import projection_scope
@@ -141,10 +142,21 @@ def waiting_count(items: list[dict[str, Any]], user) -> int:
 
 
 def count_waiting(items: list[dict[str, Any]]) -> int:
-    """How many of ``items``, already carrying their state, need doing: a
-    notice asks for nothing, so no count holds it."""
+    """How many of ``items``, already carrying their state, wait on their
+    reader: the header's count, the bell's and every count over a list of them."""
 
-    return len(split_waiting(items)[0])
+    return sum(1 for item in split_waiting(items)[0] if _asks(item))
+
+
+def _asks(item: Mapping[str, Any]) -> bool:
+    """Whether ``item`` waits on its reader: a request held for their decision,
+    or anything else but work that waits its turn, runs or ended well, which
+    its row follows and asks nothing of them (a failed run is theirs)."""
+
+    if item.get("held"):
+        return True
+    standing = item.get("standing") or {}
+    return not item.get("under_way") and standing.get("state") not in (*LIVE, DONE)
 
 
 def split_waiting(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

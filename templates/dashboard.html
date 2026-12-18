@@ -9,7 +9,7 @@ here names one. The head is the frame's: the day over the greeting, the
 readings beside it (core/_dashboard_readings.html) and under it what needs
 you, the line drawn here as `status`.
 {% endcomment %}
-{% partialdef status %}
+{% partialdef status %}<span id="needs-you-count"{% live_region "queue" queue_moving at="" %}>
 {% if action_queue_count %}
   <a href="{% url 'action_items' %}"><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
 {% elif notice_count %}
@@ -21,7 +21,7 @@ you, the line drawn here as `status`.
   HQ has read nothing yet.
 {% else %}
   Nothing needs you.
-{% endif %}
+{% endif %}</span>
 {% endpartialdef %}
 
 {% comment %}

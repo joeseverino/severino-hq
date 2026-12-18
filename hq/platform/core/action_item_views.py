@@ -69,6 +69,7 @@ class ActionItemsView(PageMixin, TemplateView):
             action_aside=aside,
             aside_groups=queue_state.whole(aside),
             profile_action_count=queue_state.count_waiting(all_items),
+            queue_moving=any(item.get("under_way") for item in all_items),
             show_action_count=True,
             action_sources=sources,
             action_urgencies=_URGENCIES,

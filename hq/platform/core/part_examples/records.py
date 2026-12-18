@@ -1046,8 +1046,6 @@ def _glance() -> dict[str, Any]:
             said,
             primary=opens("Open run", f"/jobs/runs/example-{state}/"),
             under_way=Standing(state, url=f"/jobs/runs/example-{state}/") if state in LIVE else None,
-            # Work that has ended is the reader's to dismiss.
-            held=state in LIVE,
             standing=Standing(state, url=f"/jobs/runs/example-{state}/"),
             asked_by="example-agent",
         )
