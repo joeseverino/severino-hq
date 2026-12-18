@@ -31,6 +31,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .derivations import as_of
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
+from .linked import Linked
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .references import Kind, Reference
 from .refusal_codes import Code
@@ -48,7 +49,7 @@ from .security import (
 from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles, sequences
-lazy from .action_links import command_action
+lazy from .action_links import command_action, held_back
 lazy from .approval_review import asked, ends, work
 lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
@@ -488,21 +489,23 @@ class Refusal:
     button would be, and what the decision raises: ``error``, or, for a reader
     short of what it takes, ``Principal.require``'s own refusal of ``needs``."""
 
-    words: str
+    words: str  # ``Linked`` where they name a page, such as the run in the way.
     error: Exception | None = None
     needs: tuple[Capability | str, ...] = ()
-    # The page its words name, such as the run in the way.
-    href: str = ""
+    # Whether it is the request's own state now (a run in its way, its
+    # subject moved, its asker stopped), so its press is drawn refused,
+    # saying why; any other is the reader's own, and leaves the press out.
+    now: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Offer:
     """What one held request offers one reader: a button for each decision
-    they may take, and why any other is withheld, in their words."""
+    they may take, drawn refused where the request's state refuses it now,
+    and why the reader may take no other, in their words."""
 
     actions: tuple[ActionLink, ...]
     withheld: str
-    href: str = ""
 
 
 NO_OFFER: Final = Offer((), "")
@@ -540,9 +543,9 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     """What each of ``rows`` offers ``principal``, by its id: the only place a
     decision's button is made, and only for a decision the rule allows.
 
-    Never an Approve its press could not apply (``_unappliable``), which says
-    why in its place. The press keeps its own checks (``_apply``), so a read
-    writes nothing, and this is measured only where the rule would offer Approve.
+    An Approve its press could not apply now (``_unappliable``) is drawn refused,
+    saying why. The press keeps its own checks (``_apply``), so a read writes
+    nothing, and this is measured only where the rule would offer Approve.
     """
 
     rows = tuple(rows)
@@ -551,9 +554,9 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     for pk, refused in refusals(principal, rows).items():
         if refused[APPROVE] is None and (unappliable := _unappliable(asked[pk], principal)) is not None:
             refused = {**refused, APPROVE: unappliable}
-        actions = tuple(_decision_link(pk, decision) for decision in DECISIONS if refused[decision] is None)
-        withheld = next((refusal for refusal in refused.values() if refusal is not None), None)
-        offered[pk] = Offer(actions, withheld.words, withheld.href) if withheld else Offer(actions, "")
+        actions = tuple(_decision_link(pk, each, why) for each, why in refused.items() if why is None or why.now)
+        withheld = next((why.words for why in refused.values() if why and not why.now), "")
+        offered[pk] = Offer(actions, withheld)
     return offered
 
 
@@ -568,24 +571,25 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> Refusal | None:
     try:
         command = validate_command(spec, held.payload, held.target or None)
         if moved(held, spec, command):
-            return Refusal(MOVED)
+            return Refusal(MOVED, now=True)
         named = capabilities.named_by(spec, command, held.target or None)
         refused = capabilities.declared_refusal(spec, named, _acting(held, principal))
     except HostRefusal, PydanticValidationError:
-        return Refusal(MOVED)
+        return Refusal(MOVED, now=True)
     if refused is None:
         return None
     holding = held_words(refused.details)
-    return Refusal(holding.waits, href=holding.href) if holding is not None else Refusal(refused.said)
+    return Refusal(Linked(holding.waits, holding.href) if holding is not None else refused.said, now=True)
 
 
-def _decision_link(approval_id: Any, decision: str) -> ActionLink:
-    return command_action(
+def _decision_link(approval_id: Any, decision: str, refused: Refusal | None = None) -> ActionLink:
+    link = command_action(
         decision,
         decision,
         target={"approval_id": str(approval_id)},
         recommended=decision == APPROVE,
     )
+    return link if refused is None else held_back(link, refused.words)
 
 
 def _stopped_askers(principal: Principal, rows: tuple[ApprovalRequest, ...]) -> frozenset[Any]:
@@ -627,21 +631,20 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
         return _said(AuthorizationError("Approve this in the browser, signed in. An agent cannot approve a change."))
     if principal.actor == held.requested_actor:
         return _said(AuthorizationError("You cannot approve a request you asked for."))
+    if not principal.permits(*need):
+        # A device's token can lack what its person's role holds, which a new
+        # sign-in grants (``InsufficientScope``).
+        if principal.grantable.intersection(need):
+            return Refusal("Sign in again so this device carries what deciding this takes.", needs=tuple(need))
+        return Refusal(_deciders(need), needs=tuple(need))
     # Pausing agents or blocking one stops what it already asked for, not
     # only what it asks next; rejecting it still answers it.
     if decision == APPROVE and stopped:
-        return _said(
-            ApprovalError(
-                "The agent that asked for this is paused or blocked. Resume or allow it to approve this, or reject it."
-            )
+        stops = ApprovalError(
+            "The agent that asked for this is paused or blocked. Resume or allow it to approve this, or reject it."
         )
-    if principal.permits(*need):
-        return None
-    # A device's token can lack what its person's role holds, which a new
-    # sign-in grants (``InsufficientScope``).
-    if principal.grantable.intersection(need):
-        return Refusal("Sign in again so this device carries what deciding this takes.", needs=tuple(need))
-    return Refusal(_deciders(need), needs=tuple(need))
+        return Refusal(str(stops), stops, now=True)
+    return None
 
 
 def _said(error: Exception) -> Refusal:

@@ -8,11 +8,12 @@ lazy from datetime import UTC, date, datetime, timedelta
 lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
+from hq.platform.application.linked import Linked
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import DECISIONS, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
@@ -1020,25 +1021,36 @@ ICON_LINKS_STATES = {
 }
 
 
+# What a held request's Approve says while a run holds what it would run on (``approvals._unappliable``).
+RUN_IN_THE_WAY = Linked("Waiting on 6c0017f7", "/jobs/runs/example-running/")
+
+
 def _glance() -> dict[str, Any]:
-    """The dashboard's short queue: rows of work titled by what the work is and where, a held
-    one an agent asked for and one a person ran in each state its run stands in (waiting,
+    """The dashboard's short queue: rows of work titled by what the work is and where, two held
+    ones an agent asked for, the second's Approve refused while a run holds its machine, and
+    one a person ran in each state its run stands in (waiting,
     running, done, failed), each one line
     whatever its latest word says, then two failing runs, the first being run again, its
     standing linked to that run."""
 
-    held = "00000000-0000-4000-8000-000000000001"
-    page = reverse("approvals:request", kwargs={"approval_id": held})
-    asked = Finding(
-        "approval",
-        held,
-        "Upgrade packages on example-host-01",
-        Tone.ATTENTION,
-        "Asked Dec 18",
-        primary=opens("", page),
-        held=True,
-        standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=page),
-        asked_by="example-agent",
+    held, behind = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000009"
+    asked, waiting = (
+        Finding(
+            "approval",
+            request,
+            title,
+            Tone.ATTENTION,
+            "Asked Dec 18",
+            primary=opens("", page),
+            held=True,
+            standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=page),
+            asked_by="example-agent",
+        )
+        for request, title in (
+            (held, "Upgrade packages on example-host-01"),
+            (behind, "Write a note on example-host-02"),
+        )
+        for page in (reverse("approvals:request", kwargs={"approval_id": request}),)
     )
     approved = [
         Finding(
@@ -1066,8 +1078,18 @@ def _glance() -> dict[str, Any]:
         Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run, under_way=standing)
         for n, standing in (("example-app", again), ("example-site", None))
     ]
-    first, *rest = finding_rows("example", "Example", (asked, *approved, *failing))
-    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *rest]
+    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing))
+    blocked = Refusal(RUN_IN_THE_WAY, now=True)
+    items = [
+        {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
+        {
+            **second,
+            "actions": [
+                asdict(_decision_link(behind, each, blocked if each == APPROVE else None)) for each in DECISIONS
+            ],
+        },
+        *rest,
+    ]
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 

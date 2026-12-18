@@ -69,7 +69,15 @@ class DecisionOfferTests(TestCase):
             "Approval card": self.client.get(
                 reverse("approvals:request", kwargs={"approval_id": self.held.pk}), follow=True
             ).content.decode(),
-            "Action items, as a machine reads them": repr(list_action_items(principal=web_principal(user))),
+            # A press drawn refused (its ``refusal``) is offered to nobody.
+            "Action items, as a machine reads them": repr(
+                [
+                    action
+                    for item in list_action_items(principal=web_principal(user))["items"]
+                    for action in item["actions"]
+                    if not action["refusal"]
+                ]
+            ),
         }
         self.client.logout()
         return drawn

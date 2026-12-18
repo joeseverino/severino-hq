@@ -174,8 +174,7 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
 
 
 def _refused(offers: tuple[PageAction, ...]) -> frozenset[str]:
-    """Why the row's presses are refused, which its open line says under their labels
-    (``drawn_tables``)."""
+    """Why the row's presses are refused, which their panels say (``drawn_tables``)."""
 
     return frozenset(ask.refusal for offer in offers if (ask := offer.asked) is not None and ask.refusal)
 

@@ -117,8 +117,9 @@ WORK_QUEUE = _part(
     to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
     (`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
-    decisions the rule that refuses them lets that reader take (`approvals.offers`), and a decision
-    withheld says why among the row's facts.
+    decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
+    state refuses now is its refused press, whose panel says why, and one the reader may never take is
+    left out, saying why among the row's facts.
 
     **A family folds.** An owner names what kind of matter an item is (`Insight(family="Image
     advisories")`), in the words it would head a list with. Several open items of one family from one

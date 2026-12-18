@@ -14,6 +14,7 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.absence import Absent
 from hq.platform.application.labels import Listed, dot_after
 from hq.platform.application.line_breaks import breakable, code_spans
+from hq.platform.application.linked import Linked
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.table_layout import (
     GIST,
@@ -279,11 +280,13 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         # says its note whole, where ask.js keeps it (``_ask.html``): how its
         # work stands, or why its press is refused. Presses refused for one
         # reason say it once, under all their labels; a refused one follows no
-        # work, so no script keeps its line.
+        # work, so no script keeps its line. A row whose controls end its line
+        # (the queue) leaves the reason to the press's panel alone, so a
+        # refusal opens no fold of its own.
         asks = [ask for ask in (*row.asks, *(action.asked for action in row.actions if action.asked)) if ask.said]
         refused: dict[str, list[str]] = {}
         for ask in asks:
-            if ask.refusal:
+            if ask.refusal and not table.controls_per_row:
                 refused.setdefault(ask.refusal, []).append(ask.label)
         actions.facts.moved += [
             *(
@@ -292,7 +295,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
                 if not ask.refusal
             ),
             *(
-                Moved("below", label, Below(label, (Cell(reason),)))
+                Moved("below", label, Below(label, (Cell(reason, reason.href if isinstance(reason, Linked) else ""),)))
                 for label, reason in ((get_text_list(labels, "and"), reason) for reason, labels in refused.items())
             ),
         ]

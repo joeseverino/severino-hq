@@ -269,8 +269,7 @@ def _offering[Item: Mapping[str, Any]](
         offer = offered[row.pk]
         actions.extend(map(asdict, offer.actions))
         if offer.withheld:
-            withheld = EntityLink(offer.withheld, url=offer.href) if offer.href else offer.withheld
-            facts.append(written_fact("Decision", withheld))
+            facts.append(written_fact("Decision", offer.withheld))
     if item.get("held"):
         return cast(Item, {**item, "actions": actions, "facts": facts})
     pressed = {row.capability for row in rows}

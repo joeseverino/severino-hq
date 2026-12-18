@@ -1501,8 +1501,9 @@ it as its row does. One with only dismissed items says so and links
 to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
 its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
 (`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
-decisions the rule that refuses them lets that reader take (`approvals.offers`), and a decision
-withheld says why among the row's facts.
+decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
+state refuses now is its refused press, whose panel says why, and one the reader may never take is
+left out, saying why among the row's facts.
 
 **A family folds.** An owner names what kind of matter an item is (`Insight(family="Image
 advisories")`), in the words it would head a list with. Several open items of one family from one
@@ -1710,11 +1711,12 @@ own (`{% change_table section=False %}`). A change that compares says its state 
 Status: what approving would do while it waits; once approved, how the work its call queued stands
 (`approval_review.work`), its kind of change once that work is done; else how the request ended
 (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
-it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
 waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
 what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
 run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+take (`entry.offer`), one its request's state refuses now (a run in its way, its subject moved, its
+asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
 while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
 ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
 table of many values wraps inside the frame.
@@ -1805,7 +1807,8 @@ passes where the head draws it to the ask (`head`, `menu`).
 
 A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
 back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why where it stands: the
-word after it, which opens the sentence as its panel (and in a row, the line the row opens to), or,
+word after it, which opens the sentence as its panel (and in a row whose controls have a cell of their
+own, the line the row opens to), or,
 `said_by`, the notice that draws it, whose own sentence is the reason, so a reason is said once and
 never in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,

@@ -434,8 +434,7 @@ class HeldBehindARunTests(RunTestCase):
         from ..approvals import offers
 
         held = ApprovalRequest.objects.get()
-        offer = offers(self.decider, (held,))[held.pk]
-        return [link.name for link in offer.actions], offer
+        return {link.name: link.refusal for link in offers(self.decider, (held,))[held.pk].actions}
 
     def test_an_ask_behind_a_run_is_refused_naming_it_and_holds_nothing(self):
         first = self.ask(run_payload(APP, DB))["operation"]
@@ -445,19 +444,19 @@ class HeldBehindARunTests(RunTestCase):
         self.assertEqual(error["details"]["holding"]["id"], first["id"])
         self.assertFalse(ApprovalRequest.objects.exists())
 
-    def test_a_request_held_before_a_run_began_offers_no_approve_until_that_run_ends(self):
+    def test_a_request_held_before_a_run_began_draws_approve_refused_until_that_run_ends(self):
         from ..approvals import APPROVE, REJECT
 
         self.ask(run_payload(DB), principal=AGENT, name=f"automation.{LOGS}.run")
-        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
+        self.assertEqual(self.decisions(), {APPROVE: "", REJECT: ""})
         first = self.ask(run_payload(APP, DB))["operation"]
 
-        decisions, offer = self.decisions()
-        self.assertEqual(decisions, [REJECT])
-        self.assertIn(first["id"], offer.href)
+        refused = self.decisions()
+        self.assertEqual(refused[REJECT], "")
+        self.assertIn(first["id"], refused[APPROVE].href, "its panel links the run in its way")
 
         OperationRequest.objects.update(state="failed", completed_at="2026-01-01T00:00:00Z")
-        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
+        self.assertEqual(self.decisions(), {APPROVE: "", REJECT: ""})
 
 
 class LapsedHoldTests(RunTestCase):
