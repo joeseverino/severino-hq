@@ -7,7 +7,7 @@
     ansible_connection: local
   pre_tasks:
     # As long as a run on a real machine takes, so its steps can be watched.
-    - name: Take a moment
+    - name: Wait 5 seconds
       ansible.builtin.pause:
         seconds: 5
     - name: The mount point is an absolute path

@@ -6,5 +6,5 @@
 - name: State the note
   ansible.builtin.set_stats:
     data:
-      result: "{{ {inventory_hostname: (note_path | basename) ~ ' holds the note'} }}"
+      result: "{{ {inventory_hostname: 'Wrote ' ~ (note_path | basename)} }}"
     per_host: false
