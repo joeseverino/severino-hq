@@ -13,8 +13,9 @@
    an open modal centers itself with `margin: auto`, which a margin-top here would quietly override.
    A div with no class of its own is a region (a list's results a script
    swaps, a record a refresh redraws), never a layout, so what it holds
-   stacks as the page does. */
-.content > * + *:not(dialog), .content > div:not([class]) > * + *:not(dialog) { margin-top: var(--stack-gap); }
+   stacks as the page does. The page's messages stand over the page
+   (routes.css), so what follows them stacks as the page's first part. */
+.content > :where(:not(.messages)) + *:not(dialog), .content > div:not([class]) > * + *:not(dialog) { margin-top: var(--stack-gap); }
 /* A page that is one document (document_page.html) is the column: edge to
    edge, the view under the header tall at least, scrolled with the page, the
    document bringing its own gutters. */

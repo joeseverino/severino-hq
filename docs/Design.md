@@ -526,7 +526,9 @@ the body holds itself does. A fold's part is walked by the browser gate at its
 Pressing a control moves nothing else: its feedback is drawn in a line already
 reserved for it, in room nothing else holds (a head's gap beneath it), or in
 the control's own box (a table's row), never inserted beside the button or
-drawn over what the page says.
+drawn over what the page says. What the server says of how a post went is
+the page's messages, which stand over the page in the window's corner and
+take no room in it.
 
 A radio group shows where the keyboard is through its chosen state. Safari
 reaches radios only with Option-Tab, and WebKit stops matching
