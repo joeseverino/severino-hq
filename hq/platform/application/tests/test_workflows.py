@@ -21,9 +21,11 @@ from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.testing import run_ended
 
 from ..approvals import lapse_expired, pending
+from ..automation_runs import capability_name
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
@@ -54,6 +56,35 @@ CHECKS = {
     "running": {"state": "pending", "total": 1, "failing": [], "running": 1},
     "failing": {"state": "failure", "total": 1, "failing": ["scan"], "running": 0},
 }
+# The machine whose restart waits, as the controller that runs on it reports it.
+MACHINE = "example-box"
+NODE = f"machine:{MACHINE}"
+
+
+def _restart_manifests():
+    from typing import Annotated
+
+    from pydantic import Field
+
+    from ..contracts import Closed
+    from .procedures import manifest
+
+    class At(Closed):
+        restart_schedule_at: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", max_length=5)]
+
+    class Nothing(Closed):
+        pass
+
+    reads = {"effect": "read", "retry": "safe", "input_type": Nothing, "investigates": ("reboot-pending",)}
+    return (
+        manifest(id="example.restart_schedule", input_type=At, fixes=("reboot-pending",)),
+        manifest(id="example.reboot_readiness", **reads),
+        manifest(id="example.reboot_verify", readings=("host.boot",), **reads),
+    )
+
+
+SCHEDULE, READY, BACK = _restart_manifests()
+
 # A held request's decisions, which a row offers beside each other as its one next action.
 _DECISIONS = ("approval.approve", "approval.reject")
 
@@ -63,6 +94,28 @@ def _ended(sequence) -> bool:
 
     at = sequence.at
     return at is None or (at.standing.state == "failed" and sequence.next is None)
+
+
+# When the machine's restart flag was written: one waiting period, one restart.
+SINCE = "2026-01-01T03:00:00Z"
+
+
+def _stamp(moment) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _boot(now, long_ago: bool) -> dict:
+    """What a check of the machine's start states: up a minute, or since long before its flag."""
+
+    up = timedelta(days=400) if long_ago else timedelta(minutes=1)
+    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
+    return {"readings": {MACHINE: {"host.boot": [{**boot, "uptime_seconds": int(up.total_seconds())}]}}}
+
+
+def _released() -> dict:
+    from .test_app_update_approval import receipt
+
+    return receipt(apps=[{"project": "app", "result": "ok", "changed": True}])
 
 
 def _usable(item):
@@ -88,6 +141,9 @@ if HYPOTHESIS:
             self.asked = 0
             self._clock = frozen()
             self.clock = self._clock.__enter__()
+            # Every id drawn as the example before drew it, so the same steps reach the same records.
+            self._ids = numbered()
+            self._ids.__enter__()
             self._manifests = test.supply.manifests, test.supply.generation
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
@@ -103,6 +159,7 @@ if HYPOTHESIS:
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
             self.test.supply.manifests, self.test.supply.generation = self._manifests
+            self._ids.__exit__(None, None, None)
             self._clock.__exit__(None, None, None)
 
         # What GitHub and Portainer say.
@@ -201,17 +258,54 @@ if HYPOTHESIS:
             self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
 
         @precondition(lambda self: self._work(OperationRequest.Action.RUN, OperationRequest.State.CLAIMED))
-        @rule(ending=sampled_from(("succeeded", "task_failed")))
+        @rule(ending=sampled_from(("succeeded", "otherwise", "task_failed")))
         def worker_reports_a_run(self, ending):
-            from .test_app_update_approval import APP, receipt
+            """The worker's report of the run it holds, as its playbook states
+            what it found: a check, the locks that hold off a restart (one
+            blocking ``otherwise``), and the machine's start (long before
+            ``otherwise``); the apply, what it released."""
 
             run = self._work(OperationRequest.Action.RUN, OperationRequest.State.CLAIMED)[0]
-            if ending == "succeeded":
-                stated = receipt(apps=[{"project": "app", "result": "ok", "changed": True}])
-                self._acting(lambda: run_ended(str(run.pk), WORKER, stated=stated))
-            else:
-                said = {"task": "Start the pull unit", "host": APP}
-                self._acting(lambda: run_ended(str(run.pk), WORKER, ending=ending, **said))
+            if ending == "task_failed":
+                said = {"ending": ending, "task": "Do what it does", "host": MACHINE}
+                self._acting(lambda: run_ended(str(run.pk), WORKER, **said))
+                return
+            otherwise = ending == "otherwise"
+            stated = {
+                READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
+                BACK.id: {"stated": _boot(self.clock.at, otherwise)},
+                SCHEDULE.id: {},
+            }.get(run.input["operation"], {"stated": _released()})
+            self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
+
+        # What the machine says of its restart.
+
+        @rule(stands=sampled_from(("waiting", "scheduled", "none")))
+        def machine_reads_its_restart(self, stands):
+            """The machine's restart reading, swept: its flag since ``SINCE``,
+            with a restart scheduled an hour on, or gone."""
+
+            from hq.platform.core.example_estate import doors
+
+            from ..inventory_testing import store
+            from ..restart_flow import ask_due
+            from ..security import internal_principal
+
+            now = self.clock.at
+            reading = {"pending": stands != "none", "read_at": _stamp(now)}
+            if stands != "none":
+                reading |= {"since": SINCE, "packages": ["linux-image-generic"]}
+            if stands == "scheduled":
+                reading |= {"scheduled_action": "reboot", "scheduled_at": _stamp(now + timedelta(hours=1))}
+            store("host.reboot", reading, controller_id=MACHINE)
+            with doors.controller("sweep"):
+                self._acting(lambda: ask_due(("host.reboot",), principal=internal_principal("controller")))
+
+        @rule()
+        def agent_asks_to_schedule_the_restart(self):
+            payload = {"hosts": [MACHINE], "parameters": {"restart_schedule_at": "03:00"}}
+            name = capability_name(SCHEDULE.id)
+            self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
 
         @rule()
         def playbook_adopted_anew(self):
@@ -346,7 +440,7 @@ if HYPOTHESIS:
                 link.url
                 for item in self.queues.get(self.test.person.actor, ())
                 for link in _usable(item)
-                if link.capability not in _DECISIONS and link.method == "POST"
+                if link.capability not in _DECISIONS
             }
 
         def _stale(self) -> set[str]:
@@ -375,7 +469,21 @@ if HYPOTHESIS:
                 return act()
 
         def _post(self, url: str):
-            return self._acting(lambda: self.test.client.post(url, {RETRY_KEY_FIELD: self._key()}))
+            """``url`` pressed as the person's browser presses it: a control
+            posts alone, and a form posts what it opens holding, confirmed."""
+
+            sent = {RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on"}
+            if (name := _named(url)) and url.startswith("/commands/"):
+                capability = urlsplit(url).path.strip("/").split("/")[-1]
+                try:
+                    held = opened(name, capability, self.test.person)
+                except PolicyError:
+                    held = {}
+                sent |= {field: list(value) if isinstance(value, tuple) else value for field, value in held.items()}
+                sent |= (
+                    {"parameters.restart_schedule_at": "03:00"} if capability == capability_name(SCHEDULE.id) else {}
+                )
+            return self._acting(lambda: self.test.client.post(url, sent))
 
 
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
@@ -394,7 +502,7 @@ class WorkflowTests(TestCase):
         managing_everything()
         operator(self.client, username=PERSON.actor)
         arranged(pull(moves=[moved()]))
-        self.supply = Supply(self, applies())
+        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK)
         self.supply.machines = (*self.supply.machines, Machine(APP))
         self.person = web_principal(get_user_model().objects.get(username=PERSON.actor))
         self.agent = AGENT
