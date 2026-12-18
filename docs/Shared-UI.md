@@ -1415,7 +1415,11 @@ as every table does. It reads, in order:
   heading, a family's name and their counts read above it, and the domain that raised it, quiet,
   under it where no heading names that domain. What was read wraps whole, on the
   title's line where both fit; a held request's says what is asked, the whole change its
-  buttons decide one press away;
+  buttons decide one press away. A row of work (a workflow's instance, or one whose step
+  stands somewhere) is one line in every state: its title, how its step stands as its mark
+  (`standing`), and its latest word, cut to the room left and whole in its title. In a narrow
+  box (the table's own region under 36rem) the word is not drawn, since no hover reads a cut
+  there, and the work's page says it one press away. Away from the queue it folds nothing;
 - quiet under it, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. These are words under the title, not a

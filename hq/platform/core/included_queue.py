@@ -34,7 +34,11 @@ WORK_QUEUE = _part(
       heading, a family's name and their counts read above it, and the domain that raised it, quiet,
       under it where no heading names that domain. What was read wraps whole, on the
       title's line where both fit; a held request's says what is asked, the whole change its
-      buttons decide one press away;
+      buttons decide one press away. A row of work (a workflow's instance, or one whose step
+      stands somewhere) is one line in every state: its title, how its step stands as its mark
+      (`standing`), and its latest word, cut to the room left at every width and read whole on
+      the work's page its title links; where the title takes a line of its own, the mark and the
+      word share the next. Away from the queue it folds nothing;
     - quiet under it, once out of date, how old the reading it is drawn from is
       (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
       says what was read, in the past tense, as a notice. These are words under the title, not a

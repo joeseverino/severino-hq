@@ -156,7 +156,8 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     page away from the queue; plain on that thing's own page, which says it
     without naming the thing again."""
 
-    url = item["page"] if where.glance else "" if where.here else item["href"]
+    # A row of work leads to the work itself, from anywhere it is drawn.
+    url = item["page"] if where.glance and not _of_work(item) else "" if where.here else item["href"]
     words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
     return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
 
@@ -181,27 +182,34 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         data={"origin": dialog},
     )
     standing = Standing.of(said) if (said := item.get("standing")) else None
-    # Away from the queue a row of work is its claim, its mark and its press:
-    # what the work did and how is its page's, one press away.
-    brief = where.glance and bool(item.get("instance") or standing)
+    work = _of_work(item)
     # What raised it opens from its urgency, drawn on its line and never seen
-    # there. How its step stands is the mark beside its claim, on the line it
-    # holds in every state, so the row keeps its shape as its work moves.
+    # there. A row of work is one line in every state its work stands in: its
+    # claim, how its step stands as the mark, and its latest word, cut to the
+    # room the line leaves and whole in its title.
     line = [
         mark,
         *((Cell.toned(standing.label, standing.tone, standing.url),) if standing else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
-    if item.get("detail") and not brief:
-        line.insert(-1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
+    if detail := item.get("detail"):
+        hooks = {"attention-detail": "", **({"phrase": ""} if work else {})}
+        line.insert(-1, Cell(detail, shows="gist", data=hooks, title=detail if work else ""))
     said = [] if where.grouped else [Cell(item["source"])]
     if late := item.get("late"):
         said.append(Cell.reading(reading=late))
     lines = (Cell(muted=True, parts=Listed(*said)),) if said else ()
     # What the work does now, where its claim is not that work's own words, is said in its fold.
     doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
-    below = () if brief else _below(item, refused, doing)
+    # Away from the queue a row of work folds nothing: what it did is its page's.
+    below = () if where.glance and work else _below(item, refused, doing)
     return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=below)
+
+
+def _of_work(item: Mapping[str, Any]) -> bool:
+    """Whether ``item``'s row is a row of work: a workflow's instance, or one whose step stands somewhere."""
+
+    return bool(item.get("instance") or item.get("standing"))
 
 
 def _marked(status: str, where: Where) -> bool:
