@@ -42,7 +42,7 @@ from ..web_writes import RETRY_KEY_FIELD
 try:
     from hypothesis import settings
     from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
-    from hypothesis.strategies import sampled_from
+    from hypothesis.strategies import data, sampled_from
 except ImportError:  # pragma: no cover - the image does not carry them
     HYPOTHESIS = False
 else:
@@ -238,10 +238,11 @@ if HYPOTHESIS:
         # What a person and an agent do.
 
         @precondition(lambda self: self._presses())
-        @rule(which=sampled_from(range(3)))
-        def person_presses(self, which):
-            presses = sorted(self._presses())
-            self._post(presses[which % len(presses)])
+        @rule(data=data())
+        def person_presses(self, data):
+            """Any one of the presses the rows offer, however many they offer."""
+
+            self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
         @precondition(lambda self: self._stale())
         @rule()

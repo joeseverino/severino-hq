@@ -234,7 +234,7 @@ def row(instance: Instance) -> Finding | None:
         claim=sequence.about,
         gist=str(dotted(sequence.said, lines.explanation)),
         evidence=(*lines.stopped, *lines.facts),
-        primary=opens(f"Open {lower_first(at.title)}", at.standing.url) if at.standing.url else None,
+        primary=spec.leads(sequence.key.partition(":")[2], sequence),
         since=at.standing.since,
         under_way=waiting,
         says_its_work=True,

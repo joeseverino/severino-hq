@@ -43,7 +43,7 @@ lazy from .routes import reverse
 lazy from .security import cli_principal
 lazy from .topology import derive_topology
 lazy from .url_query import with_query
-lazy from .work_runs import operation_name, standing as work_standing
+lazy from .work_runs import operation_name, run_url, standing as work_standing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
@@ -948,13 +948,30 @@ class SequenceSpec[Subject]:
 
     def leads(self, key: str, sequence: Sequence | None = None) -> ActionLink:
         """The page that holds the step the subject ``key`` stands at, as its
-        finding leads with it; its record's page once it stands at none."""
+        finding and its row lead with it; the instance's own page (``page``)
+        where that step has none, or once it stands at none."""
 
         sequence = sequence or self.read(key)
-        record = entity_link("resource", key).url
-        if (at := sequence.at) is None:
-            return opens(f"Open {lower_first(sequence.about)}", record)
-        return opens(f"Open {lower_first(at.title)}", at.standing.url or record)
+        if (at := sequence.at) is None or not at.standing.url:
+            return opens(f"Open {lower_first(sequence.about)}", self.page(key))
+        return opens(f"Open {lower_first(at.title)}", at.standing.url)
+
+    def page(self, key: str) -> str:
+        """The page of the instance of the subject ``key`` (or of the instance
+        ``key`` whose subject is gone): its record's, for a workflow of
+        records; else the newest work filed in it, a run or a held request."""
+
+        if self.record:
+            return entity_link("resource", key).url
+        subject = self.now().get(key)
+        filed = self.instance(key, subject) if subject is not None else key
+        if work := self.filed().get(filed):
+            return run_url(str(work[0].pk))
+        held = Filing.objects.filter(sequence=self.name, key=filed, approval__isnull=False).order_by(
+            "-approval__created_at"
+        )
+        asked = held.values_list("approval", flat=True).first()
+        return reverse("core:approval_entry", kwargs={"approval_id": asked}) if asked is not None else ""
 
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)
