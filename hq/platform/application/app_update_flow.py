@@ -321,7 +321,8 @@ def _health(state: UpdateState) -> Read:
     items = _items(state)
     read = _read_since(items, apply)
     if not read or len(read) < len(items):
-        return Read(Standing(IDLE, word="Once HQ reads it after the apply"))
+        # Waiting its turn on HQ's next read: work under way, which its row follows, never yet the person's.
+        return Read(Standing(QUEUED, since=apply.completed_at, word="Once HQ reads it after the apply"))
     released = [item for item in read if not _behind(item)]
     if not released:
         return WAITING
@@ -389,12 +390,22 @@ def _moving() -> dict[tuple[str, str], str]:
 
 
 def _about(state: UpdateState) -> str:
-    """What its way is of, the same on every page that draws it: the one
-    container's move, else the pull request that moves them all."""
+    """What its way is of, the same on every page that draws it and in every
+    state, its apply's work included (``_moved_about``): the app it moves and
+    the release it moves it to, else the pull request that moves them all."""
 
     if state.update is not None and len(_items(state)) > 1:
         return f"Update {state.update.pull_request}"
-    return f"Update {state.move}" if state.move else "Update"
+    app = state.update.app if state.update is not None else state.managed.app if state.managed else ""
+    return (
+        _titled([(app, state.target)]) if app and state.target else f"Update {state.move}" if state.move else "Update"
+    )
+
+
+def _titled(moves: list[tuple[str, str]]) -> str:
+    """An update's title, by each app it moves and the release it moves it to."""
+
+    return f"Update {get_text_list([f'{app} to {_tag(target)}' for app, target in moves], 'and')}"
 
 
 # The example estate's updates, by the subject each seed leaves its way at
@@ -426,8 +437,8 @@ def _moved_about(work: tuple[OperationRequest, ...]) -> str:
 
     carried = (each.input.get(THEN, {}).get("targets") for each in work)
     targets = next((list(found) for found in carried if found), [])
-    moved = [f"{app} to {_tag(target)}" for app, target in targets if target]
-    return f"Update {get_text_list(moved, 'and')}" if moved else ""
+    moved = [(app, target) for app, target in targets if target]
+    return _titled(moved) if moved else ""
 
 
 UPDATE = SequenceSpec(
@@ -483,7 +494,7 @@ UPDATE = SequenceSpec(
         "apply-queued": Example("update-apply-queued", _APPLYING, APPLY, QUEUED, row="waiting"),
         # Applied: its container runs the release it moved to, so its row says the apply for a while.
         # Applied, its Health check waits on HQ's next read of its containers.
-        "health-unread": Example("update-applied-unread", _APPLYING, HEALTH, IDLE, row="yours"),
+        "health-unread": Example("update-applied-unread", _APPLYING, HEALTH, QUEUED, row="waiting"),
         "applied": Example("update-applied", _APPLIED, row="yours"),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
         # Another playbook releases it on its machine, so its apply is held back saying so.
