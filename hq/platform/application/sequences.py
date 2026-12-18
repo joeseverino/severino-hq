@@ -617,7 +617,8 @@ class SequenceSpec[Subject]:
     examples: Mapping[str, Example] = field(default_factory=dict)
     # The one press a subject offers, on its key where it names no target,
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
-    press: Callable[[Subject], Does | None] = _no_press
+    # A field's default, never a bare class attribute, which reads as a method.
+    press: Callable[[Subject], Does | None] = field(default=_no_press)
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
