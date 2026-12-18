@@ -2062,9 +2062,9 @@ A command stands without its label where a control beside it already says it, an
 it is the person's: the command itself shows what to do.
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-which encloses nothing: its steps in the workflow's order, laid out as numbered steps are (as
-many columns as its frame holds, filled in rows), so a short way in a wide frame fills it rather
-than stacking down its start and a narrow frame reads it down, each step led
+which encloses nothing: one column read top to bottom at every width in the workflow's order,
+never the numbered steps' columns, so nothing in it moves sideways as a step opens or gains a
+line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
 its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
