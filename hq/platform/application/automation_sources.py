@@ -449,7 +449,7 @@ def _ends() -> tuple[tuple[str, str], ...]:
     if not runs:
         return ()
     return tuple(
-        (str(asked(held)), reverse("core:approval_entry", kwargs={"approval_id": held.id}))
+        (str(asked(held)), reverse("approvals:request", kwargs={"approval_id": held.id}))
         for held in approvals.pending(principal=internal_principal("playbooks"), limit=None)
         if held.capability in runs
     )

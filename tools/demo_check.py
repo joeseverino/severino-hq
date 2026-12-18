@@ -444,8 +444,13 @@ class DemoSiteTests(unittest.TestCase):
             and re.match(r'[^>]*\sid="([^"]+)"', row).group(1) in open_items
         ]
         self.assertEqual(len(rows), len(open_items))
-        # One of them is the change the example agent asked for, held for a person.
-        self.assertEqual(len([row for row in rows if 'href="/audit/approval/' in row]), 1)
+        # One of them is the change the example agent asked for, held for a person: its
+        # title opens the request's own page, which the demo holds, drawn as its card.
+        titles = [re.search(r"<a\b([^>]*\sdata-attention-title\b[^>]*)>", row) for row in rows]
+        opened = [re.search(r'\shref="(/[^"#?]*)', title.group(1)) for title in titles if title]
+        pages = [OUT / found.group(1).strip("/") / "index.html" for found in opened if found]
+        held = [page for page in pages if page.is_file() and "data-approval=" in page.read_text(encoding="utf-8")]
+        self.assertEqual(len(held), 1, pages)
         for row in rows:
             title = re.search(r"data-attention-title>(.*?)</(?:a|span)>", row, re.DOTALL)
             with self.subTest(item=re.sub(r"<[^>]+>", "", title.group(1)) if title else row[:80]):

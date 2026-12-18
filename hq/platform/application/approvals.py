@@ -54,7 +54,7 @@ lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
-lazy from .instances import file_in
+lazy from .instances import file_in, filed_in
 lazy from .integration_specs import capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
@@ -978,3 +978,18 @@ def filed_of(held: ApprovalRequest) -> tuple[Flow, ...]:
     """The workflow instances ``held`` was filed under as it was asked."""
 
     return tuple(sequences.Flow(name, (key,)) for name, key in held.filings.values_list("sequence", "key"))
+
+
+def leads(approval_id: str) -> str:
+    """Where the approved request ``approval_id`` leads a person who approved
+    it: the page of the workflow instance it is filed in, as the work it queued
+    moves it (``SequenceSpec.page``); "" where it queued nothing or is filed in
+    none, which leaves them on the request's own page."""
+
+    held = ApprovalRequest.objects.filter(pk=approval_id).first()
+    if held is None or held.queued is None or (name := filed_in(held)) is None:
+        return ""
+    workflow, _, key = name.partition(":")
+    spec = sequences.named(workflow)
+    found = spec.subject_of(key) if spec is not None else None
+    return spec.page(found[0]).url if spec is not None and found is not None else ""

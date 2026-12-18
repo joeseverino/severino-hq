@@ -489,6 +489,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
+    shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
     return {
         "held": held,
         "who": who,
@@ -496,15 +497,25 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "tone": Tone.ATTENTION if held.state == ApprovalRequest.State.PENDING else "",
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if held.state == ApprovalRequest.State.PENDING else NO_OFFER,
-        "asked": sentence,
         "preview": shown,
         "warnings": warnings,
         "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
-        "resource_url": record.url if record else "",
-        "resource_label": _resource_label(held, record, sentence),
+        "resource_url": url,
+        "resource_label": label,
         # Once approved, it follows its work and cancels it while nothing has taken it.
         **following(shown, standing, cancel),
     }
+
+
+def applies_to(shown: ChangePreview, label: str, url: str) -> tuple[ChangePreview, str, str]:
+    """``shown``, and the record it applies to as its card's fact names it
+    (``label`` at ``url``), said once: where a field's value already names
+    the record, that value opens it and the fact is left out."""
+
+    if not url or all(row.after != label for row in shown.rows):
+        return shown, label, url
+    rows = tuple(replace(row, url=url) if row.after == label else row for row in shown.rows)
+    return replace(shown, rows=rows), "", ""
 
 
 def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:

@@ -294,7 +294,7 @@ class Read:
 def held_step(approval_id: object, since: datetime | None = None) -> Read:
     """A step a request held for a person asks for: "Asked", linked to that request."""
 
-    entry = reverse("core:approval_entry", kwargs={"approval_id": approval_id})
+    entry = reverse("approvals:request", kwargs={"approval_id": approval_id})
     return Read(Standing(IDLE, since=since, word="Asked", url=entry))
 
 
@@ -886,7 +886,7 @@ class SequenceSpec[Subject]:
             "-approval__created_at"
         )
         asked = held.values_list("approval", flat=True).first()
-        url = reverse("core:approval_entry", kwargs={"approval_id": asked}) if asked is not None else ""
+        url = reverse("approvals:request", kwargs={"approval_id": asked}) if asked is not None else ""
         return opens("Open request", url)
 
     def _declared(self, step: Step) -> StepSpec[Subject]:

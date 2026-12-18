@@ -131,7 +131,8 @@ APPROVAL_CARD = _part(
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
     purpose=Purpose.CONTROLS,
     rules="""
-    Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+    Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
+    titled by what was asked and where (`approval_review.title`). A warning no row
     of the change carries stands above the change, whose rows stand in the card with no head of their
     own (`{% change_table section=False %}`). A change that compares says its state once, under its
     Status: what approving would do while it waits; once approved, how the work its call queued stands

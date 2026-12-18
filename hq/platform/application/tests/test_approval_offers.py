@@ -67,7 +67,7 @@ class DecisionOfferTests(TestCase):
             "Needs you": self.client.get(reverse("action_items")).content.decode(),
             "Dashboard": self.client.get(reverse("dashboard")).content.decode(),
             "Approval card": self.client.get(
-                reverse("core:approval_entry", kwargs={"approval_id": self.held.pk}), follow=True
+                reverse("approvals:request", kwargs={"approval_id": self.held.pk}), follow=True
             ).content.decode(),
             "Action items, as a machine reads them": repr(list_action_items(principal=web_principal(user))),
         }
@@ -103,6 +103,31 @@ class DecisionOfferTests(TestCase):
         self.client.post(_decide_urls(self.held)["reject"], form_keyed({}))
         self.held.refresh_from_db()
         self.assertEqual(self.held.state, ApprovalRequest.State.REJECTED)
+
+    def test_a_rejection_returns_where_the_request_was_opened_from(self):
+        """Rejected on its own page, a request leads back to the page its
+        link was opened from, a list's press stays on the list, and a page
+        opened from nowhere, or from outside HQ, leads to Needs you."""
+
+        self.client.force_login(self.operator)
+        needs_you = reverse("action_items")
+        for pressed_on, lands in (
+            ("{page}?next=/", "/"),
+            ("{page}", needs_you),
+            ("{page}?next=https://elsewhere.example/", needs_you),
+            ("/action-items/?status=serious", "/action-items/?status=serious"),
+        ):
+            with self.subTest(pressed_on):
+                answer = execute_capability(
+                    "infrastructure.resource.update",
+                    keyed(update_payload(policy_document("group:elsewhere"))),
+                    principal=mcp_principal(),
+                    target=POLICY_KEY,
+                )
+                held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
+                page = reverse("approvals:request", kwargs={"approval_id": held.pk})
+                posted = form_keyed({"next": pressed_on.format(page=page)})
+                self.assertEqual(self.client.post(_decide_urls(held)["reject"], posted)["Location"], lands)
 
 
 @tag("source", "tree")

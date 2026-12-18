@@ -294,7 +294,7 @@ def asked_row(held: ApprovalRequest, instance: str) -> Finding:
 
     ending = ends(held)
     workflow, _, key = instance.partition(":")
-    entry = reverse("core:approval_entry", kwargs={"approval_id": held.id})
+    entry = reverse("approvals:request", kwargs={"approval_id": held.id})
     who = asked_by(ApprovalRequest, (held,)).get(str(held.pk))
     return Finding(
         rule=workflow,

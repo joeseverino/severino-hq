@@ -98,5 +98,5 @@ def serialize_approval(held: ApprovalRequest) -> HeldRequest:
         HeldRequest,
         id=str(held.id),
         requested_at=iso(held.created_at),
-        review_url=site_url(reverse("core:approval_entry", kwargs={"approval_id": held.id})),
+        review_url=site_url(reverse("approvals:request", kwargs={"approval_id": held.id})),
     )

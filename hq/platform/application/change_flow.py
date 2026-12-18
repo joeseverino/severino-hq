@@ -40,7 +40,7 @@ def _approval(change: Change) -> Read | None:
     held = change.held
     if held is None:
         return None
-    entry = reverse("core:approval_entry", kwargs={"approval_id": held.id})
+    entry = reverse("approvals:request", kwargs={"approval_id": held.id})
     if held.state == ApprovalRequest.State.PENDING:
         return Read(Standing(IDLE, url=entry))
     return Read(Standing(DONE, since=held.decided_at, word="Approved", url=entry))

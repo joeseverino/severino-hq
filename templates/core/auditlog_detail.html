@@ -1,13 +1,5 @@
 {% extends "page.html" %}
 {% block page %}
-{% if approval %}
-{% comment %}While the work its approval queued is unfinished, the card is drawn again as that work moves.{% endcomment %}
-{% partialdef approval_card inline %}
-<div id="approval-card"{% live_region "run" approval.work.live at="" %} data-fragment-name="approval_card">
-{% include "partials/_approval_card.html" with entry=approval %}
-</div>
-{% endpartialdef %}
-{% else %}
 {% layout %}
 {% facts label="Event" %}
   {% fact "When" %}{{ event.created_at|when }}{% endfact %}
@@ -51,7 +43,6 @@
   {% if scan.preview %}{% change_table scan.preview %}{% endif %}
 {% endif %}
 {% endlayout %}
-{% endif %}
 
 {% if other_entries %}
 {% section "Other entries" %}

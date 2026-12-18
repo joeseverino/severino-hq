@@ -672,9 +672,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.approvals",
         label="Approvals",
         description="Changes held until an operator decides them, and the work each approval started.",
-        # No page in the navigation: a held change is decided on its
-        # approval's page, which each item opens, and all of them in the
-        # audit log's approval queue, which the queue's heading opens.
+        # No page in the navigation: a held change is decided on its own
+        # page, which its row on Needs you opens.
+        mounts=(Mount("approvals/", "hq.domains.control_plane.approval_urls"),),
         integration=PluginIntegration(
             attention_url=_provider("hq.platform.application.attention:approval_queue"),
             capabilities=_provider("hq.platform.application.held_reads:capabilities"),

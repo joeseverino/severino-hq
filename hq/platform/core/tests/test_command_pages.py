@@ -30,7 +30,7 @@ from hq.platform.application.instances import taken_by
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema, kept_by
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
-from hq.platform.application.markup_testing import select, within
+from hq.platform.application.markup_testing import select, text, texts, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.writers import drawn_key
@@ -141,7 +141,7 @@ class EveryCommandPageTests(TestCase):
 
 
 class EveryHeldRequestTests(TestCase):
-    """What a person reads when an agent's call waits for them: on the card
+    """What a person reads when an agent's call waits for them: on its page
     and in the bell, it names the agent and the target."""
 
     @classmethod
@@ -151,12 +151,11 @@ class EveryHeldRequestTests(TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def said(self, held) -> tuple[str, Any]:
-        page = self.client.get(reverse("core:approval_entry", kwargs={"approval_id": held.id}), follow=True)
-        # The card's heading is what was asked.
-        card = next(element.words for element in within(page, "data-approval") if element.tag in ("h2", "h3"))
+    def said(self, held) -> tuple[str, str, Any]:
+        page = self.client.get(reverse("approvals:request", kwargs={"approval_id": held.id}), follow=True)
+        (title,) = texts(page, "h1")
         (bell,) = [item for item in queued_rows() if item.subject == str(held.id)]
-        return card, bell
+        return title, text(page), bell
 
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):
         asked = [spec for spec in capability_registry() if spec.effect != "read" and agents_may_hold(spec)]
@@ -173,11 +172,12 @@ class EveryHeldRequestTests(TestCase):
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
             with self.subTest(command=spec.name):
-                card, bell = self.said(held)
-                # The card says who asked in its sentence; the bell's row names them beside its title.
-                self.assertIn("example-agent", card.split(), card)
+                title, page, bell = self.said(held)
+                # The page is titled as its row is, and both name who asked beside the title.
+                self.assertEqual(title, bell.claim)
+                self.assertIn("example-agent", page)
                 self.assertEqual(bell.asked_by, "example-agent")
-                for said in (card, bell.said):
+                for said in (title, bell.said):
                     if target:
                         self.assertIn(target, said.split(), said)
             held.delete()

@@ -291,22 +291,21 @@ class AuditLogDetailView(PageMixin, DetailView):
         return AuditLog.objects.select_related("user")
 
     @cached_property
-    def held_approval(self):
-        """The approval this event opened, reviewed, if it opened one."""
-
-        held = approvals.for_audit_event(self.object)
-        return approval_review.review(held, web_principal(self.request.user)) if held is not None else None
-
-    @cached_property
     def scan(self):
         """The scan result this event records being read, reviewed, if it records one."""
 
         return of_audit_entry(self.object)
 
     @override
+    def get(self, request, *args, **kwargs):
+        # An entry about a held request is read on the request's own page.
+        self.object = self.get_object()
+        if (held := approvals.for_audit_event(self.object)) is not None:
+            return redirect(reverse("approvals:request", kwargs={"approval_id": held.pk}))
+        return super().get(request, *args, **kwargs)
+
+    @override
     def get_page_title(self):
-        if self.held_approval is not None:
-            return "Approval"
         # What happened, and to what kind of thing.
         event = self.object
         return str(dotted(event.get_action_display(), event.object_type and event.type_label))
@@ -337,9 +336,6 @@ class AuditLogDetailView(PageMixin, DetailView):
         # Everything else in the metadata, minus what those rows already say.
         context["extra"] = metadata_rows(metadata, attributed)
 
-        approval = self.held_approval
-        if approval is not None:
-            context["approval"] = approval
         if (scan := self.scan) is not None:
             proposal = scan.proposal
             (rejected,) = history.who_did_each(
@@ -352,9 +348,7 @@ class AuditLogDetailView(PageMixin, DetailView):
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
-        # An approval's card says what its chain and its own rows would: who
-        # asked, who decided and when, and how its work stands.
-        context["other_entries"] = self._other_entries(event) if approval is None else []
+        context["other_entries"] = self._other_entries(event)
         return context
 
     def _other_entries(self, event: AuditLog) -> list[history.HistoryGroup]:
@@ -379,22 +373,3 @@ class AuditLogDetailView(PageMixin, DetailView):
                     )
                 )
         return groups
-
-
-class ApprovalEntryView(AuditLogDetailView):
-    """A held request's audit entry at the request's own address, the one
-    every link to it and its card's refresh name.
-
-    Read under the audit log's capability, so whether an entry exists is
-    told only to somebody who may read the entry.
-    """
-
-    @override
-    def get(self, request, *args, **kwargs):
-        if approvals.entry_event(kwargs["approval_id"]) is None:
-            return redirect(f"{reverse('core:audit_list')}?awaiting=1")
-        return super().get(request, *args, **kwargs)
-
-    @override
-    def get_object(self, queryset=None):
-        return approvals.entry_event(self.kwargs["approval_id"])

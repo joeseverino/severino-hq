@@ -21,8 +21,8 @@ lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import (
     SUMMARY,
-    Asked,
     ChangePreview,
+    applies_to,
     compare,
     following,
     grouped,
@@ -55,7 +55,8 @@ _CHANGED_AFTER = {
 
 
 # What a run asks with, which has no before and no state of its own.
-_RUN_SENDS = {"example_playbook": "Empty a cache", "example_hosts": ["example-host-01"], "example_cache": "apt"}
+_RUN_PLAYBOOK = "Empty a cache"
+_RUN_SENDS = {"example_playbook": _RUN_PLAYBOOK, "example_hosts": ["example-host-01"], "example_cache": "apt"}
 
 
 _RECORDS = {
@@ -164,12 +165,17 @@ def _approval(
         **decided,
     )
     pending = state == ApprovalRequest.State.PENDING
-    shown = settled(
-        compare({}, _RUN_SENDS, label="Asked with")
-        if runs
-        else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
-        held,
-        work,
+    shown, applies, applies_url = applies_to(
+        settled(
+            compare({}, _RUN_SENDS, label="Asked with")
+            if runs
+            else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+            held,
+            work,
+        ),
+        # What a run applies to is its playbook, which one of its fields names.
+        _RUN_PLAYBOOK if runs else "Playbooks",
+        "/example/",
     )
     return {
         "entry": {
@@ -177,17 +183,14 @@ def _approval(
             "who": Attribution("example-agent", MCP_INTERFACE),
             "decided_by": decided_by,
             "tone": "attention" if pending else "",
-            "asked": Asked(
-                "example-agent", "wants to empty a cache" if runs else "wants to adopt the playbooks", "", ""
-            ),
             "preview": shown,
             "warnings": ("The check playbook can read changed files beyond its playbook and roles.",)
             if pending
             else (),
             "ends": ends,
             **following(shown, work),
-            "resource_url": "/example/",
-            "resource_label": "Playbooks",
+            "resource_url": applies_url,
+            "resource_label": applies,
             # As an operator is offered it: both decisions while it waits.
             "offer": Offer(tuple(_decision_link(held.id, decision) for decision in offered or DECISIONS), withheld)
             if pending

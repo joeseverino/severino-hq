@@ -1302,7 +1302,7 @@ def _asked(
         with (
             stamped(lambda *_: {"created_at": queued}),
             frozen(queued),
-            doors.page("core:approval_entry", approval_id=held),
+            doors.page("approvals:request", approval_id=held),
         ):
             answer = _ran(APPROVE, {"approval_id": held}, principal=approver, key=f"{key}-approved")["result"]
         ApprovalRequest.objects.filter(pk=held).update(created_at=at)

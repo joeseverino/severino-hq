@@ -153,7 +153,7 @@ class Attribution:
     def approval_url(self) -> str:
         """The approval's own entry, or nothing where no held change was decided."""
 
-        return reverse("core:approval_entry", args=[self.approval]) if self.approval else ""
+        return reverse("approvals:request", args=[self.approval]) if self.approval else ""
 
     @property
     def words(self) -> str:

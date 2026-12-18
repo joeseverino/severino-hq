@@ -77,7 +77,7 @@ def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:
     gone = "added" if side == "before" else "removed"
     if row.redacted and row.change != gone:
         return Cell("redacted", muted=True, role="data")
-    return Cell(getattr(row, side), role="data", blank=whole)
+    return Cell(getattr(row, side), row.url if side == "after" else "", role="data", blank=whole)
 
 
 def _cells(

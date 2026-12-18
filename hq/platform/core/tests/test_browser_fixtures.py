@@ -188,7 +188,7 @@ def _urgent_dashboard():
         severity="serious",
         claim="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
         gist="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
-        primary=opens("", reverse("core:approval_entry", kwargs={"approval_id": held})),
+        primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
         held=True,
     )
     finding = Finding(
