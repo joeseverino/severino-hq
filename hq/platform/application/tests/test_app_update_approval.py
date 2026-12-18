@@ -478,6 +478,8 @@ class ApproveUpdateTests(TestCase):
         self.assertIsNone(self.container_page().context["container"]["act"])
         self.merged_on_main()
         apply = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]["act"]
+        from ..app_update_flow import UPDATE
+        from ..attention import rows
         from .test_containers import named, queued
 
         # Its card keeps how it went, the run's page named by its standing.
@@ -489,11 +491,13 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.client.post(apply.url, {"__retry_key": "example-apply"}).status_code, 302)
         again = self.applies().last()
         self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": MERGED}, [APP]))
-        # Once asked, it is not offered again while it runs, and asks nothing of anyone.
+        # Once asked, it is not offered again while it runs, and asks nothing of anyone: its
+        # update's workflow row follows the run in place of its container's.
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
         self.assertIsNone(page.context["container"]["act"])
-        (card,) = [item for item in queued() if "app" in named(item, "Container")]
-        self.assertIsNotNone(card.under_way)
+        self.assertFalse([item for item in queued() if "app" in named(item, "Container")])
+        (row,) = [item for item in rows() if item.rule == UPDATE.name]
+        self.assertTrue(row.under_way.live)
 
     def test_a_second_apply_while_one_runs_is_refused_with_that_run(self):
         from ..app_update_approval import APPLY as APPLY_UPDATE
