@@ -102,8 +102,6 @@
 /* A row or group a reader should weigh first (a row's `data-attention`, row_group attention=) is washed in the caution tone, and a group's words beside its name, which say why, are its ink. */
 .data-table tr[data-attention] > * { background: var(--tone-wash); }
 .data-table .row-group[data-attention] .count { color: var(--tone-ink); }
-/* A card that holds only a table, with at most a heading only a screen reader hears, leaves its top and foot to the table's cells, as its sides are (surfaces.css), so one inset stands between its edge and the words. */
-.card:not(.section-body):has(> .table-scroll):not(:has(> :not(.table-scroll, .visually-hidden))) { padding-block: 0; }
 /* A totals row is ruled off and weighted, a conclusion about the rows above; a table is the only way a total lands under its column. */
 .data-table tfoot td {
   border-top: 1px solid var(--line);
