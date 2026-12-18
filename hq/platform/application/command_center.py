@@ -23,8 +23,8 @@ from .security import Capability, Principal
 from .topology_lenses import topology_lenses
 from .ui import counted
 lazy from .estate import estate_reading
+lazy from .instances import taken_by
 lazy from .projection import projection_scope
-lazy from .sequences import taken_by
 lazy from .service_list import served_on
 
 _MATCHING_ABILITY_BADGE_LIMIT = 3
@@ -128,7 +128,7 @@ def _matching_ability_labels(spec: ConnectionSpec, query: str) -> tuple[str, ...
 def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> DiscoveryItem | None:
     """A command as search offers it: its form, or the page a person starts
     it from (``reached_from``), Needs you for the press of a workflow's step
-    (``sequences.taken_by``), whose form opens only from an instance;
+    (``instances.taken_by``), whose form opens only from an instance;
     ``None`` for one only its own page sends."""
 
     url, destination = command_url(spec.name), ""

@@ -14,15 +14,14 @@ import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final
 
-lazy from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+lazy from hq.domains.control_plane.models import Filing, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, holding
-from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Does, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
@@ -51,6 +50,7 @@ if TYPE_CHECKING:
     from .findings.model import Finding as Raised
     from .integration_specs import Named
     from .security import Principal
+    from .sequence_reads import PartAnswer, SequenceAnswer, StepAnswer
     from .workflow_contracts import ActionLink
 
 # What a step queues once the operation it asked ends, however it ended:
@@ -74,31 +74,6 @@ _MARKS = {DONE: "check-circle", FAILED: "x-circle", RUNNING: "clock", QUEUED: "c
 def _admitted(mover: str) -> bool:
     providers = {spec.provider for spec in OBSERVATIONS.values()} | CONNECTIONS.keys() | INBOUND.keys()
     return mover == PERSON or mover in providers
-
-
-class PartAnswer(TypedDict):
-    title: Annotated[str, Describe("What it is, in the words its page shows.")]
-    standing: StandingAnswer
-    by: Annotated[str, Describe("Who moves it on: `person`, or the key of the provider HQ admits.")]
-    told: Annotated[bool, Describe("Whether an event told HQ how it stands since its record was last read.")]
-
-
-class StepAnswer(PartAnswer):
-    parts: Annotated[list[PartAnswer], Describe("What it is made of, such as each check; empty for none.")]
-
-
-class SequenceAnswer(TypedDict):
-    """One subject's way through a declared workflow, as its page draws it."""
-
-    key: Annotated[str, Describe("`<workflow>:<subject>`, the key to read one by.")]
-    sequence: Annotated[str, Describe("The workflow's name, such as `app_update` or `deploy`.")]
-    about: Annotated[str, Describe("What the subject's way is of, in the words its page leads with.")]
-    said: Annotated[str, Describe("Its status and the operator's next step, as its page's first line.")]
-    at: Annotated[str | None, Describe("The current step's title. Null once every step is done.")]
-    next: Annotated[str | None, Describe("The title of the step that is the person's to take; null for none.")]
-    live: Annotated[bool, Describe("Whether a step is under way. Read again until it ends.")]
-    steps: Annotated[list[StepAnswer], Describe("Each step in order, with the state its own record gives.")]
-    audit: Annotated[str, Describe("The audit log narrowed to its subject's record; empty where it names none.")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,29 +479,16 @@ class Flow:
     keys: tuple[str, ...]
 
 
-def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
-    """File ``work``, an operation or a held request, under each key of each
-    of ``flows``, once each; a held request in none, as ``SequenceSpec.asks`` says."""
-
-    filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    if not filed and isinstance(work, ApprovalRequest):
-        filed = dict.fromkeys((spec.name, str(work.pk)) for spec in declared() if spec.asks)
-    target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
-    Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)
-
-
 # The query a link HQ built names the workflow instance its press belongs to
 # by, as ``<workflow>:<key>`` (``SequenceSpec.press_url``).
 INSTANCE: Final = "flow"
-# What a press is refused with when the instance its link names no longer offers it.
-STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
 # What a press is refused with while the work its step asked is under way, which ends by itself.
 UNDER_WAY: Final = worded(
     "The work this step asks is already under way; details.holding is that work. Ask again once it ends."
 )
 
 
-def _aimed(aim: Named, call: Named) -> bool:
+def aimed(aim: Named, call: Named) -> bool:
     """Whether a call that names ``call`` is the press that names ``aim``: its
     target, or every field the press names, a list in any order; any call,
     where the press names nothing."""
@@ -541,59 +503,6 @@ def _aimed(aim: Named, call: Named) -> bool:
         named = ((name, value) for name, value in aim.items() if "." not in name)
         return not aim or (isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in named))
     return aim == call
-
-
-def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> tuple[Flow, ...]:
-    """The workflow instances a call of ``capability`` that names ``call`` is
-    the press of, as ``reader`` sees them: the one ``instance`` names, where a
-    link HQ built named one, refused unless it offers that press now; else,
-    of each workflow that takes the press, its one instance that offers it,
-    and none where several do, so work is never filed under a guess. What an
-    asker sends is never read, so no asker files work where HQ offered none."""
-
-    if instance:
-        spec, key, aim = _offer(instance, capability, reader)
-        if not _aimed(aim, call):
-            raise PolicyError(STALE_INSTANCE)
-        return (spec.flow(key),)
-    found: list[Flow] = []
-    for spec in declared():
-        if spec.presses(capability):
-            keys = [key for key, aim in spec.offers(capability, reader).items() if _aimed(aim, call)]
-            if not keys:
-                spec.refuse_under_way(capability, call)
-            found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
-    return tuple(found)
-
-
-def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
-    """What the form of ``capability``, opened from a link HQ built that names
-    ``instance``, opens holding: what that instance knows of its press, so no
-    field is empty that the press already knew. Refused where it no longer
-    offers that press to ``reader``."""
-
-    _spec, _key, aim = _offer(instance, capability, reader)
-    return dict(aim) if isinstance(aim, Mapping) else {}
-
-
-def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, Named]:
-    """The workflow, key and press of ``capability`` ``instance`` offers ``reader`` now, else refused."""
-
-    name, _, key = instance.partition(":")
-    spec = named(name)
-    aim = spec.offers(capability, reader, key).get(key) if spec is not None and spec.presses(capability) else None
-    if spec is None or aim is None:
-        if spec is not None and spec.presses(capability):
-            spec.refuse_under_way(capability, None, key)
-        raise PolicyError(STALE_INSTANCE)
-    return spec, key, aim
-
-
-def taken_by(capability: str) -> SequenceSpec[Any] | None:
-    """The workflow one of whose steps ``capability`` is the press of, whose
-    form is opened only from that step; None for a press no step takes."""
-
-    return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
 
 
 def _no_press(_subject: object) -> Does | None:
@@ -817,7 +726,7 @@ class SequenceSpec[Subject]:
             press = self.press(subject)
             if press is None or press.capability != capability or not (filed := self.instance(key, subject)):
                 continue
-            if instance not in ("", filed) or (call is not None and not _aimed(press.target or key, call)):
+            if instance not in ("", filed) or (call is not None and not aimed(press.target or key, call)):
                 continue
             moving = next((work for work in self.filed().get(filed, ()) if work.completed_at is None), None)
             if moving is not None and not self._yours(self.of(subject, key), capability):
@@ -1033,33 +942,6 @@ def named(name: str) -> SequenceSpec[Any] | None:
     if len(found) > 1:
         raise ValueError(f"Two workflows are named {name!r}; one is.")
     return found[0] if found else None
-
-
-def record_way(kind: str) -> SequenceSpec[Any] | None:
-    """The workflow whose subjects are records of ``kind``, None where none is."""
-
-    return next((spec for spec in declared() if spec.record == kind), None)
-
-
-def of_record(kind: str, key: str) -> Sequence | None:
-    """The way of the record ``key`` names, where a workflow's subjects are records of ``kind``."""
-
-    spec = record_way(kind)
-    way = spec.of(subject, key) if spec is not None and (subject := spec.now().get(key)) is not None else None
-    # A record whose way passes through no step has none.
-    return way if way is not None and way.steps else None
-
-
-def spoken_for(resource: ManagedResource) -> bool:
-    """Whether the record's own faults are its way's to speak of: its way
-    explains every one, and stands at a step whose finding it raises."""
-
-    spec = record_way(resource.kind)
-    return (
-        spec is not None
-        and (subject := spec.explaining(resource)) is not None
-        and spec.raised(resource.key, subject) is not None
-    )
 
 
 def declared() -> tuple[SequenceSpec[Any], ...]:

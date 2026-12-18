@@ -4,12 +4,15 @@ filed in it (``Filing``) to its end, then how it ended for ``OUTCOME_SHOWN``.
 
 A finding a domain raises of an instance (``SequenceSpec.row_key``) is its
 row, and a held request filed in it is evidence on that row, never a row of
-its own; an instance no domain speaks for is drawn from its way."""
+its own; an instance no domain speaks for is drawn from its way.
+
+Which instance a press belongs to is decided here too, the one place every
+door asks (``filed_for``), and the work it starts is filed there (``file_in``)."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any, Final
 
 from django.db.models import Q
 
@@ -18,6 +21,7 @@ from hq.domains.control_plane.models import (
     UNENDED,
     ApprovalRequest,
     Filing,
+    ManagedResource,
     OperationRequest,
     OperationState,
 )
@@ -27,9 +31,10 @@ from .asks import FAILED, Standing
 from .findings.model import Finding, opens
 from .labels import dotted, lower_first
 from .projection import projected
+from .record_errors import PolicyError
 from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
-from .sequences import Sequence, SequenceSpec, declared, named as named_spec
+from .sequences import Flow, Sequence, SequenceSpec, aimed, declared, named
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
@@ -39,6 +44,10 @@ lazy from .derivations import as_of
 lazy from .history import asked_by
 lazy from .ui import counted, ended
 lazy from .work_runs import standing as work_standing
+
+if TYPE_CHECKING:
+    from .integration_specs import Named
+    from .security import Principal
 
 # How long an instance's row stays once it ended, so how it ended is read
 # where it was asked; dismissed sooner like any row that is not a decision.
@@ -159,7 +168,7 @@ def way(name: str) -> Sequence | None:
     """The way of the instance ``<workflow>:<key>`` names, listed or not; None where its subject is gone."""
 
     workflow, _, key = name.partition(":")
-    found = spec.subject_of(key) if (spec := named_spec(workflow)) is not None else None
+    found = spec.subject_of(key) if (spec := named(workflow)) is not None else None
     return spec.of(found[1], found[0]) if spec is not None and found is not None else None
 
 
@@ -178,7 +187,7 @@ class Evidence:
 def evidence(finding: Finding) -> Evidence:
     """What ``finding``'s row carries of the instance it is the row of."""
 
-    if named_spec(finding.rule) is not None:
+    if named(finding.rule) is not None:
         name = f"{finding.rule}:{finding.subject}"
         return Evidence(name, held_in().get(name, ()), finding.under_way)
     names = names_of(finding)
@@ -278,3 +287,98 @@ def _asked_change(shown: ChangePreview) -> str:
     more = len(shown.changes) - len(moves)
     rest = f", and {counted(more, 'more field', 'more fields')}" if more > 0 else ""
     return ended(f"{shown.label}: {', '.join(moves)}{rest}") if moves else ""
+
+
+# What a press is refused with when the instance its link names no longer offers it.
+STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+
+
+def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
+    """File ``work``, an operation or a held request, under each key of each
+    of ``flows``, once each; a held request in none, as ``SequenceSpec.asks`` says."""
+
+    filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
+    if not filed and isinstance(work, ApprovalRequest):
+        filed = dict.fromkeys((spec.name, str(work.pk)) for spec in declared() if spec.asks)
+    target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
+    Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)
+
+
+def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> tuple[Flow, ...]:
+    """The workflow instances a call of ``capability`` that names ``call`` is
+    the press of, as ``reader`` sees them: the one ``instance`` names, where a
+    link HQ built named one, refused unless it offers that press now; else,
+    of each workflow that takes the press, its one instance that offers it,
+    and none where several do, so work is never filed under a guess. What an
+    asker sends is never read, so no asker files work where HQ offered none."""
+
+    if instance:
+        spec, key, aim = _offer(instance, capability, reader)
+        if not aimed(aim, call):
+            raise PolicyError(STALE_INSTANCE)
+        return (spec.flow(key),)
+    found: list[Flow] = []
+    for spec in declared():
+        if spec.presses(capability):
+            keys = [key for key, aim in spec.offers(capability, reader).items() if aimed(aim, call)]
+            if not keys:
+                spec.refuse_under_way(capability, call)
+            found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
+    return tuple(found)
+
+
+def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
+    """What the form of ``capability``, opened from a link HQ built that names
+    ``instance``, opens holding: what that instance knows of its press, so no
+    field is empty that the press already knew. Refused where it no longer
+    offers that press to ``reader``."""
+
+    _spec, _key, aim = _offer(instance, capability, reader)
+    return dict(aim) if isinstance(aim, Mapping) else {}
+
+
+def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, Named]:
+    """The workflow, key and press of ``capability`` ``instance`` offers ``reader`` now, else refused."""
+
+    name, _, key = instance.partition(":")
+    spec = named(name)
+    aim = spec.offers(capability, reader, key).get(key) if spec is not None and spec.presses(capability) else None
+    if spec is None or aim is None:
+        if spec is not None and spec.presses(capability):
+            spec.refuse_under_way(capability, None, key)
+        raise PolicyError(STALE_INSTANCE)
+    return spec, key, aim
+
+
+def taken_by(capability: str) -> SequenceSpec[Any] | None:
+    """The workflow one of whose steps ``capability`` is the press of, whose
+    form is opened only from that step; None for a press no step takes."""
+
+    return next((spec for spec in declared() for step in spec.steps if step.takes == capability), None)
+
+
+def record_way(kind: str) -> SequenceSpec[Any] | None:
+    """The workflow whose subjects are records of ``kind``, None where none is."""
+
+    return next((spec for spec in declared() if spec.record == kind), None)
+
+
+def of_record(kind: str, key: str) -> Sequence | None:
+    """The way of the record ``key`` names, where a workflow's subjects are records of ``kind``."""
+
+    spec = record_way(kind)
+    way = spec.of(subject, key) if spec is not None and (subject := spec.now().get(key)) is not None else None
+    # A record whose way passes through no step has none.
+    return way if way is not None and way.steps else None
+
+
+def spoken_for(resource: ManagedResource) -> bool:
+    """Whether the record's own faults are its way's to speak of: its way
+    explains every one, and stands at a step whose finding it raises."""
+
+    spec = record_way(resource.kind)
+    return (
+        spec is not None
+        and (subject := spec.explaining(resource)) is not None
+        and spec.raised(resource.key, subject) is not None
+    )

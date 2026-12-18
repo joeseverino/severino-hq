@@ -54,12 +54,12 @@ lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
+lazy from .instances import file_in
 lazy from .integration_specs import capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
-lazy from .sequences import file_in
 lazy from .ui import counted, ended
 
 if TYPE_CHECKING:

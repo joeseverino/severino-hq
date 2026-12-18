@@ -23,6 +23,7 @@ from hq.platform.application.entity_links import entity_link, kind_label, page_u
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
+from hq.platform.application.instances import of_record
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
@@ -54,7 +55,6 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.application.topology_model import RELATIONS

@@ -59,13 +59,14 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
+lazy from .instances import file_in
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, file_in, follow_on
+lazy from .sequences import Flow, follow_on
 lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
 
 

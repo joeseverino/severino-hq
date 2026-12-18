@@ -731,7 +731,7 @@ class Filing(models.Model):
     query rather than a scan of every operation's ``input``.
 
     HQ writes it, never an asker: the instance is what HQ finds offering the
-    call (``sequences.filed_for``), so no asker can put their work in a
+    call (``instances.filed_for``), so no asker can put their work in a
     workflow, and a filing grants nothing. An operation's is written with it,
     in its transaction, by ``resource_operations.enqueue``; a held request's
     as it is held (``approvals.hold_for_approval``).

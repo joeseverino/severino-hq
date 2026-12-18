@@ -55,7 +55,7 @@ from .security import (
 )
 lazy from . import agent_registry, automation_runs, history
 lazy from .cadence import ringing
-lazy from .sequences import filed_for
+lazy from .instances import filed_for
 
 if TYPE_CHECKING:
     from .sequences import Flow
@@ -676,7 +676,7 @@ class Consented(Sealed):
 class Consent:
     """What a ``Consented`` carries: who acts, whether a person approved the
     run, and the workflow instances HQ found the call is the press of
-    (``sequences.filed_for``), which the work it starts is filed under."""
+    (``instances.filed_for``), which the work it starts is filed under."""
 
     principal: Principal
     approved: bool = False

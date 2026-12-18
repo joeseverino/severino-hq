@@ -51,7 +51,8 @@ from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
-lazy from hq.platform.application.sequences import INSTANCE, opened, taken_by
+lazy from hq.platform.application.instances import opened, taken_by
+lazy from hq.platform.application.sequences import INSTANCE
 
 
 def _json_value(value):

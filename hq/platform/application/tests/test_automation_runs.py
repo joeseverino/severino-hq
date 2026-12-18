@@ -654,8 +654,8 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
+        from ..instances import opened
         from ..record_errors import HostRefusal
-        from ..sequences import opened
 
         (url,) = self.offered()
         (instance,) = parse_qs(urlsplit(url).query)["flow"]

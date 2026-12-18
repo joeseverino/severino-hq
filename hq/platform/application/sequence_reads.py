@@ -7,15 +7,41 @@ from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict
 
 from . import run_reads
+from .asks import StandingAnswer
 from .describe import Describe
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery
 from .security import Capability, Principal
-from .sequences import SequenceAnswer, SequenceSpec, declared, named
+from .sequences import SequenceSpec, declared, named
 lazy from .dashboard import readable_queue
 lazy from .decisions import doing
+
+
+class PartAnswer(TypedDict):
+    title: Annotated[str, Describe("What it is, in the words its page shows.")]
+    standing: StandingAnswer
+    by: Annotated[str, Describe("Who moves it on: `person`, or the key of the provider HQ admits.")]
+    told: Annotated[bool, Describe("Whether an event told HQ how it stands since its record was last read.")]
+
+
+class StepAnswer(PartAnswer):
+    parts: Annotated[list[PartAnswer], Describe("What it is made of, such as each check; empty for none.")]
+
+
+class SequenceAnswer(TypedDict):
+    """One subject's way through a declared workflow, as its page draws it."""
+
+    key: Annotated[str, Describe("`<workflow>:<subject>`, the key to read one by.")]
+    sequence: Annotated[str, Describe("The workflow's name, such as `app_update` or `deploy`.")]
+    about: Annotated[str, Describe("What the subject's way is of, in the words its page leads with.")]
+    said: Annotated[str, Describe("Its status and the operator's next step, as its page's first line.")]
+    at: Annotated[str | None, Describe("The current step's title. Null once every step is done.")]
+    next: Annotated[str | None, Describe("The title of the step that is the person's to take; null for none.")]
+    live: Annotated[bool, Describe("Whether a step is under way. Read again until it ends.")]
+    steps: Annotated[list[StepAnswer], Describe("Each step in order, with the state its own record gives.")]
+    audit: Annotated[str, Describe("The audit log narrowed to its subject's record; empty where it names none.")]
 
 
 class PressAnswer(TypedDict):

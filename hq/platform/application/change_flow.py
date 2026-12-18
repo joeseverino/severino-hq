@@ -1,5 +1,5 @@
 """A change asked for that no other workflow takes, filed under its own id
-(``sequences.file_in``): its approval, then the work its call queued."""
+(``instances.file_in``): its approval, then the work its call queued."""
 
 from dataclasses import dataclass
 from typing import Any

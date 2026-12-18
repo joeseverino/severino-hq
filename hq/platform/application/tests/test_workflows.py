@@ -32,11 +32,11 @@ from ..controller import ControllerReport, claim_next_operation, report_operatio
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
-from ..instances import OUTCOME_SHOWN, instances, way
+from ..instances import OUTCOME_SHOWN, instances, opened, way
 from ..projection import projection_scope
 from ..record_errors import PolicyError
 from ..security import Principal, web_principal
-from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec, opened
+from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 
 try:

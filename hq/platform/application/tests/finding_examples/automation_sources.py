@@ -22,7 +22,7 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
     def given() -> ExitStack:
         from ...automation_runs import resource_key
         from ...automation_sources import head_flows
-        from ...sequences import file_in
+        from ...instances import file_in
 
         adopted = manifest(id=PLAYBOOK, input_type=Revision, hosts=(APP,), previews_head=True)
         record = declare(resource_key(PLAYBOOK), "automation.operation", {"operation": PLAYBOOK})

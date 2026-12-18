@@ -70,7 +70,7 @@ from .model import (
     written_fact,
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, playbook_reach, references, sequences
+lazy from .. import automation_runs, cadence, capabilities, instances, playbook_reach, references, sequences
 lazy from ..domains import composition, resources_of
 lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
@@ -326,7 +326,7 @@ def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
         return (
             link.effect not in (Effect.READ, Effect.READ_REQUEST)
             and sequences.INSTANCE not in parse_qs(urlsplit(link.url).query)
-            and sequences.taken_by(link.capability) is None
+            and instances.taken_by(link.capability) is None
         )
 
     naming = FINDING_RUN.naming(finding_key(finding))

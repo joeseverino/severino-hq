@@ -1862,7 +1862,7 @@ a request waiting for a person belongs to its instance before anyone decides
 it, and its approved replay is filed where it was.
 
 The instance comes from HQ, never from what an asker sends. The capability
-runner works it out once per call (`sequences.filed_for`) and carries it in
+runner works it out once per call (`instances.filed_for`) and carries it in
 the call's consent:
 
 - A press opened from a link HQ built (`SequenceSpec.press_url`, the one

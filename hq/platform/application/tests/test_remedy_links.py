@@ -26,11 +26,11 @@ from ..capabilities import capability_registry, capability_words
 from ..command_routes import command_url
 from ..dashboard import work_queue
 from ..findings.derived import estate_findings
+from ..instances import taken_by
 from ..paths import routed_names
 from ..projection import MAX_PAGE_SIZE, projection_scope
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..security import web_principal
-from ..sequences import taken_by
 from .test_approvals import POLICY_KEY, declare_policy
 from .test_finding_fixes import document
 from .test_paths import PUBLIC_RANGE, estate, record, store
