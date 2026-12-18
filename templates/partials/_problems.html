@@ -9,7 +9,8 @@ a link back to the page it is on.
 
 One card of the queue's own rows (`_work_queue.html`), a family folded under
 its name, drawn as the dashboard's card draws the queue: no heading over it,
-each row saying how it stands by its own mark. What the rows rest on is read
+each row saying how it stands by its own mark, and a row the reader may set
+aside (work that ended) offering Dismiss there as it does there. What the rows rest on is read
 again from the page's head (`action_tags.page_refresh`). A page made of parts
 draws a part's problems in that part's card, as `rest`:
 
@@ -19,7 +20,8 @@ Nothing is drawn when nothing is open.
 {% endcomment %}
 {% partialdef rest %}{% if rest %}{% include "partials/_work_queue.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
 {% if problems %}
-{% card css="problems-here" id="problems-here" label="Needs you" %}
-  {% include "partials/_work_queue.html" with items=problems grouped=True here=True fold=True only %}
+{% url 'action_items_set_aside' as set_aside_url %}{% url 'action_items_bring_back' as bring_back_url %}
+{% card css="problems-here" id="problems-here" label="Needs you" data_triage_routes=True data_dismiss=set_aside_url data_restore=bring_back_url %}
+  {% include "partials/_work_queue.html" with items=problems grouped=True here=True fold=True triage=True only %}
 {% endcard %}
 {% endif %}
