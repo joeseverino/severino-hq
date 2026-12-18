@@ -73,3 +73,25 @@ def stamp(door: AbstractContextManager[None]) -> dict[str, Any]:
         "metadata": {"interface": context.interface, "operation": context.operation},
         "operation_id": context.operation_id,
     }
+
+
+def settled(claims: tuple[str, str], status: dict[str, Any]) -> bool:
+    """The controller's claim of the operation ``claims`` names, reported done
+    with ``status`` through its real report, which queues what follows it;
+    whether one waited."""
+
+    from hq.domains.control_plane.models import OperationRequest
+    from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
+
+    with controller("claim"):
+        claimed = claim_next_operation(CONTROLLER, capabilities=(claims,))["operation"]
+    if claimed is None:
+        return False
+    generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
+    with controller("report"):
+        report_operation(
+            claimed["id"],
+            ControllerReport(success=True, observed_generation=generation, status=status),
+            controller_id=CONTROLLER,
+        )
+    return True

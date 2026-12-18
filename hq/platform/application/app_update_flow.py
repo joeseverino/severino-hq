@@ -23,17 +23,18 @@ from .app_updates import UpdateKind, UpdateState, app_updates, of_app, update_st
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
 from .containers.running import Container, containers
 from .github_estate import NO_CAUSE, check_state, check_step
-from .labels import capfirst, dotted
+from .labels import capfirst, dotted, say
 from .moments import when
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
 lazy from .containers.findings import UPDATE as IMAGE_UPDATE
 lazy from .findings.steps import Does
+lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .topology_estate import machine_nodes
 lazy from .work_runs import run_rows, standing_of
@@ -76,6 +77,8 @@ class _Asked:
     merge: OperationRequest | None = None
     apply: OperationRequest | None = None
     rows: Mapping[str, WorkRun] = field(default_factory=dict)
+    # Who pressed Approve, as the audit row that queued the merge records it.
+    approver: str = ""
 
     def run(self, operation: OperationRequest) -> WorkRun:
         return self.rows[str(operation.pk)]
@@ -107,7 +110,8 @@ def _read(merge: OperationRequest | None = None, apply: OperationRequest | None 
     found = [each.pk for each in (merge, apply) if each is not None]
     operations = OperationRequest.objects.filter(pk__in=found).select_related("resource")
     rows = run_rows(operations) if found else []
-    return _Asked(merge, apply, {row.id: row for row in rows})
+    approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
+    return _Asked(merge, apply, {row.id: row for row in rows}, approver.named if approver else "")
 
 
 def _ran(run: WorkRun, *, ended: str = "") -> Standing:
@@ -178,7 +182,9 @@ def _checks(state: UpdateState) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and not _ended_badly(asked):
-        return Read(Standing(DONE, word="Approved"))
+        at = asked.merge.created_at
+        by = say(t"By {Phrase(asked.approver)}, {when(at)}") if asked.approver else ""
+        return Read(Standing(DONE, by, since=at, word="Approved"))
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.approval.adopt:

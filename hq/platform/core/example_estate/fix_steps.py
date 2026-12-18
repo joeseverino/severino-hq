@@ -47,7 +47,7 @@ def fixing(owner, at: str) -> None:
         ).answer
     if refused(answer):
         raise RuntimeError(f"The estate's Fix was refused: {answer}")
-    _settled(("github.proposal", "propose"), {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED})
+    doors.settled(("github.proposal", "propose"), {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED})
     proposed = OperationRequest.objects.get(action=OperationRequest.Action.PROPOSE)
     pull = _pull(at, proposed.input["then"]["branch"])
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}", **pull})
@@ -56,10 +56,10 @@ def fixing(owner, at: str) -> None:
         app_update_open.fixes_due()
     if at != APPLIED:
         return
-    _settled(("github.pull_request", "merge"), {"merge_sha": _MERGED})
+    doors.settled(("github.pull_request", "merge"), {"merge_sha": _MERGED})
     _taken(OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=_MERGED))
     # Each GitHub deployment its run asked for, written by the controller.
-    while _settled((delivery.DEPLOYMENT_KIND, "reconcile"), {}):
+    while doors.settled((delivery.DEPLOYMENT_KIND, "reconcile"), {}):
         pass
     # Read since: its pull request merged, and the container recreated as the fix leaves it.
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=_NUMBER)
@@ -97,23 +97,3 @@ def _pull(at: str, branch: str) -> dict:
             check_run("scan", _SCAN[at], timedelta(minutes=3), seconds=131),
         ],
     }
-
-
-def _settled(claims: tuple[str, str], status: dict) -> bool:
-    """The controller's claim of the operation ``claims`` names, reported done
-    with ``status``; whether one waited."""
-
-    from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
-
-    with doors.controller("claim"):
-        claimed = claim_next_operation(doors.CONTROLLER, capabilities=(claims,))["operation"]
-    if claimed is None:
-        return False
-    generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
-    with doors.controller("report"):
-        report_operation(
-            claimed["id"],
-            ControllerReport(success=True, observed_generation=generation, status=status),
-            controller_id=doors.CONTROLLER,
-        )
-    return True
