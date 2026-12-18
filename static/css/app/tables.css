@@ -244,15 +244,16 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit, where it wraps whole. Its narrowest is its longest name held whole up to the column's share (base.css), so a name that does not fit beside the title takes the gist to a line of its own, and its column keeps room for it. It stands at the line's top, never on the title's baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit), which would push the title down off the row's first line and its toggle. */
 .data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
 /* In a narrow box a queue row's title (`DataTable(controls_per_row=True)`)
-   has its own line, findings and work alike, and what follows it the next:
-   who asked, the mark, what it means and its presses at that line's end,
-   so a short mark never pulls them up beside the title in one row and not
-   another. A short meaning asks only its own length there, so it shares
-   that line with the presses; a long one wraps whole on it. */
+   has its own line with its urgency beside it where that fits, findings and
+   work alike, and what follows it the next: who asked, how its step stands,
+   what it means and its presses at that line's end, so a short title never
+   pulls them up beside it in one row and not another. A short meaning asks
+   only its own length there, so it shares that line with the presses; a
+   long one wraps whole on it. */
 @container table-region (width < 36rem) {
   .data-table[data-controls-per-row] .row-line { row-gap: 0; }
   .data-table[data-controls-per-row] .row-line::after { content: ""; flex-basis: 100%; order: 1; }
-  .data-table[data-controls-per-row] .row-line > :not(:first-child, .count) { order: 2; margin-block-start: var(--space-2); }
+  .data-table[data-controls-per-row] .row-line > :not(:first-child, .count, .is-mark) { order: 2; margin-block-start: var(--space-2); }
   .data-table[data-controls-per-row] .row-line > .row-gist:not([data-phrase]) { flex-basis: auto; align-self: baseline; }
   /* Its presses stand on that line at their own height, their words on the line's, so a press that wraps under them keeps a line's gap. */
   .data-table[data-controls-per-row] .row-line > .row-actions { align-self: baseline; margin-block: var(--space-2) 0; }
