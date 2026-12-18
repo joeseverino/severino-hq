@@ -148,26 +148,45 @@ open the second's link with `127.0.0.1` in place of `localhost`.
 ### The automation worker beside a development server
 
 `mise run dev` always serves the bridge and runs the real automation worker
-(`hq_runner`) beside it, and `mise run dev:scratch --seed showcase --runner`
-does the same for a scratch server. A scan HQ asks for, once a reading of
-the repositories finds the source's branch moved, is then claimed, its commit
-can be adopted, and a run is claimed, run by ansible-playbook and reported
-with each task's outcome, on the machine page and in Runs. Without
-`--runner`, a scratch server's scan or run stays queued.
+(`hq_runner`) beside it, and `mise run dev:scratch --runner` does the same
+for a scratch server. Without `--runner`, a scratch server's scan or run
+stays queued.
+
+A workflow is walked to its end on a fresh install, the `empty` set
+`dev:scratch` seeds by default, since everything a run needs comes from the
+worker as it starts, which no seed can hold: the commit of the local
+playbooks, and the machine this server runs on. The showcase's catalog names
+a commit no repository holds, and its two machines stand busy on purpose.
+`mise run dev:scratch --runner`, then:
+
+1. Playbooks shows the local commit waiting for adoption: press Adopt all.
+2. Report a mount's use: choose `scratch-host` and press it. Its run page
+   goes from Running, claimed by `dev-worker`, to Done with its tasks and
+   what it found.
+3. Ask for a change as an agent, with `hq_call` (below). Needs you holds
+   example-claude's ask to run "Write a note": press Approve. The row stays,
+   Running, until the run ends, then shows it done for 15 minutes, with
+   Dismiss.
+4. Report a mount's use on the mount `/missing`: its run page shows Failed at
+   the task that failed, with Run again.
 
 The server serves the bridge as the image does (`SEVERINO_BRIDGE_SOCKET`,
 and the worker's `SEVERINO_AUTOMATION_BRIDGE_SOCKET` beside it, which the worker
 is given), on a socket in a private directory under `$TMPDIR`, one per database, since the
 database's directory can be too long a path for one. `tools/dev/scratch_automation.py` stands
-where the host's automation units stand: on each automation doorbell, or 15
-minutes after the last worker ended, it writes a connections document for
-the machine the server runs on and starts the worker from the runner group's
+where the host's automation units stand: as the server starts, on each
+automation doorbell, and 15 minutes after the last worker ended, it writes a
+connections document for the machine the server runs on and starts the
+worker from the runner group's
 environment (`var/runner/venv`, which `smoke:runner` shares, with the
 collections `hq_runner/collections.yml` pins installed in it as the image
 installs them, by `tools/lib/runner-environment.sh`). It watches the
 reloader's own process, so a reload leaves it running and starts no second
-one, and each worker it starts runs the code as it stands then. It stops with
-the server and removes the socket's directory.
+one, and each worker it starts runs the code as it stands then. No controller
+reads the local repository, so once a worker ends it asks for a scan of the
+local commit unless the newest scan result is of it, as a reading that finds
+the branch moved does (`automation_sources.scan_when_due`). It stops with the
+server and removes the socket's directory.
 
 What it holds to:
 
@@ -177,7 +196,11 @@ What it holds to:
   environment, and no token or credential.
 - Its repository is `tools/dev/scratch_playbooks/`, committed to a repository
   in an `automation/` directory beside the database at each start and fetched
-  over git's file transport, whatever the database adopted before.
+  over git's file transport, whatever the database adopted before. The
+  commit's dates are fixed, so the same files are the same commit. HQ's own
+  scan and adoption judge those files in
+  `tools/pipeline/tests/test_check_playbooks.py`, so a playbook HQ would
+  refuse fails there.
 - Its one login is to the machine HQ's inventory says the server runs on
   (the machine page's "runs HQ", matched by this host's addresses), so
   Playbooks offers that machine alone and a run's page names where it ran.
@@ -196,10 +219,10 @@ reports each commit it scans as verified; the renderer's real runner
 connections and identities; and the egress table and container confinement the
 host gives the worker. A run that names a commit the local repository does not
 hold, as the showcase's do, is ended as failed to fetch by the first pass that
-finds it waiting, and a database that adopted another commit shows the local
-one as pending. Adopting the local commit makes `example.disk_report`,
+finds it waiting. Adopting the local commit makes `example.disk_report`,
 `example.container_report` (a read through a shipped collection's module) and
-`example.note_write` its playbooks.
+`example.note_write` its playbooks; the two walked take a moment first, as a
+run on a real machine does, so their steps can be watched.
 
 An agent's path is walked on the same server with `hq_call --agent <client>
 --grant <permissions>`, one MCP tool call made as that agent, the request on

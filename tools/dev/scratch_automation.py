@@ -22,14 +22,18 @@ from pathlib import Path
 from typing import Any
 
 lazy from django.conf import settings
+lazy from django.utils import timezone
 
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
+lazy from hq.platform.application.automation_adoption import scan_result
+lazy from hq.platform.application.automation_sources import SCAN, queue_scan
 lazy from hq.platform.application.capabilities import execute_capability
 lazy from hq.platform.application.hq_self import own_addresses
 lazy from hq.platform.application.infrastructure import suggest_key
 lazy from hq.platform.application.machines import machine_catalog
 lazy from hq.platform.application.refusal_status import refusal_of
 lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.core.attribution import from_the_shell
 lazy from hq_runner import __main__ as entry, ansible, catalog, connections as logins
 lazy from hq_runner.bridge import Bridge, BridgeError
 lazy from hq_runner.claim import Refused
@@ -198,6 +202,21 @@ def write_reaches(*, declares: bool = False) -> None:
     write_connections(state.connections, connections(machines))
 
 
+def ask_scan(revision: str) -> None:
+    """A scan of ``revision``, the local commit, asked unless the newest scan
+    result is of it: as a reading of the repository that finds its branch
+    moved asks one (``automation_sources.scan_when_due``), which no
+    controller reads here; run inside `manage.py shell`."""
+
+    newest = scan_result()
+    if newest is not None and newest.revision == revision:
+        return
+    with from_the_shell(SCAN):
+        asked = queue_scan(principal=cli_principal(), once=f"scan:{revision}:{timezone.now().date().isoformat()}")
+    if asked is not None:
+        print(f"automation: asked for a scan of {revision[:12]}, which the next worker takes")
+
+
 def server_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -223,11 +242,14 @@ def watch(server: int, runner_python: str) -> int:
     revision = state.prepare()
     print(f"automation: the worker scans {REPOSITORY} at {revision[:12]}, a commit of {PLAYBOOKS}", flush=True)
     worker: subprocess.Popen[bytes] | None = None
-    ended = time.monotonic()
+    # As the host's timer at boot, the first worker starts with the server.
+    ended = time.monotonic() - FLOOR_SECONDS
     try:
         while server_alive(server):
             if worker is not None and worker.poll() is not None:
                 worker, ended = None, time.monotonic()
+                # Once a worker has been heard, a scan asked is one it takes.
+                shell(f"from tools.dev.scratch_automation import ask_scan; ask_scan({revision!r})")
             # A doorbell the seed rang waits for the server's bridge, as one
             # rung while the host's web process is down waits for it.
             if (
@@ -245,17 +267,18 @@ def watch(server: int, runner_python: str) -> int:
     return 0
 
 
+def shell(code: str) -> None:
+    """``code`` run against the server's database, as the operator's shell."""
+
+    subprocess.run([sys.executable, "manage.py", "shell", "-v", "0", "-c", code], cwd=ROOT, check=False)
+
+
 def start_worker(state: State, socket: str, runner_python: str) -> subprocess.Popen[bytes]:
     # As the host's unit: the doorbell goes before the worker claims, so one
     # rung while it works still stands when it ends.
     state.doorbell.unlink(missing_ok=True)
     declares = os.environ.get("HQ_DEV_PROFILE") == DECLARES
-    reaches = f"from tools.dev.scratch_automation import write_reaches; write_reaches(declares={declares})"
-    subprocess.run(
-        [sys.executable, "manage.py", "shell", "-v", "0", "-c", reaches],
-        cwd=ROOT,
-        check=False,
-    )
+    shell(f"from tools.dev.scratch_automation import write_reaches; write_reaches(declares={declares})")
     environment = {
         **state.environment(socket),
         "PATH": f"{Path(runner_python).parent}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
