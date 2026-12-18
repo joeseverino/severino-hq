@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+lazy import django
 lazy from django.conf import settings
 lazy from django.utils import timezone
 
@@ -32,8 +33,8 @@ lazy from hq.platform.application.hq_self import own_addresses
 lazy from hq.platform.application.infrastructure import suggest_key
 lazy from hq.platform.application.machines import machine_catalog
 lazy from hq.platform.application.refusal_status import refusal_of
-lazy from hq.platform.application.security import cli_principal
-lazy from hq.platform.core.attribution import from_the_shell
+lazy from hq.platform.application.security import cli_principal, internal_principal
+lazy from hq.platform.core.attribution import as_hq
 lazy from hq_runner import __main__ as entry, ansible, catalog, connections as logins
 lazy from hq_runner.bridge import Bridge, BridgeError
 lazy from hq_runner.claim import Refused
@@ -206,13 +207,15 @@ def ask_scan(revision: str) -> None:
     """A scan of ``revision``, the local commit, asked unless the newest scan
     result is of it: as a reading of the repository that finds its branch
     moved asks one (``automation_sources.scan_when_due``), which no
-    controller reads here; run inside `manage.py shell`."""
+    controller reads here; run in a process of its own (``main``'s ``scan``)."""
 
     newest = scan_result()
     if newest is not None and newest.revision == revision:
         return
-    with from_the_shell(SCAN):
-        asked = queue_scan(principal=cli_principal(), once=f"scan:{revision}:{timezone.now().date().isoformat()}")
+    # HQ's own act, as the sweep's scan is, so it is no row on anyone's Needs you.
+    principal = internal_principal("automation-watcher")
+    with as_hq(SCAN, principal):
+        asked = queue_scan(principal=principal, once=f"scan:{revision}:{timezone.now().date().isoformat()}")
     if asked is not None:
         print(f"automation: asked for a scan of {revision[:12]}, which the next worker takes")
 
@@ -249,7 +252,9 @@ def watch(server: int, runner_python: str) -> int:
             if worker is not None and worker.poll() is not None:
                 worker, ended = None, time.monotonic()
                 # Once a worker has been heard, a scan asked is one it takes.
-                shell(f"from tools.dev.scratch_automation import ask_scan; ask_scan({revision!r})")
+                subprocess.run(
+                    [sys.executable, "-m", "tools.dev.scratch_automation", "scan", revision], cwd=ROOT, check=False
+                )
             # A doorbell the seed rang waits for the server's bridge, as one
             # rung while the host's web process is down waits for it.
             if (
@@ -325,7 +330,16 @@ def main(arguments: list[str]) -> int:
             return watch(int(server), runner_python)
         case ["work", origin]:
             return work(origin)
-    print("usage: scratch_automation watch <server pid> <runner python> | work <origin>", file=sys.stderr)
+        case ["scan", revision]:
+            # A process of its own, so its door is HQ's (``ask_scan``), never the shell's that manage.py binds.
+            os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hq.config.settings")
+            django.setup()
+            ask_scan(revision)
+            return 0
+    print(
+        "usage: scratch_automation watch <server pid> <runner python> | work <origin> | scan <revision>",
+        file=sys.stderr,
+    )
     return 2
 
 
