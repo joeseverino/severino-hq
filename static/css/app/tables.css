@@ -451,8 +451,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { padding-inline-start: var(--row-gutter); }
 /* The dashboard's cut of the queue (`data-glance`) with no row that opens stands no toggle in a gutter: its rows start where its frame's words do, as the cards beside it. The queue page keeps its gutter whichever rows it holds. */
 .data-table[data-glance]:not(:has(.row-gutter)) { --row-gutter: var(--space-9); }
-/* Words in the muted voice on a row's line are its quiet words, never as strong as its title. */
-.data-table .row-line > .muted { font-weight: 400; }
+/* Words in the muted voice on a row's line are its quiet words, never as strong as its title, wherever they stand in it: a word held to what follows it (`.led`) as well. */
+.data-table .row-line .muted { font-weight: 400; }
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
 @property --row-first-line { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .data-table .row-gutter > [data-row-toggle] { position: absolute; inset-inline-start: var(--row-edge); inset-block-start: var(--row-first-line); translate: 0 -50%; }

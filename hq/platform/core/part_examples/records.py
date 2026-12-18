@@ -1021,7 +1021,8 @@ ICON_LINKS_STATES = {
 
 def _glance() -> dict[str, Any]:
     """The dashboard's short queue: rows of work titled by what the work is and where, a held
-    one and one in each state its run stands in (waiting, running, done, failed), each one line
+    one an agent asked for and one a person ran in each state its run stands in (waiting,
+    running, done, failed), each one line
     whatever its latest word says, then two failing runs, the first being run again, its
     standing linked to that run."""
 
@@ -1047,7 +1048,8 @@ def _glance() -> dict[str, Any]:
             primary=opens("Open run", f"/jobs/runs/example-{state}/"),
             under_way=Standing(state, url=f"/jobs/runs/example-{state}/") if state in LIVE else None,
             standing=Standing(state, url=f"/jobs/runs/example-{state}/"),
-            asked_by="example-agent",
+            # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
+            asked_by="operator",
         )
         for at, state, said in (
             (2, QUEUED, "Approved by example-operator"),
