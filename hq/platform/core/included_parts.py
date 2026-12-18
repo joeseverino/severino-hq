@@ -720,6 +720,12 @@ PARTS = (
         "What the last action said, each message in its tone.",
         "messages",
         purpose=Purpose.FRAME,
+        rules="""
+        A page's messages stand over the page in the window's corner, each line a toast that leaves after a while
+        unless it is an error. The component catalog draws each line in place (`_messages.html#lines`), every tone
+        visible where its entry stands, as it draws Search's results outside their dialog, so the
+        toast's corner and its shadow are the page's alone.
+        """,
         example=pages.MESSAGES,
     ),
     _part(

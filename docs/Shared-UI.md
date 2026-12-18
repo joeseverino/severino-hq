@@ -393,6 +393,13 @@ connection includes this part. On a live HQ it renders nothing; on a saved copy
 marks the line as an example connection, not the reader's. *Gate:*
 `tools/demo_check.py` on the built demo.
 
+#### partials/_messages.html (host only)
+
+A page's messages stand over the page in the window's corner, each line a toast that leaves after a while
+unless it is an error. The component catalog draws each line in place (`_messages.html#lines`), every tone
+visible where its entry stands, as it draws Search's results outside their dialog, so the
+toast's corner and its shadow are the page's alone.
+
 #### partials/_modal.html (host only)
 
 **About text opens in a dialog.** Long reference text a page explains itself with (a server's
