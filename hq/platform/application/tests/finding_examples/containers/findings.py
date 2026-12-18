@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+from datetime import timedelta
 from unittest import mock
 
 from django.utils import timezone
@@ -140,6 +141,7 @@ def update(
     queued: bool | None = None,
     pulled: tuple[str, ...] = (),
     told: tuple[tuple[str, str, dict], ...] = (),
+    silent: bool = False,
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
@@ -149,7 +151,8 @@ def update(
     last dependency run reported, and a run of that playbook waiting
     (``waiting_run``) where ``queued`` says whose, None for none, the
     apps its last pull on example-box named, where ``pulled`` names any,
-    and each event, what it is about and what it says ``told`` since the read."""
+    each event, what it is about and what it says ``told`` since the read,
+    and the playbook worker that applies it gone ``silent`` an hour ago."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
@@ -167,6 +170,8 @@ def update(
             waiting_run(own=queued)
         if pulled:
             pulled_on_box(*pulled)
+        if silent:
+            return worker_silent(applied_on(*on))
         return applied_on(*on) if on is not None else None
 
     return Example(given=given, raises=(*raises, KUMA))
@@ -220,6 +225,26 @@ def waiting_run(*, own: bool) -> None:
         return
     asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX])
     enqueue("run", lambda: (playbook, asked))
+
+
+def worker_silent(applied: ExitStack) -> ExitStack:
+    """``applied``, its playbook adopted and its worker reaching example-box,
+    which last reported an hour ago, past its silence."""
+
+    from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+
+    from ....automation_runs import pinned, resource_key
+    from ....cadence import note_automation
+    from ....derivation_testing import frozen
+    from ....playbook_reach import login_profile
+
+    declare(resource_key(APPLIER), OPERATION_KIND, pinned(applies()))
+    profile = login_profile(applies())
+    with frozen(timezone.now() - timedelta(hours=1)):
+        note_automation(profile)
+    reaches = frozenset({(BOX, profile)})
+    applied.enter_context(mock.patch("hq.platform.application.playbook_reach.runner_reaches", return_value=reaches))
+    return applied
 
 
 def pulled_on_box(*apps: str) -> None:
@@ -433,6 +458,12 @@ STATES = (
     ),
     # Its own work under way: the row opens the update, and nothing is asked until it stalls.
     update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
+    # The worker that would run its apply has gone silent: its press is held back for as long as it stays so.
+    update(
+        pull(moves=[moved()]),
+        silent=True,
+        raises=(held_by("Cannot run: 1\xa0hour since a playbook worker last reported."),),
+    ),
     # Another run holds its playbook: its press is held back, beside that run and when it was asked.
     update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED, presses=(APPROVE,)),)),
     # Merged on the default branch and not applied: one press applies it at that head.

@@ -116,10 +116,13 @@ class Walked:
             # The operator the queue reads as, so the queue is answered from
             # the findings read here rather than deriving them again.
             operator = cli_principal()
+            # Derived first, as a page derives them, so what the rule reads is
+            # read inside the derivation that keeps it, where words copied
+            # into fixed text are refused, rather than served it ready-made.
+            self.every: tuple[Finding, ...] = estate_findings(principal=operator)
+            self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
             topology = derived.derive_topology(principal=operator)
             self.detected = rule.detect(_estate(topology, operator))
-            self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
-            self.every: tuple[Finding, ...] = estate_findings(principal=operator)
             # An item's own key, and each of what it says beneath it.
             self.queued = {each["key"] for item in work_queue() for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in topology.nodes}

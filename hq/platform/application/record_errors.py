@@ -39,6 +39,15 @@ class HostRefusal(Exception):
         # What gets past the refusal, as the envelope's ``details`` carries it.
         self.details = details
 
+    # Its words are ``reason`` as written: words worded afresh where they are
+    # read (``moments.Fresh``) stay so, where ``Exception`` would copy them
+    # into fixed text, and a copy into other text is refused as theirs is.
+    def __str__(self) -> str:
+        return self.reason
+
+    def __format__(self, spec: str) -> str:
+        return format(self.reason, spec)
+
 
 class RecordNotFound(HostRefusal, LookupError):
     """The record the request names does not exist, or the caller cannot see it."""
