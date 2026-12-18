@@ -781,11 +781,19 @@ class SequenceSpec[Subject]:
             return self.offering(capability, reader, key)
         return {
             instance: press.target or key
-            for key, subject in self.now().items()
+            for key, subject in self._named(key)
             if (press := self.press(subject)) is not None and press.capability == capability
             if self._yours(self.of(subject, key), capability)
             if (instance := self.instance(key, subject))
         }
+
+    def _named(self, instance: str) -> Iterable[tuple[str, Subject]]:
+        """Each subject by its key, or only the one whose work is filed under ``instance``."""
+
+        if not instance:
+            return self.now().items()
+        found = self.subject_of(instance)
+        return (found,) if found is not None else ()
 
     def _yours(self, sequence: Sequence, capability: str) -> bool:
         """Whether ``sequence`` waits on the person's press of ``capability``
@@ -802,7 +810,7 @@ class SequenceSpec[Subject]:
         work it asked moves now: answered with that work, which ends by
         itself, never held for a person or filed where nothing waits on it."""
 
-        for key, subject in self.now().items():
+        for key, subject in self._named(instance):
             press = self.press(subject)
             if press is None or press.capability != capability or not (filed := self.instance(key, subject)):
                 continue
