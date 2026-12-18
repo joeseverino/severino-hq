@@ -27,6 +27,7 @@ lazy from .automation_runs import (
     CHECK,
     capability_name,
     claimant,
+    manifest_of,
     operation_registry,
     pinned,
     resource_key,
@@ -262,7 +263,7 @@ def outdated(asked: Mapping[str, Any]) -> bool:
     a saved plan whose state moved (``OUTDATED``). What its Apply, its held
     request and its way on a head each ask."""
 
-    manifest = operation_registry().get(str(asked.get("operation", "")))
+    manifest = manifest_of(asked)
     return manifest is None or manifest.revision != asked.get("revision")
 
 

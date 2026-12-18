@@ -68,6 +68,7 @@ lazy from .automation_runs import (
     access_words,
     applying,
     capability_name,
+    manifest_of,
     operation_registry,
     queue_own,
     reads,
@@ -647,7 +648,7 @@ class HeadWay:
 
     @cached_property
     def manifest(self) -> OperationManifest | None:
-        found = operation_registry().get(str((self.record.spec or {}).get("operation", "")))
+        found = manifest_of(self.record.spec)
         return found if found is not None and found.previews_head else None
 
     @cached_property

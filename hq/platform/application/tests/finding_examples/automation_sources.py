@@ -52,6 +52,7 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
         for name, value in (
             ("automation_sources.operation_registry", {PLAYBOOK: adopted}),
             ("automation_verdict.operation_registry", {PLAYBOOK: adopted}),
+            ("automation_runs.operation_registry", {PLAYBOOK: adopted}),
             ("automation_sources.source_head", HEAD),
         ):
             stack.enter_context(mock.patch(f"hq.platform.application.{name}", return_value=value))

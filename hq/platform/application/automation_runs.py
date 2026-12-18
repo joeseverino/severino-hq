@@ -109,6 +109,19 @@ RUN_HERE = "Run playbook"
 RUN_START, RUN_END = "automation.", ".run"
 
 
+def manifest_of(named: Mapping[str, Any] | None) -> OperationManifest | None:
+    """The adopted playbook a run's input or a record's spec names by its
+    ``operation``; None where none adopted is named."""
+
+    return operation_registry().get(str((named or {}).get("operation", "")))
+
+
+def playbook_named(capability: str) -> OperationManifest | None:
+    """The adopted playbook a run of ``capability`` runs, None for none."""
+
+    return next((each for each in operation_registry().values() if capability_name(each.id) == capability), None)
+
+
 def capability_name(operation_id: str) -> str:
     """The command a procedure is run through, which a grant or a rule names it by."""
 

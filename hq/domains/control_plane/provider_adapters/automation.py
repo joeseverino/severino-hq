@@ -20,6 +20,7 @@ lazy from hq.platform.application.automation_runs import (
     RETRY_WORDS,
     access_words,
     capability_name,
+    manifest_of,
     operation_registry,
     resource_key,
     timeout_words,
@@ -98,9 +99,7 @@ def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow,
         ReadoutRow(
             "Machines",
             "",
-            ", ".join(reachable(adopted))
-            if (adopted := operation_registry().get(str(spec.get("operation", ""))))
-            else "",
+            ", ".join(reachable(adopted)) if (adopted := manifest_of(spec)) else "",
         ),
         ReadoutRow("Timeout", "", timeout_words(spec.get("timeout_seconds")), ("timeout_seconds",)),
         ReadoutRow("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", ""))), ("retry",)),

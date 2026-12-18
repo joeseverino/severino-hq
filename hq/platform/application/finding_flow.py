@@ -18,7 +18,7 @@ from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRe
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .automation_runs import capability_name, operation_registry
+from .automation_runs import manifest_of, playbook_named
 from .freshness import FIRST_SEEN
 from .projection import projected
 from .readings import stored
@@ -51,7 +51,7 @@ class FindingRun:
 
         if self.run is None:
             return False
-        manifest = operation_registry().get(str((self.run.input or {}).get("operation", "")))
+        manifest = manifest_of(self.run.input)
         return manifest is None or rule_of(self.key) in manifest.fixes
 
 
@@ -108,7 +108,7 @@ def finding_offers(capability: str, principal: Principal, key: str = "") -> dict
     of any other command is filed only where its link named its finding, and
     names nothing more: its own route says what it runs on."""
 
-    manifest = _playbook(capability)
+    manifest = playbook_named(capability)
     if manifest is not None:
         named = (*manifest.fixes, *manifest.investigates)
     elif key:
@@ -142,12 +142,6 @@ def _offered_on(finding: Finding, capability: str) -> dict[str, list[str]] | Non
         if capability in ("", link.capability) and not link.refusal and query.get(INSTANCE) == [instance]:
             return query
     return None
-
-
-def _playbook(capability: str) -> OperationManifest | None:
-    """The adopted playbook a run of ``capability`` runs, None for none."""
-
-    return next((each for each in operation_registry().values() if capability_name(each.id) == capability), None)
 
 
 def _investigation_fields(manifest: OperationManifest, hosts: list[str], look_into: LookInto) -> dict[str, Any]:
