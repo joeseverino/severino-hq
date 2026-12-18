@@ -98,9 +98,12 @@ class DrawnRow:
     # The blocks its cells keep for its open line, drawn: whole, then each under its label.
     blocks: list[SafeString] = field(default_factory=list)
     entries: list[tuple[str, SafeString]] = field(default_factory=list)
-    # A cell for its tick-box and one for its actions, each with its marks.
+    # A cell for its tick-box and one for its actions, each with its marks;
+    # or its actions at the end of its line (``DataTable.controls_in_line``), drawn.
     select: DrawnCell | None = None
     actions: DrawnCell | None = None
+    in_line: bool = False
+    presses: SafeString = field(default_factory=SafeString)
 
 
 @dataclass(slots=True)
@@ -270,9 +273,8 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
             Cell(), CellFacts(classes=("select-column",), says_nothing=not ticked, controls=ticked, fields=ticked)
         )
         drawn_row.facts.cells.insert(0, drawn_row.select.facts)
-    if table.has_actions:
-        drawn_row.actions = DrawnCell(Cell(), _actions(row))
-        drawn_row.facts.cells.append(drawn_row.actions.facts)
+    if table.has_actions or (table.controls_in_line and row.controls):
+        actions = DrawnCell(Cell(), _actions(row))
         # An ask shows its state's word alone in the row, so its open line
         # says its note whole, where ask.js keeps it (``_ask.html``): how its
         # work stands, or why its press is refused. Presses refused for one
@@ -283,7 +285,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         for ask in asks:
             if ask.refusal:
                 refused.setdefault(ask.refusal, []).append(ask.label)
-        drawn_row.actions.facts.moved += [
+        actions.facts.moved += [
             *(
                 Moved("below", ask.label, Below(ask.label, (Cell(ask.said, data={"ask-why": ask.url}),)))
                 for ask in asks
@@ -297,9 +299,14 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         # A change its connection cannot make says why there too, its needs
         # in the row (``_write_gap.html``).
         if row.gap:
-            drawn_row.actions.facts.moved.append(
-                Moved("below", row.gap.needs, Below(row.gap.needs, (Cell(row.gap.reason),)))
-            )
+            actions.facts.moved.append(Moved("below", row.gap.needs, Below(row.gap.needs, (Cell(row.gap.reason),))))
+        # In line, what its controls say beneath the row is its line's cell's to hold.
+        if table.controls_in_line:
+            drawn_row.in_line = True
+            cells[0].facts.moved += actions.facts.moved
+        else:
+            drawn_row.actions = actions
+            drawn_row.facts.cells.append(actions.facts)
     if row.evidence and drawn_row.facts.cells:
         drawn_row.facts.cells[-1].moved.append(Moved("below", "evidence", row.evidence))
     drawn_row.editor = next((cell.editor for cell in cells if cell.editor and cell.editor["open"]), None)
@@ -337,8 +344,10 @@ def _mark(row: DrawnRow, width: int, drawing: _Drawing, *, sorts: bool) -> None:
         cell.attributes = _attributes(cell.facts, cell.role, own, cell.cell.sort_value if sorts else "")
         cell.box, cell.toggle, cell.named = cell.facts.box, cell.facts.toggle, cell.facts.named
         cell.whole_parts = cell.box == "cell-state" and any(each.parts for each in (cell.cell, *cell.cell.lines))
-    for cell in row.cells:
-        cell.drawn = _whole(cell, drawing)
+    if row.in_line:
+        row.presses = _presses(row.row, drawing)
+    for at, cell in enumerate(row.cells):
+        cell.drawn = _whole(cell, drawing, row.presses if at == 0 else SafeString())
     attributes = [*row.facts.marks]
     if row.row.id:
         attributes.append(format_html(' id="{}"', row.row.id))
@@ -517,10 +526,17 @@ def _safe(*drawn: str) -> SafeString:
     return mark_safe("".join(drawn))  # noqa: S308 - each piece escaped by what drew it, the rest literal markup
 
 
-def _whole(cell: DrawnCell, drawing: _Drawing) -> SafeString:
+def _presses(row: Row, drawing: _Drawing) -> SafeString:
+    """A row's controls as its line ends with them (``_row_actions.html``)."""
+
+    said = {"actions": row.actions, "mark": row.mark, "order": row.order, "gap": row.gap}
+    return drawing.included("partials/_row_actions.html#presses", **said, put_away=row.put_away, asks=row.asks)
+
+
+def _whole(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeString:
     """A cell whole: its fold's toggle, then its field, its row's way into
     its editor beneath any lines it holds, or its value, held in its box, and
-    its row's toggle last."""
+    its row's toggle last. A row's ``presses`` end its line."""
 
     value, editor = cell.cell, cell.editor
     if value.field:
@@ -531,7 +547,7 @@ def _whole(cell: DrawnCell, drawing: _Drawing) -> SafeString:
         if value.lines:
             inside = _safe(_block(value.lines, cell, drawing), inside)
     else:
-        inside = _content(cell, drawing)
+        inside = _content(cell, drawing, presses)
     if cell.box == "cell-state":
         inside = _safe("<div>", inside, "</div>")
     if cell.box:
@@ -558,9 +574,9 @@ def _line_run(drawn: list[SafeString]) -> str:
     return format_html('<ul class="{} line-list">{}{}</ul>', css, items_as_words(_safe(*parts)), more)
 
 
-def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
+def _content(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeString:
     """A cell's value, then what follows it on its line, after a space or its
-    dot, and its lines beneath."""
+    dot, and its row's presses, and its lines beneath."""
 
     value = cell.cell
     drawn = [_value(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
@@ -570,7 +586,9 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     else:
         drawn = [_joined(value, drawn[0], value.parts, cell, drawing)]
     # A gist takes the room its line leaves (tables.css), so the line is a box of its own.
-    if value.lead or any(each.shows == "gist" for each in (value, *value.parts)):
+    if presses:
+        drawn += [SafeString(" "), _safe('<span class="row-actions">', presses, "</span>")]
+    if value.lead or presses or any(each.shows == "gist" for each in (value, *value.parts)):
         drawn = [_safe('<div class="row-line">', *drawn, "</div>")]
     if value.lines:
         drawn.append(_block(value.lines, cell, drawing))

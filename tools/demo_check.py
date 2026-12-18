@@ -454,7 +454,8 @@ class DemoSiteTests(unittest.TestCase):
         for row in rows:
             title = re.search(r"data-attention-title>(.*?)</(?:a|span)>", row, re.DOTALL)
             with self.subTest(item=re.sub(r"<[^>]+>", "", title.group(1)) if title else row[:80]):
-                actions = re.search(r'<td\b[^>]*\sclass="row-actions"[^>]*>(.*?)</td>', row, re.DOTALL)
+                # Its presses end its line (``DataTable.controls_in_line``), in its own cell.
+                actions = re.search(r'\sclass="row-actions"[^>]*>(.*?)</td>', row, re.DOTALL)
                 self.assertTrue(actions and re.search(r"<(?:a|button)\b", actions.group(1)))
 
     def test_what_describes_the_reader_says_it_is_an_example(self):

@@ -395,9 +395,9 @@ DATA_TABLE = Part(
     A closed fold's rows are hidden and no height, and still size their columns, so opening it moves
     no column (*Gate:* the layout gate's `opens_every_fold`). So their controls would widen a column
     shared down the table for every row, and a table of one column with no headings, whose rows each
-    say one thing (the queue), may size each row's controls apart (`DataTable(controls_per_row=True)`): in a box of 48rem or more
-    each row is a grid of its words and its own controls at its end, and opening a fold moves no other
-    row's words or controls. *Gate:* `test_opening_a_fold_moves_no_other_rows_controls`.
+    say one thing (the queue), may draw each row's controls at the end of its line
+    (`DataTable(controls_in_line=True)`), after its words, which give way first: no column is shared,
+    so opening a fold moves no other row's words or controls.
 
     The server writes each cell once. A cell cannot also stand on a line beneath its row, so
     tables.js copies what the row holds back onto that line as the row first opens (or as it arrives

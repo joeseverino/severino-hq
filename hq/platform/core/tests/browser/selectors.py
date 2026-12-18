@@ -150,10 +150,13 @@ _S = Selector
 
 # Every class, id and attribute a check queries, CSS only (no `xpath=`).
 _DECLARED = {
-    # A row's actions cell (partials/_row_actions.html) and any cell of a column of
-    # controls, whose controls sit on the row's first line.
+    # A row's actions cell (partials/_row_actions.html), the controls that end a
+    # row's line in its place, and any cell of a column of controls, whose controls
+    # sit on the row's first line.
     "row_actions_cell": _S(
-        'main td.row-actions, main td[data-kind="control"]', "partials/_row_actions.html", optional=True
+        'main :is(td, .row-line > span).row-actions, main td[data-kind="control"]',
+        "partials/_row_actions.html",
+        optional=True,
     ),
     # A device on the Agents page waiting for the reader's approval.
     "device_prompt": _S("[data-prompt]"),
@@ -195,7 +198,7 @@ _DECLARED = {
     # A table's own rows of records, the lines beneath them left out.
     "own_records": _S(":scope > tbody > tr:not(.row-detail)", optional=True),
     # Read inside one row of the queue, so it names nothing above the row's own cell.
-    "decision_controls": _S("td.row-actions :is(a, button):not([hidden])", "partials/_row_actions.html"),
+    "decision_controls": _S(".row-line > .row-actions :is(a, button):not([hidden])", "partials/_row_actions.html"),
     "decision_title": _S("[data-attention-title]", "partials/_work_queue.html"),
     "decision_steps": _S(".step-list", "steps"),
     # What an item means, after its title.
@@ -211,11 +214,11 @@ _DECLARED = {
     # line.
     "name_box": _S("main td :is(.token[data-sole], .cell-line):not(code *):has(.whole)", "cell_line"),
     "part": _S(".whole"),
-    "decision_actions": _S("[data-attention-item] > td.row-actions", "partials/_row_actions.html"),
+    "decision_actions": _S("[data-attention-item] .row-line > .row-actions", "partials/_row_actions.html"),
     # The queue's table, and its cells of what is wrong and of its buttons.
     "queue_table": _S(".data-table:has(> tbody > tr[data-attention-item])", "partials/_work_queue.html"),
     "queue_what": _S("[data-attention-item] > .row-gutter", "partials/_work_queue.html"),
-    "queue_act": _S("[data-attention-item] > td.row-actions", "partials/_row_actions.html"),
+    "queue_act": _S("[data-attention-item] .row-line > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the
