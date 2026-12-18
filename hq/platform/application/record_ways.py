@@ -45,7 +45,11 @@ class WayHere:
 
         steps = (self.row or {}).get("steps", ())
         link = next(
-            (step["link"] for step in steps if step["kind"] == "press" and step["link"]["capability"] == self.capability),
+            (
+                step["link"]
+                for step in steps
+                if step["kind"] == "press" and step["link"]["capability"] == self.capability
+            ),
             None,
         )
         return PageAction.of(revived(link)) if link is not None and self.capability else None
@@ -57,7 +61,9 @@ class WayHere:
         return None if self.card or self.sequence is None else self.sequence.at
 
 
-def way_here(kind: str, key: str, url: str, principal: Principal, problems: Run[Mapping[str, Any]] | None = None) -> WayHere:
+def way_here(
+    kind: str, key: str, url: str, principal: Principal, problems: Run[Mapping[str, Any]] | None = None
+) -> WayHere:
     """The way of the record ``key`` of ``kind``, at ``url``, as ``principal``
     reads its page, with the page's problems (``problems``, else those about
     ``url``) less its instance's row."""

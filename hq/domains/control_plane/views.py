@@ -544,15 +544,35 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             INSTALL_COLUMNS,
             [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
         )
+        facts = record["status"].get("published_facts") or ()
+        targets = ManagedResource.objects.filter(key__in=[fact["target"] for fact in facts])
+        saved_to = {target.key: target for target in targets}
         context["saved"] = DataTable.of(
-            "Saved to 1Password", SAVED_COLUMNS, record["status"].get("published_facts") or ()
+            "1Password", SAVED_COLUMNS, [(fact, saved_to.get(fact["target"])) for fact in facts]
         )
         return context
 
 
-def _saved(publication: dict) -> Cell:
+def _item(saved: tuple[dict, ManagedResource | None]) -> Cell:
+    """The item a certificate's facts are saved to, as its target declares it
+    (its item and vault, else the name it declares), linked to that target;
+    the save names only the target's key, all there is once its record is gone."""
+
+    publication, target = saved
+    if target is None:
+        return Cell(publication["target"])
+    spec = target.spec or {}
+    name = str(spec.get("item") or record_name(target.kind, spec, target.key))
+    vault = str(spec.get("vault") or "")
+    return replace(
+        Cell.of(entity_link("resource", target.key, label=name)), lines=quiet(f"in {vault}" if vault else "")
+    )
+
+
+def _saved(saved: tuple[dict, ManagedResource | None]) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
+    publication = saved[0]
     if publication.get("detail"):
         return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
@@ -574,7 +594,7 @@ INSTALL_COLUMNS = (
     ),
 )
 SAVED_COLUMNS = (
-    TableColumn("Item", kind="identifier", cell=lambda publication: Cell(publication["target"])),
+    TableColumn("Item", kind="identifier", cell=_item),
     TableColumn("Last saved", kind="status", cell=_saved),
 )
 
