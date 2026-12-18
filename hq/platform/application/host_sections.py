@@ -544,7 +544,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             resources=_provider("hq.platform.application.machines:resources"),
             sequences=_provider("hq.platform.application.restart_flow:sequences"),
         ),
-        swept="hq.platform.application.restart_flow:swept",
+        swept="hq.platform.application.restart_flow:ask_due",
     ),
     DomainDescriptor(
         id="hq.containers",

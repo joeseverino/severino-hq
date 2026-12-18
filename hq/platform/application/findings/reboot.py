@@ -13,13 +13,16 @@ from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, REBOOT_
 
 from ..labels import say
 from ..moments import moment, since_when, when_at
-from ..reading_facts import OnEachMachine, ReadingRow
+from ..projection import projected
+from ..reading_facts import OnEachMachine, ReadingRow, placed
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule
 from .steps import ByHand, Do, Plays, Why, Yours
+lazy from ..facts import snapshots_of
 lazy from ..sequences import named
+lazy from ..topology_estate import machine_nodes
 
 # The workflow a machine's waiting restart is, whose row its finding is.
 RESTART = "restart"
@@ -143,22 +146,45 @@ def _spoken(finding: Finding) -> Finding:
     return restart.speaks(finding) if restart is not None else finding
 
 
-def _restarts(estate: FindingEstate) -> tuple[Finding, ...]:
-    """One finding per machine. A controller can run on an edge of its own,
-    so one machine can hold both readings: what it says comes from the newer,
-    under the controller's reading's scope, so its identity holds while the
-    two are read in turn."""
+@projected
+def states() -> dict[str, RebootState]:
+    """Each machine's restart state by its node. A controller can run on an
+    edge of its own, so one machine can hold both readings: the newer says it."""
 
-    kept: dict[str, Finding] = {}
-    for finding in (*_waiting(estate), *_edge_waiting(estate)):
-        held = kept.get(finding.subject)
-        if held is None:
-            kept[finding.subject] = finding
-            continue
-        at, held_at = finding.observed_at, held.observed_at
-        newer = finding if at is not None and (held_at is None or at > held_at) else held
-        kept[finding.subject] = replace(newer, scope=REBOOT_KIND)
-    return tuple(_spoken(finding) for finding in kept.values())
+    machine = machine_nodes()
+    found: dict[str, RebootState] = {}
+    for row in (RebootState, EdgeRebootState):
+        for snapshot in snapshots_of(row.KIND):
+            for item in row.rows(snapshot):
+                node = placed({}, machine, snapshot.controller_id, item.through).id
+                if (held := found.get(node)) is None or item.read_at > held.read_at:
+                    found[node] = item
+    return found
+
+
+def _restarts(estate: FindingEstate) -> tuple[Finding, ...]:
+    """One finding per machine, from its newer reading, under the
+    controller's reading's scope, so its identity holds while the two are
+    read in turn; and one of each machine whose restart HQ has yet to see
+    it come back from, so a restart is never left unchecked unsaid."""
+
+    newest = states()
+    kept = {
+        finding.subject: replace(finding, scope=REBOOT_KIND)
+        for finding in (*_waiting(estate), *_edge_waiting(estate))
+        if (row := newest.get(finding.subject)) is not None and finding.scope == row.KIND
+    }
+    spec = named(RESTART)
+    for restart in spec.now().values() if spec is not None else ():
+        if restart.node not in kept and restart.unchecked:
+            kept[restart.node] = Finding(
+                rule="reboot-pending",
+                subject=restart.node,
+                scope=REBOOT_KIND,
+                claim="Restart flag cleared",
+                severity=Tone.ATTENTION,
+            )
+    return tuple(map(_spoken, kept.values()))
 
 
 # The rules this module raises, beside the detectors that decide them.

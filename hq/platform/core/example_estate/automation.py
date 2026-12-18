@@ -1650,7 +1650,7 @@ def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
 
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"):
-        ask_due(principal=hq)
+        ask_due(("host.reboot",), principal=hq)
     for run in OperationRequest.objects.filter(filings__sequence=RESTART.name, state=OperationRequest.State.QUEUED):
         at = timezone.now() - ago
         OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
