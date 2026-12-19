@@ -500,9 +500,12 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 }
 /* Beside a page's title (`stands="head"`) and in its head's menu
    (`stands="menu"`), an ask says something only once there is something to
-   say; in the menu, at the menu's own inset. */
+   say; in the menu, at the menu's own inset, on a line a target tall
+   (`--target-min`), so a refused press's word is hit through its own box
+   between the menu's items, where no area can hang clear of theirs. */
 :is(.ask-in-head, .ask-in-menu) > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
 .ask-in-menu > .ask-said { padding: 0 var(--space-5); }
+.ask-in-menu.is-refused > .ask-said { line-height: var(--target-min); }
 /* Beside the title its note stands on one line in the gap the head keeps
    beneath it, at its end (the head is its containing block, page.css): drawn
    over nothing and taking no room, so a press moves nothing. A long one is cut
