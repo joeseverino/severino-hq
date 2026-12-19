@@ -17,7 +17,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
-	github.com/go-acme/lego/v5 v5.10.1
+	github.com/go-acme/lego/v5 v5.10.2
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/go-tpm v0.9.8
@@ -25,6 +25,7 @@ require (
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/miekg/dns v1.1.74
 	github.com/oapi-codegen/runtime v1.10.0
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
@@ -56,7 +57,6 @@ require (
 	github.com/teambition/rrule-go v1.8.2 // indirect
 	github.com/theory/jsonpath v0.12.3 // indirect
 	github.com/xhit/go-str2duration/v2 v2.1.0 // indirect
-	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect

@@ -1,9 +1,9 @@
 package: @scalar/api-reference
-version: 1.88.0
+version: 1.88.1
 license: MIT
 file: dist/browser/standalone.js
-tarball: https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.88.0.tgz
-integrity: sha512-YCsuG/t1H2oHbbngjCa+cv1bXCMc4EHewQOEhrTSLnu7G4bZ3ZCaSCwbbwh0leqK2aE6NbNyF1fU8H3vwouPCg==
-upstream_sha256: 48304cd12df6acc37f06fd9ba49b8c7099f1cc37663fa2c0be2c510413fd6537
+tarball: https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.88.1.tgz
+integrity: sha512-CkHIRE7ZL+ps2FWOUTX1DXnGMzqa0m1OwklJxLcpJpJre2iAdaw90wqfvVj0GxiHYvnMwrP7xJui4QFuq0C8Fw==
+upstream_sha256: 4ee8f415e7680f5f1955014c282c1b7de23df369360049d2a87d09d6c8890e1b
 edit: the final sourceMappingURL line is removed; the map is not vendored and collectstatic fails on a reference it cannot resolve.
-sha256: c2e44d4b56b810015c03e5e51c9207f3c6ccab2655c8d2fa953ba8dfa5cdf899
+sha256: 45d0d089d4a83df38d3617f08cc10195c951cf6aa1340004aeb5cb522d200b63

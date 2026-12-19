@@ -103,7 +103,7 @@ ast-grep = "0.51.3"
 "aqua:jdx/hk" = "2.16.0"
 yq = "4.54.3"
 jq = "1.8.2"
-uv = "0.13.14"
+uv = "0.13.15"
 # The Scorecard the pinned ossf/scorecard-action builds against (its go.mod).
 # Lazy, as age is: only lint:scorecard runs it.
 scorecard = { version = "5.7.0", lazy = true }
