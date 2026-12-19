@@ -34,7 +34,7 @@ from .projection import projected
 from .quoted import Quoted
 from .record_errors import Sentence, worded
 from .routes import reverse
-from .tone import Phrase, Tone, words_and_tone
+from .tone import Phrase, Tone, Toned, words_and_tone
 from .ui import button_classes, ended
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
@@ -61,6 +61,12 @@ def _state_said(state: str) -> Phrase:
 
     said = next((each for each in JobState if each.stands == state), None)
     return Phrase(said.label, said.tone) if said else Phrase("")
+
+
+class Held(Toned):
+    """Work that waits for a person's decision before it can stand anywhere else."""
+
+    NEEDS_APPROVAL = "Needs approval", Tone.ATTENTION
 
 
 # What asked-for work says while it waits its turn, and while a read is under way.
@@ -146,6 +152,16 @@ class Standing:
         """Its label and its sentence, as one line says them."""
 
         return f"{self.label}: {self.note}" if self.note else self.label
+
+    @property
+    def mark(self) -> Toned | None:
+        """Where it stands as the declared state its pill draws: the one its
+        word names, else the job state that stands so; None while idle."""
+
+        said = words_and_tone(self.word)[0]
+        return next((each for each in (*Held, *JobState) if each.label == said), None) or next(
+            (each for each in JobState if each.stands == self.state and self.state != IDLE), None
+        )
 
     @property
     def seconds(self) -> int:

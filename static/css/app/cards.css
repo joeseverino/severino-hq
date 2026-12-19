@@ -129,8 +129,8 @@
    keeps its word for a screen reader and its tip). */
 .pill.is-mark { padding: 0 var(--space-3); font-size: var(--text-xs); font-weight: 600; }
 .attention-clear { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm); }
-/* The urgent ones: their box above the page. */
-.problems-here { padding-block: var(--space-5); margin-bottom: var(--space-6); border-left: 3px solid var(--tone-ink); }
+/* A page's cut of the queue, above the page; each row says how it stands. */
+.problems-here { margin-bottom: var(--space-6); }
 /* Steps or checks side by side ({% steps %}), each an icon, a title and a
    sentence: as many columns as fit, up to four, each at least 14rem, filled
    in rows, so no column stands empty beside a step taller than the rest. */
@@ -149,7 +149,8 @@
 /* Steps that hold a table's region or a command take the frame's whole
    width, one step to a row, so a table keeps its columns and a command its line. */
 .step-list.is-numbered:has(.table-scroll, .command) { grid-template-columns: minmax(0, 1fr); }
-/* A workflow's steps read down in order at every width, one to a row. */
+/* A workflow's steps read down in order at every width, one to a row, so
+   nothing in it moves sideways as a step opens or gains a line. */
 .step-list.is-sequence { grid-template-columns: minmax(0, 1fr); }
 /* Under the line that leads it, set apart as a section's parts are. */
 * + .step-list.is-sequence { margin-block-start: var(--stack-gap); }

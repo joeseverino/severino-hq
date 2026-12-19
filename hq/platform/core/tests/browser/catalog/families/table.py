@@ -336,7 +336,7 @@ ENTRIES = {
     # actions keep their line while the table has room and wrap between
     # them where it has not.
     "table/many-actions": Example(_sectioned(findings="Example findings"), lambda: {"findings": _many_actions()}),
-    # A queue's folds, each row's controls their own width
+    # A queue's folds, each row's controls at the end of its line
     # (``controls_per_row``): opening one fold moves no row of another.
     "table/controls-per-row": Example(_sectioned(queue="Example queue 2"), lambda: {"queue": _controls_per_row()}),
     # A table whose rows are selected together: the heading that selects

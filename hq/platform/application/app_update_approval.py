@@ -263,6 +263,12 @@ def update_id(repository: str, app: str, target: str) -> str:
     return f"{app}@{digest}"
 
 
+def updated_app(identity: str) -> str:
+    """The app the update ``identity`` names moves (``update_id``)."""
+
+    return identity.partition("@")[0]
+
+
 def updates_of(repository: str, targets: list[list[str]], commit: str) -> Flow:
     """What every operation of a change is filed as: a step of each update it
     makes, by its identity, where a target of "" is the commit ``commit``."""

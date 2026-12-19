@@ -50,13 +50,13 @@ lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
+lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
 lazy from .run_reads import OperationItem
-lazy from .sequences import record_way
 lazy from .ui import ended
 
 if TYPE_CHECKING:

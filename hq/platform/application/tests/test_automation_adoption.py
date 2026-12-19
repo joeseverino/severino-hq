@@ -140,7 +140,7 @@ class AdoptionTestCase(ScanTestCase):
             ).answer
 
     def adopted(self) -> list[str]:
-        from hq.domains.control_plane.models import AdoptedCatalog
+        from hq.domains.control_plane.playbook_models import AdoptedCatalog
 
         return list(AdoptedCatalog.objects.values_list("revision", flat=True))
 
@@ -249,7 +249,7 @@ class RegistryTests(AdoptionTestCase):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
 
-        from hq.domains.control_plane.models import AdoptedCatalog
+        from hq.domains.control_plane.playbook_models import AdoptedCatalog
 
         from ..automation_adoption import ADOPT, forget, served
         from ..capabilities import capability_title, capability_words, command_spec
@@ -288,7 +288,7 @@ class ReviewTests(AdoptionTestCase):
     """What a person decides on: the commit read against the one adopted."""
 
     def review(self, proposal: int):
-        from hq.domains.control_plane.models import SourceProposal
+        from hq.domains.control_plane.playbook_models import SourceProposal
 
         from ..automation_sources import reviewed
 
@@ -647,7 +647,7 @@ class StaleRunTests(AdoptionTestCase):
 
 class RetentionTests(AdoptionTestCase):
     def test_old_proposals_go_past_the_routine_window_but_the_newest_and_the_adopted_stay(self):
-        from hq.domains.control_plane.models import SourceProposal
+        from hq.domains.control_plane.playbook_models import SourceProposal
 
         from ..automation_adoption import prune_proposals
 

@@ -917,6 +917,7 @@ def execute(request: APIRequest, name: str) -> HttpResponse:
         expected_updated_at=envelope.get("expected_updated_at"),
         idempotency_key=request.headers.get(IDEMPOTENCY_HEADER),
         key_in_payload=False,
+        instance=envelope.get("instance"),
     )
     if result.get("ok", False):
         data = {key: value for key, value in result.items() if key != "ok"}

@@ -720,6 +720,12 @@ PARTS = (
         "What the last action said, each message in its tone.",
         "messages",
         purpose=Purpose.FRAME,
+        rules="""
+        A page's messages stand over the page in the window's corner, each line a toast that leaves after a while
+        unless it is an error. The component catalog draws each line in place (`_messages.html#lines`), every tone
+        visible where its entry stands, as it draws Search's results outside their dialog, so the
+        toast's corner and its shadow are the page's alone.
+        """,
         example=pages.MESSAGES,
     ),
     _part(
@@ -741,16 +747,15 @@ PARTS = (
     ),
     _part(
         "problems",
-        "The open problems about what a page shows, the urgent ones framed above it.",
+        "The open problems and the work about what a page shows, as the queue's own rows in one card.",
         "problems-here",
-        "tone-serious",
         purpose=Purpose.PROBLEMS,
         rules="""
-        **Only what is urgent is framed.** A thing's page draws the problems about it from this part. An
-        urgent one is the queue's row in a box above the page. Anything less is one unframed line (how
-        urgent, what is wrong, what it means, its button). On a page made of parts it sits in the card of
-        the part it is about (`partials/_problems.html#lines`); one whose part the page does not draw
-        stays in the problems' place above the page. The status at the top counts them by urgency ("1
+        **The page's cut of the queue.** A thing's page draws the rows Needs you holds about it from this
+        part, in one card, drawn as the dashboard's card draws the queue, each row saying how it stands
+        by its own mark. On a page made of parts a part's rows sit in that part's card
+        (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
+        card. The status at the top counts them by urgency ("1
         urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
         tone of its part's problems.
         """,

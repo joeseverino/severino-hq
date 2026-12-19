@@ -47,7 +47,7 @@ from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core import page_costs
 from hq.platform.core.bench import ZONES, Seeded, seed, unchanged_sweep
 from hq.platform.core.example_estate import automation
-lazy from hq.domains.control_plane.models import SourceProposal
+lazy from hq.domains.control_plane.playbook_models import SourceProposal
 lazy from hq.domains.jobs.testing import held_jobs
 lazy from hq.platform.core.models import LinkedAccount
 
@@ -112,7 +112,7 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "control_plane:remove": lambda s: {"key": s.resource.key},
     "control_plane:report_download": lambda s: {"key": s.resource.key},
     "core:audit_detail": lambda s: {"pk": s.audit.pk},
-    "core:approval_entry": lambda s: {"approval_id": s.approval.pk},
+    "approvals:request": lambda s: {"approval_id": s.approval.pk},
     "command": lambda _s: {"name": "expense.create"},
 }
 

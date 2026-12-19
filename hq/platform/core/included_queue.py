@@ -34,7 +34,11 @@ WORK_QUEUE = _part(
       heading, a family's name and their counts read above it, and the domain that raised it, quiet,
       under it where no heading names that domain. What was read wraps whole, on the
       title's line where both fit; a held request's says what is asked, the whole change its
-      buttons decide one press away;
+      buttons decide one press away. A row of work (a workflow's instance, or one whose step
+      stands somewhere) is one line in every state: its title, how its step stands as its mark
+      (`standing`), and its latest word, cut to the room left at every width and read whole on
+      the work's page its title links; where the title takes a line of its own, the mark and the
+      word share the next. Away from the queue it folds nothing;
     - quiet under it, once out of date, how old the reading it is drawn from is
       (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
       says what was read, in the past tense, as a notice. These are words under the title, not a
@@ -50,8 +54,8 @@ WORK_QUEUE = _part(
       own, one press in that command's words and how many it runs ("Approve 4"), which runs each
       at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
       would refuse now stays a dimmed button and says why on the row, beneath the title, and is
-      not counted in its family's. A press no adoption or grant could ever unblock (a playbook on a
-      machine whose system takes no login, `playbook_reach.ever_reached`) is not offered. At most one is primary. Where the reader sorts their own
+      not counted in its family's. A playbook's press is offered only on a machine HQ runs
+      playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
       queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
     **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
@@ -94,9 +98,10 @@ WORK_QUEUE = _part(
     wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
     filter being by rule.
 
-    A queue of three or fewer is read on the dashboard, under the greeting, as the queue's own rows
-    (`glance`), under no heading of their own. A longer one is a count and a link to its page, except
-    the held requests, which are read there first at any length. There a row is its title, what it
+    The dashboard reads, under the greeting, as the queue's own rows (`glance`) under no heading of
+    their own (`action_items.at_a_glance`): the held requests and the work you set going, at any
+    length, a row of work staying from the press until its outcome was shown, then what is urgent
+    while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
     means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
     rest, steps included, or a held request's own page.
 
@@ -104,12 +109,17 @@ WORK_QUEUE = _part(
     reader can do with one they are not acting on is dismiss it. It leaves their queue and their
     counts, stays reachable in a fold below while its owner still raises it, and comes back on its own
     when it gets worse, grows, or is raised again after clearing (its `since` after the dismissal).
-    The header and the dashboard count what waits; a dashboard with only dismissed items says so and
-    links to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
+    The header and the dashboard count what waits on its reader (`action_items.count_waiting`): a
+    request held for their decision, anything else they can act on, and work that failed. A row of
+    work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
+    rows only follow work says nothing needs you, and while that work is under way the counts follow
+    it as its row does. One with only dismissed items says so and links
+    to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
-    (`action_items.sortable`). It is composed with no decision on it: each reader is offered only the
-    decisions the rule that refuses them lets that reader take (`approvals.offers`), and a decision
-    withheld says why among the row's facts.
+    (`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
+    decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
+    state refuses now is its refused press, whose panel says why, and one the reader may never take is
+    left out, saying why among the row's facts.
 
     **A family folds.** An owner names what kind of matter an item is (`Insight(family="Image
     advisories")`), in the words it would head a list with. Several open items of one family from one

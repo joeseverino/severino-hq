@@ -33,7 +33,7 @@ lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
 lazy from .findings.steps import Do, Yours
-lazy from .labels import capfirst, plural
+lazy from .labels import capfirst, lower_first, plural
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology
 
@@ -747,6 +747,8 @@ class Dangling:
 
     title: str
     url: str
+    # What kind of row it is, as its model names itself ("expense").
+    kind: str
     # What it is about, for as long as it is the same matter: the row and its column.
     key: str
     # The row, where its model declares ``referable``: its title then names
@@ -804,7 +806,7 @@ def links_to_nothing(
                 part=found.key,
                 claim=found.title,
                 severity=Tone.ATTENTION,
-                primary=opens("Open record", found.url),
+                primary=opens(f"Open {lower_first(found.kind)}", found.url),
                 about=found.about,
             )
             for found in naming_nothing(*models_, principal=estate.principal, source=source)
@@ -849,6 +851,7 @@ def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models
     return Dangling(
         title=f"{'Links' if about else f'{source(row)} links'} to {name}, which HQ does not have",
         url=entity_links.page_of(row),
+        kind=str(field.model._meta.verbose_name),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",
         about=about,
     )

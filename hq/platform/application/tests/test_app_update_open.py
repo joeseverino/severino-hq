@@ -92,7 +92,7 @@ class OpenUpdateTests(TestCase):
     def container_page(self):
         return self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
 
-    def test_a_press_under_way_is_said_on_its_card_and_a_second_press_asks_nothing_more(self):
+    def test_a_press_under_way_is_said_on_its_card_and_a_second_press_is_refused(self):
         from hq.platform.core.testing import declare, operator
 
         operator(self.client)
@@ -110,9 +110,9 @@ class OpenUpdateTests(TestCase):
         self.assertIsNone(container["act"])
         self.assertTrue(container["state"].pull.live)
         asked = forced_reads()
+        # Its instance offers no press while its run is under way, so a second is refused.
         again = self.press(key="example-open-2")
-        self.assertTrue(again["ok"], again)
-        self.assertTrue(again["standing"]["live"])
+        self.assertEqual(again["error"]["code"], "precondition", again)
         self.assertEqual(forced_reads(), asked)
 
     def test_a_pulse_of_its_card_draws_the_card_alone_or_nothing_while_nothing_it_reads_was_written(self):

@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from ....findings.steps import ByHand, Why
 from ....freshness import stale_after
-from .. import NOW, Example, Examples, Raised, ago, on, played, stored
+from .. import NOW, Example, Examples, Raised, ago, on, stored
 from .reboot import edge
 
 KIND = "host.health"
@@ -84,7 +84,6 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "3 security upgrades waiting"),
-                        presses=played("security-upgrades-waiting"),
                         evidence=(("All upgrades waiting", "12"),),
                         steps=(
                             ByHand(

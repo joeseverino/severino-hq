@@ -18,7 +18,6 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.activity_calendar import ActivityCalendar, CalendarDay
-from hq.platform.application.approvals import entry_event
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.card_items import Kpi
 from hq.platform.application.contracts import Effect
@@ -188,7 +187,7 @@ def _urgent_dashboard():
         severity="serious",
         claim="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
         gist="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
-        primary=opens("", reverse("core:approval_entry", kwargs={"approval_id": held})),
+        primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
         held=True,
     )
     finding = Finding(
@@ -273,10 +272,10 @@ def _calendar_day() -> str:
 
 
 def _held(capability) -> str:
-    """The audit entry of the crowding agent's held request for ``capability``, where its decision card is."""
+    """The page of the crowding agent's held request for ``capability``, where its decision card is."""
 
     held = ApprovalRequest.objects.get(capability=capability, requested_actor=crowding.AGENT)
-    return reverse("core:audit_detail", args=[entry_event(held.pk).pk])
+    return reverse("approvals:request", kwargs={"approval_id": held.pk})
 
 
 def _audit_event() -> str:

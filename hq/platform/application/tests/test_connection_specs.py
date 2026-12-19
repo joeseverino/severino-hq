@@ -265,7 +265,7 @@ class ConnectionRegistrationTests(TestCase):
     def test_command_center_finds_the_live_instance_not_only_its_family(self):
         spec = _finance_spec()
         with offering(spec):
-            discovered = command_center("capital", principal=FINANCE, include_live_connections=True)
+            discovered = command_center("capital", principal=FINANCE, live=True)
 
         self.assertEqual(discovered["connections"][0].label, "Capital One")
 

@@ -213,8 +213,9 @@ class Runs:
 class Plays:
     """A finding the adopted playbook that lists its rule among those it
     ``fixes`` settles, one run over every machine a group of them names;
-    drawn refused, as ``Why.NO_PLAYBOOK``, on a machine none reaches yet,
-    and left to ``step`` on one none ever could (``ever_reached``).
+    drawn refused, as ``Why.NO_PLAYBOOK``, while none adopted does it on a
+    machine HQ runs playbooks on (``playbook_reach.logged_in``), and left to
+    ``step`` on any other.
     ``step`` is what that refused press says; an adopted playbook's press
     says its playbook's title."""
 

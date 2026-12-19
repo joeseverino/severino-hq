@@ -7,9 +7,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
+lazy import yaml
 
+from hq_runner.ansible import entry_point
+from hq_runner.tests import fakes
 from hq_runner.tests.remote import Remote
+from tools.dev.scratch_automation import playbook_files
 from tools.pipeline.check_playbooks import check, checkout
 
 SIDECAR = """\
@@ -64,3 +68,20 @@ class CheckPlaybooksTests(SimpleTestCase):
         (said,) = self.refused(silent)
 
         self.assertTrue(said.startswith("playbooks/apply.hq.yml: "), said)
+
+    @tag("source")
+    def test_the_development_servers_playbooks_are_adopted(self):
+        """The playbooks the worker beside a development server scans, committed
+        as its watcher commits them, each role's spec read from its
+        meta/argument_specs.yml as ansible-doc reads it."""
+
+        def spec(role: str, _playbook_dir: Path, project_dir: Path) -> Any:
+            declared = yaml.safe_load((project_dir / "roles" / role / "meta" / "argument_specs.yml").read_text())
+            return entry_point(role, {role: {"entry_points": declared["argument_specs"]}})
+
+        with tempfile.TemporaryDirectory() as directory:
+            remote = Remote(Path(directory))
+            remote.commit(playbook_files())
+            refused = check(checkout(remote.path), role_spec=spec, modules=fakes.modules)
+
+        self.assertEqual(refused, ())

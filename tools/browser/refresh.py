@@ -1,4 +1,5 @@
-"""A refresh that lands moves nothing on the page it lands on, nor while it is under way.
+"""What lands on a page in place moves nothing on it: a refresh, nor while it is
+under way, an answered press with what the server says of it, a live region drawn again.
 
 A page about one thing asks for its readings once it is showing, and swaps
 what it read into the page in place (partials/_visit_refresh.html): every part
@@ -6,13 +7,21 @@ of the content but the ask, through fragment.js. Nothing moves once a page is
 drawn (CLAUDE.md, "Frontend quality bar"), so what the swap brings may say
 more or less than what was drawn, and every box stays where it stood. A
 Refresh pressed in a page's head is the same: what it says while under way
-takes no room (static/js/ask.js), and its result is drawn in place. WebKit
-keeps no layout-shift record, so the boxes are read before and after.
+takes no room (static/js/ask.js), and its result is drawn in place. Any
+other press is answered with the page it was pressed on and the line the
+server says of how it went (partials/_messages.html), and a live region is
+drawn again when the read set it names changes. WebKit keeps no layout-shift
+record, and Chromium's says nothing of a region answered in place, whose
+parts are new, so the boxes are read before and after.
 """
 
 import re
+from types import SimpleNamespace
 from typing import override
 from urllib.parse import urlsplit
+
+from django.template.loader import render_to_string
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from hq.platform.application.markup_testing import within
 from hq.platform.core.templatetags.action_tags import live_region
@@ -26,10 +35,12 @@ from tools.browser.probes.settle import SETTLE
 LANDS_AT = (402, 1360)
 
 # Every box a reader sees of a page's content: each part of it under the head,
-# but the ask (which draws nothing) and the dialogs aside. Each is named by its
-# place, never by a state class the answer changes.
+# but the ask (which draws nothing), the dialogs and what stands over the page
+# out of its flow (the messages) aside. Each is named by its place, never by a
+# state class the answer changes.
 BOXES = """([content, ask]) => [...document.querySelector(content).children]
-.filter((box) => !box.matches(ask) && box.tagName !== 'DIALOG' && box.getClientRects().length).map((box, place) => {
+.filter((box) => !box.matches(ask) && box.tagName !== 'DIALOG' && box.getClientRects().length
+  && getComputedStyle(box).position !== 'fixed').map((box, place) => {
   const r = box.getBoundingClientRect();
   return `${place} ${box.tagName.toLowerCase()} at ${[r.x, r.y, r.width, r.height].map(Math.round).join(',')}`;
 })"""
@@ -93,6 +104,33 @@ def _under_way(page, anchor):
     return sent(re.sub(pattern, live, str(page), flags=re.DOTALL), page.headers)
 
 
+# A line the server says of how a post went.
+_DONE = SimpleNamespace(level_tag="success", message="Example done.")
+_CONTENT = re.compile(r"(<main\b[^>]*\bid=\"content\"[^>]*>)")
+
+
+def _said(page):
+    """``page`` as the server answers a post made on it: its messages first
+    in its content, as base.html draws them."""
+
+    said = render_to_string("partials/_messages.html", {"messages": [_DONE]})
+    return sent(_CONTENT.sub(lambda found: found[1] + said, str(page), count=1), page.headers)
+
+
+def _address(url):
+    """``url``'s path and query, as the estate holds each page it drew."""
+
+    parts = urlsplit(url)
+    return parts.path + (f"?{parts.query}" if parts.query else "")
+
+
+# A press any page offers in its content: a posting button no refusal dims,
+# outside a fold's head, where pressing it is also the reader opening the fold.
+_PRESSES = 'main button[form="hq-post"]:not([disabled], [aria-disabled="true"], summary *)'
+# The read sets the page's live regions are drawn from.
+_LIVE_SETS = "() => [...new Set([...document.querySelectorAll('[data-fragment-live]')].map((r) => r.dataset.fragmentLive).filter(Boolean))]"
+
+
 # Set before the press, so a page loaded again is told apart.
 _MARK = "() => { window.probeDrawn = true; }"
 _STILL_DRAWN = "() => window.probeDrawn === true"
@@ -132,6 +170,8 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     # land too.
     streams: list
     under_way = False
+    # A press answered with what the server says of it, where the head's ask is not the one pressed.
+    answering = False
 
     @override
     def start(self, **options):
@@ -143,6 +183,9 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     def answer(self, route):
         request = route.request
         path = urlsplit(request.url).path
+        if request.method == "POST" and self.answering:
+            self.fulfill(route, _said(self.pages[self.on, ""]))
+            return
         if request.method == "POST" and path == self.pressed:
             self.fulfill(route, _under_way(self.pages[self.on, ""], self.asking))
             return
@@ -218,3 +261,62 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
                     )
                     self.assertTrue(self.redrawn, "drew nothing in place")
                     self.assertEqual(self.unanswered, [])
+
+    def drawn(self):
+        """The content's boxes as the page lays them out from nothing."""
+
+        self.page.evaluate(LAID_OUT_AFRESH)
+        self.page.evaluate(SETTLE)
+        return self.page.evaluate(BOXES, self.css(BOXES_ARGS))
+
+    def test_an_answered_press_and_a_live_region_drawn_again_move_nothing(self):
+        """Every page of the estate with a press in its content or a live
+        region: each read set its live regions follow changes and they are
+        drawn again, then its first press is answered with what the server
+        says of it, and every box of its content stays where it stood."""
+
+        pages = [
+            path
+            for path in self.estate
+            if 'form="hq-post"' in str(self.pages[path, ""]) or "data-fragment-live=" in str(self.pages[path, ""])
+        ]
+        self.assertGreater(len(pages), 1, "the estate drew almost no page with a press or a live region")
+        # What was drawn again and what was answered in place, page by width.
+        again, answered = set(), set()
+        for path in pages:
+            for width in LANDS_AT:
+                with self.subTest(page=path, width=width):
+                    self.pressed, self.redrawn, self.streams, self.under_way = "", [], [], False
+                    self.answering, self.unanswered = False, []
+                    self.visit(path, width)
+                    drawn = self.drawn()
+                    if sets := self.page.evaluate(_LIVE_SETS):
+                        self.pressed, self.under_way = path, True
+                        for route in self.streams:
+                            streamed(route, f"id: 1\ndata: {' '.join(sets)}\n\n")
+                        self.streams = []
+                        self.in_flight.settle(f"{path} at {width}px, drawn again")
+                        self.assertEqual(self.drawn(), drawn, f"moved when {', '.join(sets)} was drawn again")
+                        again |= {(path, width)} if self.redrawn else set()
+                    press = self.page.locator(f"{_PRESSES} >> visible=true").first
+                    if not press.count():
+                        continue
+                    # The page it was pressed on, its query included: one address draws it so.
+                    self.on, self.answering = _address(self.page.url), True
+                    self.page.evaluate(_MARK)
+                    # A press that asks first (a confirmation) posts nothing until it is answered.
+                    posted = True
+                    try:
+                        with self.page.expect_request(lambda request: request.method == "POST", timeout=5000):
+                            press.click()
+                    except PlaywrightTimeout:
+                        posted = False
+                    self.in_flight.settle(f"{path} at {width}px, answered")
+                    # One answered with another page (its form's own address) is a page drawn anew.
+                    if posted and self.page.evaluate(_STILL_DRAWN) and _address(self.page.url) == self.on:
+                        self.assertEqual(self.drawn(), drawn, "moved when its press was answered")
+                        # A press its own form's region answers draws only that region, the page's messages aside.
+                        answered |= {(path, width)} if self.page.locator(".messages").count() else set()
+                    self.assertEqual(self.unanswered, [])
+        self.assertGreater(len(again), 1, "almost no live region was drawn again")
+        self.assertGreater(len(answered), 1, "almost no press was answered with what the server said of it")

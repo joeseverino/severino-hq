@@ -7,46 +7,39 @@ page worded by ``dashboard.finding_rows``.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
-from datetime import timedelta
+from dataclasses import asdict
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.routes import reverse
-from hq.platform.core.lapses import Lapse
 
-from .asks import DONE, FAILED, RUNNING, Standing
+from . import instances
 from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, declared_resources, resource_health
-from .labels import capfirst, dotted, lower_first, say
+from .labels import capfirst, say
 from .projection import projected
 from .references import Kind
 from .security import Principal, cli_principal, internal_principal
-from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 from .tone import Phrase, Tone
-from .ui import counted, ended
+from .ui import ended
 lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
-lazy from .answer_clock import reached
-lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
-lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
-lazy from .automation_runs import started_from
-lazy from .derivations import as_of
+lazy from .approval_review import asked
+lazy from .approvals import Offer, offers, pending, reads_every_hold
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
 lazy from .history import asked_by
-lazy from .sequences import ways_of_operation
-lazy from .work_runs import standing
 
 # The section that raises a finding about the estate, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
 # The section that raises each change an agent asked for, held for a person.
 APPROVALS = "hq.approvals"
+# What a device awaiting a person's approval is raised under.
+APPROVAL = "approval"
 # How a finding's severity reads before the bar its rule declares for it.
 _RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "worth attention once", Tone.NEUTRAL: "a note when"}
 
@@ -135,7 +128,8 @@ def held_back(finding: Finding) -> str:
     every other page that draws the finding says on its row. A note asks
     nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
-    if not finding.asks:
+    # A workflow's step (one that says its work) is raised only while it stands there.
+    if not finding.asks or finding.says_its_work:
         return ""
     states = _record_states()
     if key := Kind.RESOURCE.identity_in(finding.subject):
@@ -165,86 +159,29 @@ def queue_findings() -> tuple[Finding, ...]:
     return estate_findings(principal=cli_principal())
 
 
-def _approval_entry(held: ApprovalRequest) -> str:
-    return reverse("core:approval_entry", kwargs={"approval_id": held.id})
-
-
 def approval_queue() -> str:
     """The audit log narrowed to the changes still waiting for a person."""
 
     return f"{reverse('core:audit_list')}?awaiting=1"
 
 
-# What a held request is raised under: no host rule, so it says its own why.
-APPROVAL = "approval"
-# What holding a request means, said by its item.
-HELD = "HQ writes nothing until an operator approves or rejects it."
+def rows() -> tuple[Finding, ...]:
+    """The row of each listed instance no domain's finding is the row of,
+    and, for each held request filed only in instances none of which has a
+    row, its ask as the row of the first, so every open instance and every
+    held request is on the queue once."""
 
-
-def waiting_for_approval() -> tuple[Finding, ...]:
-    """One item per change an agent asked for, then per one approved whose
-    work is under way or just ended. Nothing is written until a person decides."""
-
-    return _pending() + _applying()
-
-
-def _applying() -> tuple[Finding, ...]:
-    """The card of each request a person approved whose work no other
-    workflow follows, at the same place and anchor, as its way
-    (``APPROVED``) says that work stands: followed while it is
-    under way (``Finding.under_way``), then its outcome, linked to its page,
-    so an approval is answered on the card it was given on. Decided, it is
-    set aside like any other item; a held request is not."""
-
-    ways = APPROVED.now()
-    askers = asked_by(ApprovalRequest, [way.held for way in ways.values()])
-    items = []
-    for way in ways.values():
-        lines = APPROVED.lines(APPROVED.of(way))
-        if lines is None:
-            continue
-        held, work = way.held, lines.step.standing
-        items.append(
-            Finding(
-                rule=APPROVAL,
-                subject=str(held.id),
-                severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
-                claim=str(asked(held, who=askers.get(str(held.pk)))),
-                why="An operator approved this change.",
-                gist=str(dotted(lines.sequence.said, lines.explanation)),
-                primary=opens("Open run", work.url),
-                since=held.decided_at,
-                under_way=lines.under_way,
-                says_its_work=True,
-            )
-        )
-    return tuple(items)
-
-
-def _pending() -> tuple[Finding, ...]:
-    items = []
-    held_now = pending(principal=internal_principal("action-queue"))
-    askers = asked_by(ApprovalRequest, held_now)
-    for held in held_now:
-        shown = preview(held)
-        sentence = asked(held, shown, askers.get(str(held.pk)))
-        ending = ends(held)
-        items.append(
-            Finding(
-                rule=APPROVAL,
-                subject=str(held.id),
-                severity=Tone.ATTENTION,
-                claim=str(sentence),
-                why="An agent asked for this change. " + HELD,
-                # A claim that says the whole change leaves nothing more to say of it.
-                gist="" if sentence.whole else _asked_change(shown),
-                evidence=((ENDS_ON, ending),) if ending else (),
-                primary=opens("", _approval_entry(held)),
-                since=held.created_at,
-                held=True,
-            )
-        )
-    return tuple(items)
+    raised = {name for found in _raised().values() for finding in found for name in instances.names_of(finding)}
+    listed = instances.instances()
+    held = instances.held_in()
+    covered = {pk for name in listed.keys() | raised for pk in held.get(name, ())}
+    drawn = [row for name, each in listed.items() if name not in raised and (row := instances.row(each))]
+    waiting = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
+    for name, ids in sorted(held.items()):
+        if (orphan := next((pk for pk in ids if pk not in covered), None)) is not None:
+            covered.update(ids)
+            drawn.append(instances.asked_row(waiting[orphan], name))
+    return tuple(drawn)
 
 
 def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
@@ -278,66 +215,30 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
 
     The queue is composed once at the operator's authority, so each door to one
     reader takes out here what that reader may not be told, and adds the
-    decisions ``approvals.offers`` offers it.
+    decisions ``approvals.offers`` offers it on each row a held request is
+    evidence on (``instances.held_in``): a request's own row, which it may
+    not read, goes.
     """
 
     items = [told for item in items for told in _told(principal, item)]
-    if not any(item.get("held") for item in items):
+    asks = {pk for item in items for pk in item.get("asked", ())}
+    if not asks:
         return items
-    held = {_approval_entry(row): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
+    held = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
     if not reads_every_hold(principal):
-        own = {row.pk for row in pending(principal=principal, limit=None)}
-        items = [item for item in items if item.get("url") not in held or held[item["url"]].pk in own]
-    offered = offers(principal, (held[item["url"]] for item in items if item.get("url") in held))
-    items = [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
-    return _asked_from(items, held)
-
-
-def _asked_from[Item: Mapping[str, Any]](items: list[Item], held: Mapping[str, ApprovalRequest]) -> list[Item]:
-    """``items`` with each held request started from a finding listed among
-    them (``automation_runs.started_from``) as that finding's row, the row
-    that says why: it carries the request's decisions in place of the press
-    already asked, and the request lists no row of its own."""
-
-    asked = {
-        key: (row, item)
-        for item in items
-        if (row := held.get(item.get("url", ""))) is not None
-        and item.get("held")
-        and (key := started_from(row.capability, row.payload or {}))
-    }
-    found = {key: asked[key] for item in items if (key := _finding_of(item)) in asked}
-    joined = {request["key"] for _row, request in found.values()}
-    return [
-        _joined(item, *found[key]) if (key := _finding_of(item)) in found else item
-        for item in items
-        if item["key"] not in joined
-    ]
-
-
-def _finding_of(item: Mapping[str, Any]) -> str:
-    """The key of the finding ``item`` is the row of (``dashboard.item_key``)."""
-
-    return str(item["key"]).removeprefix(f"{item['source_id']}:")
-
-
-def _joined[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, request: Mapping[str, Any]) -> Item:
-    asked = written_fact("Asked", EntityLink(request["label"], url=request["url"]))
-    return cast(
-        Item,
-        {
-            **item,
-            "held": True,
-            "action": "",
-            "actions": [*item.get("actions", ()), *request["actions"]],
-            "steps": [
-                step
-                for step in item.get("steps", ())
-                if not (step["kind"] == "press" and step["link"]["capability"] == row.capability)
-            ],
-            "facts": [*item.get("facts", ()), asked, *request.get("facts", ())],
-        },
-    )
+        own = {str(row.pk) for row in pending(principal=principal, limit=None)}
+        held = {pk: row for pk, row in held.items() if pk in own}
+    seen = {pk: held[pk] for pk in asks if pk in held}
+    offered = offers(principal, seen.values())
+    askers = asked_by(ApprovalRequest, list(seen.values()))
+    shown = []
+    for item in items:
+        rows = [seen[pk] for pk in item.get("asked", ()) if pk in seen]
+        if rows:
+            shown.append(_offering(item, rows, offered, askers))
+        elif not (item.get("held") and item.get("asked")):
+            shown.append(item)
+    return shown
 
 
 def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Item]:
@@ -355,97 +256,40 @@ def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Ite
     return [cast(Item, {**item, "facts": [fact for fact in item["facts"] if fact not in untold], "consequences": told})]
 
 
-def _offering[Item: Mapping[str, Any]](item: Item, offer: Offer) -> Item:
-    """A held request's item with the decisions its reader may take, and why any other is withheld."""
+def _offering[Item: Mapping[str, Any]](
+    item: Item, rows: list[ApprovalRequest], offered: Mapping[Any, Offer], askers: Mapping[str, Any]
+) -> Item:
+    """``item`` with the decisions its reader may take on each held request
+    it carries, and why any other is withheld; on a row the request is
+    evidence on, what was asked too, in place of the press it asked; a row
+    that is a held request (``held``) says that itself."""
 
-    withheld = EntityLink(offer.withheld, url=offer.href) if offer.href else offer.withheld
-    facts = [*item.get("facts", ()), *([written_fact("Decision", withheld)] if offer.withheld else [])]
-    return cast(Item, {**item, "actions": [*item.get("actions", ()), *map(asdict, offer.actions)], "facts": facts})
-
-
-def _asked_change(shown: ChangePreview) -> str:
-    """What an asked-for change would do, as far as its first three fields."""
-
-    moves = [
-        (
-            f"{lower_first(row.named)} from {row.before} to {row.after or 'empty'}"
-            if row.before
-            else f"{lower_first(row.named)} set to {row.after}"
-        )
-        for row in shown.changes[:3]
+    actions, facts = [*item.get("actions", ())], [*item.get("facts", ())]
+    for row in rows:
+        offer = offered[row.pk]
+        actions.extend(map(asdict, offer.actions))
+        if offer.withheld:
+            facts.append(written_fact("Decision", offer.withheld))
+    if item.get("held"):
+        return cast(Item, {**item, "actions": actions, "facts": facts})
+    pressed = {row.capability for row in rows}
+    entries = [
+        written_fact("Asked", EntityLink(str(asked(row, who=askers.get(str(row.pk)))), url=entry))
+        for row in rows
+        for entry in (reverse("approvals:request", args=[row.id]),)
     ]
-    more = len(shown.changes) - len(moves)
-    rest = f", and {counted(more, 'more field', 'more fields')}" if more > 0 else ""
-    return ended(f"{shown.label}: {', '.join(moves)}{rest}") if moves else ""
-
-
-# An approved change's way through the work its call queued: the person's
-# approval, then that work as every list of work says it stands. Its subjects
-# are the approvals whose work no other workflow takes as a step
-# (``sequences.ways_of_operation``), so an approval is drawn in one place.
-# The longest a run an approval queued is followed from its decision.
-_FOLLOWED_FOR = timedelta(days=1)
-# An approval's way leaves the queue once it was decided that long ago.
-_DECIDED = Lapse(((ApprovalRequest.State.APPROVED, "decided_at", _FOLLOWED_FOR),))
-# How long an approval's way stays once its work ended, so its outcome is read where it was given.
-OUTCOME_SHOWN = timedelta(minutes=15)
-
-
-@dataclass(frozen=True)
-class Approved:
-    """A request a person approved, and the work its call queued."""
-
-    held: ApprovalRequest
-    operation: OperationRequest
-
-
-def _approval(way: Approved) -> Read:
-    entry = reverse("core:approval_entry", kwargs={"approval_id": way.held.id})
-    return Read(Standing(DONE, since=way.held.decided_at, word="Approved", url=entry))
-
-
-def _work(way: Approved) -> Read:
-    return Read(standing(way.operation))
-
-
-_DECISION = StepSpec("Approval", _approval, PERSON)
-_RUN = StepSpec("Run", _work, HOST)
-
-
-def _subjects() -> dict[str, Approved]:
-    """Each approval decided within ``_FOLLOWED_FOR`` whose call queued work
-    still under way or ended within ``OUTCOME_SHOWN``, by that work's id."""
-
-    decided = decided_since(as_of(_DECIDED, ApprovalRequest.objects.all()) - _FOLLOWED_FOR)
-    work = OperationRequest.objects.filter(approval__in=decided).select_related("resource", "approval")
-    first: dict[str, OperationRequest] = {}
-    for operation in work.order_by("-created_at"):
-        first[str(operation.approval_id)] = operation
-    found = {}
-    for operation in first.values():
-        if (done := operation.completed_at) is not None and reached(done + OUTCOME_SHOWN):
-            continue
-        if (held := operation.approval) is not None and not ways_of_operation(operation):
-            found[str(operation.pk)] = Approved(held, operation)
-    return found
-
-
-# The example estate's approved package upgrade (``example_estate.automation.approved_held``).
-_UPGRADE = "6d299881-5ab0-57fa-a476-caa6c89b0c0a"
-
-APPROVED = SequenceSpec(
-    "approved",
-    (_DECISION, _RUN),
-    about=lambda way: "Approved change",
-    subjects=_subjects,
-    examples={
-        "running": Example("held-run-running", _UPGRADE, _RUN, RUNNING),
-        "failed": Example("held-run-failed", _UPGRADE, _RUN, FAILED),
-    },
-)
-
-
-def sequences() -> tuple[SequenceSpec[Any], ...]:
-    """The workflow an approved change's work goes through."""
-
-    return (APPROVED,)
+    return cast(
+        Item,
+        {
+            **item,
+            "held": True,
+            "action": "",
+            "actions": actions,
+            "steps": [
+                step
+                for step in item.get("steps", ())
+                if not (step["kind"] == "press" and step["link"]["capability"] in pressed)
+            ],
+            "facts": [*facts, *entries],
+        },
+    )

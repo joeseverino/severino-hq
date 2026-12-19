@@ -21,6 +21,7 @@ from pydantic import Field
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import ActionItemRead, AuditLog
 
+from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
 from .moments import moment
 from .projection import projection_scope
@@ -100,9 +101,10 @@ def item_revision(finding: Finding) -> str:
 
 def sortable(item: Mapping[str, Any]) -> bool:
     """Whether a reader may set ``item`` aside: a held request is decided,
-    never set aside, so it waits until decided and no mark hides it."""
+    never set aside, so it waits until decided, and work under way is
+    followed until it ends; no mark hides either."""
 
-    return not item.get("held")
+    return not item.get("held") and not item.get("under_way")
 
 
 def with_aside_state(items: Sequence[Mapping[str, Any]], user) -> list[dict[str, Any]]:
@@ -140,10 +142,21 @@ def waiting_count(items: list[dict[str, Any]], user) -> int:
 
 
 def count_waiting(items: list[dict[str, Any]]) -> int:
-    """How many of ``items``, already carrying their state, need doing: a
-    notice asks for nothing, so no count holds it."""
+    """How many of ``items``, already carrying their state, wait on their
+    reader: the header's count, the bell's and every count over a list of them."""
 
-    return len(split_waiting(items)[0])
+    return sum(1 for item in split_waiting(items)[0] if _asks(item))
+
+
+def _asks(item: Mapping[str, Any]) -> bool:
+    """Whether ``item`` waits on its reader: a request held for their decision,
+    or anything else but work that waits its turn, runs or ended well, which
+    its row follows and asks nothing of them (a failed run is theirs)."""
+
+    if item.get("held"):
+        return True
+    standing = item.get("standing") or {}
+    return not item.get("under_way") and standing.get("state") not in (*LIVE, DONE)
 
 
 def split_waiting(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -167,7 +180,7 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
     are kept for a while, then forgotten.
     """
 
-    live = {item["key"]: item["revision"] for item in current}
+    live = {item["key"]: item["revision"] for item in current if not aside or sortable(item)}
     wanted = [key for key in dict.fromkeys(keys) if key in live]
     now = timezone.now()
     with transaction.atomic():
@@ -191,6 +204,20 @@ def by_doing(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for item in items:
         groups[urgent if item["status"] == Tone.SERIOUS else doing(item).label].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
+
+
+def at_a_glance(items: list[dict[str, Any]], short: int) -> list[dict[str, Any]]:
+    """What a glance at the queue reads of ``items``, what waits: the held
+    requests and the work a person set going, at any length, which stays from
+    their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
+    then what is urgent while the whole stays ``short``; each in the order
+    its page lists them (``by_doing``)."""
+
+    listed = [item for group in by_doing(items) for item in group["items"]]
+    going = dashboard.going()
+    kept = [item for item in listed if item.get("held") or item.get("instance") in going]
+    urgent = [item for item in listed if item["status"] == Tone.SERIOUS and item not in kept]
+    return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
 
 
 def whole(items: list[dict[str, Any]], label: str = "") -> list[dict[str, Any]]:

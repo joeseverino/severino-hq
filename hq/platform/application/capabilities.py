@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields as dataclass_fields, is_dataclass, replace
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
 
 from pydantic import ConfigDict, with_config
 from pydantic_core import to_json
@@ -15,7 +15,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
 from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
-from .approvals import Approved, approval, hold_for_approval
+from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide
 from .contracts import DOTTED_NAME, Effect
@@ -50,11 +50,16 @@ from .security import (
     PolicyDenied,
     Principal,
     agent_subject,
+    cli_principal,
     could_ever_hold,
     is_interactive,
 )
 lazy from . import agent_registry, automation_runs, history
 lazy from .cadence import ringing
+lazy from .instances import filed_for, taken_by, unoffered
+
+if TYPE_CHECKING:
+    from .sequences import Flow
 
 
 def capability_title(name: str) -> str:
@@ -99,7 +104,7 @@ def refusal(
     rows draw it."""
 
     spec = capability_spec(name)
-    if spec is None or refusal_declared(spec) is None:
+    if spec is None or (refusal_declared(spec) is None and taken_by(name) is None):
         return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
@@ -131,16 +136,18 @@ def declared_refusal(spec: CapabilitySpec, named: Named, asker: Principal) -> Re
 
 
 def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tuple[Refusal, bool] | None:
-    """``declared_refusal``, and whether it settles by itself (``Refused.settles``)."""
+    """``declared_refusal``, and whether it settles by itself (``Refused.settles``):
+    the command's own, else its workflow's, where a step takes it and no
+    instance offers it now (``instances.unoffered``)."""
 
     why = refusal_declared(spec)
-    if why is None:
-        return None
     try:
-        refused = why(named, asker)
+        refused = why(named, asker) if why is not None else None
     except HostRefusal as exc:
         # The handler's own refusal of what it is named (a record not there), which nothing settles.
         return Refusal(exc.code, exc.reason, exc.details), False
+    if refused is None:
+        refused = unoffered(spec.name, named, asker or cli_principal())
     if refused is None:
         return None
     return Refusal(Code.PRECONDITION, refused.said, refused.details), refused.settles
@@ -358,12 +365,15 @@ def run_capability(
     expected_updated_at: str | None = None,
     idempotency_key: str | None = None,
     key_in_payload: bool = True,
+    instance: str | None = None,
 ) -> Ran:
     """Run one capability: the one place a retry key is read, required and kept.
 
     ``execute_capability`` is this with the answer alone, the signature
     ``hq_sdk`` publishes. A door with no place beside the payload sends the key
     as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
+    ``instance`` is the workflow instance the call is the press of
+    (``call_envelope.InstanceName``), None where it names none.
     """
 
     # Its checks (authority, shape, consent) share one projection; its
@@ -380,6 +390,7 @@ def run_capability(
             expected_updated_at=expected_updated_at,
             idempotency_key=idempotency_key,
             key_in_payload=key_in_payload,
+            instance=instance,
         )
         failed = refused(ran.answer)
         note(
@@ -398,6 +409,7 @@ def _named_run(
     expected_updated_at: str | None,
     idempotency_key: str | None,
     key_in_payload: bool,
+    instance: str | None,
 ) -> Ran:
     spec = capability_spec(name)
     if spec is None:
@@ -417,6 +429,7 @@ def _named_run(
             expected_updated_at=expected_updated_at,
             sent_key=idempotency_key,
             key_in_payload=key_in_payload,
+            instance=instance,
         )
     except idempotency.InvalidIdempotencyKey as exc:
         return Ran(refuse(Code.INVALID_IDEMPOTENCY_KEY, exc.reason))
@@ -443,6 +456,7 @@ def _authorized_run(
     expected_updated_at: str | None,
     sent_key: str | None,
     key_in_payload: bool,
+    instance: str | None = None,
 ) -> Ran:
     """Check authority, the target, the retry key, shape and consent, then run once under the caller's key."""
 
@@ -450,7 +464,7 @@ def _authorized_run(
     # may not run this at all is told exactly that, and learns nothing about
     # what target it would have taken.
     spec.authorize(principal)
-    refused = _target_refusal(spec, target, expected_updated_at)
+    refused = _target_refusal(spec, target, expected_updated_at, instance)
     if refused is not None:
         return Ran(refused)
     key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
@@ -468,7 +482,11 @@ def _authorized_run(
     command = validate_command(spec, payload, target)
     # A held request has acted on nothing, so it is answered afresh each
     # time: the same key runs the command once a person has agreed.
-    consented = _consent(spec, payload, command, target, principal)
+    # A retry of a call that ran is answered as it was (``_once``), whatever
+    # its workflow's instance offers since: the work it started may be what moves it.
+    replay = bool(key) and first_answer(principal, key) is not None
+    filed = () if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
+    consented = _consent(spec, payload, command, target, principal, filed)
     if not isinstance(consented, Consented):
         return Ran({**consented})
 
@@ -577,7 +595,7 @@ def _once(
 
 
 def _target_refusal(
-    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None
+    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None = None
 ) -> dict[str, Any] | None:
     """The error for a target the capability requires and lacks or refuses, or for what the call carries.
 
@@ -598,7 +616,7 @@ def _target_refusal(
             f"{spec.name} does not accept a target: send the call without one.",
             {"field": "target"},
         )
-    sent = {"target": target, "expected_updated_at": expected_updated_at}
+    sent = {"target": target, "expected_updated_at": expected_updated_at, "instance": instance}
     call = read_call(spec, {field: value for field, value in sent.items() if value is not None})
     return call.answer() if isinstance(call, Refusal) else None
 
@@ -659,10 +677,13 @@ class Consented(Sealed):
 
 @dataclass(frozen=True, slots=True)
 class Consent:
-    """What a ``Consented`` carries: who acts, and whether a person approved the run."""
+    """What a ``Consented`` carries: who acts, whether a person approved the
+    run, and the workflow instances HQ found the call is the press of
+    (``instances.filed_for``), which the work it starts is filed under."""
 
     principal: Principal
     approved: bool = False
+    filed: tuple[Flow, ...] = ()
 
     def admits(self, kind: str) -> bool:
         """Whether this run may write a declaration of ``kind``.
@@ -693,6 +714,7 @@ def _consent(
     command: Any,
     target: str | int | None,
     principal: Principal,
+    filed: tuple[Flow, ...],
 ) -> HeldCall | RefusalEnvelope | Consented:
     """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
 
@@ -707,13 +729,13 @@ def _consent(
     if decision.rule == Rule.DENY:
         raise PolicyDenied(f"{spec.name} is refused by {decision.source}.")
     if decision.rule == Rule.APPROVE:
-        held = hold_for_approval(spec, payload, command, target, principal=principal)
+        held = hold_for_approval(spec, payload, command, target, principal=principal, filed=filed)
         if held is not None:
             return held
     if decision.overrides_a_hold:
         # Standing policy is the consent; carried where consent travels.
-        return _seal(Consent(replace(principal, approved_by=decision.source)))
-    return _seal(Consent(principal))
+        return _seal(Consent(replace(principal, approved_by=decision.source), filed=filed))
+    return _seal(Consent(principal, filed=filed))
 
 
 # What the act of a write that recorded no row of its own is filed under.
@@ -769,6 +791,9 @@ def _run(
                 message=str(result.get("message") or ""),
                 required=True,
             )
+        # A press that ran settles every other request held for it in the
+        # same workflow instance: its work is what they asked.
+        overtake(spec.name, consent(consented).filed, result, by=principal)
         if spec.effect.changes:
             # Every write a person or credential makes passes here, so this is
             # the one place that starts the controller at once rather than at
@@ -794,7 +819,7 @@ def execute_approved(approved: Approved) -> dict[str, Any]:
     """
 
     change = approval(approved)
-    consented = _seal(Consent(change.acting, approved=True))
+    consented = _seal(Consent(change.acting, approved=True, filed=change.filed))
     return _run(
         change.spec,
         change.command,

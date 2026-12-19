@@ -311,7 +311,9 @@ textarea:focus { --control-line: var(--accent-2); }
    is a pseudo-element `*` does not reach, in a rule of its own, since a
    prefix another engine does not know drops every selector beside it. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* Every animation ends where it would have, at once: one that only waits
+     (a line that leaves after a while) still keeps its time. */
+  *, *::before, *::after { transition: none !important; animation-duration: 0s !important; animation-iteration-count: 1 !important; }
   ::-webkit-progress-value { transition: none !important; }
 }
 

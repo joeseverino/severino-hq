@@ -178,6 +178,8 @@ class ChangeRow:
     # The record of a comparison of many it is a field of, by the record's
     # name, which is often its author's (``Quoted``): never one str with ``label``.
     within: str = ""
+    # The page of the thing its value names, where it names one a reader can open.
+    url: str = ""
 
     @property
     def named(self) -> str:

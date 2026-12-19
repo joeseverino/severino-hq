@@ -23,19 +23,25 @@ from .app_updates import UpdateKind, UpdateState, app_updates, of_app, update_st
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
 from .containers.running import Container, containers
 from .github_estate import NO_CAUSE, check_state, check_step
-from .labels import capfirst, dotted
+from .images import ImageRef
+from .labels import capfirst, dotted, say
 from .moments import when
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
-lazy from .resource_operations import OperationAsked, operation_asked, refusal
+lazy from .containers.findings import UPDATE as IMAGE_UPDATE
+lazy from .findings.steps import Does
+lazy from .history import asked_by
+lazy from .resource_operations import THEN, OperationAsked, operation_asked, refusal
+lazy from .topology_estate import machine_nodes
 lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:
+    from .findings.model import Finding
     from .work_runs import WorkRun
 
 # A step waiting on the steps before it, said in the words its declaration gives.
@@ -72,6 +78,8 @@ class _Asked:
     merge: OperationRequest | None = None
     apply: OperationRequest | None = None
     rows: Mapping[str, WorkRun] = field(default_factory=dict)
+    # Who pressed Approve, as the audit row that queued the merge records it.
+    approver: str = ""
 
     def run(self, operation: OperationRequest) -> WorkRun:
         return self.rows[str(operation.pk)]
@@ -103,7 +111,8 @@ def _read(merge: OperationRequest | None = None, apply: OperationRequest | None 
     found = [each.pk for each in (merge, apply) if each is not None]
     operations = OperationRequest.objects.filter(pk__in=found).select_related("resource")
     rows = run_rows(operations) if found else []
-    return _Asked(merge, apply, {row.id: row for row in rows})
+    approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
+    return _Asked(merge, apply, {row.id: row for row in rows}, approver.named if approver else "")
 
 
 def _ran(run: WorkRun, *, ended: str = "") -> Standing:
@@ -129,7 +138,7 @@ def _ran(run: WorkRun, *, ended: str = "") -> Standing:
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
     stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
-    words = (f"At “{task}”" if task else "", *(line for line in lines if not isinstance(line, Quoted)))
+    words = (task, *(line for line in lines if not isinstance(line, Quoted)))
     return Standing(
         FAILED, str(dotted(*words)), since=standing.since, word=ended or standing.label, url=standing.url, stated=stated
     )
@@ -174,7 +183,9 @@ def _checks(state: UpdateState) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and not _ended_badly(asked):
-        return Read(Standing(DONE, word="Approved"))
+        at = asked.merge.created_at
+        by = say(t"By {Phrase(asked.approver)}, {when(at)}") if asked.approver else ""
+        return Read(Standing(DONE, by, since=at, word="Approved"))
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.approval.adopt:
@@ -310,7 +321,8 @@ def _health(state: UpdateState) -> Read:
     items = _items(state)
     read = _read_since(items, apply)
     if not read or len(read) < len(items):
-        return Read(Standing(IDLE, word="Once HQ reads it after the apply"))
+        # Waiting its turn on HQ's next read: work under way, which its row follows, never yet the person's.
+        return Read(Standing(QUEUED, since=apply.completed_at, word="Once HQ reads it after the apply"))
     released = [item for item in read if not _behind(item)]
     if not released:
         return WAITING
@@ -357,34 +369,84 @@ def _subjects() -> dict[str, UpdateState]:
     return subjects
 
 
+def _row_of(finding: Finding) -> str:
+    """The update a container's ``Update available`` finding is the row of,
+    by the identity its work is filed under: the update of the container
+    the finding leads with, on the machine it is about."""
+
+    return _moving().get((finding.subject, finding.part), "") if finding.rule == IMAGE_UPDATE else ""
+
+
+@projected
+def _moving() -> dict[tuple[str, str], str]:
+    """The identity of each update HQ moves, by its container's machine node and name."""
+
+    machine = machine_nodes()
+    return {
+        (machine(item.machine.name), item.running.name): state.identity
+        for item in containers()
+        if (state := update_state(item)) is not None and _moved(state)
+    }
+
+
 def _about(state: UpdateState) -> str:
-    """What its way is of, the same on every page that draws it: the one
-    container's move, else the pull request that moves them all."""
+    """What its way is of, the same on every page that draws it and in every
+    state, its apply's work included (``_moved_about``): the app it moves and
+    the release it moves it to, else the pull request that moves them all."""
 
     if state.update is not None and len(_items(state)) > 1:
         return f"Update {state.update.pull_request}"
-    return f"Update {state.move}" if state.move else "Update"
+    app = state.update.app if state.update is not None else state.managed.app if state.managed else ""
+    return (
+        _titled([(app, state.target)]) if app and state.target else f"Update {state.move}" if state.move else "Update"
+    )
+
+
+def _titled(moves: list[tuple[str, str]]) -> str:
+    """An update's title, by each app it moves and the release it moves it to."""
+
+    return f"Update {get_text_list([f'{app} to {_tag(target)}' for app, target in moves], 'and')}"
 
 
 # The example estate's updates, by the subject each seed leaves its way at
 # (``UpdateState.way``): an open pull request, an app merged and not applied,
 # and Renovate's branch it holds.
 _UPDATED, _APPLYING, _MERGED = "example/homelab#58", "example/homelab:home-automation", "example/homelab:immich"
+# An update once applied is no subject: its row is its work's, by the identity it is filed under.
+_APPLIED = "home-automation@0c7d0dee6307"
 _HELD, _SOURCE, _FIX = "example/homelab@renovate/jellyfin", "example/homelab#61", "example/homelab#64"
 
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
-CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
+CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
 APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
-MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening)
+MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening, asked=APPROVE_PRESS)
 APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
-HEALTH = StepSpec("Health check", _health, HOST, applies=_moved)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=OperationRequest.Action.RUN)
+
+
+def _tag(target: str) -> str:
+    """A release an update moves to, by its tag where its reference names one."""
+
+    ref = ImageRef.parse(target)
+    return ref.tag if ref is not None and ref.tag else target
+
+
+def _moved_about(work: tuple[OperationRequest, ...]) -> str:
+    """What an update its apply moved on is about: each app it moved and the
+    release it moved it to, as its approval carried them to its merge."""
+
+    carried = (each.input.get(THEN, {}).get("targets") for each in work)
+    targets = next((list(found) for found in carried if found), [])
+    moved = [(app, target) for app, target in targets if target]
+    return _titled(moved) if moved else ""
+
 
 UPDATE = SequenceSpec(
     "app_update",
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
     about=_about,
     subjects=_subjects,
-    press=lambda state: state.action.capability if state.action else "",
+    press=lambda state: Does(state.action.capability, state.action.target) if state.action else None,
     follow_ons={
         OperationRequest.Action.RUN: run_ended,
         OperationRequest.Action.MERGE: apply_merged,
@@ -392,40 +454,51 @@ UPDATE = SequenceSpec(
     },
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
+    row_of=_row_of,
+    moved_on=APPLY,
+    moved_about=_moved_about,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING),
         "opening": Example("app-update-running", _HELD, PULL_REQUEST, RUNNING),
         "opened": Example("app-update-opened", _HELD, PULL_REQUEST, RUNNING),
         "not-opened": Example("app-update-failed", _HELD, PULL_REQUEST, FAILED, PULL_REQUEST),
-        "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
-        "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
+        "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE, row="waiting"),
+        "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE, row="yours"),
         # Its image scan refused the new image: nothing is anyone's until its publisher builds a fixed one.
         "scan-refused": Example("app-update-scan-refused", _UPDATED, CHECKS, FAILED, APPROVE),
-        "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
+        "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
         # Another run working on its machine holds the press until it ends.
-        "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),
+        "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE, row="waiting"),
         # A change to the sources its host builds its image from is approved as a pin's is.
-        "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE),
+        "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
-        "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING),
-        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE),
-        "merging": Example("update-merging", _UPDATED, MERGE, QUEUED),
+        "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING, row="waiting"),
+        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="yours"),
+        "merging": Example("update-merging", _UPDATED, MERGE, QUEUED, row="waiting"),
         # Its machine refused the login the apply plays as, so it is refused before it is asked.
-        "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE),
-        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
+        "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE, row="yours"),
+        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING, row="waiting"),
         # One pull request moves two apps: one way, whose one apply moves both.
-        "applying-paired": Example("update-applying-paired", _UPDATED, APPLY, RUNNING),
+        "applying-paired": Example("update-applying-paired", _UPDATED, APPLY, RUNNING, row="waiting"),
         # An older pull request of the same app, from the pin the merge moved off, moves nothing.
-        "applying-beside-stale": Example("update-applying-beside-stale", _APPLYING, APPLY, RUNNING),
-        "not-applied": Example("update-not-applied", _APPLYING, APPLY, FAILED, APPLY),
+        "applying-beside-stale": Example("update-applying-beside-stale", _APPLYING, APPLY, RUNNING, row="waiting"),
+        "not-applied": Example("update-not-applied", _APPLYING, APPLY, FAILED, APPLY, row="run"),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
-        "not-applied-merged-since": Example("update-not-applied-merged-since", _APPLYING, APPLY, FAILED, APPLY),
+        "not-applied-merged-since": Example(
+            "update-not-applied-merged-since", _APPLYING, APPLY, FAILED, APPLY, row="run"
+        ),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
-        "applied-behind": Example("update-applied-behind", _APPLYING, APPLY, FAILED, APPLY),
-        "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY),
+        "applied-behind": Example("update-applied-behind", _APPLYING, APPLY, FAILED, APPLY, row="run"),
+        # Approved, merged, and its apply queued behind the runs on its machine.
+        "apply-queued": Example("update-apply-queued", _APPLYING, APPLY, QUEUED, row="waiting"),
+        # Applied: its container runs the release it moved to, so its row says the apply for a while.
+        # Applied, its Health check waits on HQ's next read of its containers.
+        "health-unread": Example("update-applied-unread", _APPLYING, HEALTH, QUEUED, row="waiting"),
+        "applied": Example("update-applied", _APPLIED, row="yours"),
+        "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
         # Another playbook releases it on its machine, so its apply is held back saying so.
-        "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY),
+        "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY, row="yours"),
     },
 )
 

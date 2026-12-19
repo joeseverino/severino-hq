@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
 from . import approval_review, approvals
+from .call_envelope import FiledIn
 from .contracts import Effect
 from .describe import Describe
 from .held_answer import HELD, HeldRequest
@@ -29,6 +30,7 @@ from .ui import ended
 lazy from .asks import DONE
 lazy from .doors import Attribution
 lazy from .history import asked_by
+lazy from .instances import filed_in
 lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:
@@ -64,6 +66,7 @@ class HeldRequestRecord(HeldRequestItem):
             "empty until then."
         ),
     ]
+    instance: FiledIn
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +150,7 @@ def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
         "done": now.answer is not None,
         "operation": now.run.id if now.run is not None else "",
         "answer": now.answer or {},
+        "instance": filed_in(held),
     }
 
 

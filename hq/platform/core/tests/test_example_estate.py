@@ -13,8 +13,9 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState, SourceProposal
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
@@ -254,9 +255,11 @@ class ExampleEstateTests(TestCase):
 
         for held in approvals.pending(principal=cli_principal()):
             with self.subTest(capability=held.capability):
-                page = client.get(reverse("core:approval_entry", args=[held.pk]), follow=True)
+                page = client.get(reverse("approvals:request", args=[held.pk]), follow=True)
 
-                record = approval_review.review(held, cli_principal())["resource_url"]
+                # Its own fact, or the field whose value names it.
+                card = approval_review.review(held, cli_principal())
+                record = card["resource_url"] or next((row.url for row in card["preview"].rows if row.url), "")
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(record, "every held request the estate seeds acts on a record")
                 self.assertTrue(

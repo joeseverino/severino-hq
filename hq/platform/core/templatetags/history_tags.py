@@ -82,7 +82,7 @@ def _chain() -> dict[str, Any]:
         created_at=decided + timedelta(seconds=52),
         metadata={"actor": "example-worker", "interface": "controller"},
     )
-    approving = history.HistoryLine(decided, events=rows, opens=reverse("core:approval_entry", args=[approval]))
+    approving = history.HistoryLine(decided, events=rows, opens=reverse("approvals:request", args=[approval]))
     finished = history.HistoryLine(ended.created_at, events=(ended,), opens="/example/run/", began=decided)
     return {"groups": (history.HistoryGroup((approving, finished)),)}
 

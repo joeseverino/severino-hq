@@ -454,9 +454,10 @@ lint:ast-grep rules it names.
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command
 would refuse now carries the refusal: it stands as an `aria-disabled` control,
-focusable, never a link or a form, drawn by the ask part, which says the reason
-in words where it stands (`_page_action.html`'s rules), never in a title alone.
-In a table's cell its word stands after it and opens the sentence.
+focusable, never a link or a form, drawn by the ask part: wherever it stands
+(a head, its menu, a step's line, a cell) its word ("Blocked") stands after it
+and opens the reason as a panel, never a title alone. The reason is said
+there once: no page draws it again as a line, a paragraph or a control.
 *Gates:* `hq/platform/application/tests/test_refused_links.py`; the survey's
 `refused presses saying why`.
 
@@ -526,7 +527,13 @@ the body holds itself does. A fold's part is walked by the browser gate at its
 Pressing a control moves nothing else: its feedback is drawn in a line already
 reserved for it, in room nothing else holds (a head's gap beneath it), or in
 the control's own box (a table's row), never inserted beside the button or
-drawn over what the page says.
+drawn over what the page says. What the server says of how a post went is
+the page's messages, which stand over the page in the window's corner and
+take no room in it. A row whose work moves keeps its shape in every state
+that work can stand in: its state is a mark on the row's own line.
+*Gate:* `PressedRefreshBrowserTests` (`tools/browser/refresh.py`), which
+answers a press on every estate page that offers one, draws every live region
+again, and reads every box of the content before and after.
 
 A radio group shows where the keyboard is through its chosen state. Safari
 reaches radios only with Option-Tab, and WebKit stops matching
@@ -591,7 +598,8 @@ its `::before` or `::after` hangs over the space beside it. A control drawn
 smaller asks for that area in its own partial with `data-hit` (`hit=True` on
 `{% button %}`), or with `data-hit="coarse"` where it is packed too close
 to its neighbors for one under a mouse; page.css hangs it, and the quiet link
-(`look="quiet"`) and a pill's link always have one. A run of names that links
+(`look="quiet"`) and a pill that is a control (its link, or a `tip` it
+opens) always have one. A run of names that links
 them (a `codes` list) wraps onto lines a target tall, as a value holding a
 pill's link does. A smaller target passes only through one of the criterion's
 exceptions:

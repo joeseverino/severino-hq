@@ -4,7 +4,7 @@ Every list of work (``work_runs``) and each run's page read a run through
 these."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, TypedDict
@@ -273,6 +273,17 @@ def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     """A run's tasks so far from its result, in the order they started."""
 
     return tuple(result.get(RUN_EVENTS) or ())
+
+
+def stopped_at(events: Iterable[Mapping[str, Any]]) -> tuple[str, Quoted] | None:
+    """The task a run stopped on, the first that ended badly, and what that
+    task said, in its own words; None where none did."""
+
+    bad = (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE, TaskOutcome.REFUSED)
+    failed = next((event for event in events if event.get("outcome") in bad), None)
+    if failed is None:
+        return None
+    return str(failed.get("task") or ""), Quoted(str(failed.get("message") or ""))
 
 
 def run_event(reported: Mapping[str, Any]) -> dict[str, Any]:

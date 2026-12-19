@@ -400,39 +400,6 @@ def _certificate_use(resource, resolved: dict[str, Any] | None):
 
 
 @dataclass(frozen=True, slots=True)
-class ControllerSummary:
-    """What the controller will do for a resource, said once."""
-
-    headline: str
-    lines: tuple[str, ...]
-    # The reasons already given, so a card beside this one need not repeat them.
-    reasons: frozenset[str]
-
-
-def controller_summary(actions, labels) -> ControllerSummary | None:
-    """``actions``: verb -> allowance. Actions that are off for the same reason
-    are named together, once; and a controller that can do nothing here is
-    "observing only", never "automatic"."""
-
-    if not actions:
-        return None
-    off: dict[str, list[str]] = {}
-    for verb, allowed in actions.items():
-        if not allowed.enabled:
-            off.setdefault(allowed.reason, []).append(labels(verb))
-    # Each reason is a whole sentence about the record, so it stands alone.
-    lines = tuple(off)
-    if off and sum(len(names) for names in off.values()) == len(actions):
-        return ControllerSummary("HQ does not change this", lines, frozenset(off))
-    automatic = any(allowed.automatic for allowed in actions.values())
-    return ControllerSummary(
-        "Applied automatically" if automatic else f"Applied when you press {OperationRequest.Action.RECONCILE.label}",
-        lines,
-        frozenset(off),
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class RecordGroup:
     """The records of one type, those needing a look first."""
 

@@ -1850,6 +1850,58 @@ mise run playbooks:check <checkout>
 It exits 1 with each reason, worded as the Playbooks page says it, so a
 commit HQ would refuse fails the repository's CI before it merges.
 
+### Workflow instances
+
+A workflow HQ declares (`sequences.SequenceSpec`) has instances, each named
+`<workflow>:<key>`: an update by its identity, a certificate by its record, a
+finding a run is pressed from by the finding's key. Every operation and every
+held request that is a step of one is filed under it as it is asked, as a
+`Filing` row naming exactly one of the two; `resource_operations.enqueue`
+writes an operation's, and `approvals.hold_for_approval` a held request's, so
+a request waiting for a person belongs to its instance before anyone decides
+it, and its approved replay is filed where it was.
+
+The instance comes from HQ, never from what an asker sends. The capability
+runner works it out once per call (`instances.filed_for`) and carries it in
+the call's consent:
+
+- A call names its instance in the envelope every door shares (`instance`,
+  `call_envelope.InstanceName`): a link HQ built (`SequenceSpec.press_url`,
+  the one builder of a step's press link) carries it as `flow`, and an
+  agent sends the `instance` the `sequences` read names, whose `press.call` is
+  the whole call. The command page opens holding what that instance knows of
+  the press (a finding's machines and inputs, the record it acts on), and the
+  runner files the call there only while that instance offers that exact
+  press to that caller now; a forged or stale instance is refused, never
+  trusted.
+- A call that names none is filed under the one instance of each workflow
+  taking the press that offers that exact call to its asker, and under none
+  where several do.
+- A press a workflow's step takes (`StepSpec.takes`) is drawn and accepted
+  only where an instance offers it (`instances.unoffered`, asked by the one
+  refusal every drawn press and every call reads), on a record's page as on
+  its row; elsewhere it is the refused press, in the words of the step that
+  takes it. Its command page opened with no link is refused, saying where to
+  start.
+
+A filing grants nothing: who may make the call, and whether it waits for a
+person, are decided as for any call.
+
+Needs you, the dashboard and an agent read each instance as one row
+(`instances.py`), from the first press or ask a person or their agent filed
+in it to its end, then how it ended for fifteen minutes (`OUTCOME_SHOWN`),
+dismissable like any row that is not a decision. An instance ends once
+every step is done, or once one failed that no press of the person's takes
+on. A finding a domain raises of an instance (`SequenceSpec.row_key`) is its
+row, carrying the instance's held requests and the work under way as
+evidence; an instance no domain raises a finding of is drawn from its way,
+and one whose subject is gone from the newest work filed in it, as the step
+its workflow declares (`SequenceSpec.moved_on`). A held request that is the
+press of no instance is filed as one of its own, of `change` (`change_flow`):
+its approval, then the work its call queued. Each held request is on the
+queue once, and its decisions are offered on the row it is evidence on to
+each reader who may see it (`attention.readable_by`).
+
 ### Running a playbook
 
 Each supplied manifest is run through a command of its own,
@@ -1868,8 +1920,7 @@ holds its lease and reports: [The controller](#the-controller).
 Whether a run can be made now is one verdict,
 `automation_verdict.run_verdict`, the run command's `refused_when`: its
 machines and the logins that reach them, the playbook as adopted and switched
-on, a worker that will take it, the run in its way, and the finding it was
-started from, judged as its asker sees that finding. Its press asks it as it
+on, a worker that will take it, and the run in its way. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
 run as it is queued, under the record's lock, so none offers what the next
 refuses. It only withholds: authority stays with the runner.
@@ -1877,9 +1928,8 @@ refuses. It only withholds: authority stays with the runner.
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
-it on Runs or in the `work` list), an optional `finding` (the key of the
-finding it is started from, which must offer it), `reason` and `check`, which
-makes the run a preview ([Previewing a run](#previewing-a-run)).
+it on Runs or in the `work` list), `reason` and `check`, which makes the run
+a preview ([Previewing a run](#previewing-a-run)).
 Anything else is refused, inside the parameters too. Each host resolves to a
 machine `machine_catalog()` knows, by its name or an alias, and is held to
 `admits`. The operation's `input` carries `operation`, `revision`,
@@ -1888,8 +1938,11 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query. A run started from a finding is likewise an
-`OperationFlow` row, a step of that finding's way.
+below, are one indexed query. A run pressed from a finding is likewise a
+`Filing` row, a step of that finding's way: the finding its link names
+(`SequenceSpec.press_url`), or, asked with no link, the one finding its asker
+sees offering that run on those machines, and none where several do
+([Workflow instances](#workflow-instances)).
 
 Each procedure has one record, of kind `automation.operation`, written when a
 run is first asked for and pinned to the manifest at every ask. Its spec is the
@@ -2028,7 +2081,7 @@ repository's reading, which the apply step draws as its parts, each linking
 GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
 Every operation of an update is filed under its identity
-(`app_update_approval.update_id`), an `OperationFlow` row HQ writes as it
+(`app_update_approval.update_id`), a `Filing` row HQ writes as it
 queues the operation (`resource_operations.enqueue`): the app, its repository
 and what it moves to, the pin as written or, where it moves no pin, the
 commit that brings it. It reads the same before the merge and after, whoever
@@ -2037,7 +2090,7 @@ step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
 targets the apply is filed under. A run's own page draws each workflow it is
-filed in as a step (`sequences.ways_of_operation`), whose step opens the newest
+filed in as a step, read from its filings (`instances.way`), whose step opens the newest
 run where a newer one replaced it, one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every

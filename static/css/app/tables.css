@@ -102,8 +102,6 @@
 /* A row or group a reader should weigh first (a row's `data-attention`, row_group attention=) is washed in the caution tone, and a group's words beside its name, which say why, are its ink. */
 .data-table tr[data-attention] > * { background: var(--tone-wash); }
 .data-table .row-group[data-attention] .count { color: var(--tone-ink); }
-/* A card that holds only a table leaves its top and foot to the table's cells, as its sides are (surfaces.css), so one inset stands between its edge and the words. */
-.card:not(.section-body):has(> .table-scroll:only-child) { padding-block: 0; }
 /* A totals row is ruled off and weighted, a conclusion about the rows above; a table is the only way a total lands under its column. */
 .data-table tfoot td {
   border-top: 1px solid var(--line);
@@ -234,10 +232,42 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table:has(> * > tr > .select-column) > tbody > tr:not(.row-detail) > td[colspan]:only-child > :first-child { margin-inline-start: var(--row-lead); }
 /* A row with nothing to press gives its words the room the cell's padding would keep. */
 .data-table td.row-actions:not(:has(> *)) { padding-inline: 0; }
+/* A row whose controls end its line (`DataTable(controls_per_row=True)`, the queue): they follow its words at the line's end, side by side, as tall on the line as a word, their rise taken from the row's pad as a cell of controls takes it, so a row holding them is as tall as a row of words. The words before them give way first, the latest word (`data-phrase`) down to nothing, and they take a line of their own only where they do not fit beside what cannot give way, and wrap between them only where that line is too narrow for them all. */
+.data-table .row-line > .row-actions {
+  display: flex; flex-wrap: wrap; flex: 0 1 auto; min-inline-size: 0; align-self: center; gap: var(--space-2) var(--space-4);
+  margin-inline-start: auto; margin-block: calc(-1 * var(--control-rise)); white-space: nowrap; font-weight: 400;
+}
+.data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
+.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
 /* A row's first line (`row-line`) is its title, then the marks after it (an urgency's pill, a tip's target), each a box of its own, so a mark that no longer fits wraps under the title whole rather than sit inside a wrapped link's box, where it would be no target of its own ("small targets"). */
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); font-weight: 600; }
+/* A mark wrapped under its title stands the whole line gap below it, its pill's lift (below) undone above it, so the area it is hit through (page.css) clears the title's. */
+.data-table .row-line > .is-mark { margin-block-start: 0; }
 /* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit, where it wraps whole. Its narrowest is its longest name held whole up to the column's share (base.css), so a name that does not fit beside the title takes the gist to a line of its own, and its column keeps room for it. It stands at the line's top, never on the title's baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit), which would push the title down off the row's first line and its toggle. */
 .data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
+/* In a narrow box a queue row's title (`DataTable(controls_per_row=True)`)
+   has its own line with its urgency beside it where that fits, findings and
+   work alike, and what follows it the next: who asked, how its step stands,
+   what it means and its presses at that line's end, so a short title never
+   pulls them up beside it in one row and not another. A short meaning asks
+   only its own length there, so it shares that line with the presses; a
+   long one wraps whole on it. */
+@container table-region (width < 36rem) {
+  /* A mark stands a gap below what is above it, so wrapped under the title
+     the area it is hit through (page.css) clears the title's. The title's
+     line keeps that gap above it too, which the line itself gives back, so
+     beside the title the mark rises into it and the row keeps its height. */
+  .data-table[data-controls-per-row] .row-line { row-gap: 0; margin-block-start: calc(-1 * var(--space-2)); }
+  .data-table[data-controls-per-row] .row-line::after { content: ""; flex-basis: 100%; order: 1; }
+  .data-table[data-controls-per-row] .row-line > :not(:first-child, .count, .is-mark) { order: 2; margin-block-start: var(--space-2); }
+  .data-table[data-controls-per-row] .row-line > :is(:first-child, .is-mark) { margin-block-start: var(--space-2); }
+  .data-table[data-controls-per-row] .row-line > .row-gist:not([data-phrase]) { flex-basis: auto; align-self: baseline; }
+  /* Its presses stand on that line at their own height, their words on the line's, so a press that wraps under them keeps a line's gap. */
+  .data-table[data-controls-per-row] .row-line > .row-actions { align-self: baseline; margin-block: var(--space-2) 0; }
+  /* There they rise into no pad, so a row at the frame's edge keeps the pad every row has. */
+  .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { --row-content-start: var(--row-pad); padding-block-start: var(--row-pad); }
+  .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line > .row-actions > *) > [data-kind="name"] { padding-block-end: var(--row-pad); }
+}
 /* What the row says under its title stands as close to it as a line's own leading. */
 .data-table .row-line ~ :is(p, .dot-list) { margin: var(--space-1) 0 0; }
 
@@ -441,6 +471,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > tbody > tr > .row-gutter { position: relative; --row-first-line: calc(var(--row-content-start, var(--row-pad)) + 0.5lh); }
 /* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge. */
 .data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { padding-inline-start: var(--row-gutter); }
+/* The dashboard's cut of the queue (`data-glance`) with no row that opens stands no toggle in a gutter: its rows start where its frame's words do, as the cards beside it. The queue page keeps its gutter whichever rows it holds. */
+.data-table[data-glance]:not(:has(.row-gutter)) { --row-gutter: var(--space-9); }
+/* Words in the muted voice on a row's line are its quiet words, never as strong as its title, wherever they stand in it: a word held to what follows it (`.led`) as well. */
+.data-table .row-line .muted { font-weight: 400; }
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
 @property --row-first-line { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .data-table .row-gutter > [data-row-toggle] { position: absolute; inset-inline-start: var(--row-edge); inset-block-start: var(--row-first-line); translate: 0 -50%; }
@@ -479,14 +513,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* Beside its label a value on a narrow line has too little room to hold a word, so there each label stands above its value. */
 @container row-columns (width < 18rem) {
   .row-columns dd, .row-columns dt { grid-column: 1 / -1; }
-}
-/* A table whose rows each size their own controls (`DataTable(controls_per_row=True)`) sets each row as a grid of its words and its controls in a wide box, so a fold that opens takes no width from another row. */
-@container table-region (width >= 48rem) {
-  .data-table[data-controls-per-row] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .data-table[data-controls-per-row] > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
-  .data-table[data-controls-per-row] > tbody > tr > [data-kind="control"] { align-content: center; }
 }
 /* A flat line (`data-line="flat"` on the table): what a row keeps beneath it, in one column on no panel. */
 .data-table[data-line="flat"] .row-detail .row-columns { padding: var(--panel-rise) 0 0; background: none; }

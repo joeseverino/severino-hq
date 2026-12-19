@@ -14,35 +14,46 @@ import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
 
-lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
+from django.urls import Resolver404, resolve
+
+lazy from hq.domains.control_plane.models import Filing, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, holding
-from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
-from .findings.steps import Do, Remedy, Yours
+from .findings.steps import Do, Does, Remedy, Yours
 from .labels import capfirst, dotted, lower_first, restates
+from .record_errors import PolicyError, worded
 from .tone import Tone
 from .ui import ended
-lazy from .command_routes import command_url
+lazy from .command_routes import command_reach, command_url
 lazy from .domains import host_specs
-lazy from .entity_links import entity_link
-lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens
-lazy from .findings.steps import Does
+lazy from .entity_links import entity_link, kind_label
+lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
 lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
+lazy from .references import Kind
+lazy from .resource_operations import serialize_operation
 lazy from .routes import reverse
+lazy from .security import cli_principal
+lazy from .topology import derive_topology
 lazy from .url_query import with_query
+lazy from .work_runs import operation_name, run_url, standing as work_standing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
+    from .findings.model import Finding as Raised
+    from .integration_specs import Named
+    from .security import Principal
+    from .sequence_reads import PartAnswer, SequenceAnswer, StepAnswer
     from .workflow_contracts import ActionLink
 
 # What a step queues once the operation it asked ends, however it ended:
@@ -63,34 +74,23 @@ _UNDER_WAY = (IDLE, QUEUED, RUNNING)
 _MARKS = {DONE: "check-circle", FAILED: "x-circle", RUNNING: "clock", QUEUED: "clock", IDLE: "circle"}
 
 
+# What a lead names an HQ page of work by, by its route, wherever a row leads to one.
+_RUN, _REQUEST = "jobs:run", "approvals:request"
+_PAGES: Final = {_RUN: "run", _REQUEST: "request"}
+
+
+def _page_kind(url: str) -> str:
+    """The kind of HQ page of work ``url`` opens (a run, a request), "" for any other page."""
+
+    try:
+        return _PAGES.get(resolve(urlsplit(url).path).view_name, "")
+    except Resolver404:
+        return ""
+
+
 def _admitted(mover: str) -> bool:
     providers = {spec.provider for spec in OBSERVATIONS.values()} | CONNECTIONS.keys() | INBOUND.keys()
     return mover == PERSON or mover in providers
-
-
-class PartAnswer(TypedDict):
-    title: Annotated[str, Describe("What it is, in the words its page shows.")]
-    standing: StandingAnswer
-    by: Annotated[str, Describe("Who moves it on: `person`, or the key of the provider HQ admits.")]
-    told: Annotated[bool, Describe("Whether an event told HQ how it stands since its record was last read.")]
-
-
-class StepAnswer(PartAnswer):
-    parts: Annotated[list[PartAnswer], Describe("What it is made of, such as each check; empty for none.")]
-
-
-class SequenceAnswer(TypedDict):
-    """One subject's way through a declared workflow, as its page draws it."""
-
-    key: Annotated[str, Describe("`<workflow>:<subject>`, the key to read one by.")]
-    sequence: Annotated[str, Describe("The workflow's name, such as `app_update` or `deploy`.")]
-    about: Annotated[str, Describe("What the subject's way is of, in the words its page leads with.")]
-    said: Annotated[str, Describe("Its status and the operator's next step, as its page's first line.")]
-    at: Annotated[str | None, Describe("The current step's title. Null once every step is done.")]
-    next: Annotated[str | None, Describe("The title of the step that is the person's to take; null for none.")]
-    live: Annotated[bool, Describe("Whether a step is under way. Read again until it ends.")]
-    steps: Annotated[list[StepAnswer], Describe("Each step in order, with the state its own record gives.")]
-    audit: Annotated[str, Describe("The audit log narrowed to its subject's record; empty where it names none.")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,6 +308,13 @@ class Read:
         return self.as_of >= moment if self.as_of is not None else reached(moment)
 
 
+def held_step(approval_id: object, since: datetime | None = None) -> Read:
+    """A step a request held for a person asks for: "Asked", linked to that request."""
+
+    entry = reverse("approvals:request", kwargs={"approval_id": approval_id})
+    return Read(Standing(IDLE, since=since, word="Asked", url=entry))
+
+
 @dataclass(frozen=True, slots=True)
 class Lines:
     """What a subject's way says where a finding speaks of it, the one wording
@@ -422,6 +429,12 @@ class StepSpec[Subject]:
     # Whether the subject's way passes through it, where only some subjects'
     # do (the kinds it applies to); None for every subject's.
     applies: Callable[[Subject], bool] | None = None
+    # What asks for it, where the person does not move it and it never
+    # stalls: an earlier step of its workflow, whose end HQ moves it on from;
+    # the action whose operation queues it as it starts or ends (a key of its
+    # workflow's ``starts`` or ``follow_ons``); a press a step takes; or
+    # ``PERSON``, the person's press or decision, where its workflow has one.
+    asked: StepSpec[Subject] | str = ""
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
@@ -455,15 +468,19 @@ class StepSpec[Subject]:
 @dataclass(frozen=True, slots=True)
 class Example:
     """A subject a seed leaves at one step: the seed by its name
-    (``hq.platform.core.seeds``), the subject's key, and the step it stands at
+    (``hq.platform.core.seeds``), the subject's key (the key its work is
+    filed under, once that work moved the subject on), and the step it stands at
     with the state it stands in there; no step once every step is done; and
-    the step whose press its pages offer there (``Sequence.yours``), None for none."""
+    the step whose press its pages offer there (``Sequence.yours``), None for
+    none; and where its row is on Needs you."""
 
     seed: str
     key: str
     at: StepSpec[Any] | None = None
     state: str = ""
     yours: StepSpec[Any] | None = None
+    # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
+    row: str = ""
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -473,19 +490,42 @@ class Example:
 @dataclass(frozen=True, slots=True)
 class Flow:
     """The workflow an operation is queued as a step of, by its name, and the
-    keys HQ files it under there (``OperationFlow``)."""
+    keys HQ files it under there (``Filing``)."""
 
     sequence: str
     keys: tuple[str, ...]
 
 
-def file_in(operation: OperationRequest, flows: Iterable[Flow]) -> None:
-    """File ``operation`` under each key of each of ``flows``, once each."""
+# The query a link HQ built names the workflow instance its press belongs to
+# by, as ``<workflow>:<key>`` (``SequenceSpec.press_url``).
+INSTANCE: Final = "flow"
+# What a press is refused with while the work its step asked is under way, which ends by itself.
+UNDER_WAY: Final = worded(
+    "The work this step asks is already under way; details.holding is that work. Ask again once it ends."
+)
 
-    filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    OperationFlow.objects.bulk_create(
-        OperationFlow(operation=operation, sequence=sequence, key=key) for sequence, key in filed
-    )
+
+def aimed(aim: Named, call: Named) -> bool:
+    """Whether a call that names ``call`` is the press that names ``aim``: its
+    target, or every field the press names, a list in any order; any call,
+    where the press names nothing."""
+
+    def same(one: object, other: object) -> bool:
+        if isinstance(one, tuple | list) and isinstance(other, tuple | list):
+            return {str(each) for each in one} == {str(each) for each in other}
+        return one == other
+
+    if isinstance(aim, Mapping):
+        # A dotted name fills a field of a nested object, which a call never names (``capabilities.named_by``).
+        named = ((name, value) for name, value in aim.items() if "." not in name)
+        return not aim or (isinstance(call, Mapping) and all(same(value, call.get(name)) for name, value in named))
+    return aim == call
+
+
+def _no_press(_subject: object) -> Does | None:
+    """The press of a subject whose workflow offers none."""
+
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,9 +541,10 @@ class SequenceSpec[Subject]:
     # all. A workflow of records declares ``subject`` instead.
     subjects: Callable[[], Mapping[str, Subject]] | None = None
     examples: Mapping[str, Example] = field(default_factory=dict)
-    # The one press a subject offers, by its capability's name, which only
-    # the step that takes it (``StepSpec.takes``) makes the person's.
-    press: Callable[[Subject], str] = field(default=lambda _subject: "")
+    # The one press a subject offers, on its key where it names no target,
+    # which only the step that takes it (``StepSpec.takes``) makes the person's.
+    # A field's default, never a bare class attribute, which reads as a method.
+    press: Callable[[Subject], Does | None] = field(default=_no_press)
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
@@ -521,6 +562,29 @@ class SequenceSpec[Subject]:
     subject: Callable[[ManagedResource], Subject] | None = None
     # The key a subject's operations are filed under (``flow``), where its steps are operations.
     filed_as: Callable[[Subject], str] | None = None
+    # Each instance offering a press of a capability now, by its key, with
+    # what its form opens holding, as a reader sees it, where its instances
+    # are not its subjects (a finding a run is started from): the one a key
+    # names alone where one does; None to read it from each subject's ``press``.
+    offering: Callable[[str, Principal, str], Mapping[str, Named]] | None = None
+    # The key of the instance a finding another module raises is the row of,
+    # "" for none; None for a workflow of records, whose own findings are its rows.
+    row_of: Callable[[Raised], str] | None = None
+    # The row an instance is drawn as in place of its way's (a held request's ask).
+    draws: Callable[[Subject], Raised | None] | None = None
+    # The step the newest work filed in an instance stands as once its
+    # subject is gone (an applied update); None where it ends with its subject.
+    moved_on: StepSpec[Subject] | None = None
+    # What an instance whose subject is gone is about, from the work filed in
+    # it, newest first (an applied update's release); None for its newest work's name.
+    moved_about: Callable[[tuple[OperationRequest, ...]], str] | None = None
+    # Whether each held request, and each run a person or an agent asked, that
+    # no other workflow takes is an instance of it (``file_in``).
+    asks: bool = False
+    # Whether a subject still needs what a request held as its press asks,
+    # where that ends before the subject does (a restart whose flag went);
+    # None where it needs it while it stands (``approvals.ended_under``).
+    needs: Callable[[Subject], bool] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None
@@ -530,6 +594,13 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
+        if bare := [step.title for step in self.steps if not self._asks(step)]:
+            raise ValueError(
+                f"The steps {bare} of {self.name} wait on nobody: name what asks for each (StepSpec.asked), "
+                "or how long it may stand under way (stalls_after)."
+            )
+        if any(step.takes for step in self.steps) and self.press is _no_press and self.offering is None:
+            raise ValueError(f"{self.name} has a step a press takes: declare when a subject offers it (press).")
         if (self.subjects is None) == (self.subject is None) or (self.subject and not self.record):
             raise ValueError(f"{self.name} declares its subjects, or its record and the subject each one is.")
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
@@ -540,6 +611,18 @@ class SequenceSpec[Subject]:
         if self.record and not self.finds and (bare := [step.title for step in self.steps if not step.finds]):
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
 
+    def _asks(self, step: StepSpec[Subject]) -> bool:
+        """Whether ``step`` is the person's, stalls, or names what asks for it (``StepSpec.asked``)."""
+
+        if step.by == PERSON or step.stalls_after or step.takes:
+            return True
+        earlier = self.steps[: self.steps.index(step)]
+        if isinstance(step.asked, StepSpec):
+            return step.asked in earlier
+        pressed = self.offering is not None or any(each.by == PERSON for each in self.steps)
+        taken = {each.takes for each in self.steps if each.takes}
+        return step.asked in {*self.starts, *self.follow_ons, *taken, *((PERSON,) if pressed else ())}
+
     def of(self, subject: Subject, key: str = "") -> Sequence:
         """The way of ``subject``, whose key is ``key``, its steps' readers
         sharing every read (``projection_scope``). A page draws only a way
@@ -547,7 +630,8 @@ class SequenceSpec[Subject]:
 
         with projection_scope():
             press = self.press(subject)
-            steps = tuple(step for step in (step.of(subject, press) for step in self.steps) if step is not None)
+            pressed = press.capability if press is not None else ""
+            steps = tuple(step for step in (step.of(subject, pressed) for step in self.steps) if step is not None)
         live = any(step.live for step in steps)
         return Sequence(f"{self.name}:{key}", self.about(subject), steps, self.follows if live else "")
 
@@ -596,17 +680,142 @@ class SequenceSpec[Subject]:
 
         return Flow(self.name, keys)
 
+    def instance(self, key: str, subject: Subject) -> str:
+        """The key the subject ``key`` names is filed under (``filed_as``)."""
+
+        return self.filed_as(subject) if self.filed_as is not None else key
+
+    def subject_of(self, instance: str) -> tuple[str, Subject] | None:
+        """The subject, and its key, whose work is filed under ``instance``; None for none now."""
+
+        def filed() -> dict[str, tuple[str, Subject]]:
+            return {self.instance(key, subject): (key, subject) for key, subject in self.now().items()}
+
+        return read_once(f"sequences.{self.name}.instances", filed).get(instance)
+
+    def left(self, key: str) -> Sequence | None:
+        """The way of the instance ``key`` whose subject is gone (``moved_on``)."""
+
+        if self.moved_on is None or not (work := self.filed().get(key)):
+            return None
+        step = Step(self.moved_on.title, work_standing(work[0]), by=self.moved_on.by)
+        about = (self.moved_about(work) if self.moved_about is not None else "") or operation_name(work[0])
+        return Sequence(f"{self.name}:{key}", about, (step,))
+
+    def presses(self, capability: str) -> bool:
+        """Whether a press of ``capability`` may be a step of this workflow."""
+
+        return self.offering is not None or any(step.takes == capability for step in self.steps)
+
+    def offers(self, capability: str, reader: Principal, key: str = "") -> Mapping[str, Named]:
+        """Each instance offering a press of ``capability`` now, by its key,
+        with what that press names, as ``reader`` sees it, or only the one
+        ``key`` names; a subject filed under no key offers none."""
+
+        if self.offering is not None:
+            return self.offering(capability, reader, key)
+        return {
+            instance: press.target or key
+            for key, subject in self._named(key)
+            if (press := self.press(subject)) is not None and press.capability == capability
+            if self._yours(self.of(subject, key), capability)
+            if (instance := self.instance(key, subject))
+        }
+
+    def _named(self, instance: str) -> Iterable[tuple[str, Subject]]:
+        """Each subject by its key, or only the one whose work is filed under ``instance``."""
+
+        if not instance:
+            return self.now().items()
+        found = self.subject_of(instance)
+        return (found,) if found is not None else ()
+
+    def _yours(self, sequence: Sequence, capability: str) -> bool:
+        """Whether ``sequence`` waits on the person's press of ``capability``
+        now: the step that takes it is theirs, and no work moves the way
+        meanwhile (``Sequence.yours``). What its finding draws and what its
+        instance offers are both this."""
+
+        step = sequence.yours
+        return step is not None and self._declared(step).takes == capability
+
+    def refuse_under_way(self, capability: str, call: Named | None, instance: str = "") -> None:
+        """Refuse a press of ``capability`` naming ``call`` (any, for None)
+        on an instance, the one ``instance`` names where given, whose way the
+        work it asked moves now: answered with that work, which ends by
+        itself, never held for a person or filed where nothing waits on it."""
+
+        if self.press is _no_press:
+            # No subject of it has a press to refuse: its offers are its offering's.
+            return
+        for key, subject in self._named(instance):
+            press = self.press(subject)
+            if press is None or press.capability != capability or not (filed := self.instance(key, subject)):
+                continue
+            if instance not in ("", filed) or (call is not None and not aimed(press.target or key, call)):
+                continue
+            moving = next((work for work in self.filed().get(filed, ()) if work.completed_at is None), None)
+            if moving is not None and not self._yours(self.of(subject, key), capability):
+                raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
+
+    def row_key(self, finding: Finding) -> str:
+        """The key of the instance ``finding`` is the row of (``row_of``), ""
+        where it is none's: of a workflow of records, a finding it raises
+        itself about one of them."""
+
+        if self.row_of is not None:
+            return self.row_of(finding)
+        own = {each.rule for each in (self.finds, *(step.finds for step in self.steps)) if isinstance(each, Finds)}
+        record = _held_records().get((finding.subject, finding.part)) if finding.rule in own else None
+        key = Kind.RESOURCE.identity_in(record.id) if record is not None else None
+        subject = self.now().get(key) if key else None
+        return self.instance(key, subject) if key and subject is not None else ""
+
+    def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
+        """The one link to the form of ``capability`` pressed for the instance
+        ``key``: it names that instance, which the form opens holding and
+        files the work it starts under (``filed_for``)."""
+
+        named = dict(target) if isinstance(target, Mapping) else {}
+        return command_url(capability, "" if named else str(target), **named, **query, **self.naming(key))
+
+    def naming(self, key: str) -> dict[str, str]:
+        """What a press's address carries to name the instance ``key`` it belongs to."""
+
+        return {INSTANCE: f"{self.name}:{key}"}
+
+    def pressing(
+        self, key: str, capability: str, target: str | Mapping[str, str] = "", *, posted: bool = False
+    ) -> Does:
+        """The press of ``capability`` a finding offers for the instance
+        ``key``: its form (``press_url``), or, ``posted`` from its row, the
+        route its command is reached at, which files it there just the same."""
+
+        if not posted:
+            return Does(capability, target, url=self.press_url(key, capability, target))
+        reached, _answers_get = command_reach(capability, target)
+        return Does(capability, target, url=with_query(reached, self.naming(key)), method="POST")
+
     def filed(self) -> Mapping[str, tuple[OperationRequest, ...]]:
         """The operations filed in this workflow (``flow``) under each key,
         newest first: one read for every subject in a projection scope."""
 
         return read_once(f"sequences.{self.name}.filed", self._filed)
 
+    def filed_keys(self) -> frozenset[str]:
+        """Each key anything was filed under in this workflow, an ask or a run."""
+
+        def keys() -> frozenset[str]:
+            return frozenset(Filing.objects.filter(sequence=self.name).values_list("key", flat=True))
+
+        return read_once(f"sequences.{self.name}.keys", keys)
+
     def _filed(self) -> dict[str, tuple[OperationRequest, ...]]:
-        flows = OperationFlow.objects.filter(sequence=self.name).select_related("operation")
+        flows = Filing.objects.filter(sequence=self.name).select_related("operation")
         filed: dict[str, list[OperationRequest]] = {}
         for each in flows.order_by("key", "-operation__created_at"):
-            filed.setdefault(each.key, []).append(each.operation)
+            if each.operation is not None:
+                filed.setdefault(each.key, []).append(each.operation)
         return {key: tuple(operations) for key, operations in filed.items()}
 
     def rules(self) -> tuple[FindingRule, ...]:
@@ -647,11 +856,12 @@ class SequenceSpec[Subject]:
             return None
         at = lines.step
         since = at.standing.since
-        press = self.press(subject) if at.by == PERSON else ""
+        own = self.press(subject)
+        press = own if own is not None and self._yours(lines.sequence, own.capability) else None
         # A person's step no press here takes is decided on its page (a
         # preview's apply): it waits for that person as a held request does,
         # its lead the control its remedy names for that page.
-        waits = at.by == PERSON and not press
+        waits = at.by == PERSON and own is None
         lead = self.leads(key, lines.sequence)
         if waits and isinstance(finds.remedy, Yours):
             lead = opens(finds.remedy.step.label, lead.url)
@@ -663,7 +873,7 @@ class SequenceSpec[Subject]:
             gist=lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
+            fixes=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
             held=waits,
             since=since,
             under_way=lines.under_way,
@@ -673,13 +883,32 @@ class SequenceSpec[Subject]:
 
     def leads(self, key: str, sequence: Sequence | None = None) -> ActionLink:
         """The page that holds the step the subject ``key`` stands at, as its
-        finding leads with it; its record's page once it stands at none."""
+        finding and its row lead with it; the instance's own page (``page``)
+        where that step has none, or once it stands at none."""
 
         sequence = sequence or self.read(key)
-        record = entity_link("resource", key).url
-        if (at := sequence.at) is None:
-            return opens(f"Open {lower_first(sequence.about)}", record)
-        return opens(f"Open {lower_first(at.title)}", at.standing.url or record)
+        if (at := sequence.at) is None or not at.standing.url:
+            return self.page(key)
+        return opens(f"Open {_page_kind(at.standing.url) or lower_first(at.title)}", at.standing.url)
+
+    def page(self, key: str) -> ActionLink:
+        """The page of the instance of the subject ``key`` (or of the instance
+        ``key`` whose subject is gone), named for what it is: its record's,
+        for a workflow of records; else the newest work filed in it, a run or
+        a held request."""
+
+        if self.record:
+            return opens(f"Open {lower_first(kind_label(self.record))}", entity_link("resource", key).url)
+        subject = self.now().get(key)
+        filed = self.instance(key, subject) if subject is not None else key
+        if work := self.filed().get(filed):
+            return opens(f"Open {_PAGES[_RUN]}", run_url(str(work[0].pk)))
+        held = Filing.objects.filter(sequence=self.name, key=filed, approval__isnull=False).order_by(
+            "-approval__created_at"
+        )
+        asked = held.values_list("approval", flat=True).first()
+        url = reverse(_REQUEST, kwargs={"approval_id": asked}) if asked is not None else ""
+        return opens(f"Open {_PAGES[_REQUEST]}", url)
 
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)
@@ -714,6 +943,18 @@ class SequenceSpec[Subject]:
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
 
 
+def _held_records() -> dict[tuple[str, str], Any]:
+    """Each record by where a finding about it stands (``Held.placed``): on
+    its own node, or as a part of the real thing it is a record of, read once
+    in a projection scope."""
+
+    def held() -> dict[tuple[str, str], Any]:
+        topology = derive_topology(principal=cli_principal())
+        return {(node.id, ""): node for node in topology.nodes} | records_by_part(topology)
+
+    return read_once("sequences.held_records", held)
+
+
 def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> FollowOn | None:
     """The step the workflow ``then`` names (``SequenceSpec.then``) follows an
     operation of ``action`` with, or asks for as it starts where ``started``."""
@@ -729,47 +970,6 @@ def named(name: str) -> SequenceSpec[Any] | None:
     if len(found) > 1:
         raise ValueError(f"Two workflows are named {name!r}; one is.")
     return found[0] if found else None
-
-
-def record_way(kind: str) -> SequenceSpec[Any] | None:
-    """The workflow whose subjects are records of ``kind``, None where none is."""
-
-    return next((spec for spec in declared() if spec.record == kind), None)
-
-
-def of_record(kind: str, key: str) -> Sequence | None:
-    """The way of the record ``key`` names, where a workflow's subjects are records of ``kind``."""
-
-    spec = record_way(kind)
-    way = spec.of(subject, key) if spec is not None and (subject := spec.now().get(key)) is not None else None
-    # A record whose way passes through no step has none.
-    return way if way is not None and way.steps else None
-
-
-def spoken_for(resource: ManagedResource) -> bool:
-    """Whether the record's own faults are its way's to speak of: its way
-    explains every one, and stands at a step whose finding it raises."""
-
-    spec = record_way(resource.kind)
-    return (
-        spec is not None
-        and (subject := spec.explaining(resource)) is not None
-        and spec.raised(resource.key, subject) is not None
-    )
-
-
-def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
-    """The way of each subject whose workflow ``operation`` was filed in: a
-    run that applies two updates is a step of each, and a run a newer one
-    replaced shows the way whose step now opens that newer run."""
-
-    found: list[Sequence] = []
-    for name, filed in operation.flows.values_list("sequence", "key"):
-        spec = named(name)
-        if spec is None or spec.filed_as is None:
-            continue
-        found.extend(spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
-    return tuple(found)
 
 
 def declared() -> tuple[SequenceSpec[Any], ...]:

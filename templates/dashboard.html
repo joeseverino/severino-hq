@@ -9,7 +9,7 @@ here names one. The head is the frame's: the day over the greeting, the
 readings beside it (core/_dashboard_readings.html) and under it what needs
 you, the line drawn here as `status`.
 {% endcomment %}
-{% partialdef status %}
+{% partialdef status %}<span id="needs-you-count"{% live_region "queue" queue_moving at="" %}>
 {% if action_queue_count %}
   <a href="{% url 'action_items' %}"><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
 {% elif notice_count %}
@@ -21,15 +21,13 @@ you, the line drawn here as `status`.
   HQ has read nothing yet.
 {% else %}
   Nothing needs you.
-{% endif %}
+{% endif %}</span>
 {% endpartialdef %}
 
 {% comment %}
-Serious items show here as the queue's own cards, fix button included, with no
-heading row: the greeting above says what they are, and the card is named for
-assistive tech. Held requests are always here, first. Anything else, or
-serious items past NEEDS_YOU_IN_PLACE, is only the count above and in the
-header.
+What the card reads of the queue is a cut of Needs you's own list
+(`action_items.at_a_glance`), drawn as its rows, with no heading row: the
+greeting above counts them, and the card is named for assistive tech.
 {% endcomment %}
 {% if needs_you %}
 {% url 'action_items_set_aside' as set_aside_url %}{% url 'action_items_bring_back' as bring_back_url %}

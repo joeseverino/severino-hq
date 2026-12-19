@@ -22,6 +22,7 @@ from pydantic import (
 )
 
 from .command_fields import Checked, Reason, RequiredText
+from .describe import Describe
 from .integration_specs import TARGET_KINDS, CapabilitySpec
 from .json_schemas import json_schema
 from .moments import moment
@@ -78,9 +79,51 @@ type ExpectedUpdatedAt = Annotated[
 ]
 
 
+def _named_instance(value: str) -> str:
+    """``value`` unchanged once it reads as ``<workflow>:<key>``."""
+
+    if not re.fullmatch(_INSTANCE, value):
+        raise ValueError
+    return value
+
+
+_INSTANCE = r"[^:]+:.+"
+
+
+# The workflow instance a call is the press of, as ``sequences`` names one:
+# what a page's link carries as ``?flow=``, and an instance's read its ``instance``.
+type InstanceName = Annotated[
+    StrictStr,
+    Checked(_named_instance, Reason("instance", "must be `<workflow>:<key>`, as a workflow names its instance")),
+    WithJsonSchema(
+        {
+            "type": "string",
+            "pattern": f"^{_INSTANCE}$",
+            "description": (
+                "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read "
+                "names it in `instance` and its `press.call` carries. A press its instance no longer offers is "
+                "refused `precondition`, and an instance HQ holds none of `not_found`; without it the call is filed "
+                "under the one instance that offers it."
+            ),
+        }
+    ),
+]
+
+
+# The workflow instance a held request or a run was filed in, as an answer names it.
+type FiledIn = Annotated[
+    str | None,
+    Describe(
+        "The workflow instance it was filed in, `<workflow>:<key>`, which the `sequences` read reads by while "
+        "its subject stands; null for none."
+    ),
+]
+
+
 @with_config(ConfigDict(extra="forbid"))
 class CallEnvelope(TypedDict):
-    """A capability call: the command, the record it acts on, and that record as it was last read."""
+    """A capability call: the command, the record it acts on, that record as it was last read, and the
+    workflow instance it is the press of."""
 
     payload: NotRequired[
         Annotated[dict[str, Any], Field(description="The command: the fields its input schema names.")]
@@ -93,6 +136,7 @@ class CallEnvelope(TypedDict):
         ]
     ]
     expected_updated_at: NotRequired[ExpectedUpdatedAt]
+    instance: NotRequired[InstanceName]
 
 
 ENVELOPE = TypeAdapter(CallEnvelope)
@@ -118,6 +162,7 @@ class _Body(TypedDict):
     payload: NotRequired[dict[str, Any]]
     target: NotRequired[Annotated[Any, Checked(_sent)]]
     expected_updated_at: NotRequired[Annotated[Any, Checked(_sent)]]
+    instance: NotRequired[Annotated[Any, Checked(_sent)]]
 
 
 _BODY = TypeAdapter(_Body)

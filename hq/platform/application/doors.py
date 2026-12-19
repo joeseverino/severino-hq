@@ -123,6 +123,14 @@ class Attribution:
         return f"{self.actor}, through {self._agent(self.through)}" if self.through else self.actor
 
     @property
+    def one_who_asked(self) -> str:
+        """The one that asked, by name alone: the agent where one acted for a
+        person, else whoever acted. Whose authority an agent acted under is
+        ``named``'s to say, on the request's and the run's own pages."""
+
+        return self._agent(self.through) if self.through else self.actor
+
+    @property
     def asker(self) -> str:
         """Who acted and how: "example-agent, over MCP", or ``named`` where an
         agent acted for a person, or HQ's own machinery by itself, "HQ's schedule"."""
@@ -153,7 +161,7 @@ class Attribution:
     def approval_url(self) -> str:
         """The approval's own entry, or nothing where no held change was decided."""
 
-        return reverse("core:approval_entry", args=[self.approval]) if self.approval else ""
+        return reverse("approvals:request", args=[self.approval]) if self.approval else ""
 
     @property
     def words(self) -> str:

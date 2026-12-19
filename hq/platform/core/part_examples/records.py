@@ -8,12 +8,13 @@ lazy from datetime import UTC, date, datetime, timedelta
 lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
+from hq.platform.application.linked import Linked
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import DECISIONS, _decision_link
-lazy from hq.platform.application.asks import FAILED, RUNNING, Ask, Standing
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
+lazy from hq.platform.application.asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
     CalendarEvent,
@@ -39,6 +40,7 @@ lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
+lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
@@ -1019,35 +1021,75 @@ ICON_LINKS_STATES = {
 }
 
 
-def _glance() -> dict[str, Any]:
-    """The dashboard's short queue: a held request said in its playbook's words, one approved
-    whose run failed, its card become the run's outcome, then two failing runs, the first
-    being run again, its standing linked to that run among the words after it."""
+# What a held request's Approve says while a run holds what it would run on (``approvals._unappliable``).
+RUN_IN_THE_WAY = Linked("Waiting on 6c0017f7", "/jobs/runs/example-running/")
 
-    held = "00000000-0000-4000-8000-000000000001"
-    sentence = "example-agent wants to run “Upgrade packages” on example-host-01 at 0123456789ab"
-    asked = Finding(
-        "approval", held, sentence, Tone.ATTENTION, "HQ writes nothing until an operator decides.", held=True
+
+def _glance() -> dict[str, Any]:
+    """The dashboard's short queue: rows of work titled by what the work is and where, two held
+    ones an agent asked for, the second's Approve refused while a run holds its machine, and
+    one a person ran in each state its run stands in (waiting,
+    running, done, failed), each one line
+    whatever its latest word says, then two failing runs, the first being run again, its
+    standing linked to that run."""
+
+    held, behind = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000009"
+    asked, waiting = (
+        Finding(
+            "approval",
+            request,
+            title,
+            Tone.ATTENTION,
+            "Asked Dec 18",
+            primary=opens("", page),
+            held=True,
+            standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=page),
+            asked_by="example-agent",
+        )
+        for request, title in (
+            (held, "Upgrade packages on example-host-01"),
+            (behind, "Write a note on example-host-02"),
+        )
+        for page in (reverse("approvals:request", kwargs={"approval_id": request}),)
     )
-    ended = Standing(FAILED, "At “Upgrade packages” on example-host-01")
-    approved = Finding(
-        "approval",
-        "00000000-0000-4000-8000-000000000002",
-        "example-agent wants to run “Restart a service” on example-host-02",
-        Tone.SERIOUS,
-        "Approved.",
-        primary=opens("Open run", "/jobs/runs/example/"),
-        under_way=ended,
-        held=True,
-    )
+    approved = [
+        Finding(
+            "approval",
+            f"00000000-0000-4000-8000-00000000000{at}",
+            f"Restart a service on example-host-0{at}",
+            Tone.SERIOUS if state == FAILED else Tone.ATTENTION,
+            said,
+            primary=opens("Open run", f"/jobs/runs/example-{state}/"),
+            under_way=Standing(state, url=f"/jobs/runs/example-{state}/") if state in LIVE else None,
+            standing=Standing(state, url=f"/jobs/runs/example-{state}/"),
+            # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
+            asked_by="operator",
+        )
+        for at, state, said in (
+            (2, QUEUED, "Approved by example-operator"),
+            (3, RUNNING, "Restart example.service"),
+            (4, DONE, "example.service restarted and healthy"),
+            (5, FAILED, "Upgrade packages: the package index could not be read"),
+        )
+    ]
     run = opens("Open run", "https://github.example/runs/1")
     again = Standing(RUNNING, "Running the failing job again", url="/jobs/runs/example-again/")
     failing = [
         Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run, under_way=standing)
         for n, standing in (("example-app", again), ("example-site", None))
     ]
-    first, *rest = finding_rows("example", "Example", (asked, approved, *failing))
-    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *rest]
+    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing))
+    blocked = Refusal(RUN_IN_THE_WAY, now=True)
+    items = [
+        {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
+        {
+            **second,
+            "actions": [
+                asdict(_decision_link(behind, each, blocked if each == APPROVE else None)) for each in DECISIONS
+            ],
+        },
+        *rest,
+    ]
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 

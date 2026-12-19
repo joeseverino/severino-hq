@@ -331,15 +331,19 @@ command takes as `anyOf` or `oneOf` branches. A rule between a row's columns
 that no keyword states (an end after its start) is listed in its own words
 under `x-hq-rules`, on the field it is reported beside.
 
-The envelope (`payload`, `target`, `expected_updated_at`) is one type,
+The envelope (`payload`, `target`, `expected_updated_at`, `instance`) is one type,
 `CallEnvelope` in `hq/platform/application/call_envelope.py`, and
 `request_schema` derives each capability's from it, with the command under
 `payload` (required where the command has a required field) and the target
 typed by its kind. `target_help` describes the target. An integer target is a
 number or its digits, and `expected_updated_at` is a date and time, the
-target's `updated_at` as it was read. The capability runner reads every door's
-target and `expected_updated_at` with it once the caller's authority is
-settled. So the API, MCP, `hq_call` and `hq_sdk` refuse one off that shape
+target's `updated_at` as it was read. `instance` is the workflow instance the
+call is the press of, `<workflow>:<key>`: what the `sequences` read names in
+`instance` and carries in its `press.call`, and a page's link as `?flow=`. A
+press its instance no longer offers is refused `precondition`; without one the
+call is filed under the one instance that offers it. The capability runner
+reads every door's target, `expected_updated_at` and `instance` with it once
+the caller's authority is settled. So the API, MCP, `hq_call` and `hq_sdk` refuse one off that shape
 alike, `invalid_input` with the same sentence. A caller who may not run the
 capability is refused `forbidden` whatever it sent. Before that, the API
 refuses a body's own form: a field the envelope does not name, a `payload` that
@@ -869,7 +873,9 @@ item and a record link to that record's read and to each command on its
 resource that takes it as the target, sending its `updated_at` as
 `expected_updated_at` where the command checks for a stale write; a held
 change links to its `approvals` read, and a playbook's run to its `runs`
-read. An operation whose answer has links writes its own response beside the
+read. A held request's read, a run's and each finding name the workflow
+instance they were filed in, or are the row of, as `instance`, and link to its
+`sequences` read. An operation whose answer has links writes its own response beside the
 answer's schema component, since a `$ref` response takes no other field.
 `tests.fuzz.api_links` walks these links with Schemathesis's stateful phase.
 

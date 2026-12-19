@@ -109,7 +109,7 @@ class ApprovedRunPageTests(TestCase):
         response = self.client.get(run_page(answer["operation"]["id"]))
 
         self.assertEqual(response.status_code, 200)
-        entry = reverse("core:approval_entry", args=[held.pk])
+        entry = reverse("approvals:request", args=[held.pk])
         # The approval is a step of the fold, opening its entry, which links the whole chain on the audit log.
         asked = AuditLog.objects.get(object_id=str(held.pk), action=AuditLog.Action.CREATED)
         (events,) = response.context["entries"]

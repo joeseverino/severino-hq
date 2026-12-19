@@ -11,7 +11,6 @@ from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
 from ....machines import Machine
-from ....sequences import UNLESS_STALLED
 from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
@@ -456,8 +455,8 @@ STATES = (
         pulled=("kuma",),
         raises=(held_by(NOT_RELEASED, APPLY),),
     ),
-    # Its own work under way: the row opens the update, and nothing is asked until it stalls.
-    update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
+    # Its own work under way, which a person set going: its workflow instance's row speaks of it, so nothing is raised here.
+    update(pull(moves=[moved()]), queued=True, raises=()),
     # The worker that would run its apply has gone silent: its press is held back for as long as it stays so.
     update(
         pull(moves=[moved()]),

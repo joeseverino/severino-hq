@@ -22,6 +22,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -38,7 +39,7 @@ from pydantic import (
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
-lazy from hq.domains.control_plane import models
+lazy from hq.domains.control_plane import models, playbook_models
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
@@ -67,6 +68,7 @@ lazy from .automation_runs import (
     access_words,
     applying,
     capability_name,
+    manifest_of,
     operation_registry,
     queue_own,
     reads,
@@ -88,10 +90,7 @@ lazy from .tables import Cell, DataTable, Row, TableColumn
 lazy from .work_runs import run_url, seen_as_runs, standings
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import (
-        AdoptedCatalog,
-        SourceProposal,
-    )
+    from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 
     from .approval_review import ChangePreview
     from .automation_adoption import PlaybookChange
@@ -201,7 +200,7 @@ def proposal(catalog: dict[str, Any]) -> SourceProposal:
     judges it, unsaved."""
 
     verification = catalog["verification"]
-    return models.SourceProposal(
+    return playbook_models.SourceProposal(
         repository=catalog["repository"],
         branch=catalog["branch"],
         revision=catalog["revision"],
@@ -450,7 +449,7 @@ def _ends() -> tuple[tuple[str, str], ...]:
     if not runs:
         return ()
     return tuple(
-        (str(asked(held)), reverse("core:approval_entry", kwargs={"approval_id": held.id}))
+        (str(asked(held)), reverse("approvals:request", kwargs={"approval_id": held.id}))
         for held in approvals.pending(principal=internal_principal("playbooks"), limit=None)
         if held.capability in runs
     )
@@ -494,7 +493,7 @@ def entry_url(proposal: SourceProposal) -> str:
 
     entry = (
         AuditLog.objects.filter(
-            object_type=audited_labels()[models.SourceProposal],
+            object_type=audited_labels()[playbook_models.SourceProposal],
             object_id=str(proposal.pk),
             action=AuditLog.Action.CREATED,
         )
@@ -507,9 +506,13 @@ def entry_url(proposal: SourceProposal) -> str:
 def of_audit_entry(event: AuditLog) -> Reviewed | None:
     """The scan result an audit row records being read, reviewed; None for any other row."""
 
-    if event.action != AuditLog.Action.CREATED or event.object_type != audited_labels()[models.SourceProposal]:
+    if event.action != AuditLog.Action.CREATED or event.object_type != audited_labels()[playbook_models.SourceProposal]:
         return None
-    found = models.SourceProposal.objects.filter(pk=int(event.object_id)).first() if event.object_id.isdigit() else None
+    found = (
+        playbook_models.SourceProposal.objects.filter(pk=int(event.object_id)).first()
+        if event.object_id.isdigit()
+        else None
+    )
     return reviewed(found) if found is not None else None
 
 
@@ -645,7 +648,7 @@ class HeadWay:
 
     @cached_property
     def manifest(self) -> OperationManifest | None:
-        found = operation_registry().get(str((self.record.spec or {}).get("operation", "")))
+        found = manifest_of(self.record.spec)
         return found if found is not None and found.previews_head else None
 
     @cached_property
@@ -794,7 +797,9 @@ def _objects(revision: str) -> dict[str, str] | None:
     """Each file of ``revision`` by its object id, as its newest scan read
     it; None while HQ holds no scan of it."""
 
-    found = models.SourceProposal.objects.filter(revision=revision).order_by("-pk").values_list("files", flat=True)
+    found = (
+        playbook_models.SourceProposal.objects.filter(revision=revision).order_by("-pk").values_list("files", flat=True)
+    )
     files = found.first()
     return None if files is None else {entry["path"]: entry["object"] for entry in files}
 
@@ -867,9 +872,10 @@ WAITS = Finds(
     failed="its preview or its apply failed",
 )
 
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head")
+# HQ's sweep asks for it as it reads a new head (``preview_heads``), and a preview runs well inside this.
+PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head", stalls_after=timedelta(hours=2))
 APPROVE = StepSpec("Approve", _approve, PERSON, finds=WAITS)
-APPLY = StepSpec("Apply", _apply, HOST)
+APPLY = StepSpec("Apply", _apply, HOST, asked=PERSON)
 
 HEAD = SequenceSpec(
     "head_apply",
@@ -886,7 +892,9 @@ HEAD = SequenceSpec(
         "waits": Example("head-change-waits", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
         # A person's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook
         # as adopted now, passed with changes: yours to approve.
-        "adopted": Example("head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE),
+        "adopted": Example(
+            "head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
+        ),
     },
 )
 RULES = HEAD.rules()

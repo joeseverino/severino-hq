@@ -176,6 +176,15 @@ def from_the_shell(operation: str) -> AbstractContextManager[None]:
     return bindings.operation_context(interface=CLI_INTERFACE, actor=CLI_ACTOR, operation=operation)
 
 
+def as_hq(operation: str, principal: Any) -> AbstractContextManager[None]:
+    """HQ's own door: what is written in the block is HQ's housekeeping, done
+    as ``principal``, as a sweep's scan is, never a person's, so it is no
+    row of theirs. For a process HQ runs beside itself (a development
+    server's automation watcher)."""
+
+    return bindings.audit_operation(operation=operation, principal=principal)
+
+
 def signing_in(username: str) -> AbstractContextManager[None]:
     """A sign-in's door once it knows who signed in, before the session holds
     them: what it keeps of what the provider said (a role, an account, a

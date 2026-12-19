@@ -8,7 +8,7 @@ before the controller runs it.
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
@@ -31,14 +31,12 @@ from .adoption import (
     observes_only,
     require_writable,
 )
-from .answer_clock import reached
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
-from .conditions import DRIFTED, PROBLEMS, holding
-from .expiry import days_until
+from .conditions import DRIFTED, holding
 from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
@@ -47,7 +45,6 @@ from .infrastructure import (
     save_managed_resource,
     suggest_key,
 )
-from .moments import Span
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -56,16 +53,15 @@ from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
 from .ui import counted, ended
 lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
-lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
+lazy from .instances import file_in
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
-lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, file_in, follow_on
+lazy from .sequences import Flow, follow_on
 lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
 
 
@@ -425,18 +421,12 @@ def _queue_operation(
     with what its worker reads beside the generation in ``carries``, a step
     of ``flow`` where it is one."""
 
+    given = consent(consented)
     operation, queued = enqueue(
         action,
-        partial(
-            _prepared,
-            resource,
-            consent(consented),
-            action,
-            reason=command.reason,
-            carries=carries,
-        ),
+        partial(_prepared, resource, given, action, reason=command.reason, carries=carries),
         once=once,
-        flows=(flow,) if flow is not None else (),
+        flows=(*((flow,) if flow is not None else ()), *given.filed),
     )
     said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
     if not queued:
@@ -839,30 +829,14 @@ def request_removal(
 
 
 def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Sentence]:
+    """Whether HQ can renew ``resource`` at all; whether a person's press of
+    it is offered now is its renewal's (``instances.unoffered``)."""
+
     if resource.kind != CERTIFICATE_KIND:
         return False, worded("Only a certificate HQ issues can be renewed.")
     if not resource.enabled:
         return False, worded("The certificate is switched off in HQ.")
-    allowed, explanation = controller_action_policy(resource.kind, OperationRequest.Action.RENEW)
-    if not allowed:
-        return False, explanation
-    if holding(resource.conditions, *PROBLEMS):
-        return True, worded("A place it is installed is serving a different certificate or has a problem.")
-
-    if not resource.status.get("not_after"):
-        return True, worded("HQ has not read when it expires.")
-    certificate = Certificate(resource)
-    if certificate.expires is None or certificate.opens is None:
-        return True, worded("The expiry HQ read is not a date.")
-    if reached(certificate.opens):
-        return True, worded(f"{Span(timedelta(days=max(0, days_until(certificate.expires))))} remaining.")
-    return (
-        False,
-        worded(
-            f"Renews automatically from {when_day(certificate.opens)} "
-            f"({Span(timedelta(days=certificate.window))} before it expires)."
-        ),
-    )
+    return controller_action_policy(resource.kind, OperationRequest.Action.RENEW)
 
 
 @transaction.atomic

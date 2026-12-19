@@ -67,7 +67,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
             Cell.toned(
                 "Waiting for approval",
                 Tone.ATTENTION,
-                reverse("core:approval_entry", kwargs={"approval_id": held.id}),
+                reverse("approvals:request", kwargs={"approval_id": held.id}),
             ),
             Cell(when(held.created_at), muted=True),
             Cell(who.get(str(held.pk), NOBODY).words),

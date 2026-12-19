@@ -157,17 +157,43 @@ class CommandViewTests(SignedInTestCase):
         declare("example-certificate", "tls.certificate")
         declare("example-other", "tls.certificate")
 
-        chosen = self.client.get("/commands/certificate.renew/", {"target": "example-certificate"})
-        open_ = self.client.get("/commands/certificate.renew/")
+        chosen = self.client.get("/commands/tailnet.reach.allow/", {"target": "example-certificate"})
+        open_ = self.client.get("/commands/tailnet.reach.allow/")
 
         (target,) = select(chosen, "name", "__target")
         self.assertIn("hidden", target.attrs)
         self.assertEqual(chosen_options(chosen), ["example-certificate"])
         self.assertIn("example-certificate", text(chosen))
-        self.assertIn(("Change", "/commands/certificate.renew/"), links(chosen))
+        self.assertIn(("Change", "/commands/tailnet.reach.allow/"), links(chosen))
         (target,) = select(open_, "name", "__target")
         self.assertNotIn("hidden", target.attrs)
         self.assertIn("Choose one…", text(open_))
+
+    def test_a_workflow_s_press_opens_only_from_the_instance_its_link_names(self):
+        """A press a workflow's step takes opens holding the instance its link
+        names, and is refused, saying where to start, with no link or a stale one."""
+
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from hq.platform.application.certificate_renewal import RENEWALS
+
+        # Inside its renewal window, so its renewal is the person's to press.
+        expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        declare("example-certificate", "tls.certificate", status={"not_after": expires})
+        renew = RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate")
+
+        opened = self.client.get(renew)
+        bare = self.client.get("/commands/certificate.renew/", {"target": "example-certificate"})
+        stale = self.client.get(RENEWALS.press_url("example-gone", "certificate.renew", "example-certificate"))
+
+        self.assertEqual(chosen_options(opened), ["example-certificate"])
+        self.assertNotIn("Change", [words for words, _href in links(opened)])
+        for refused in (bare, stale):
+            self.assertEqual(refused.status_code, 409)
+            self.assertFalse(select(refused, "name", "__target"))
+        self.assertIn("Needs you", text(bare))
 
     def test_targeted_command_derives_its_target_control(self):
         Project.objects.create(name="HQ", slug="hq")
@@ -180,12 +206,12 @@ class CommandViewTests(SignedInTestCase):
     def test_retry_keys_are_automatic_and_target_language_is_operator_facing(self):
         declare("example-certificate", "tls.certificate")
         declare("example-zone", "cloudflare.zone")
-        response = self.client.get("/commands/certificate.renew/")
+        response = self.client.get("/commands/tailnet.reach.allow/")
 
         (label,) = select(response, "for", "id___target")
         self.assertEqual(label.words.removesuffix(" *"), "Certificate")
         # A list of the records says what to choose, so the target draws no help.
-        self.assertNotIn("The certificate to renew.", text(response))
+        self.assertNotIn("The certificate used by a machine HQ could not reach.", text(response))
         self.assertIn("example-certificate", options(response))
         self.assertNotIn("example-zone", options(response))
         (key,) = [
@@ -193,7 +219,7 @@ class CommandViewTests(SignedInTestCase):
         ]
         self.assertEqual(key.attrs["type"], "hidden")
         self.assertNotIn("Idempotency Key", text(response))
-        self.assertNotContains(response, "request_certificate_renewal")
+        self.assertNotContains(response, "allow_reach")
         self.assertNotContains(response, "provider work runs outside this page request")
 
     def test_a_choice_says_its_name_and_a_type_stands_under_no_heading(self):
@@ -316,7 +342,7 @@ class CommandViewTests(SignedInTestCase):
             "the form refused it": (400, "/commands/project.create/", {"name": ""}, None),
             "the account may not": (403, "/commands/project.create/", {}, reader),
             "no such command": (404, "/commands/example.missing/", {}, None),
-            "the finding changed": (409, "/commands/project.create/?finding=example:gone", {}, None),
+            "the instance changed": (409, "/commands/project.create/?flow=example:gone", {}, None),
         }
         for refusal, (status, address, sent, principal) in refusals.items():
             press = {**self._create_payload(), **sent}

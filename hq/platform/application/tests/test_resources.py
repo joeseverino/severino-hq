@@ -4,6 +4,7 @@ from typing import Any, NotRequired, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 
 from hq.domains.projects.models import Project
 from hq.platform.application.contracts import Closed
@@ -51,8 +52,8 @@ class ResourceExecutionTests(TestCase):
             outcome = command_center("certificate.renew", principal=OPERATOR)
         renewal = next(item for item in outcome["commands"] if item.name == "certificate.renew")
 
-        self.assertEqual(renewal.url, "/commands/certificate.renew/")
-        self.assertEqual(renewal.destination_label, "")
+        # A workflow step's press opens only from an instance, so search leads where its steps are pressed.
+        self.assertEqual((renewal.url, renewal.destination_label), (reverse("action_items"), "Needs you"))
         self.assertEqual(renewal.badges, ("Changes a live system",))
 
     def test_command_center_degrades_an_unusable_plugin_route_to_text(self):

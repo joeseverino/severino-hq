@@ -9,6 +9,7 @@ agent may ask for, a held request said as what it wants done to its target.
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from typing import Any
 
 from django.test import TestCase
 from django.urls import reverse
@@ -18,17 +19,18 @@ from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
 from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
-from hq.platform.application.attention import waiting_for_approval
+from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
 from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
+from hq.platform.application.instances import taken_by
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema, kept_by
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
-from hq.platform.application.markup_testing import select, within
+from hq.platform.application.markup_testing import select, text, texts, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.writers import drawn_key
@@ -90,6 +92,10 @@ class EveryCommandPageTests(TestCase):
                     # Only HQ itself runs it, so not even an operator is offered its form.
                     self.assertEqual(page.status_code, 403)
                     continue
+                if taken_by(spec.name) is not None:
+                    # A workflow's press opens only from the step that names its instance.
+                    self.assertEqual(page.status_code, 409)
+                    continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")
                 if pressed_as_words(spec):
@@ -135,7 +141,7 @@ class EveryCommandPageTests(TestCase):
 
 
 class EveryHeldRequestTests(TestCase):
-    """What a person reads when an agent's call waits for them: on the card
+    """What a person reads when an agent's call waits for them: on its page
     and in the bell, it names the agent and the target."""
 
     @classmethod
@@ -145,12 +151,11 @@ class EveryHeldRequestTests(TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def said(self, held) -> tuple[str, str]:
-        page = self.client.get(reverse("core:approval_entry", kwargs={"approval_id": held.id}), follow=True)
-        # The card's heading is what was asked.
-        card = next(element.words for element in within(page, "data-approval") if element.tag in ("h2", "h3"))
-        (bell,) = [item.said for item in waiting_for_approval() if item.subject == str(held.id)]
-        return card, bell
+    def said(self, held) -> tuple[str, str, Any]:
+        page = self.client.get(reverse("approvals:request", kwargs={"approval_id": held.id}), follow=True)
+        (title,) = texts(page, "h1")
+        (bell,) = [item for item in queued_rows() if item.subject == str(held.id)]
+        return title, text(page), bell
 
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):
         asked = [spec for spec in capability_registry() if spec.effect != "read" and agents_may_hold(spec)]
@@ -167,11 +172,14 @@ class EveryHeldRequestTests(TestCase):
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
             with self.subTest(command=spec.name):
-                for said in self.said(held):
-                    words = said.split()
-                    self.assertIn("example-agent", words, said)
+                title, page, bell = self.said(held)
+                # The page is titled as its row is, and both name who asked beside the title.
+                self.assertEqual(title, bell.claim)
+                self.assertIn("example-agent", page)
+                self.assertEqual(bell.asked_by, "example-agent")
+                for said in (title, bell.said):
                     if target:
-                        self.assertIn(target, words, said)
+                        self.assertIn(target, said.split(), said)
             held.delete()
         # The commands an agent may ask for are walked.
         self.assertIn("infrastructure.resource.update", {spec.name for spec in asked})

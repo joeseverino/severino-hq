@@ -46,7 +46,9 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
+lazy from ..app_update_flow import UPDATE as UPDATE_FLOW
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
+lazy from ..instances import instances
 lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, Plan
@@ -97,8 +99,10 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan if state is not None else None
     if state is not None and has_update(lead):
-        # One that waits on someone outside asks nothing of anyone here: its pages say why.
-        if not _held_on_github(lead, state) and not state.approval.waits:
+        # One that waits on someone outside asks nothing of anyone here: its
+        # pages say why. One whose work a person set going is under way is
+        # its workflow instance's row until that work ends.
+        if not _held_on_github(lead, state) and not state.approval.waits and not _set_going(state):
             yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
@@ -145,6 +149,15 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         look_into=LookInto(revision=merged),
         **upgrade,
     )
+
+
+def _set_going(state: UpdateState) -> bool:
+    """Whether work a person set going moves ``state``'s update: its
+    workflow instance is listed, from their press until its outcome was
+    shown (``instances.OUTCOME_SHOWN``), its last step included, and no
+    step waits on that person's press, which this finding offers."""
+
+    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.identity}" in instances()
 
 
 def _head(item: Container) -> str:

@@ -124,9 +124,3 @@ UNIT_WAY = SequenceSpec(
         "failed": Example("worker-image-missing", "severino-hq-automation-timer", RUN, FAILED),
     },
 )
-
-
-def sequences() -> tuple[SequenceSpec[Any], ...]:
-    """The workflows HQ's machines declare."""
-
-    return (UNIT_WAY,)

@@ -14,7 +14,8 @@ OUT_OF_DATE = stale_after(KIND) + timedelta(minutes=10)
 AT_ELEVEN = "Jan\xa015, 11:00\xa0AM"
 
 
-NEWER = Raised(on("example-edge", "Needs a restart"), presses=played("reboot-pending"))
+# An edge HQ runs no playbook on offers its steps by hand, never a press nothing would unblock.
+NEWER = Raised(on("example-edge", "Needs a restart"))
 
 
 def reading(*, pending: bool = True, **said) -> dict:

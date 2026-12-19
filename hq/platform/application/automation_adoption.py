@@ -28,7 +28,8 @@ from pydantic import (
     ValidationError,
 )
 
-from hq.domains.control_plane.models import AdoptedCatalog, ManagedResource, SourceProposal
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.platform.core.audit import say_on_delete

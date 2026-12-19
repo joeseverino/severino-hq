@@ -393,6 +393,13 @@ connection includes this part. On a live HQ it renders nothing; on a saved copy
 marks the line as an example connection, not the reader's. *Gate:*
 `tools/demo_check.py` on the built demo.
 
+#### partials/_messages.html (host only)
+
+A page's messages stand over the page in the window's corner, each line a toast that leaves after a while
+unless it is an error. The component catalog draws each line in place (`_messages.html#lines`), every tone
+visible where its entry stands, as it draws Search's results outside their dialog, so the
+toast's corner and its shadow are the page's alone.
+
 #### partials/_modal.html (host only)
 
 **About text opens in a dialog.** Long reference text a page explains itself with (a server's
@@ -733,7 +740,10 @@ lead at those two, or its figure's width where wider, its bar of parts no longer
 the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
 bar across it, and the others share the rows under it in even shares: two share a row where
 each holds a short figure's floor, a detail wrapping at its words, and take a row each where
-not; three stand three across. Beside
+not; three stand three across where the lead holds a line of readings or a bar of parts. A lead
+of four with no such drawing stands beside the first figure after it, each half the row, over
+the other two, so no row holds it alone beside empty room; one whose figure is wider than the
+room a third leaves takes its row, over the three. Beside
 the lead each of the others is never narrower than its longest word and wraps its words in
 its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
 readings, stands beside its value as any figure's does, a run of dots in two rows at most where
@@ -1069,9 +1079,9 @@ name. So every column keeps its edges and every other row its height. *Gate:*
 A closed fold's rows are hidden and no height, and still size their columns, so opening it moves
 no column (*Gate:* the layout gate's `opens_every_fold`). So their controls would widen a column
 shared down the table for every row, and a table of one column with no headings, whose rows each
-say one thing (the queue), may size each row's controls apart (`DataTable(controls_per_row=True)`): in a box of 48rem or more
-each row is a grid of its words and its own controls at its end, and opening a fold moves no other
-row's words or controls. *Gate:* `test_opening_a_fold_moves_no_other_rows_controls`.
+say one thing (the queue), may draw each row's controls at the end of its line
+(`DataTable(controls_per_row=True)`), after its words, which give way first: no column is shared,
+so opening a fold moves no other row's words or controls.
 
 The server writes each cell once. A cell cannot also stand on a line beneath its row, so
 tables.js copies what the row holds back onto that line as the row first opens (or as it arrives
@@ -1415,7 +1425,11 @@ as every table does. It reads, in order:
   heading, a family's name and their counts read above it, and the domain that raised it, quiet,
   under it where no heading names that domain. What was read wraps whole, on the
   title's line where both fit; a held request's says what is asked, the whole change its
-  buttons decide one press away;
+  buttons decide one press away. A row of work (a workflow's instance, or one whose step
+  stands somewhere) is one line in every state: its title, how its step stands as its mark
+  (`standing`), and its latest word, cut to the room left at every width and read whole on
+  the work's page its title links; where the title takes a line of its own, the mark and the
+  word share the next. Away from the queue it folds nothing;
 - quiet under it, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. These are words under the title, not a
@@ -1431,8 +1445,8 @@ as every table does. It reads, in order:
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
   at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
   would refuse now stays a dimmed button and says why on the row, beneath the title, and is
-  not counted in its family's. A press no adoption or grant could ever unblock (a playbook on a
-  machine whose system takes no login, `playbook_reach.ever_reached`) is not offered. At most one is primary. Where the reader sorts their own
+  not counted in its family's. A playbook's press is offered only on a machine HQ runs
+  playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
   queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
 **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
@@ -1475,9 +1489,10 @@ and how many, which opens to their rows: on the queue page (`queue_table`) and
 wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
 filter being by rule.
 
-A queue of three or fewer is read on the dashboard, under the greeting, as the queue's own rows
-(`glance`), under no heading of their own. A longer one is a count and a link to its page, except
-the held requests, which are read there first at any length. There a row is its title, what it
+The dashboard reads, under the greeting, as the queue's own rows (`glance`) under no heading of
+their own (`action_items.at_a_glance`): the held requests and the work you set going, at any
+length, a row of work staying from the press until its outcome was shown, then what is urgent
+while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
 means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
 rest, steps included, or a held request's own page.
 
@@ -1485,12 +1500,17 @@ rest, steps included, or a held request's own page.
 reader can do with one they are not acting on is dismiss it. It leaves their queue and their
 counts, stays reachable in a fold below while its owner still raises it, and comes back on its own
 when it gets worse, grows, or is raised again after clearing (its `since` after the dismissal).
-The header and the dashboard count what waits; a dashboard with only dismissed items says so and
-links to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
+The header and the dashboard count what waits on its reader (`action_items.count_waiting`): a
+request held for their decision, anything else they can act on, and work that failed. A row of
+work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
+rows only follow work says nothing needs you, and while that work is under way the counts follow
+it as its row does. One with only dismissed items says so and links
+to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
 its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
-(`action_items.sortable`). It is composed with no decision on it: each reader is offered only the
-decisions the rule that refuses them lets that reader take (`approvals.offers`), and a decision
-withheld says why among the row's facts.
+(`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
+decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
+state refuses now is its refused press, whose panel says why, and one the reader may never take is
+left out, saying why among the row's facts.
 
 **A family folds.** An owner names what kind of matter an item is (`Insight(family="Image
 advisories")`), in the words it would head a list with. Several open items of one family from one
@@ -1691,17 +1711,19 @@ alone.
 
 #### partials/_approval_card.html (host only)
 
-Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
+titled by what was asked and where (`approval_review.title`). A warning no row
 of the change carries stands above the change, whose rows stand in the card with no head of their
 own (`{% change_table section=False %}`). A change that compares says its state once, under its
 Status: what approving would do while it waits; once approved, how the work its call queued stands
 (`approval_review.work`), its kind of change once that work is done; else how the request ended
 (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
-it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
 waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
 what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
 run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+take (`entry.offer`), one its request's state refuses now (a run in its way, its subject moved, its
+asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
 while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
 ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
 table of many values wraps inside the frame.
@@ -1717,8 +1739,7 @@ keep their room. Under way that is "Refreshing…" for any work; a failure's sen
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
 line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
-one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
-head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
+one stands as it does everywhere (below). Its copy in
 the head's menu says nothing until there is something to say, then says it at the menu's inset. The
 head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
 section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -1758,10 +1779,13 @@ In a table's row the note takes no line: it is heard alone, saying the state's w
 "Failed"), and the button says the state in its own box, busy while the work is live and, once it
 failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
 The sentence is the button's title, and the line the row opens to says the word and the sentence
-under the button's label, so a reader with no title to hover still reads why. A refused one's note
-never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
-press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
-the survey's `refused presses saying why`, on every page and catalog entry it reads.
+under the button's label, so a reader with no title to hover still reads why.
+
+**A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
+it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
+button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
+`refused presses saying why`, on every page and catalog entry it reads.
 
 Each thing is said once. A sentence that only says the state's word again ("Waiting" and
 "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -1789,21 +1813,22 @@ copy beside the title, whose ask is heard there and seen on the head's reading l
 passes where the head draws it to the ask (`head`, `menu`).
 
 A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
-back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
-and the line its row opens to, or, `said_by`, the
-step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
-in a title alone. One that names the view it is
+back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why where it stands: the
+word after it, which opens the sentence as its panel (and in a row whose controls have a cell of their
+own, the line the row opens to), or,
+`said_by`, the notice that draws it, whose own sentence is the reason, so a reason is said once and
+never in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
 unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
 which sends what it carries.
 
 #### partials/_write_gap.html (host only)
 
-Every page that would offer a change its connection cannot make offers this instead: what the change
+A form or a row that would offer a change its connection cannot make offers this instead: what the change
 needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
 after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-to, and a form through its `gap`, in its verb's place.
+to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
+verbs say the reason in their panels.
 
 #### run_evidence (host only)
 
@@ -2023,11 +2048,11 @@ stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens
 
 #### partials/_problems.html (host only)
 
-**Only what is urgent is framed.** A thing's page draws the problems about it from this part. An
-urgent one is the queue's row in a box above the page. Anything less is one unframed line (how
-urgent, what is wrong, what it means, its button). On a page made of parts it sits in the card of
-the part it is about (`partials/_problems.html#lines`); one whose part the page does not draw
-stays in the problems' place above the page. The status at the top counts them by urgency ("1
+**The page's cut of the queue.** A thing's page draws the rows Needs you holds about it from this
+part, in one card, drawn as the dashboard's card draws the queue, each row saying how it stands
+by its own mark. On a page made of parts a part's rows sit in that part's card
+(`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
+card. The status at the top counts them by urgency ("1
 urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
 tone of its part's problems.
 
@@ -2044,7 +2069,9 @@ A command stands without its label where a control beside it already says it, an
 it is the person's: the command itself shows what to do.
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-which encloses nothing: one list read down at every width in the workflow's order, each step led
+which encloses nothing: one column read top to bottom at every width in the workflow's order,
+never the numbered steps' columns, so nothing in it moves sideways as a step opens or gains a
+line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
 its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
@@ -2054,9 +2081,12 @@ once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
 its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-`Sequence.yours`) stands alone in that step's line. A refused one keeps its reason as its
-description, never a line of the page, and beside it stand the step's few words linked to what
-holds it (the run in its way, named `|short_run`), on one line with the press. The line a page
+`Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
+does, its word after it opening its reason as a panel, never a line of the page, and beside it the
+step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
+where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
+carries the press, offered or refused, and the person's step is its mark and title alone, with no
+press, no words and no sentence. The line a page
 leads a workflow with names its subject, never the step state its steps draw. While a step of it
 is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and

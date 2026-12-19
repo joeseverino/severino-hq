@@ -444,12 +444,18 @@ class DemoSiteTests(unittest.TestCase):
             and re.match(r'[^>]*\sid="([^"]+)"', row).group(1) in open_items
         ]
         self.assertEqual(len(rows), len(open_items))
-        # One of them is the change the example agent asked for, held for a person.
-        self.assertEqual(len([row for row in rows if 'href="/audit/approval/' in row]), 1)
+        # One of them is the change the example agent asked for, held for a person: its
+        # title opens the request's own page, which the demo holds, drawn as its card.
+        titles = [re.search(r"<a\b([^>]*\sdata-attention-title\b[^>]*)>", row) for row in rows]
+        opened = [re.search(r'\shref="(/[^"#?]*)', title.group(1)) for title in titles if title]
+        pages = [OUT / found.group(1).strip("/") / "index.html" for found in opened if found]
+        held = [page for page in pages if page.is_file() and "data-approval=" in page.read_text(encoding="utf-8")]
+        self.assertEqual(len(held), 1, pages)
         for row in rows:
             title = re.search(r"data-attention-title>(.*?)</(?:a|span)>", row, re.DOTALL)
             with self.subTest(item=re.sub(r"<[^>]+>", "", title.group(1)) if title else row[:80]):
-                actions = re.search(r'<td\b[^>]*\sclass="row-actions"[^>]*>(.*?)</td>', row, re.DOTALL)
+                # Its presses end its line (``DataTable.controls_per_row``), in its own cell.
+                actions = re.search(r'\sclass="row-actions"[^>]*>(.*?)</td>', row, re.DOTALL)
                 self.assertTrue(actions and re.search(r"<(?:a|button)\b", actions.group(1)))
 
     def test_what_describes_the_reader_says_it_is_an_example(self):
@@ -885,10 +891,9 @@ class DemoSiteTests(unittest.TestCase):
             page.goto(self.origin + "/action-items/", wait_until="load")
             waiting = int(page.locator("[data-action-count]").first.text_content())
             # A queue row's own Dismiss (action_tags.triage), pressed as a
-            # reader finds it, on a row HQ is acting on: a live region of
-            # its own (queue_table), answered as any row's press is.
+            # reader finds it; a row HQ is acting on offers none until that ends.
             dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-            row = page.locator("[data-attention-item][data-fragment-live]").filter(has=dismiss).first
+            row = page.locator("[data-queue] [data-attention-item]").filter(has=dismiss).first
             key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
             row.get_by_role("button", name="Dismiss", exact=True).click()
             # Drawn as HQ draws it, at once and after a reload: under the

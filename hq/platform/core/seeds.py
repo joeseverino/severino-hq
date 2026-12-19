@@ -22,6 +22,7 @@ lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
+lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.dashboard import readable_queue
 lazy from hq.platform.application.plugins import installed_integrations
@@ -136,6 +137,14 @@ def _reading(owner: AbstractBaseUser) -> None:
     says what it needs instead."""
 
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
+
+
+def _overdue_reading(owner: AbstractBaseUser) -> None:
+    """The certificate 5 days from expiring, its renewal not run, through a
+    connection that only reads."""
+
+    _certificate(5)(owner)
+    _reading(owner)
 
 
 def _hq_as_run(owner: AbstractBaseUser) -> None:
@@ -490,6 +499,27 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
+def _restart_asks_time(owner: AbstractBaseUser) -> None:
+    """The example estate with the machine's restart waiting and none
+    scheduled, and the adopted playbook that settles it asking the time, so
+    the machine's page offers its press, whose form asks when."""
+
+    example_estate.infra.restart_unscheduled()
+    example_estate.automation.schedules_restarts(web_principal(owner))
+
+
+def _restarting(stand: str) -> Callable[[Any], None]:
+    """The example estate with the machine's restart waiting and none
+    scheduled, the playbooks that check and schedule it adopted, and the
+    restart standing as ``stand`` says (``example_estate.automation.restarting``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.infra.restart_unscheduled()
+        example_estate.automation.restarting(owner, stand)
+
+    return seed
+
+
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
@@ -652,6 +682,19 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
         yield
 
 
+# Each place a restart stands in that a set leaves it at.
+RESTART_STANDS = (
+    "unread",
+    "ready",
+    "blocked",
+    "asked",
+    "cleared",
+    "refused",
+    "scheduled",
+    "cancelled",
+    "verifying",
+    "verified",
+)
 # Each builder is reached through a function, so reading the registry imports none.
 # The example estate is a set-up HQ, so public DNS changes are on, as its installer sets them.
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
@@ -687,7 +730,10 @@ SEEDS: dict[str, Seed] = {
     # The agent's restart of the machine asked from its finding, held for a person.
     "finding-asked": _on_estate(_asked_from_finding),
     "held-run-moved": _on_estate(_held_run_moved),
-    **{f"held-run-{ended}": _on_estate(_held_run_approved(ended)) for ended in ("asked", "running", "failed", "done")},
+    **{
+        f"held-run-{ended}": _on_estate(_held_run_approved(ended))
+        for ended in ("asked", "running", "failed", "done", "done-earlier")
+    },
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
@@ -716,6 +762,8 @@ SEEDS: dict[str, Seed] = {
         f"certificate-{at}": _on_estate(_certificate(days))
         for at, days in (("waiting", 60), ("overdue", 5), ("lapsed", -27))
     },
+    # Its renewal not run with 5 days left, through a connection that only reads.
+    "certificate-overdue-reading": _on_estate(_overdue_reading),
     # The certificate's renewal, queued by the controller inside its window,
     # under way, under way with 5 days left, failed or done.
     **{
@@ -736,6 +784,9 @@ SEEDS: dict[str, Seed] = {
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
     "restart-waits": _on_estate(_restart_waits),
+    "restart-asks-time": _on_estate(_restart_asks_time),
+    # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
+    **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
@@ -744,8 +795,10 @@ SEEDS: dict[str, Seed] = {
             "not-applied-merged-since",
             "applying",
             "applied",
+            "applied-unread",
             "applied-behind",
             "applying-beside-stale",
+            "apply-queued",
         )
     },
     # One pull request moving two apps, applying: its run a step of each app's update.
@@ -872,6 +925,8 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
                             get(name).plant(owner)
                     else:
                         plant(name, owner)
+                    # The catalog it adopted, not the set before's, which its rollback left this process holding.
+                    automation_adoption.catch_up()
                     yield name, owner
                     transaction.set_rollback(True)
             transaction.set_rollback(True)

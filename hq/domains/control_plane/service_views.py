@@ -20,6 +20,7 @@ from hq.platform.application.labels import capfirst
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
+from hq.platform.application.problems import problems_about
 from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
@@ -259,7 +260,9 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         context["aliases"] = aliases_table(self.record["alias_records"])
         # When anyone on the internet reaches it unasked, the gate HQ can put in front.
         context["gate_fixes"] = gate_links(self.service) if self.record["exposure"]["level"] == OPEN else ()
-        context["fault_rows"] = fault_rows(self.record["hostname"], faults) if (faults := self.record["faults"]) else ()
+        faults = fault_rows(self.record["hostname"], found) if (found := self.record["faults"]) else ()
+        # The page's cut of the queue, its faults where nothing is open about it; its head's Refresh reads it again.
+        context["problems"] = problems_about(self.request.path, web_principal(self.request.user)) or faults
         context["alias_summary"] = alias_summary(self.record["aliases"])
         context["hq_label"] = HQ_LABEL
         context["runtime_facet"] = RUNTIME_FACET

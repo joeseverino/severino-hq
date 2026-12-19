@@ -1,0 +1,62 @@
+"""A record's workflows on the record's own page, said once: the same row
+Needs you draws of each instance (``sequence_reads``' `row`), among the
+record's problems as every list of them draws its rows, with its press; while
+none has a row, the one step the record's way waits at is a fact of the
+record. Every page of a record composes these here, so no page draws a way
+of it a second time."""
+
+from collections.abc import Iterable, Mapping, Sequence as Run
+from dataclasses import dataclass
+from typing import Any
+
+from .sequences import Sequence, Step, named
+lazy from .dashboard import readable_queue
+lazy from .problems import problems_about
+lazy from .security import Principal
+
+
+@dataclass(frozen=True, slots=True)
+class WayHere:
+    """A record's problems, its ways' rows among them, and the step its way
+    waits at while none has a row."""
+
+    problems: tuple[Mapping[str, Any], ...]
+    # Whether an instance of its ways has a row on Needs you as the reader reads it.
+    listed: bool = False
+    waits: Step | None = None
+
+
+def instance_of(way: Sequence) -> str:
+    """The instance ``way`` is, by the name HQ files its work under; "" where its subject is gone."""
+
+    workflow, _, key = way.key.partition(":")
+    spec = named(workflow)
+    subject = spec.now().get(key) if spec is not None else None
+    return f"{workflow}:{spec.instance(key, subject)}" if spec is not None and subject is not None else ""
+
+
+def way_here(
+    url: str,
+    principal: Principal,
+    ways: Iterable[Sequence | None] = (),
+    problems: Run[Mapping[str, Any]] | None = None,
+    moving: Iterable[str] = (),
+) -> WayHere:
+    """The problems of the record at ``url`` as ``principal`` reads its page
+    (``problems``, else those about ``url``), holding the row of each of its
+    ``ways`` and of each instance ``moving`` it (``instances.moving``),
+    wherever that row is about."""
+
+    found = tuple(problems_about(url, principal) if problems is None else problems)
+    drawn = tuple(way for way in ways if way is not None)
+    names = {name for way in drawn if (name := instance_of(way))} | set(moving)
+    queue = readable_queue(principal)
+    rows = [item for item in queue if item["instance"] in names] if names else []
+    # The page's problems carry a row without its instance, so it is matched by its key.
+    held = {item["key"] for item in found}
+    # In the order Needs you gives them, most urgent first.
+    order = {item["key"]: at for at, item in enumerate(queue)}
+    cut = sorted(
+        (*(row for row in rows if row["key"] not in held), *found), key=lambda item: order.get(item["key"], len(order))
+    )
+    return WayHere(tuple(cut), listed=bool(rows), waits=None if rows else next((way.at for way in drawn), None))

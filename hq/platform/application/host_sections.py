@@ -542,8 +542,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.machines:resources"),
-            sequences=_provider("hq.platform.application.unit_flow:sequences"),
+            sequences=_provider("hq.platform.application.restart_flow:sequences"),
         ),
+        swept="hq.platform.application.restart_flow:ask_due",
     ),
     DomainDescriptor(
         id="hq.containers",
@@ -640,7 +641,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # and Adopt makes a scan result the adopted playbooks.
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.automation_adoption:capability_specs"),
-            resources=_provider("hq.platform.application.run_reads:resources"),
+            resources=_provider("hq.platform.application.sequence_reads:resources"),
             sequences=_provider("hq.platform.application.finding_flow:sequences"),
             outbound=_provider("hq.platform.application.host_work:outbound"),
         ),
@@ -671,14 +672,14 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.approvals",
         label="Approvals",
         description="Changes held until an operator decides them, and the work each approval started.",
-        # No page in the navigation: a held change is decided on its
-        # approval's page, which each item opens, and all of them in the
-        # audit log's approval queue, which the queue's heading opens.
+        # No page in the navigation: a held change is decided on its own
+        # page, which its row on Needs you opens.
+        mounts=(Mount("approvals/", "hq.domains.control_plane.approval_urls"),),
         integration=PluginIntegration(
             attention_url=_provider("hq.platform.application.attention:approval_queue"),
             capabilities=_provider("hq.platform.application.held_reads:capabilities"),
             resources=_provider("hq.platform.application.held_reads:resources"),
-            sequences=_provider("hq.platform.application.attention:sequences"),
+            sequences=_provider("hq.platform.application.change_flow:sequences"),
         ),
     ),
     DomainDescriptor(
