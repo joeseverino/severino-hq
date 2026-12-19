@@ -28,7 +28,7 @@ dependencies = [
     # Imported directly: the ASGI application, its static mount and the bridge.
     "starlette==1.10.0",
     # Django's answers compressed as they are sent, in brotli (config.asgi).
-    "starlette-compress==3.0.2",
+    "starlette-compress==3.0.4",
     "tblib==3.2.2",
     "uvicorn==0.56.0",
     "whitenoise==6.12.0",
@@ -456,7 +456,7 @@ tools = [
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.4.1",
-    "hypothesis==6.173.0",
+    "hypothesis==6.173.2",
     # Holds the layering contracts in [tool.importlinter] (lint:imports); its
     # graph, grimp, counts the imports between the layers (audit:layers).
     "import-linter==2.17",
