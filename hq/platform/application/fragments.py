@@ -39,19 +39,24 @@ PART_HOLDS = 60
 _PROCESS = str(time.time_ns())
 
 
-# A region's opening tag, and the part it names.
-_REGION = re.compile(r'<[^>]*\sdata-fragment="([^"]*)"[^>]*>')
+# A region's opening tag, and the part it names. A bare `data-fragment`, as
+# `html_attributes` draws a live region at its page's own address, is an
+# empty value, as HTML reads it.
+_REGION = re.compile(r'<[^>]*\sdata-fragment(?:="([^"]*)")?(?=[\s/>])[^>]*>')
 _REGION_NAME = re.compile(r'\sdata-fragment-name="([^"]*)"')
 
 
 def regions(page: str, address: str) -> Iterator[tuple[str, str]]:
     """Each region the page at ``address`` fetches into itself, as the address
     and part name the browser asks for; an empty address is the page's own,
-    as fragment.js reads it. What renders a site ahead of a browser reads them here."""
+    as fragment.js reads it. The page whole at its own address is the page
+    handed in, so it is not one. What renders a site ahead of a browser reads them here."""
 
     for region in _REGION.finditer(page):
         named = _REGION_NAME.search(region.group(0))
-        yield unescape(region.group(1)) or address, unescape(named.group(1)) if named else ""
+        found = unescape(region.group(1) or "") or address, unescape(named.group(1)) if named else ""
+        if found != (address, ""):
+            yield found
 
 
 def requested(request: HttpRequest) -> str:
