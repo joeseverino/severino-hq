@@ -596,15 +596,18 @@ def _content(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeStr
 
 
 def _line(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeString:
-    """A row's line: its title and the marks beside it, then the rest of what
-    the row says and its presses, one box (`row-rest`) which ends with them,
-    so no word of the row is drawn after a press."""
+    """A row's line: its title and what takes no room beside it (a mark only a
+    screen reader is told, a closed panel), then one box (`row-rest`) of the
+    rest of what the row says (`row-said`) and, ending it, its presses, so no
+    word of the row is drawn after a press."""
 
     value = cell.cell
     beside, rest = [_value(value, cell, drawing, beside=tuple(value.parts))], []
     for part in value.parts:
-        mark = part.status and "is-mark" in part.status.options.get("css", "")
-        (beside if mark else rest).append(_value(part, cell, drawing, own=False))
+        unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
+        (beside if unseen else rest).append(_value(part, cell, drawing, own=False))
+    if rest:
+        rest = [_safe('<div class="row-said">', " ".join(rest), "</div>")]
     if presses:
         rest.append(_safe('<span class="row-actions">', presses, "</span>"))
     if rest:

@@ -1417,7 +1417,8 @@ as every table does. It reads, in order:
 
 - its line (`row-line`), which holds all the row says, its presses last: no word of a row is
   drawn after a press, at any width. The line breaks only before what does not fit, and its
-  lines stand one gap apart in every row;
+  lines stand one gap apart in every row. In a narrow box what follows the title stands beside it
+  only where all of it fits, and otherwise under it, from the title's edge;
 - the title. It states what is wrong and links to the thing it is about, whose name leads it, but
   on that thing's own page, which names it already (`Finding.claim`). It is what a reader
   presses, so it leads; a group's heading, a family's name and their counts read above it. The
@@ -1425,7 +1426,7 @@ as every table does. It reads, in order:
 - who asked, on a row of work, then its one mark: how its step stands (`standing`), or the word
   "Urgent" in its tone, only when it is urgent and no heading over it says so already
   (`queue_table._marked`). A row that needs attention carries no mark, its word kept for a screen
-  reader. A mark that does not fit beside the title leads the line the phrase is on;
+  reader. Under the title, it leads the line the phrase is on;
 - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
   and nothing where the title says it all. It wraps whole. A held request's says what is asked,
