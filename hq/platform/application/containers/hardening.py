@@ -34,6 +34,7 @@ from .standard import (
     root_ports,
     writable_system_binds,
 )
+lazy from ..adoption import ADOPT
 lazy from ..exposure import listening_ports
 lazy from ..upgrades import data_of
 
@@ -476,16 +477,11 @@ _BUILDERS = (
 )
 
 
-def _adopt(item: Container, intent: str) -> Does:
-    """Take the container on: HQ plans and hardens only what it watches."""
+def adopts(token: str, intent: str) -> Does:
+    """Take on the running container ``token`` names: HQ plans and hardens only what it watches."""
 
-    return Does(
-        "infrastructure.resource.create",
-        item.running.name,
-        intent=intent,
-        url=reverse("control_plane:adopt_record", kwargs={"kind": CONTAINER_KIND, "token": item.running.token}),
-        method="POST",
-    )
+    record = {"kind": CONTAINER_KIND, "token": token}
+    return Does(ADOPT, record, intent=intent, url=reverse("control_plane:adopt_record", kwargs=record), method="POST")
 
 
 def help_for(item: Container, check: Check) -> Help:
@@ -495,7 +491,7 @@ def help_for(item: Container, check: Check) -> Help:
 
     from ..app_update_open import fix_press
 
-    remedies = (_intended(item, check),) if item.running.watcher else (_adopt(item, "Adopt container"),)
+    remedies = (_intended(item, check),) if item.running.watcher else (adopts(item.running.token, "Adopt container"),)
     step = item.hardening.step(check)
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)

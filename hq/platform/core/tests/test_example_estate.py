@@ -20,7 +20,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import approval_review, approvals, github_profile
+from hq.platform.application import approval_review, github_profile, held_answer
 from hq.platform.application.automation_adoption import ADOPT
 from hq.platform.application.findings.derived import findings
 from hq.platform.application.linked_accounts import GITHUB, linked_login
@@ -213,7 +213,7 @@ class ExampleEstateTests(TestCase):
         self.assertTrue(select(page, "data-prompt"), "a device waits for the owner")
 
     def test_the_agents_held_request_reads_as_a_before_and_after(self):
-        (held,) = (held for held in approvals.pending(principal=cli_principal()) if held.target == REWRITE)
+        (held,) = (held for held in held_answer.pending(principal=cli_principal()) if held.target == REWRITE)
         preview = approval_review.preview(held)
 
         self.assertEqual(held.requested_actor, AGENT)
@@ -236,7 +236,7 @@ class ExampleEstateTests(TestCase):
         self.assertEqual(set(groups), {procedure["title"] for procedure in automation.PROCEDURES + automation.WIDENED})
         self.assertTrue(any(group.changed for group in groups.values()))
         self.assertTrue(pending.preview.unchanged, "a playbook that stays is named")
-        self.assertFalse([held for held in approvals.pending(principal=cli_principal()) if held.capability == ADOPT])
+        self.assertFalse([held for held in held_answer.pending(principal=cli_principal()) if held.capability == ADOPT])
 
     def test_every_reading_only_a_run_takes_has_a_playbook_hq_runs_to_take_it(self):
         from hq.platform.application.automation_adoption import catch_up
@@ -253,7 +253,7 @@ class ExampleEstateTests(TestCase):
         client = Client()
         sign_in(client, self.user)
 
-        for held in approvals.pending(principal=cli_principal()):
+        for held in held_answer.pending(principal=cli_principal()):
             with self.subTest(capability=held.capability):
                 page = client.get(reverse("approvals:request", args=[held.pk]), follow=True)
 

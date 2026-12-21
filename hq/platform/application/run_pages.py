@@ -57,7 +57,7 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
             found
             for name, key in Filing.objects.filter(operation=operation).values_list("sequence", "key")
             if (spec := named(name)) is not None and not spec.asks
-            if (found := way(f"{name}:{key}")) is not None
+            if (found := way(f"{name}:{key}", web_principal(user))) is not None
         ),
     }
 

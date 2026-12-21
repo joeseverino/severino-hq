@@ -1872,8 +1872,10 @@ the call's consent:
   the whole call. The command page opens holding what that instance knows of
   the press (a finding's machines and inputs, the record it acts on), and the
   runner files the call there only while that instance offers that exact
-  press to that caller now; a forged or stale instance is refused, never
-  trusted.
+  press to that caller now: an offer (`integration_specs.Offer`) states the
+  command its route runs and what it runs on, one that states nothing cannot
+  be made, and a call that differs in either is refused, as a forged or
+  stale instance is.
 - A call that names none is filed under the one instance of each workflow
   taking the press that offers that exact call to its asker, and under none
   where several do.
@@ -1901,6 +1903,13 @@ press of no instance is filed as one of its own, of `change` (`change_flow`):
 its approval, then the work its call queued. Each held request is on the
 queue once, and its decisions are offered on the row it is evidence on to
 each reader who may see it (`attention.readable_by`).
+
+A workflow is handed held requests one way, by its reader
+(`SequenceSpec.now`): those `held_answer` says that reader may read, and none
+where no reader is named. So the `sequences` read, a record's page and a run's
+page say no more of a request than the `approvals` read does: an instance
+that stands only on a request its reader may not read is not listed and
+answers not found, and any other shows its step without the request.
 
 ### Running a playbook
 

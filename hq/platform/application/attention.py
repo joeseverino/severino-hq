@@ -23,15 +23,16 @@ from .infrastructure import ResourceState, declared_resources, resource_health
 from .labels import capfirst, say
 from .projection import projected
 from .references import Kind
-from .security import Principal, cli_principal, internal_principal
+from .security import Principal, cli_principal
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
-lazy from .approvals import Offer, offers, pending, reads_every_hold
+lazy from .approvals import Offer, offers
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
+lazy from .held_answer import held_in, pending
 lazy from .history import asked_by
 
 # The section that raises a finding about the estate, which its subject gates.
@@ -173,14 +174,13 @@ def rows() -> tuple[Finding, ...]:
 
     raised = {name for found in _raised().values() for finding in found for name in instances.names_of(finding)}
     listed = instances.instances()
-    held = instances.held_in()
-    covered = {pk for name in listed.keys() | raised for pk in held.get(name, ())}
+    held = held_in(instances.HQ)
+    covered = {each.pk for name in listed.keys() | raised for each in held.get(name, ())}
     drawn = [row for name, each in listed.items() if name not in raised and (row := instances.row(each))]
-    waiting = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
-    for name, ids in sorted(held.items()):
-        if (orphan := next((pk for pk in ids if pk not in covered), None)) is not None:
-            covered.update(ids)
-            drawn.append(instances.asked_row(waiting[orphan], name))
+    for name, waiting in sorted(held.items()):
+        if (orphan := next((each for each in waiting if each.pk not in covered), None)) is not None:
+            covered.update(each.pk for each in waiting)
+            drawn.append(instances.asked_row(orphan, name))
     return tuple(drawn)
 
 
@@ -216,7 +216,7 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
     The queue is composed once at the operator's authority, so each door to one
     reader takes out here what that reader may not be told, and adds the
     decisions ``approvals.offers`` offers it on each row a held request is
-    evidence on (``instances.held_in``): a request's own row, which it may
+    evidence on (``held_answer.held_in``): a request's own row, which it may
     not read, goes.
     """
 
@@ -224,10 +224,7 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
     asks = {pk for item in items for pk in item.get("asked", ())}
     if not asks:
         return items
-    held = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
-    if not reads_every_hold(principal):
-        own = {str(row.pk) for row in pending(principal=principal, limit=None)}
-        held = {pk: row for pk, row in held.items() if pk in own}
+    held = {str(row.pk): row for row in pending(principal=principal, limit=None)}
     seen = {pk: held[pk] for pk in asks if pk in held}
     offered = offers(principal, seen.values())
     askers = asked_by(ApprovalRequest, list(seen.values()))
@@ -237,7 +234,7 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
         if rows:
             shown.append(_offering(item, rows, offered, askers))
         elif not (item.get("held") and item.get("asked")):
-            shown.append(item)
+            shown.append(cast(Item, {**item, "asked": []}) if item.get("asked") else item)
     return shown
 
 

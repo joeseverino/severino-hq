@@ -39,7 +39,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     ReadRequest,
 )
-from hq.platform.application import capabilities, sequences
+from hq.platform.application import capabilities, instances, sequences
 from hq.platform.application.automation_runs import capability_name, operation_registry
 from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
@@ -401,7 +401,7 @@ def _ways() -> dict[str, tuple[Any, ...]]:
         return {
             f"{spec.name}:{key}": tuple((step.title, step.standing.state) for step in spec.of(subject, key).steps)
             for spec in sequences.declared()
-            for key, subject in spec.now().items()
+            for key, subject in spec.now(instances.HQ).items()
         }
 
 

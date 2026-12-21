@@ -26,7 +26,7 @@ from .entity_links import kind_label
 from .inbound_reads import event_title, item_of
 from .moments import moment
 from .read_requests import ReadMoments, forced_reads, read_request_lifetime
-from .sequences import Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import Example, Holds, Read, SequenceSpec, Step, StepSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +91,7 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     )
 
 
-def _subjects() -> dict[str, Arrived]:
+def _subjects(_holds: Holds) -> dict[str, Arrived]:
     """Each event kept with a kind it made due not read since it arrived
     (``ReadMoments.answered``), newest first, by its id; one whose every kind
     was read is done, as the events list says, and on its way no longer."""
@@ -130,7 +130,7 @@ EVENT = SequenceSpec(
 )
 
 
-def _asked_reads() -> dict[str, Arrived]:
+def _asked_reads(_holds: Holds) -> dict[str, Arrived]:
     """Each read a person or HQ asked for that is not answered yet, by what it
     reads: its way from asked to landed is an event's (``ASKED``, ``LANDED``)."""
 

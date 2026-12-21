@@ -24,7 +24,7 @@ PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64
 SOCKET = {"type": "bind", "source": "/var/run/docker.sock", "destination": "/var/run/docker.sock", "read_only": True}
 # Nothing routes to it, and HQ read everything that could.
-ADOPT = "infrastructure.resource.create"
+ADOPT = "infrastructure.resource.adopt"
 UNROUTED = mock.patch("hq.platform.application.paths.reads_every_route", return_value=True)
 
 

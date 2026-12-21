@@ -19,10 +19,10 @@ from ..approvals import (
     ApproveCommand,
     RejectCommand,
     approve,
-    pending,
     reject,
 )
 from ..capabilities import execute_capability
+from ..held_answer import pending
 from ..infrastructure import save_adopted
 from ..plugin_testing import form_keyed
 from ..security import (

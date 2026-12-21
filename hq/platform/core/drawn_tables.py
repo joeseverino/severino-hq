@@ -501,7 +501,7 @@ def _values(cell: Cell) -> tuple[Cell, ...]:
     """The cell, and each value it holds on its line, beneath it and below it."""
 
     lines = (*cell.lines, *(line for block in cell.below for line in block.lines))
-    return (cell, *cell.parts, *lines, *(part for line in lines for part in line.parts))
+    return (cell, *cell.parts, *lines, *(part for each in (*cell.parts, *lines) for part in each.parts))
 
 
 @dataclass(slots=True)
@@ -579,23 +579,40 @@ def _line_run(drawn: list[SafeString]) -> str:
 
 def _content(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeString:
     """A cell's value, then what follows it on its line, after a space or its
-    dot, and its row's presses, and its lines beneath."""
+    dot, and its lines beneath; or, a row's title, its line whole (`_line`)."""
 
     value = cell.cell
+    if value.lead or presses or any(part.shows == "gist" for part in value.parts):
+        return _line(cell, drawing, presses)
     drawn = [_value(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
     if value.fit:
         parts = [_safe("<li>", _value(part, cell, drawing, own=False), "</li>") for part in value.parts]
         drawn.append(_line_run(parts))
     else:
         drawn = [_joined(value, drawn[0], value.parts, cell, drawing)]
-    # A gist takes the room its line leaves (tables.css), so the line is a box of its own.
-    if presses:
-        drawn += [SafeString(" "), _safe('<span class="row-actions">', presses, "</span>")]
-    if value.lead or presses or any(each.shows == "gist" for each in (value, *value.parts)):
-        drawn = [_safe('<div class="row-line">', *drawn, "</div>")]
     if value.lines:
         drawn.append(_block(value.lines, cell, drawing))
     return _safe(*drawn)
+
+
+def _line(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeString:
+    """A row's line: its title and what takes no room beside it (a mark only a
+    screen reader is told, a closed panel), then one box (`row-rest`) of the
+    rest of what the row says (`row-said`) and, ending it, its presses, so no
+    word of the row is drawn after a press."""
+
+    value = cell.cell
+    beside, rest = [_value(value, cell, drawing, beside=tuple(value.parts))], []
+    for part in value.parts:
+        unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
+        (beside if unseen else rest).append(_value(part, cell, drawing, own=False))
+    if rest:
+        rest = [_safe('<div class="row-said">', " ".join(rest), "</div>")]
+    if presses:
+        rest.append(_safe('<span class="row-actions">', presses, "</span>"))
+    if rest:
+        beside.append(_safe('<div class="row-rest">', " ".join(rest), "</div>"))
+    return _safe('<div class="row-line">', " ".join(beside), "</div>")
 
 
 def _block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: _Drawing) -> SafeString:
@@ -701,7 +718,11 @@ def _value(
             '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
         )
     if gist:
-        # A gist is the quiet words after its row's title, its hooks on it.
+        # A gist is the quiet words after its row's title, a run of its own, its hooks on it,
+        # cut to its line by its own box, the run a box inside it the line can hide.
+        drawn = _joined(value, drawn, value.parts, cell, drawing, hushed=True)
+        if value.cut:
+            drawn = _safe("<span>", drawn, "</span>")
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
         drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
     elif value.muted and not hushed and not _lone_link(value, beside):
@@ -753,10 +774,7 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
         return entity(context, value.link, code=value.readout)
     if value.url and value.external:
         return entity(context, outside(value.url), label=value.text)
-    # A gist cut to its line is cut by its own box, its words a box inside it the line can hide.
-    if value.cut and value.shows == "gist":
-        return _safe("<span>", _text(value), "</span>")
-    if value.cut:
+    if value.cut and value.shows != "gist":
         return cell_line(value.text, value.url)
     if value.url:
         return _safe(format_html('<a href="{}">', value.url), _text(value), "</a>")

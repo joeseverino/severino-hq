@@ -1,10 +1,10 @@
 """Deterministic JSON capability registry for every HQ adapter."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, fields as dataclass_fields, is_dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
 
-from pydantic import ConfigDict, with_config
+from pydantic import BaseModel, ConfigDict, with_config
 from pydantic_core import to_json
 
 from hq.platform.core import bindings
@@ -111,11 +111,7 @@ def refusal(
     named: Named = (
         str(target)
         if spec.target_kind and not isinstance(target, Mapping)
-        else {
-            field: spelled
-            for field, value in {**(target if isinstance(target, Mapping) else {}), **(query or {})}.items()
-            if (spelled := _spelled(value)) is not None
-        }
+        else dict(_spelled({**(target if isinstance(target, Mapping) else {}), **(query or {})}))
     )
     key = sorted(named.items()) if isinstance(named, Mapping) else named
 
@@ -155,27 +151,32 @@ def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tu
 
 def named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Named:
     """What a press of ``spec`` names of this call: its target, else its
-    command's fields, each spelled as a press's address spells it."""
+    command's fields, each spelled as a press's address spells it, a field of
+    a nested one by its dotted name (``parameters.mount``)."""
 
     if spec.target_kind:
         return "" if target is None else str(target)
-    sent = (
-        {each.name: getattr(command, each.name) for each in dataclass_fields(command)}
-        if is_dataclass(command)
-        else dict(command)
-    )
-    return {field: spelled for field, value in sent.items() if (spelled := _spelled(value)) is not None}
+    return dict(_spelled(_fields_of(command) or {}))
 
 
-def _spelled(value: object) -> str | tuple[str, ...] | None:
-    """``value`` as an address carries it: text, or a list of text; None for a
-    value an address never carries (a nested object)."""
+def _fields_of(value: object) -> dict[str, Any] | None:
+    """The fields of a command, or of an object nested in one; None for a plain value."""
 
-    if isinstance(value, Mapping):
-        return None
-    if isinstance(value, list | tuple | frozenset | set):
-        return tuple(str(each) for each in value)
-    return str(value)
+    if is_dataclass(value):
+        return {each.name: getattr(value, each.name) for each in dataclass_fields(value)}
+    return dict(value) if isinstance(value, Mapping | BaseModel) else None
+
+
+def _spelled(sent: Mapping[str, Any], *under: str) -> Iterator[tuple[str, str | tuple[str, ...]]]:
+    """Each field of ``sent`` as an address carries it: text, or a list of text."""
+
+    for name, value in sent.items():
+        if (nested := _fields_of(value)) is not None:
+            yield from _spelled(nested, *under, name)
+        elif isinstance(value, list | tuple | frozenset | set):
+            yield ".".join((*under, name)), tuple(str(each) for each in value)
+        else:
+            yield ".".join((*under, name)), str(value)
 
 
 def capability_registry() -> tuple[CapabilitySpec, ...]:

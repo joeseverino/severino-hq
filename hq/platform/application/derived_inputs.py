@@ -199,6 +199,15 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
+    # What a held edit of a record is read against to be offered
+    # (``approvals.moved``): the records it links, beside the record itself.
+    "assets.Asset_related_projects",
+    "content.ContentItem_related_projects",
+    "content.ContentItem_related_assets",
+    "content.ContentItem_related_expenses",
+    "docs_index.DocumentationRecord_related_projects",
+    "docs_index.DocumentationRecord_related_assets",
+    "docs_index.DocumentationRecord_related_expenses",
 )
 
 

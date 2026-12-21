@@ -7,7 +7,7 @@ operator stops managing leaves, are docs/Derived-Facts.md#adoption.
 """
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cached_property
@@ -311,9 +311,14 @@ def keeping(live: Live, declared: dict[str, Any]) -> Live:
     """``live``, with each field no sweep can observe as ``declared`` has it."""
 
     read = live_read(live)
-    unobservable = PROVIDERS[read.kind].uncompared_fields
-    kept = {field: declared[field] for field in unobservable if field in declared}
-    return _live(read.kind, {**read.spec, **kept})
+    return _live(read.kind, with_unobserved(read.kind, read.spec, declared))
+
+
+def with_unobserved(kind: str, live: Mapping[str, Any], declared: Mapping[str, Any]) -> dict[str, Any]:
+    """A live record's spec, with each field no sweep can observe as ``declared`` has it."""
+
+    unobservable = PROVIDERS[kind].uncompared_fields
+    return {**live, **{field: declared[field] for field in unobservable if field in declared}}
 
 
 def found_live(kind: str, declared: dict[str, Any]) -> Live | None:

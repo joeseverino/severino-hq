@@ -33,6 +33,7 @@ from .adoption import (
 )
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
+from .approval_subjects import COMPARED, ApprovalSubject, measured_by
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
@@ -52,6 +53,7 @@ from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
 from .ui import counted, ended
 lazy from . import uploads
+lazy from .approvals import baseline_of
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
@@ -62,7 +64,7 @@ lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
-lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
@@ -193,7 +195,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(seen_as_runs(operations.select_related("resource"))[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
@@ -779,6 +781,33 @@ def accept_observed(
     return {**result, "reason": command.reason}
 
 
+def _let_through(resource: ManagedResource) -> dict[str, Any]:
+    """The setting of ``resource``, a proxy in front of HQ, that lets the largest request HQ takes through."""
+
+    field = PROVIDERS[resource.kind].body_limit
+    if not field or resource.key not in uploads.proxies_in_front():
+        raise PolicyError("This record is no proxy in front of HQ.")
+    return {field: uploads.proxy_body_mib()}
+
+
+def _uploads_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
+    """What a held change of the limit is measured against: the proxy's
+    declaration, and the limit it holds beside the one it is given."""
+
+    resource = ManagedResource.objects.filter(key=str(target)).first()
+    if resource is None:
+        return None
+    baseline = baseline_of(resource)
+    try:
+        after = _let_through(resource)
+    except PolicyError:
+        return ApprovalSubject(resource.kind, resource.key, baseline)
+    before = {field: resource.spec.get(field) for field in after}
+    limit = {"before": before, "after": after, "kind": resource.kind}
+    return ApprovalSubject(resource.kind, resource.key, {**baseline, COMPARED: limit})
+
+
+@measured_by(_uploads_measured)
 def allow_uploads(
     command: OperationCommand,
     *,
@@ -792,10 +821,7 @@ def allow_uploads(
     """
 
     resource = _resource_for_operation(current_key)
-    field = PROVIDERS[resource.kind].body_limit
-    if not field or resource.key not in uploads.proxies_in_front():
-        raise PolicyError("This record is no proxy in front of HQ.")
-    spec = {**resource.spec, field: uploads.proxy_body_mib()}
+    spec = {**resource.spec, **_let_through(resource)}
     saved = save_managed_resource(
         ManagedResourceCommand(key=resource.key, kind=resource.kind, spec=spec, enabled=resource.enabled),
         consented=consented,

@@ -38,7 +38,7 @@ lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
-lazy from hq.platform.application.payload_words import ChangeRow
+lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
@@ -570,7 +570,14 @@ CHANGE_TABLE = Example(
                     {"example_description": "Another example description, longer, so it wraps across lines too."},
                     label="Changes",
                 ).rows,
-                ChangeRow(label="Example token", before="", after="", change="changed", redacted=True),
+                ChangeRow(
+                    label="Example token",
+                    before="",
+                    after="",
+                    change="changed",
+                    redacted=True,
+                    note="Sensitive values are not shown",
+                ),
             ),
             lines=(),
         )
@@ -589,6 +596,37 @@ def _queued_change() -> ChangePreview:
 
 
 CHANGE_TABLE_STATES = {
+    # Each value a request may send where a record holds another: one cleared,
+    # one turned off, one set to zero, one filled where nothing stood, and two
+    # HQ has not read the record's own value of, the second sent blank.
+    "blanks": Example(
+        "{% change_table preview %}",
+        lambda: {
+            "preview": ChangePreview(
+                label="Would change",
+                rows=changed_words(
+                    {
+                        "example_notes": "Keep the spare",
+                        "example_watched": True,
+                        "example_share": 100,
+                        "example_vendor": "",
+                        "example_serial": UNREAD,
+                        "example_place": UNREAD,
+                    },
+                    {
+                        "example_notes": "",
+                        "example_watched": False,
+                        "example_share": 0,
+                        "example_vendor": "Example vendor",
+                        "example_serial": "EX-1",
+                        "example_place": "",
+                    },
+                ),
+                lines=(),
+                amends=True,
+            )
+        },
+    ),
     # Its rows in the section around them, as an approval card holds them,
     # once approved: each row says how the work making it stands.
     "in-section": Example(
@@ -597,8 +635,7 @@ CHANGE_TABLE_STATES = {
         lambda: {"preview": _queued_change()},
     ),
     "empty": Example(
-        '{% section "Example request 3" %}<p>An example start, which changes no field.</p>'
-        "{% change_table preview %}{% endsection %}",
+        '{% section "Example request 3" %}{% change_table preview section=False %}{% endsection %}',
         lambda: {"preview": compare({}, {}, label="Would change")},
     ),
     # What is written where nothing stood, such as a first adoption: one column.

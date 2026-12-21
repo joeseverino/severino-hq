@@ -63,6 +63,7 @@ class ActionItemsView(PageMixin, TemplateView):
             dismiss_all=self._dismiss_all("doing"),
             dismiss_notices=self._dismiss_all("told"),
             action_doing=doing,
+            action_waiting=queue_state.asking(doing),
             action_groups=queue_state.by_doing(doing),
             action_told=told,
             notice_groups=queue_state.whole(told),

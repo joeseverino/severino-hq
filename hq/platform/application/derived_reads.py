@@ -46,11 +46,10 @@ lazy from .request import context as request_context
 lazy from .request.path import request_path, serialize_request_path
 lazy from .search import global_search
 lazy from .service_list import served_on, services_by_zone
-lazy from .tailnet import TAILNET_KIND
+lazy from .tailnet_device_findings import declared_device
 lazy from .tailnet_ports import ports_of
 lazy from .tailnet_signers import signer_of
 lazy from .topology import relation_graph
-lazy from .topology_estate import machine_nodes, stood_for
 lazy from .zones import ZONE_KIND, find_zone, told_apart
 
 if TYPE_CHECKING:
@@ -136,17 +135,7 @@ def serialize_machine(machine: Any) -> MachineRecord:
         running=machine.container_count.running,
         state=machine.state.label,
         tone=machine.state.tone,
-        # A verb offered on its page acts on that record, whose key is not the
-        # tailnet's name for the device.
-        tailnet_device=next(
-            (
-                resource.key
-                for resource in enabled_resources()
-                if resource.kind == TAILNET_KIND
-                and stood_for(resource, machine_nodes()) == Kind.MACHINE.of(machine.name)
-            ),
-            "",
-        ),
+        tailnet_device=declared_device(machine.name),
         hostnames=list(served_on(machine.name)),
         header_addresses=[
             {"label": kind, "address": address, "holder": holder} for kind, address, holder in header_addresses(machine)

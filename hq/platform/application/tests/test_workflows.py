@@ -13,6 +13,9 @@ waits on, and leaves only once ended for ``OUTCOME_SHOWN``. A broken promise
 prints the shortest order of events that breaks it.
 """
 
+import json
+from contextlib import suppress
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
@@ -25,17 +28,19 @@ from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.testing import run_ended
 
 from .. import automation_sources, first_seen
-from ..approvals import lapse_expired, pending
+from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
-from ..instances import OUTCOME_SHOWN, instances, opened, way
+from ..held_answer import pending
+from ..instances import OUTCOME_SHOWN, filed_for, instances, opened, way
 from ..projection import projection_scope
-from ..record_errors import HostRefusal
+from ..record_errors import HostRefusal, RecordNotFound
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
+from ..sequence_reads import get_sequence, list_sequences
 from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 
@@ -150,12 +155,23 @@ def _named(url: str) -> str:
     return next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), "")
 
 
-def _subject(name: str):
-    """The subject of the instance ``name`` names, None where it is gone, as
-    ``instances.way`` finds it, without reading the way."""
+def _subject(name: str, reader: Principal):
+    """The subject of the instance ``name`` names as ``reader`` may read it,
+    None where it is gone, as ``instances.way`` finds it, without reading the way."""
 
     workflow, _, key = name.partition(":")
-    return spec.subject_of(key) if (spec := named_spec(workflow)) is not None else None
+    return spec.subject_of(key, reader) if (spec := named_spec(workflow)) is not None else None
+
+
+def _altered(call):
+    """``call`` naming something else in each thing it names, one at a time."""
+
+    if isinstance(call, str):
+        return ["example-forged"]
+    return [
+        {**call, field: ["example-forged"] if isinstance(value, list) else "example-forged"}
+        for field, value in call.items()
+    ]
 
 
 if HYPOTHESIS:
@@ -534,6 +550,19 @@ if HYPOTHESIS:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
                 self.listed = set(listed)
+                self._holds_are_their_askers()
+
+        def _holds_are_their_askers(self) -> None:
+            """No workflow, by its list, its record or its row, tells an agent of a request another asked for."""
+
+            other, held = self.test.other_agent, self._held()
+            told = [readable_queue(other), list_sequences(principal=other)]
+            for name, key in Filing.objects.filter(approval__in=held).values_list("sequence", "key"):
+                with suppress(RecordNotFound):
+                    told.append(get_sequence(f"{name}:{key}", principal=other))
+            said = json.dumps(told, default=str)
+            leaked = [pk for pk in held if pk in said]
+            assert not leaked, f"{other.actor} is told of requests {leaked}, which it did not ask for"
 
         def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
             named = [item["instance"] for item in queue if item["instance"]]
@@ -577,12 +606,38 @@ if HYPOTHESIS:
                     held = opened(name, link.capability, reader)
                     if reader is self.test.person:
                         self.calls[link.url] = (link.target, held)
-                    forged = f"{name.partition(':')[0]}:example-forged"
-                    try:
-                        opened(forged, link.capability, reader)
-                    except HostRefusal:
-                        continue
-                    raise AssertionError(f"{link.capability} opened on a forged instance {forged}")
+                    call = link.target or held
+                    assert filed_for(link.capability, call, reader, name), f"{link.capability} is no press of {name}"
+                    forged = [
+                        (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
+                        *((link.capability, each, name) for each in _altered(call)),
+                        *((each, call, name) for each in self._other_commands(reader, queue, name)),
+                        *((link.capability, call, each) for each in self._other_instances(queue, link)),
+                    ]
+                    for capability, named, instance in forged:
+                        try:
+                            filed_for(capability, named, reader, instance)
+                        except HostRefusal:
+                            continue
+                        raise AssertionError(
+                            f"{capability} on {named} is filed under {instance}, which offers no such press"
+                        )
+
+        @staticmethod
+        def _other_commands(reader: Principal, queue, name: str) -> set[str]:
+            """The commands the rows offer that ``name`` does not."""
+
+            offered = {(link.capability, _named(link.url)) for item in queue for link in _usable(item)}
+            here = {capability for capability, instance in offered if instance == name}
+            return {capability for capability, instance in offered if instance} - here
+
+        @staticmethod
+        def _other_instances(queue, link) -> set[str]:
+            """The instances the rows offer another press of ``link``'s command, or another command, on."""
+
+            offered = {(_named(each.url), each.capability, each.target) for item in queue for each in _usable(item)}
+            same = {name for name, *press in offered if press == [link.capability, link.target]}
+            return {name for name, *_press in offered if name} - same
 
         def _stale_refused(self, reader: Principal, offered: set[tuple[str, str]]) -> None:
             """Each instance a press was ever offered on whose subject is gone refuses that press."""
@@ -591,7 +646,7 @@ if HYPOTHESIS:
             ever |= offered
             for capability, url in ever - offered:
                 name = _named(url)
-                if capability in _DECISIONS or not name or _subject(name) is not None:
+                if capability in _DECISIONS or not name or _subject(name, reader) is not None:
                     continue
                 try:
                     opened(name, capability, reader)
@@ -602,7 +657,7 @@ if HYPOTHESIS:
         def _each_says_what_it_waits_on(self, listed, queue) -> None:
             rows = {item["instance"]: item for item in queue if item["instance"]}
             for name in listed.keys() | rows.keys():
-                sequence = listed[name].sequence if name in listed else way(name)
+                sequence = listed[name].sequence if name in listed else way(name, self.test.person)
                 if sequence is None or _ended(sequence):
                     continue
                 at, item = sequence.at, rows.get(name, {})
@@ -720,8 +775,6 @@ if HYPOTHESIS:
             """The press at ``url`` as the person's API token sends it: the
             call it was offered with, naming the instance its address names."""
 
-            from dataclasses import replace
-
             from ..security import API_INTERFACE
             from ..sequence_reads import _call as call_of
 
@@ -753,7 +806,7 @@ if HYPOTHESIS:
                     held = opened(name, capability, self.test.person)
                 except HostRefusal:
                     held = {}
-                sent |= {field: list(value) if isinstance(value, tuple) else value for field, value in held.items()}
+                sent |= held
                 sent |= (
                     {"parameters.restart_schedule_at": "03:00"} if capability == capability_name(SCHEDULE.id) else {}
                 )
@@ -781,6 +834,7 @@ class WorkflowTests(TestCase):
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT
+        self.other_agent = replace(AGENT, actor="example-other-agent")
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # CI's run is derandomized, so it replays the same orders every time:

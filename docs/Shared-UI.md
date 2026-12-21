@@ -937,7 +937,8 @@ A change's before and after is `{% change_table preview %}`: a section named by 
 value that moves stands under Field, Before and After, how each row stands under Status (its
 kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
 under Field and Value where nothing stood before. Each column is as wide as its values, so a
-value is read beside its field (`DataTable.packed`). A redacted value is said only to have changed, and a document
+value is read beside its field (`DataTable.packed`), and the value replaced is in view at every
+width: a column where it fits, a line above After on a phone. A redacted value is said only to have changed, and a document
 that would not parse is shown as its line diff. A comparison of many records of one kind (the
 adopted playbooks, from `approval_review.grouped`) names each field a record moves by the
 record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
@@ -945,7 +946,10 @@ row (its name and its summary, its fields folded under it), and names the ones t
 line under the table. A record a held request's warning names has its rows marked for attention
 (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
 change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-the whole as `more_label` and `more_url`, the section's quiet link. An empty preview draws nothing.
+the whole as `more_label` and `more_url`, the section's quiet link. An empty preview says why it is empty (`ChangePreview.nothing`), or
+draws nothing where its title says all of it. What a row leaves out for its reader is
+said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
+not read is Not read under Before.
 Drawn with `section=False`, its rows stand in the section around them with no head of their own,
 its more link in its foot. An approval card and an audit event draw it
 (*Gate:* the `change-table` shape of `hand_drawn.SHAPES`).
@@ -1415,26 +1419,29 @@ one declared table (its rows `queue_table`). A page never draws a list of its ow
 it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
 as every table does. It reads, in order:
 
-- its first line (`row-line`): the title and, only when it is urgent and no heading over it says
-  so already (`queue_table._marked`), the word "Urgent" after it in its tone (a row that needs
-  attention carries no mark, its word kept for a screen reader), then what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the
-  one or two facts that answer its title (a version, a count, an error, when), never why its
-  rule matters, and nothing where the title says it all. The title states what is
-  wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
-  which names it already (`Finding.claim`). It is what a reader presses, so it leads; a group's
-  heading, a family's name and their counts read above it, and the domain that raised it, quiet,
-  under it where no heading names that domain. What was read wraps whole, on the
-  title's line where both fit; a held request's says what is asked, the whole change its
-  buttons decide one press away. A row of work (a workflow's instance, or one whose step
-  stands somewhere) is one line in every state: its title, how its step stands as its mark
-  (`standing`), and its latest word, cut to the room left at every width and read whole on
-  the work's page its title links; where the title takes a line of its own, the mark and the
-  word share the next. Away from the queue it folds nothing;
-- quiet under it, once out of date, how old the reading it is drawn from is
+- its line (`row-line`), which holds all the row says, its presses last: no word of a row is
+  drawn after a press, at any width. The line breaks only before what does not fit, and its
+  lines stand one gap apart in every row. In a narrow box what follows the title stands beside it
+  only where all of it fits, and otherwise under it, from the title's edge;
+- the title. It states what is wrong and links to the thing it is about, whose name leads it, but
+  on that thing's own page, which names it already (`Finding.claim`). It is what a reader
+  presses, so it leads; a group's heading, a family's name and their counts read above it. The
+  domain that raised it is said in the row's open line, where no heading names it;
+- who asked, on a row of work, then its one mark: how its step stands (`standing`), or the word
+  "Urgent" in its tone, only when it is urgent and no heading over it says so already
+  (`queue_table._marked`). A row that needs attention carries no mark, its word kept for a screen
+  reader. Under the title, it leads the line the phrase is on;
+- what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
+  facts that answer its title (a version, a count, an error, when), never why its rule matters,
+  and nothing where the title says it all. It wraps whole. A held request's says what is asked,
+  the whole change its buttons decide one press away. A row of work (a workflow's instance, or
+  one whose step stands somewhere) whose title links to the work's page has its phrase cut to
+  the room left there, whole on that page; where not even a few words fit, the presses take the
+  next line. Away from the queue it folds nothing;
+- after the phrase, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
-  says what was read, in the past tense, as a notice. These are words under the title, not a
-  column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
-  on the row;
+  says what was read, in the past tense, as a notice. Since when (`Insight(since=...)`) is said in
+  the origin panel, never on the row;
 - buttons: its presses, each running its command, and a second only where it has two (a held
   request's Approve and Reject); the owner's named page is its button only where no press would
   run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
@@ -1444,7 +1451,7 @@ as every table does. It reads, in order:
   its items share; else, where two or more items each press one command at an address of its
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
   at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
-  would refuse now stays a dimmed button and says why on the row, beneath the title, and is
+  would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
   not counted in its family's. A playbook's press is offered only on a machine HQ runs
   playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
   queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
@@ -1471,6 +1478,7 @@ of it. The line beneath holds, in order:
   with its icon; under a title that opens its subject's page, only those that page does not
   draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
   of its kind are that page's;
+- the area it is in, where no heading names it.
 
 The survey holds "words swapped for a glyph".
 

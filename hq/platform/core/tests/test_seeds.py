@@ -19,9 +19,9 @@ from django.utils import timezone
 from hq.config import sandbox
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
-from hq.platform.application.approvals import pending
 from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing
+from hq.platform.application.held_answer import pending
 from hq.platform.application.instances import instances, row
 from hq.platform.application.labels import restates
 from hq.platform.application.projection import projection_scope
@@ -136,7 +136,7 @@ class BuiltTests(TestCase):
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)
-                # A row carries a held request only while it waits (``instances.held_in``), so
+                # A row carries a held request only while it waits (``held_answer.held_in``), so
                 # a set where none waits and no example stands has nothing on Needs you to hold.
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
@@ -163,9 +163,10 @@ class BuiltTests(TestCase):
                 )
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():
-                    subject = spec.now().get(example.key)
+                    reader = web_principal(owner)
+                    subject = spec.now(reader).get(example.key)
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
-                    sequence = spec.read(example.key) if subject else listed(instance)
+                    sequence = spec.read(example.key, reader) if subject else listed(instance)
                     # Its instance has one row on Needs you, in the group its step puts it in,
                     # leading, while it waits on work under way, to that work.
                     rows = [item for item in queue if item["instance"] == instance]

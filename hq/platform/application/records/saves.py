@@ -136,7 +136,8 @@ def found(model: type[Model], refusals: Held, lookup: Mapping[str, Any], *, lock
 
 def as_sent(record: Model, command: type, keys: Mapping[str, str]) -> dict[str, Any]:
     """``record``'s value for each field of ``command``, as a caller sends it:
-    a field that names other records holds each one's key, which ``keys`` names."""
+    a field that names other records holds each one's key, which ``keys``
+    names, in the keys' own order, as a read of the record lists them."""
 
     values: dict[str, Any] = {}
     for name in (field.name for field in fields(command)):
@@ -144,7 +145,7 @@ def as_sent(record: Model, command: type, keys: Mapping[str, str]) -> dict[str, 
         if name not in keys:
             values[name] = field.value_from_object(record)
         elif field.many_to_many:
-            values[name] = tuple(getattr(linked, keys[name]) for linked in getattr(record, name).all())
+            values[name] = tuple(sorted(getattr(linked, keys[name]) for linked in getattr(record, name).all()))
         else:
             linked = getattr(record, name)
             values[name] = None if linked is None else getattr(linked, keys[name])

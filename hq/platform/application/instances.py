@@ -32,22 +32,22 @@ from .asks import FAILED, IDLE, QUEUED, Held, Standing
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
 from .findings.model import Finding, opens
+from .integration_specs import Offer
 from .labels import dotted, lower_first, say
 from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .routes import reverse
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
-from .sequences import Flow, Sequence, SequenceSpec, aimed, declared, named
+from .sequences import Flow, Sequence, SequenceSpec, declared, named
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
-lazy from .approval_review import ENDS_ON, ends, title
-lazy from .approvals import pending
+lazy from .approval_review import ENDS_ON, change_said, ends, title
 lazy from .derivations import as_of
+lazy from .held_answer import held_in
 lazy from .history import asked_by
 lazy from .integration_specs import Refused
-lazy from .moments import when
 lazy from .ui import ended
 lazy from .work_runs import standing as work_standing
 
@@ -61,6 +61,8 @@ if TYPE_CHECKING:
 OUTCOME_SHOWN = timedelta(minutes=15)
 # The doors a person, or an agent for one, asks through: work asked there is theirs.
 _ASKERS = OPERATOR_INTERFACES | AGENT_SURFACES
+# HQ itself, which composes the one queue every reader's is cut from.
+HQ: Final = internal_principal("action-queue")
 # What holding a request means, said by its row.
 HELD = "HQ writes nothing until an operator approves or rejects it."
 
@@ -113,22 +115,12 @@ def instances() -> dict[str, Instance]:
             .values_list("sequence", "key")
         )
         & keys
-    ) | {(spec.name, key) for spec in declared() if spec.asks for key in unfiled_asks()}
+    )
     return {
         instance.name: instance
         for spec in declared()
         for instance in _of(spec, {key for name, key in asked_by_person if name == spec.name})
     }
-
-
-@projected
-def unfiled_asks() -> tuple[str, ...]:
-    """Each held request waiting that no workflow files, by its id: one
-    written outside ``approvals.hold_for_approval``, listed as the change it
-    asks rather than on no row."""
-
-    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, filings__isnull=True)
-    return tuple(str(pk) for pk in waiting.values_list("pk", flat=True))
 
 
 def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
@@ -213,11 +205,12 @@ def _moved() -> dict[str, dict[str, tuple[str, ...]]]:
     return {host: {name: tuple(sorted(found)) for name, found in each.items()} for host, each in moved.items()}
 
 
-def way(name: str) -> Sequence | None:
-    """The way of the instance ``<workflow>:<key>`` names, listed or not; None where its subject is gone."""
+def way(name: str, reader: Principal) -> Sequence | None:
+    """The way of the instance ``<workflow>:<key>`` names, listed or not, as
+    ``reader`` may read it; None where its subject is gone."""
 
     workflow, _, key = name.partition(":")
-    found = spec.subject_of(key) if (spec := named(workflow)) is not None else None
+    found = spec.subject_of(key, reader) if (spec := named(workflow)) is not None else None
     return spec.of(found[1], found[0]) if spec is not None and found is not None else None
 
 
@@ -234,13 +227,15 @@ class Evidence:
 
 
 def evidence(finding: Finding) -> Evidence:
-    """What ``finding``'s row carries of the instance it is the row of."""
+    """What ``finding``'s row carries of the instance it is the row of: every
+    request held there, which each reader's queue then keeps to those they
+    may read (``attention.readable_by``)."""
 
+    held = {name: tuple(str(each.pk) for each in asked) for name, asked in held_in(HQ).items()}
     if named(finding.rule) is not None:
         name = f"{finding.rule}:{finding.subject}"
-        return Evidence(name, held_in().get(name, ()), finding.under_way)
+        return Evidence(name, held.get(name, ()), finding.under_way)
     names = names_of(finding)
-    held = held_in()
     name = next(iter(names), "")
     lines = each.spec.lines(each.sequence) if (each := instances().get(name)) is not None else None
     waits = lines.step if lines is not None and lines.under_way else None
@@ -254,11 +249,13 @@ def evidence(finding: Finding) -> Evidence:
 
 def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
     """The workflow instance ``work`` was filed in first, as ``<workflow>:<key>``,
-    while its subject stands, so the ``sequences`` read finds it; None for none."""
+    while its subject stands, so the ``sequences`` read finds it, as whoever
+    may read ``work`` reads it; None for none."""
 
+    waiting = {name for name, held in held_in(HQ).items() if work in held}
     for name, key in work.filings.order_by("pk").values_list("sequence", "key"):
         spec = named(name)
-        if spec is not None and spec.subject_of(key) is not None:
+        if spec is not None and (f"{name}:{key}" in waiting or spec.subject_of(key) is not None):
             return f"{name}:{key}"
     return None
 
@@ -270,27 +267,16 @@ def names_of(finding: Finding) -> tuple[str, ...]:
 
 
 @projected
-def held_in() -> Mapping[str, tuple[str, ...]]:
-    """The held requests still waiting for a person, by the id of each, under
-    each instance they were filed in as they were asked."""
+def _askers() -> Mapping[str, Attribution]:
+    """Who asked each held request that waits, by its id, in one read for every row."""
 
-    held = pending(principal=internal_principal("action-queue"), limit=None)
-    found: dict[str, list[str]] = {}
-    for name, key, pk in Filing.objects.filter(approval__in=held).values_list("sequence", "key", "approval"):
-        found.setdefault(f"{name}:{key}", []).append(str(pk))
-    filed = {pk for ids in found.values() for pk in ids}
-    unfiled = [str(each.pk) for each in held if str(each.pk) not in filed]
-    found |= {f"{spec.name}:{pk}": [pk] for spec in declared() if spec.asks for pk in unfiled}
-    return {name: tuple(ids) for name, ids in found.items()}
+    return asked_by(ApprovalRequest, {each.pk: each for held in held_in(HQ).values() for each in held}.values())
 
 
 def row(instance: Instance) -> Finding | None:
-    """The row ``instance`` is drawn as: its workflow's own while it declares
-    one (``SequenceSpec.draws``), else its way's, by the step it stands at."""
+    """The row ``instance`` is drawn as: its way's, by the step it stands at."""
 
     spec, sequence = instance.spec, instance.sequence
-    if spec.draws is not None and instance.subject is not None and (drawn := spec.draws(instance.subject)):
-        return drawn
     if (lines := spec.lines(sequence)) is None:
         return None
     at = lines.step
@@ -339,14 +325,14 @@ def asked_row(held: ApprovalRequest, instance: str) -> Finding:
     ending = ends(held)
     workflow, _, key = instance.partition(":")
     entry = reverse("approvals:request", kwargs={"approval_id": held.id})
-    who = asked_by(ApprovalRequest, (held,)).get(str(held.pk))
+    who = _askers().get(str(held.pk))
     return Finding(
         rule=workflow,
         subject=key,
         severity=Tone.ATTENTION,
         claim=title(held),
         why="An agent asked for this change. " + HELD,
-        gist=say(t"Asked {when(held.created_at)}"),
+        gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
         primary=opens("", entry),
         since=held.created_at,
@@ -384,20 +370,22 @@ def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> 
 def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> tuple[Flow, ...]:
     """The workflow instances a call of ``capability`` that names ``call`` is
     the press of, as ``reader`` sees them: the one ``instance`` names, where a
-    link HQ built named one, refused unless it offers that press now; else,
+    link HQ built named one, refused unless it offers that call now
+    (``Offer.takes``); else,
     of each workflow that takes the press, its one instance that offers it,
     and none where several do, so work is never filed under a guess. What an
     asker sends is never read, so no asker files work where HQ offered none."""
 
     if instance:
-        spec, key, aim = _offer(instance, capability, reader)
-        if not aimed(aim, call):
+        spec, key, offers = _offered(instance, capability, reader)
+        if not any(offer.takes(call) for offer in offers):
             raise PolicyError(STALE_INSTANCE)
         return (spec.flow(key),)
     found: list[Flow] = []
     for spec in declared():
         if spec.presses(capability):
-            keys = [key for key, aim in spec.offers(capability, reader).items() if aimed(aim, call)]
+            offered = spec.offers(capability, reader).items()
+            keys = [key for key, offers in offered if any(offer.takes(call) for offer in offers)]
             if not keys:
                 spec.refuse_under_way(capability, call)
             found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
@@ -410,23 +398,24 @@ def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:
     field is empty that the press already knew. Refused where it no longer
     offers that press to ``reader``."""
 
-    _spec, _key, aim = _offer(instance, capability, reader)
-    return dict(aim) if isinstance(aim, Mapping) else {}
+    _spec, _key, (offer, *_others) = _offered(instance, capability, reader)
+    on = offer.on if isinstance(offer.on, Mapping) else {}
+    return {field: [*value] if isinstance(value, tuple) else value for field, value in on.items()}
 
 
-def _offer(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, Named]:
-    """The workflow, key and press of ``capability`` ``instance`` offers ``reader`` now, else refused."""
+def _offered(instance: str, capability: str, reader: Principal) -> tuple[SequenceSpec[Any], str, tuple[Offer, ...]]:
+    """The workflow, key and presses of ``capability`` ``instance`` offers ``reader`` now, else refused."""
 
     name, _, key = instance.partition(":")
     spec = named(name)
     if spec is None or (spec.offering is None and spec.subject_of(key) is None):
         raise RecordNotFound(NO_INSTANCE)
-    aim = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
-    if aim is None:
+    offers = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
+    if not offers:
         if spec.presses(capability):
             spec.refuse_under_way(capability, None, key)
         raise PolicyError(STALE_INSTANCE)
-    return spec, key, aim
+    return spec, key, offers
 
 
 def taken_by(capability: str) -> SequenceSpec[Any] | None:
@@ -453,12 +442,12 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     if spec is None:
         return None
     if spec.offering is not None:
-        offered = any(aimed(aim, call) for aim in spec.offers(capability, reader).values())
+        offered = any(each.takes(call) for offers in spec.offers(capability, reader).values() for each in offers)
         return None if offered else Refused(NOT_OFFERED, settles=False)
     takes = {step.title for step in spec.steps if step.takes == capability}
     for key, subject in spec.now().items():
         press = spec.press(subject)
-        if press is None or press.capability != capability or not aimed(press.target or key, call):
+        if press is None or press.capability != capability or not Offer(capability, press.target or key).takes(call):
             continue
         way = spec.of(subject, key)
         if way.yours is not None and way.yours.title in takes:

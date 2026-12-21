@@ -196,7 +196,7 @@ instead ([below](#calls-as-mcp-tasks)). Runs list with HQ's jobs at `/v2/resourc
 playbook's command), `host`, `correlation` and `state`.
 
 - Each is a read under the caller's own `read` grant.
-- A hold is its asker's alone (`approvals.own_held_request`, as a task is): another
+- A hold is its asker's alone (`held_answer.own_held_request`, as a task is): another
   caller's id answers `not_found`, as an id nothing holds does.
 - A run shows what Runs shows of it: its machines, who asked and approved it,
   its worker while one runs it, and each task's host, name, outcome and
@@ -1149,7 +1149,7 @@ and a prompt, which takes no argument, has nothing to complete.
 Security properties:
 
 - Each read is the application's own (`list_resource`, `get_resource`,
-  `findings`, `approvals.pending`), as the caller and under its
+  `findings`, `held_answer.pending`), as the caller and under its
   authorization; nothing is read at a ceiling of its own. A caller without
   `read` is neither listed nor answered a prompt or fixed view, and a kind it
   may not read is neither listed as a template nor read.

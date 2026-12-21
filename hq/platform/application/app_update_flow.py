@@ -29,7 +29,7 @@ from .moments import when
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, Example, Holds, Read, SequenceSpec, Step, StepSpec
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
@@ -358,7 +358,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
-def _subjects() -> dict[str, UpdateState]:
+def _subjects(_holds: Holds) -> dict[str, UpdateState]:
     """Each update HQ moves through its steps, by the subject its way is keyed
     by (``UpdateState.way``): one for every container it moves."""
 
