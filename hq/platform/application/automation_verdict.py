@@ -41,7 +41,7 @@ lazy from .playbook_reach import reached, resolved_hosts
 lazy from .resource_operations import serialize_operation
 lazy from .tone import Phrase
 lazy from .ui import agreed
-lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
+lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url
 
 if TYPE_CHECKING:
     from .pages import PageAction
@@ -134,7 +134,8 @@ def _active() -> tuple[OperationRequest, ...]:
     it first (``controller.release_lapsed``)."""
 
     return tuple(
-        seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
+        OperationRequest.objects.select_related("resource")
+        .prefetch_related("hosts")
         .filter(
             action=OperationRequest.Action.RUN,
             state__in=UNENDED,

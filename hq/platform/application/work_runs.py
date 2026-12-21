@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
 from django.db.models.expressions import RawSQL
@@ -54,18 +54,9 @@ lazy from .references import Kind
 lazy from .resource_operations import ACTION_CAPABILITY, FOLLOWED
 
 if TYPE_CHECKING:
-    from django_stubs_ext import WithAnnotations
-
     from .entity_links import EntityLink
     from .pages import PageAction
     from .read_requests import ForcedRead
-
-    class _Seen(TypedDict):
-        seen: str
-        title: str
-
-    # An operation as ``seen_as_runs`` reads it.
-    type SeenRun = WithAnnotations[OperationRequest, _Seen]
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -577,15 +568,14 @@ def controllers_waiting() -> list[WorkRun]:
     worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:50])
+    return run_rows(waiting.select_related("resource").order_by("created_at")[:50])
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The operation ``operation_id`` names as its page shows it, with its
     record; None for an id no operation has."""
 
-    listed = OperationRequest.objects.filter(pk=operation_id).select_related("resource")
-    found = seen_as_runs(listed).first()
+    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource").first()
     return None if found is None else (run_rows((found,))[0], found)
 
 

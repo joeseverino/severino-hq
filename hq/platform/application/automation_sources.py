@@ -26,7 +26,6 @@ from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
-from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import Truncator
 from pydantic import (
@@ -87,7 +86,7 @@ lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .run_evidence import stated
 lazy from .tables import Cell, DataTable, Row, TableColumn
-lazy from .work_runs import run_url, seen_as_runs, standings
+lazy from .work_runs import run_url, standings
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
@@ -95,7 +94,6 @@ if TYPE_CHECKING:
     from .approval_review import ChangePreview
     from .automation_adoption import PlaybookChange
     from .pages import PageAction
-    from .work_runs import SeenRun
 
 # HQ's own act of asking for a scan, as its audit rows name it.
 SCAN = Titled("automation.source.scan", "Asked for a scan of the playbooks")
@@ -344,10 +342,9 @@ class SourceStanding:
     """Where the automation source stands: its newest scan and how it went,
     the newest proposal reviewed, and the catalog adopted now."""
 
-    scan: SeenRun | None
-    # The newest scan that ended, and how it went: whether HQ's worker
-    # reached the repository.
-    reached: SeenRun | None
+    scan: OperationRequest | None
+    # How the newest scan that ended went: whether HQ's worker reached the
+    # repository.
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None
@@ -362,16 +359,6 @@ class SourceStanding:
         """The newest proposal, while it waits for a person to adopt or reject it."""
 
         return self.proposal if self.proposal is not None and self.proposal.pending else None
-
-
-def _scans() -> QuerySet[SeenRun]:
-    """The source's scans, each with the state Runs shows it in."""
-
-    return seen_as_runs(
-        models.OperationRequest.objects.filter(
-            resource__key=SOURCE_KEY, action=models.OperationRequest.Action.SCAN
-        ).select_related("resource")
-    )
 
 
 def reviewed(proposal: SourceProposal) -> Reviewed:
@@ -463,7 +450,8 @@ def standing(proposal: int | None = None) -> SourceStanding:
     found = automation_adoption.scan_result(proposal)
     if proposal is not None and found is None:
         raise RecordNotFound("No scan result has that ID.")
-    scans = _scans().order_by("-created_at")
+    asked = models.OperationRequest.objects.filter(resource__key=SOURCE_KEY, action=models.OperationRequest.Action.SCAN)
+    scans = asked.select_related("resource").order_by("-created_at")
     scan = scans.first()
     # While a newer scan has not ended, started or not, what the page says of
     # the repository's reach is still the last one that ended.
@@ -471,7 +459,6 @@ def standing(proposal: int | None = None) -> SourceStanding:
     catalog = automation_adoption.adopted()
     return SourceStanding(
         scan=scan,
-        reached=reached,
         reach=standings((reached,))[0] if reached is not None else asks.Standing(),
         proposal=reviewed(found) if found is not None else None,
         catalog=catalog,

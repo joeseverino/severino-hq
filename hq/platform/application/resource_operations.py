@@ -62,7 +62,7 @@ lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
-lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
@@ -193,7 +193,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(seen_as_runs(operations.select_related("resource"))[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
