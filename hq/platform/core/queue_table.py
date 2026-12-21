@@ -180,8 +180,8 @@ def _refused(offers: tuple[PageAction, ...]) -> frozenset[str]:
 
 
 def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset[str]) -> Cell:
-    """The row's line (its title, its urgency and what HQ read of it), what
-    raised it, how old its reading is, and what its open line holds."""
+    """The row's line (its title, its urgency, what HQ read of it and how
+    old its reading is), and what its open line holds."""
 
     dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or not _marked(item["status"], where)
@@ -191,30 +191,30 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         tip=origin_tip(item, "mark"),
         data={"origin": dialog},
     )
-    standing = Standing.of(said) if (said := item.get("standing")) else None
+    standing = Standing.of(stands) if (stands := item.get("standing")) else None
     work = _of_work(item)
     # What raised it opens from its urgency, drawn on its line and never seen
-    # there. A row of work is one line in every state its work stands in: its
-    # claim, who asked, how its step stands as the mark, and its latest word, cut to the
-    # room the line leaves and whole in its title.
+    # there. A row of work's latest word is cut to the room its line leaves,
+    # whole in its title, only where the row links to the page that says it.
     line = [
         mark,
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
+    late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item.get("detail"):
-        hooks = {"attention-detail": "", **({"phrase": ""} if work else {})}
-        line.insert(-1, Cell(detail, shows="gist", data=hooks, title=detail if work else "", cut=bool(work)))
-    said = [] if where.grouped else [Cell(item["source"])]
-    if late := item.get("late"):
-        said.append(Cell.reading(reading=late))
-    lines = (Cell(muted=True, parts=Listed(*said)),) if said else ()
+        cut = work and bool(title.url)
+        hooks = {"attention-detail": "", **({"phrase": ""} if cut else {})}
+        said = Cell(detail, shows="gist", data=hooks, title=detail if cut else "", cut=cut, parts=Listed(late))
+        line.insert(-1, said)
+    elif late:
+        line.insert(-1, replace(late, shows="gist"))
     # What the work does now, where its claim is not that work's own words, is said in its fold.
     doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
     # Away from the queue a row of work folds nothing: what it did is its page's.
-    below = () if where.glance and work else _below(item, refused, doing)
-    return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=below)
+    below = () if where.glance and work else _below(item, refused, doing, where)
+    return replace(title, parts=Listed(*line, join="spaced"), below=below)
 
 
 def _mark_of(standing: Standing) -> Cell:
@@ -238,9 +238,10 @@ def _marked(status: str, where: Where) -> bool:
     return status == "serious" and str(Tone(status).urgency) != where.heading
 
 
-def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None) -> tuple[Below, ...]:
+def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None, where: Where) -> tuple[Below, ...]:
     """What the work on it does now, what was read, what to do and why it
-    cannot be done here (unless a refused press says it), and the pages that help."""
+    cannot be done here (unless a refused press says it), and the pages that
+    help; then, where no heading names it, the area it is in."""
 
     lines = [doing] if doing else []
     if item["facts"]:
@@ -253,6 +254,9 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None)
         lines.append(Cell(item["reason"], data={"attention-reason": ""}))
     if item.get("links"):
         lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
+    if lines and not where.grouped:
+        area = {"label": "Area", "values": [{"text": item["source"], "link": None, "code": False}]}
+        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": [area]}, words=item["source"])))
     return (Below("", tuple(lines)),) if lines else ()
 
 
@@ -280,4 +284,4 @@ def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str)
     )
     if read is None:
         return None
-    return read_ask(CONTROLLER_REFRESH.words(), with_query(read.url, {"next": here}), title=read.reason, compact=True)
+    return read_ask(CONTROLLER_REFRESH.words(), with_query(read.url, {"next": here}), title=read.reason)

@@ -24,26 +24,28 @@ WORK_QUEUE = _part(
     it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
     as every table does. It reads, in order:
 
-    - its first line (`row-line`): the title and, only when it is urgent and no heading over it says
-      so already (`queue_table._marked`), the word "Urgent" after it in its tone (a row that needs
-      attention carries no mark, its word kept for a screen reader), then what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the
-      one or two facts that answer its title (a version, a count, an error, when), never why its
-      rule matters, and nothing where the title says it all. The title states what is
-      wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
-      which names it already (`Finding.claim`). It is what a reader presses, so it leads; a group's
-      heading, a family's name and their counts read above it, and the domain that raised it, quiet,
-      under it where no heading names that domain. What was read wraps whole, on the
-      title's line where both fit; a held request's says what is asked, the whole change its
-      buttons decide one press away. A row of work (a workflow's instance, or one whose step
-      stands somewhere) is one line in every state: its title, how its step stands as its mark
-      (`standing`), and its latest word, cut to the room left at every width and read whole on
-      the work's page its title links; where the title takes a line of its own, the mark and the
-      word share the next. Away from the queue it folds nothing;
-    - quiet under it, once out of date, how old the reading it is drawn from is
+    - its line (`row-line`), which holds all the row says, its presses last: no word of a row is
+      drawn after a press, at any width. The line breaks only before what does not fit, and its
+      lines stand one gap apart in every row;
+    - the title. It states what is wrong and links to the thing it is about, whose name leads it, but
+      on that thing's own page, which names it already (`Finding.claim`). It is what a reader
+      presses, so it leads; a group's heading, a family's name and their counts read above it. The
+      domain that raised it is said in the row's open line, where no heading names it;
+    - who asked, on a row of work, then its one mark: how its step stands (`standing`), or the word
+      "Urgent" in its tone, only when it is urgent and no heading over it says so already
+      (`queue_table._marked`). A row that needs attention carries no mark, its word kept for a screen
+      reader. A mark that does not fit beside the title leads the line the phrase is on;
+    - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
+      facts that answer its title (a version, a count, an error, when), never why its rule matters,
+      and nothing where the title says it all. It wraps whole. A held request's says what is asked,
+      the whole change its buttons decide one press away. A row of work (a workflow's instance, or
+      one whose step stands somewhere) whose title links to the work's page has its phrase cut to
+      the room left there, whole on that page; where not even a few words fit, the presses take the
+      next line. Away from the queue it folds nothing;
+    - after the phrase, once out of date, how old the reading it is drawn from is
       (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
-      says what was read, in the past tense, as a notice. These are words under the title, not a
-      column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
-      on the row;
+      says what was read, in the past tense, as a notice. Since when (`Insight(since=...)`) is said in
+      the origin panel, never on the row;
     - buttons: its presses, each running its command, and a second only where it has two (a held
       request's Approve and Reject); the owner's named page is its button only where no press would
       run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
@@ -53,7 +55,7 @@ WORK_QUEUE = _part(
       its items share; else, where two or more items each press one command at an address of its
       own, one press in that command's words and how many it runs ("Approve 4"), which runs each
       at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
-      would refuse now stays a dimmed button and says why on the row, beneath the title, and is
+      would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
       not counted in its family's. A playbook's press is offered only on a machine HQ runs
       playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
       queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
@@ -80,6 +82,7 @@ WORK_QUEUE = _part(
       with its icon; under a title that opens its subject's page, only those that page does not
       draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
       of its kind are that page's;
+    - the area it is in, where no heading names it.
 
     The survey holds "words swapped for a glyph".
 

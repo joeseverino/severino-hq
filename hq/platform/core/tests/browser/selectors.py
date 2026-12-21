@@ -154,7 +154,7 @@ _DECLARED = {
     # row's line in its place, and any cell of a column of controls, whose controls
     # sit on the row's first line.
     "row_actions_cell": _S(
-        'main :is(td, .row-line > span).row-actions, main td[data-kind="control"]',
+        'main :is(td, .row-rest > span).row-actions, main td[data-kind="control"]',
         "partials/_row_actions.html",
         optional=True,
     ),
@@ -201,7 +201,7 @@ _DECLARED = {
     # what the line draws to press, a refused press among them, never a link in
     # a panel one of them opens.
     "decision_controls": _S(
-        '.row-line > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
+        '.row-rest > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
         "partials/_row_actions.html",
     ),
     "decision_title": _S("[data-attention-title]", "partials/_work_queue.html"),
@@ -219,11 +219,7 @@ _DECLARED = {
     # line.
     "name_box": _S("main td :is(.token[data-sole], .cell-line):not(code *):has(.whole)", "cell_line"),
     "part": _S(".whole"),
-    "decision_actions": _S("[data-attention-item] .row-line > .row-actions", "partials/_row_actions.html"),
-    # The queue's table, and its cells of what is wrong and of its buttons.
-    "queue_table": _S(".data-table:has(> tbody > tr[data-attention-item])", "partials/_work_queue.html"),
-    "queue_what": _S("[data-attention-item] > .row-gutter", "partials/_work_queue.html"),
-    "queue_act": _S("[data-attention-item] .row-line > .row-actions", "partials/_row_actions.html"),
+    "decision_actions": _S("[data-attention-item] .row-rest > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the

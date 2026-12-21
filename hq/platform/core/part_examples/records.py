@@ -12,6 +12,7 @@ from hq.platform.application.linked import Linked
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
+lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Ask, Held, Standing
@@ -994,6 +995,52 @@ def opened_problems() -> list[QueueItem]:
     )
 
 
+def _on_its_page() -> tuple[QueueItem, ...]:
+    """A record's own page's rows, whose titles link nowhere: work whose latest
+    word is said whole there, and a finding whose title says it all."""
+
+    work = Finding(
+        rule="example",
+        subject="restart",
+        claim="Example restart",
+        severity=Tone.ATTENTION,
+        gist="Restart example.service and read its health",
+        primary=opens("Open run", "/jobs/runs/example-here/"),
+        standing=Standing(RUNNING, url="/jobs/runs/example-here/"),
+        asked_by="operator",
+    )
+    alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
+    return finding_rows("example", "Example", (work, alone))
+
+
+def _wrapping() -> dict[str, Any]:
+    """The queue page's rows whose words do not fit a phone's line: one urgent
+    whose title fills it, and one drawn from an old reading."""
+
+    page, press = read_link("subject", HOST, HOST_PAGE), opens("Open example", HOST_PAGE)
+    urgent = Finding(
+        rule="example",
+        subject="disk",
+        claim="The example disk is nearly full",
+        severity=Tone.SERIOUS,
+        gist="56 MB free.",
+        subject_link=page,
+        primary=press,
+    )
+    late = Finding(
+        rule="example",
+        subject="backup",
+        claim="Example backup is late",
+        severity=Tone.ATTENTION,
+        gist="Last taken 3 days ago; 2 of 5 copies failed.",
+        observed_at=DRAWN_AT - timedelta(days=9),
+        reads=BACKUP_KIND,
+        subject_link=page,
+        primary=press,
+    )
+    return {"items": list(finding_rows("example", "Example area", (urgent, late))), "triage": True}
+
+
 def _opened(key: str) -> Callable[[], dict[str, Any]]:
     """What the first opened row's decision holds under ``key``, as its open line draws it."""
 
@@ -1120,21 +1167,28 @@ WORK_QUEUE_STATES = {
     "unreadable": Example('{% include "partials/_work_queue.html" %}', _unreadable),
     # The dashboard's form, each row's meaning on its title's line.
     "glance": Example('{% include "partials/_work_queue.html" %}', _glance),
+    # Rows whose words take a second line on a phone, Dismiss their last press.
+    "wrapping": Example('{% include "partials/_work_queue.html" %}', _wrapping),
     # Rows opened as the queue page draws them: what each opens onto starts
     # where its title does, commands in one column, a lone step close.
     "opened": Example(
         '{% include "partials/_work_queue.html" %}', lambda: {"items": opened_problems(), "grouped": True}
     ),
     # Under a section's heading, the queue's one Refresh at its end, beside
-    # what the heading says, where no row draws its own.
+    # what the heading says, where no row draws its own; the last says no more
+    # than its title, its Dismiss beside it.
     "refresh": Example(
         '{% section "Example" counts=items %}{% include "partials/_work_queue.html" %}'
         '{% aside %}{% include "partials/_work_queue.html#refresh" %}{% endsection %}',
         lambda: {
-            "items": _problems("Example certificate expires soon", "Example backup is late"),
+            "items": [
+                *_problems("Example certificate expires soon", "Example backup is late"),
+                *_on_its_page(),
+            ],
             "grouped": True,
             "here": True,
-            "refresh": Ask(CONTROLLER_REFRESH.words(), "/example/read/", title="Reads it again now.", compact=True),
+            "triage": True,
+            "refresh": Ask(CONTROLLER_REFRESH.words(), "/example/read/", title="Reads it again now."),
         },
     ),
 }
