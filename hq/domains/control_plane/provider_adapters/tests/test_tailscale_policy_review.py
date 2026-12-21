@@ -24,6 +24,7 @@ def held(before: dict, after: dict) -> SimpleNamespace:
     return SimpleNamespace(
         capability="infrastructure.resource.update",
         resource_kind="tailscale.policy",
+        target="access-policy",
         baseline={"spec": {"document": json.dumps(before)}},
         payload={"spec": {"document": json.dumps(after)}},
     )

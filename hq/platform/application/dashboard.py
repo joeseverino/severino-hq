@@ -180,17 +180,17 @@ class QueueItem(TypedDict):
     # A request a person decides, never set aside (``Finding.held``).
     held: bool
     # The workflow instance it is the row of, as ``<workflow>:<key>``, or ""
-    # (``instances.evidence``); and each held request waiting in it, by id,
-    # whose decisions its reader is offered (``attention.readable_by``).
+    # (``instances.evidence``); and the held request it is decided on, by id,
+    # or "", whose decisions its reader is offered (``attention.readable_by``).
     instance: str
-    asked: list[str]
+    asked: str
     # How the work HQ does on it now stands, so its row says it and asks
     # again (``Finding.under_way``); null while none is under way.
     under_way: StandingAnswer | None
     # How the step it stands at stands, the mark its row draws on its line;
     # null where it stands at none.
     standing: StandingAnswer | None
-    # Who asked for the work it is the row of (``Finding.asked_by``), or "".
+    # Who asked for the work or the request it is the row of (``Finding.asked_by``), or "".
     asked_by: str
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
@@ -281,7 +281,7 @@ def _queue_item(
         "label": finding.said,
         "claim": finding.said_here,
         "in_family": finding.named if finding.named and finding.claim == family else finding.said,
-        "detail": finding.gist,
+        "detail": (carried.said if carried else "") or finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
         "action": action,
@@ -298,14 +298,16 @@ def _queue_item(
         "notice": finding.notice is not None,
         "held": finding.held,
         "instance": carried.instance if carried else "",
-        "asked": list(carried.asked) if carried else [],
+        "asked": carried.asked if carried else "",
         "under_way": under_way.as_json()
         if (under_way := carried.under_way if carried else finding.under_way)
         else None,
         # Its step's own standing, else the work it waits on: the one mark its row draws.
-        "standing": standing.as_json() if (standing := finding.standing or under_way) else None,
-        "asked_by": finding.asked_by,
-        "says_its_work": finding.says_its_work,
+        "standing": standing.as_json()
+        if (standing := (carried.standing if carried else None) or finding.standing or under_way)
+        else None,
+        "asked_by": (carried.asked_by if carried else "") or finding.asked_by,
+        "says_its_work": finding.says_its_work or bool(carried and carried.said),
         "until": iso(finding.until) or "",
         "family": family,
         "why": finding_why(finding, rule),

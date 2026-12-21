@@ -3,11 +3,14 @@ for a person belongs to its instance from the moment it is asked.
 
 The rows already filed each name an operation and no request, so the rule of
 one target holds for every one of them. Each request already held, and work
-it queued that is filed nowhere, is filed as a change of its own.
+it queued that is filed nowhere, is filed as a change of its own. One whose
+command names its finding is settled stale, since that command takes no such
+field now and no approval of it could run.
 """
 
 import django.db.models.deletion
 from django.db import migrations, models
+from django.utils import timezone
 
 import hq_sdk.rules
 
@@ -26,6 +29,18 @@ def _file_held_as_changes(apps, _schema_editor):
                 for pk, approval in work.values_list("pk", "approval_id")
             ),
         ]
+    )
+
+
+def _settle_named_findings(apps, _schema_editor):
+    now = timezone.now()
+    apps.get_model("control_plane", "ApprovalRequest").objects.filter(
+        state="pending", payload__has_key="finding"
+    ).update(
+        state="stale",
+        decided_at=now,
+        updated_at=now,
+        decision_note="It was asked in a form HQ no longer takes. Ask again from the finding.",
     )
 
 
@@ -77,4 +92,5 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.RunPython(_file_held_as_changes, migrations.RunPython.noop),
+        migrations.RunPython(_settle_named_findings, migrations.RunPython.noop),
     ]

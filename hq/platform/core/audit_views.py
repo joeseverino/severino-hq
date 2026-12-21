@@ -25,9 +25,9 @@ from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.playbook_models import SourceProposal
-lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
 lazy from hq.platform.application.automation_sources import adopted_revision, decisions, of_audit_entry, playbook_table
+lazy from hq.platform.application.held_answer import awaiting_ids
 
 from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
 from .audit_words import change_rows, words_of

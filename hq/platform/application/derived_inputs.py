@@ -33,7 +33,6 @@ _ESTATE_TABLES = (
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
     "control_plane.OperationRequest",
-    "control_plane.ApprovalRequest",
     "control_plane.CapabilityRule",
     "control_plane.RefusedReport",
     # What the providers' events told since each reading, laid over it.
@@ -163,6 +162,8 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     runs_asked,
     first_seen_at,
     delivered,
+    # A held request is on the queue and never on the map, so an ask derives no map again.
+    "control_plane.ApprovalRequest",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
     # The operations filed in each workflow, whose steps raise its findings.
@@ -199,6 +200,15 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
+    # What a held edit of a record is read against to be offered
+    # (``approvals.moved``): the records it links, beside the record itself.
+    "assets.Asset_related_projects",
+    "content.ContentItem_related_projects",
+    "content.ContentItem_related_assets",
+    "content.ContentItem_related_expenses",
+    "docs_index.DocumentationRecord_related_projects",
+    "docs_index.DocumentationRecord_related_assets",
+    "docs_index.DocumentationRecord_related_expenses",
 )
 
 

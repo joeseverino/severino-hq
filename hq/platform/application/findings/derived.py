@@ -521,7 +521,8 @@ def derive_findings(
     wanted = rules.rule_for(rule) if rule else None
     raised: dict[str, tuple[Finding, ...]] = {}
     found = gathered or {}
-    every = rules.finding_rules()
+    # One rule asked for runs alone; the check that could not run is every rule's.
+    every = (wanted,) if wanted not in (None, rules.COULD_NOT_RUN) else rules.finding_rules()
     for declared in every:
         raised[declared.name] = found.get(declared.name, ()) if declared.gathered else rules.ran(declared, estate)
 

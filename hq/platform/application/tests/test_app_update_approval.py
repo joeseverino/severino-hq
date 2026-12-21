@@ -189,6 +189,7 @@ class ApproveUpdateTests(TestCase):
             self.assertEqual(again["error"]["details"]["holding"]["id"], str(self.merge().pk))
         self.assertFalse(ApprovalRequest.objects.exists())
 
+        # The report followed it already, so this is a replay.
         follow(self.settle())
 
         self.assertEqual(self.merges().count(), 1)
@@ -203,17 +204,7 @@ class ApproveUpdateTests(TestCase):
         held = ApprovalRequest.objects.get()
         self.assertEqual(held.state, ApprovalRequest.State.STALE)
         self.assertEqual(outcome(held)["error"]["code"], "stale")
-
-    def test_an_agents_ask_of_an_update_since_closed_is_stale_without_a_press(self):
-        from ..approvals import lapse_expired, outcome, pending
-
-        self.press(principal=AGENT)
-        store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[])
-
-        self.assertEqual(pending(principal=PERSON, limit=None), ())
-        lapse_expired()
-        held = ApprovalRequest.objects.get()
-        self.assertEqual((held.state, outcome(held)["error"]["code"]), (ApprovalRequest.State.STALE, "stale"))
+        self.assertEqual(str(held), "Approve update on app")
 
     def test_the_container_page_draws_the_press_that_merges_the_update(self):
         page = self.container_page()
@@ -803,15 +794,6 @@ class ApproveUpdateTests(TestCase):
         self.assertIsNotNone(apply)
         self.assertEqual(self.client.post(apply.url, {"__retry_key": "example-apply"}).status_code, 302)
         self.assertEqual(self.applies().count(), 2)
-
-    def test_a_replayed_settle_queues_no_second_run(self):
-        from ..resource_operations import follow
-
-        merge = self.merged()
-
-        follow(merge)
-
-        self.assertEqual(self.applies().count(), 1)
 
     def test_a_refused_merge_queues_no_run(self):
         self.merged(success=False, status={"refused": "head_moved"})

@@ -4,15 +4,20 @@ An app update moves through GitHub's reads of its pull request, a person's
 press, an agent's ask held for a person and decided, the controller's merge,
 the worker's apply and the container read after it, while the clock runs on.
 Each event comes through the door it comes through in HQ, with a fake GitHub,
-worker and clock. After every step, what the operator's Needs you, an agent's
-and the workflow answer are built from keeps four promises: one row for each
-instance and each held request; at most one next action on a row, the reader's
-only where its group says so; every press offered opens on its own instance,
-and nothing else does; and an instance has ended, or its row says what it
-waits on, and leaves only once ended for ``OUTCOME_SHOWN``. A broken promise
-prints the shortest order of events that breaks it.
+worker and clock. After every step that wrote or moved the clock, what the
+operator's Needs you, an agent's and the workflow answer are built from keeps
+four promises: one row for each instance and each held request; at most one
+next action on a row, the reader's only where its group says so; every press
+offered opens on its own instance, and nothing else does; and an instance has
+ended, or its row says what it waits on, and leaves only once ended for
+``OUTCOME_SHOWN``. A broken promise prints the shortest order of events that
+breaks it.
 """
 
+import json
+from collections import Counter
+from contextlib import suppress
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
@@ -21,21 +26,24 @@ from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.testing import run_ended
 
 from .. import automation_sources, first_seen
-from ..approvals import lapse_expired, pending
+from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
-from ..instances import OUTCOME_SHOWN, instances, opened, way
+from ..held_answer import pending
+from ..instances import OUTCOME_SHOWN, filed_for, instances, opened, way
 from ..projection import projection_scope
-from ..record_errors import HostRefusal
+from ..record_errors import HostRefusal, RecordNotFound
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
+from ..sequence_reads import get_sequence, list_sequences
 from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 
@@ -150,12 +158,23 @@ def _named(url: str) -> str:
     return next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), "")
 
 
-def _subject(name: str):
-    """The subject of the instance ``name`` names, None where it is gone, as
-    ``instances.way`` finds it, without reading the way."""
+def _subject(name: str, reader: Principal):
+    """The subject of the instance ``name`` names as ``reader`` may read it,
+    None where it is gone, as ``instances.way`` finds it, without reading the way."""
 
     workflow, _, key = name.partition(":")
-    return spec.subject_of(key) if (spec := named_spec(workflow)) is not None else None
+    return spec.subject_of(key, reader) if (spec := named_spec(workflow)) is not None else None
+
+
+def _altered(call):
+    """``call`` naming something else in each thing it names, one at a time."""
+
+    if isinstance(call, str):
+        return ["example-forged"]
+    return [
+        {**call, field: ["example-forged"] if isinstance(value, list) else "example-forged"}
+        for field, value in call.items()
+    ]
 
 
 if HYPOTHESIS:
@@ -195,6 +214,8 @@ if HYPOTHESIS:
             self.listed: set[str] = set()
             # What each press the person was offered was offered holding, by its address: its target and fields.
             self.calls: dict[str, tuple[str, dict]] = {}
+            # Where HQ stood as the promises were last judged (``_stands``), None before the first.
+            self.judged: tuple | None = None
 
         def teardown(self):
             self._head.stop()
@@ -268,12 +289,13 @@ if HYPOTHESIS:
                 self._post(url)
             assert offers or self._written() == before, f"a press its instance no longer offers wrote work: {url}"
 
-        @rule(head=sampled_from((HEAD, MOVED)))
-        def agent_asks_to_approve(self, head):
+        @rule(data=data(), head=sampled_from((HEAD, MOVED)))
+        def agent_asks_to_approve(self, data, head):
+            """Either agent, so one instance may hold a request of each."""
+
+            asker = data.draw(sampled_from((self.test.agent, self.test.other_agent)), label="asker")
             payload = {"repository": "example/alpha", "number": 7, "head_sha": head}
-            self._acting(
-                lambda: run_capability(APPROVE, payload, principal=self.test.agent, idempotency_key=self._key())
-            )
+            self._acting(lambda: run_capability(APPROVE, payload, principal=asker, idempotency_key=self._key()))
 
         @precondition(lambda self: self._held())
         @rule(decides=sampled_from(_DECISIONS))
@@ -282,7 +304,7 @@ if HYPOTHESIS:
             links = [
                 link
                 for item in self.queues[self.test.person.actor]
-                if held in item["asked"]
+                if held == item["asked"]
                 for link in _usable(item)
                 if link.capability == decides
             ]
@@ -292,11 +314,13 @@ if HYPOTHESIS:
         @precondition(lambda self: self._held())
         @rule()
         def agent_withdraws(self):
-            payload = {"approval_id": self._held()[0]}
+            held = pending(principal=self.test.person, limit=None)[0]
+            asker = next(
+                each for each in (self.test.agent, self.test.other_agent) if each.actor == held.requested_actor
+            )
+            payload = {"approval_id": str(held.pk)}
             self._acting(
-                lambda: run_capability(
-                    "approval.withdraw", payload, principal=self.test.agent, idempotency_key=self._key()
-                )
+                lambda: run_capability("approval.withdraw", payload, principal=asker, idempotency_key=self._key())
             )
 
         # What the controller and the worker do.
@@ -522,6 +546,8 @@ if HYPOTHESIS:
 
         @invariant()
         def promises_hold(self):
+            if self._stands() == self.judged:
+                return
             with projection_scope():
                 listed = instances()
                 for reader in (self.test.person, self.test.agent):
@@ -534,17 +560,44 @@ if HYPOTHESIS:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
                 self.listed = set(listed)
+                self._holds_are_their_askers()
+            self.judged = self._stands()
+
+        def _holds_are_their_askers(self) -> None:
+            """No workflow, by its list, its record or its row, tells an agent of a request another asked for."""
+
+            other, own = self.test.other_agent, pending(principal=self.test.other_agent, limit=None)
+            held = set(self._held()) - {str(each.pk) for each in own}
+            told = [readable_queue(other), list_sequences(principal=other)]
+            for name, key in Filing.objects.filter(approval__in=held).values_list("sequence", "key"):
+                with suppress(RecordNotFound):
+                    told.append(get_sequence(f"{name}:{key}", principal=other))
+            said = json.dumps(told, default=str)
+            leaked = [pk for pk in held if pk in said]
+            assert not leaked, f"{other.actor} is told of requests {leaked}, which it did not ask for"
 
         def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
+            waits = pending(principal=self.test.person, limit=None)
+            among = {
+                name
+                for name, held in Counter(f"{f.sequence}:{f.key}" for h in waits for f in h.filings.all()).items()
+                if held > 1
+            }
+            # Several requests in one instance are a row each; anything else in it is one row.
             named = [item["instance"] for item in queue if item["instance"]]
-            twice = sorted({name for name in named if named.count(name) > 1})
+            alone = [item["instance"] for item in queue if not (item["asked"] and item["instance"] in among)]
+            twice = sorted({name for name in alone if name and alone.count(name) > 1})
             assert not twice, f"{reader.actor} reads two rows of one instance: {twice}"
+            pairs = [Counter(link.capability for link in _usable(item)).most_common(1) for item in queue]
+            assert all(count == 1 for pair in pairs for _name, count in pair), (
+                f"a row offers one decision twice: {pairs}"
+            )
             if reader is self.test.person:
                 rowless = sorted(set(listed) - set(named))
                 assert not rowless, f"an instance with no row on Needs you: {rowless}"
                 unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
                 assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
-            asked = sorted(pk for item in queue for pk in item["asked"])
+            asked = sorted(item["asked"] for item in queue if item["asked"])
             waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
             if reader is self.test.person:
                 assert asked == waiting, f"{reader.actor} reads held requests {asked}, of {waiting} waiting"
@@ -577,12 +630,38 @@ if HYPOTHESIS:
                     held = opened(name, link.capability, reader)
                     if reader is self.test.person:
                         self.calls[link.url] = (link.target, held)
-                    forged = f"{name.partition(':')[0]}:example-forged"
-                    try:
-                        opened(forged, link.capability, reader)
-                    except HostRefusal:
-                        continue
-                    raise AssertionError(f"{link.capability} opened on a forged instance {forged}")
+                    call = link.target or held
+                    assert filed_for(link.capability, call, reader, name), f"{link.capability} is no press of {name}"
+                    forged = [
+                        (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
+                        *((link.capability, each, name) for each in _altered(call)),
+                        *((each, call, name) for each in self._other_commands(reader, queue, name)),
+                        *((link.capability, call, each) for each in self._other_instances(queue, link)),
+                    ]
+                    for capability, named, instance in forged:
+                        try:
+                            filed_for(capability, named, reader, instance)
+                        except HostRefusal:
+                            continue
+                        raise AssertionError(
+                            f"{capability} on {named} is filed under {instance}, which offers no such press"
+                        )
+
+        @staticmethod
+        def _other_commands(reader: Principal, queue, name: str) -> set[str]:
+            """The commands the rows offer that ``name`` does not."""
+
+            offered = {(link.capability, _named(link.url)) for item in queue for link in _usable(item)}
+            here = {capability for capability, instance in offered if instance == name}
+            return {capability for capability, instance in offered if instance} - here
+
+        @staticmethod
+        def _other_instances(queue, link) -> set[str]:
+            """The instances the rows offer another press of ``link``'s command, or another command, on."""
+
+            offered = {(_named(each.url), each.capability, each.target) for item in queue for each in _usable(item)}
+            same = {name for name, *press in offered if press == [link.capability, link.target]}
+            return {name for name, *_press in offered if name} - same
 
         def _stale_refused(self, reader: Principal, offered: set[tuple[str, str]]) -> None:
             """Each instance a press was ever offered on whose subject is gone refuses that press."""
@@ -591,7 +670,7 @@ if HYPOTHESIS:
             ever |= offered
             for capability, url in ever - offered:
                 name = _named(url)
-                if capability in _DECISIONS or not name or _subject(name) is not None:
+                if capability in _DECISIONS or not name or _subject(name, reader) is not None:
                     continue
                 try:
                     opened(name, capability, reader)
@@ -602,7 +681,7 @@ if HYPOTHESIS:
         def _each_says_what_it_waits_on(self, listed, queue) -> None:
             rows = {item["instance"]: item for item in queue if item["instance"]}
             for name in listed.keys() | rows.keys():
-                sequence = listed[name].sequence if name in listed else way(name)
+                sequence = listed[name].sequence if name in listed else way(name, self.test.person)
                 if sequence is None or _ended(sequence):
                     continue
                 at, item = sequence.at, rows.get(name, {})
@@ -615,10 +694,13 @@ if HYPOTHESIS:
                     or at.until
                 )
                 assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
-            # An instance a person pressed or asked in is listed until its
-            # outcome has been shown; any other's row is a finding of its
-            # domain's, there while that finding stands.
+            # An instance a person pressed or asked in is listed while its
+            # subject stands and it has a step left, else until its outcome
+            # has been shown; any other's row is a finding of its domain's,
+            # there while that finding stands.
             for name in self.listed - rows.keys():
+                left = way(name, self.test.person)
+                assert left is None or _ended(left), f"{name} left Needs you with a step left: {left.at}"
                 workflow, _, key = name.partition(":")
                 filed = Filing.objects.filter(sequence=workflow, key=key)
                 waiting = {held.pk for held in pending(principal=self.test.person, limit=None)}
@@ -635,6 +717,13 @@ if HYPOTHESIS:
                 )
 
         # Reading HQ.
+
+        def _stands(self) -> tuple:
+            """Everything the promises are read from: this connection's writes
+            and rollbacks, whichever table they are to, the clock, the
+            playbooks supplied and the head GitHub answers."""
+
+            return read_version(), self.clock.at, self.test.supply.generation, self.head
 
         def _presses(self) -> set[str]:
             """Each press the operator's rows offered as the last step left them, by its address."""
@@ -720,8 +809,6 @@ if HYPOTHESIS:
             """The press at ``url`` as the person's API token sends it: the
             call it was offered with, naming the instance its address names."""
 
-            from dataclasses import replace
-
             from ..security import API_INTERFACE
             from ..sequence_reads import _call as call_of
 
@@ -753,7 +840,7 @@ if HYPOTHESIS:
                     held = opened(name, capability, self.test.person)
                 except HostRefusal:
                     held = {}
-                sent |= {field: list(value) if isinstance(value, tuple) else value for field, value in held.items()}
+                sent |= held
                 sent |= (
                     {"parameters.restart_schedule_at": "03:00"} if capability == capability_name(SCHEDULE.id) else {}
                 )
@@ -781,6 +868,7 @@ class WorkflowTests(TestCase):
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT
+        self.other_agent = replace(AGENT, actor="example-other-agent")
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # CI's run is derandomized, so it replays the same orders every time:

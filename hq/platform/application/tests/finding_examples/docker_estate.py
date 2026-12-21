@@ -59,7 +59,7 @@ EXAMPLES = (
                 readings={"portainer.container": (container("a-web", "a-project"), container("a-stray"))},
                 given=lab,
                 raises=(
-                    Raised(on("lab-1", "Unrecognized container a-stray"), presses=("infrastructure.resource.create",)),
+                    Raised(on("lab-1", "Unrecognized container a-stray"), presses=("infrastructure.resource.adopt",)),
                 ),
             ),
         ),

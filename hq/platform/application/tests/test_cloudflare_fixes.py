@@ -2,16 +2,18 @@
 
 from django.test import TestCase, override_settings
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, DNS_RECORD_KIND, WORKERS_DEV_KIND
 from hq.platform.core.testing import managing_everything
 
-from ..cloudflare_fixes import close_workers_dev, remove_access_name
+from ..approval_review import preview
+from ..capabilities import execute_capability
+from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME, close_workers_dev, remove_access_name
 from ..inventory_testing import store
 from ..record_errors import PolicyError, RecordNotFound
 from ..resource_operations import OperationCommand
-from ..security import cli_principal
+from ..security import cli_principal, mcp_principal
 from .consent import consented
 from .test_paths import record
 
@@ -41,6 +43,20 @@ def applied(kind: str) -> list[str]:
 class CloseWorkersDevTests(TestCase):
     def setUp(self):
         managing_everything(DNS)
+
+    def test_a_held_close_shows_each_address_it_turns_off(self):
+        """Its title names the workers.dev address alone."""
+
+        store(WORKER_KIND, {**worker(on=True), "previews": True})
+        answer = execute_capability(
+            CLOSE_WORKERS_DEV, {"idempotency_key": "once"}, principal=mcp_principal(), target="example-worker"
+        )
+
+        shown = preview(ApprovalRequest.objects.get(pk=answer["approval"]["id"])).rows
+        self.assertEqual(
+            [(row.label, row.before, row.after) for row in shown],
+            [("workers.dev address", "yes", "no"), ("Preview URLs", "yes", "no")],
+        )
 
     def test_a_worker_on_workers_dev_is_kept_off_it_and_applied(self):
         store(WORKER_KIND, worker(on=True))
@@ -88,6 +104,16 @@ class RemoveAccessNameTests(TestCase):
                 "domain": "gone.example.com",
                 "destinations": ["gone.example.com", "kept.example.com"],
             },
+        )
+
+    def test_a_held_removal_shows_each_application_s_names_and_what_it_is_left_with(self):
+        answer = execute_capability(
+            REMOVE_ACCESS_NAME, {"idempotency_key": "once"}, principal=mcp_principal(), target="gone.example.com"
+        )
+
+        (row,) = preview(ApprovalRequest.objects.get(pk=answer["approval"]["id"])).rows
+        self.assertEqual(
+            (row.label, row.before, row.after), ("Example", "gone.example.com, kept.example.com", "kept.example.com")
         )
 
     def test_the_name_is_kept_off_each_application_naming_it(self):

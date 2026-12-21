@@ -145,7 +145,13 @@ def count_waiting(items: list[dict[str, Any]]) -> int:
     """How many of ``items``, already carrying their state, wait on their
     reader: the header's count, the bell's and every count over a list of them."""
 
-    return sum(1 for item in split_waiting(items)[0] if _asks(item))
+    return len(asking(items))
+
+
+def asking(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ``items`` that ``count_waiting`` counts."""
+
+    return [item for item in split_waiting(items)[0] if _asks(item)]
 
 
 def _asks(item: Mapping[str, Any]) -> bool:

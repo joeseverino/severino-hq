@@ -9,15 +9,19 @@ entries, confirm prune to yes".
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, NamedTuple
+
+from django.utils.text import Truncator
 
 from hq.platform.core.digests import canonical
 
 from .display_words import display
-from .labels import field_label, lower_first, plural
+from .json_schemas import LABELS, fields
+from .labels import field_label, human_bytes, lower_first, plural
 from .moments import moment
 from .printable import admitted
 from .quoted import Quoted
@@ -46,13 +50,17 @@ def _plain(value: Any) -> bool:
 def _items_title(schema: Mapping[str, Any] | None) -> str:
     """What one element of a list field is called, when its schema names it."""
 
-    if not schema:
-        return ""
-    for option in (schema, *schema.get("anyOf", ())):
+    for option in _options(schema):
         title = (option.get("items") or {}).get("title", "")
         if title:
             return title
     return ""
+
+
+def _options(schema: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:
+    """A schema and each alternative it offers, where what it says of a value may stand."""
+
+    return (schema, *schema.get("anyOf", ())) if schema else ()
 
 
 def value_words(value: Any, schema: Mapping[str, Any] | None = None) -> str:
@@ -67,6 +75,10 @@ def value_words(value: Any, schema: Mapping[str, Any] | None = None) -> str:
         return ""
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if isinstance(value, str) and (named := (schema or {}).get(LABELS, {}).get(value)):
+        return str(named)
+    if isinstance(value, str) and (schema or {}).get("format") == "base64":
+        return human_bytes(len(value) * 3 // 4 - value[-2:].count("="))
     if isinstance(value, Mapping):
         return _record_words(value)
     if isinstance(value, (list, tuple, set, frozenset)):
@@ -74,11 +86,15 @@ def value_words(value: Any, schema: Mapping[str, Any] | None = None) -> str:
     return _plain_words(value)
 
 
+def _said_whole(record: Mapping[Any, Any]) -> bool:
+    return len(record) <= SAID_WHOLE and all(_plain(child) for child in record.values())
+
+
 def _record_words(record: Mapping[Any, Any]) -> str:
     """A small record of plain facts (a list of words among them) said whole,
     any other counted by its fields."""
 
-    if len(record) > SAID_WHOLE or not all(_plain(child) for child in record.values()):
+    if not _said_whole(record):
         return counted(len(record), "field")
     return ", ".join(
         f"{lower_first(field_label(str(key)))} {value_words(child) or 'empty'}" for key, child in record.items()
@@ -166,8 +182,10 @@ def field_words(name: str, schema: Mapping[str, Any] | None = None) -> str:
 class ChangeRow:
     """One value that moves, named and valued in words.
 
-    ``change`` is "added" when there was nothing before, "removed" when there
-    is nothing after, and "changed" otherwise. A ``redacted`` value is said only to have changed.
+    ``change`` is "added" when there was no such value before, "removed" when
+    there is none after, "cleared" when it stays with nothing in it, "sent"
+    when it is filled and what it was before is not known, and "changed" otherwise. A
+    ``redacted`` value is said only to have changed.
     """
 
     label: str
@@ -180,6 +198,8 @@ class ChangeRow:
     within: str = ""
     # The page of the thing its value names, where it names one a reader can open.
     url: str = ""
+    # What the row leaves out for its reader, said under its label.
+    note: str = ""
 
     @property
     def named(self) -> str:
@@ -187,11 +207,35 @@ class ChangeRow:
 
         return f"{self.within}{STEP}{self.label}" if self.within else self.label
 
+    @property
+    def said(self) -> str:
+        """The move as one phrase, its name first: "Answer from 192.0.2.1 to
+        192.0.2.2", "Notes cleared, was Spare", "Notes: Spare"."""
+
+        before, after = _inline(self.before), _inline(self.after)
+        if self.change in ("cleared", "removed") and not self.redacted:
+            moved = f"{self.named} {self.change}{f', was {before}' if before else ''}"
+        elif self.redacted or not after:
+            moved = f"{self.named} changed"
+        else:
+            moved = f"{self.named} from {before} to {after}" if before else f"{self.named}: {after}"
+        return f"{moved} ({lower_first(self.note)})" if self.note else moved
+
+
+# How much of a value a phrase says; the whole of it is the table's.
+_INLINE = 60
+
+
+def _inline(words: str) -> str:
+    return Truncator(" ".join(words.split())).chars(_INLINE)
+
 
 # Between the names of a value inside a document, outermost first.
 STEP = " › "
 
 _ABSENT = sentinel("_ABSENT")
+# What a field held before, where nothing read says: a change to it is always shown.
+UNREAD = sentinel("UNREAD")
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,87 +288,153 @@ def _leaves(value: Any, path: Path) -> dict[Path, Any]:
     return {path: value}
 
 
-def path_words(path: Path) -> str:
+def _inside(schema: Mapping[str, Any] | None, step: str | Entry, root: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The schema of what stands at ``step`` of a value of ``schema``, when it
+    says; a named definition is read from ``root``, the command's own."""
+
+    for option in _options(schema):
+        at = option.get("items") if isinstance(step, Entry) else option.get("properties", {}).get(step)
+        if at:
+            return fields({"$defs": root.get("$defs", {}), "properties": {"": at}})[""]
+    return None
+
+
+def path_words(path: Path, schema: Mapping[str, Any] | None = None) -> str:
     """Where a value is in a document, as a person names it: each key as a
-    field label, each entry of a list by its name, else its position
-    ("Grants › group:admins › Dst", "Grants › Entry 1 › Src").
+    field label, the title ``schema`` gives it first, each entry of a list by
+    its name, else its position ("Grants › group:admins › Dst", "Grants ›
+    Entry 1 › Src").
 
     A key that is not a name (a hostname, a tag) is said as it is written.
     """
 
-    return STEP.join(
-        str(step) if isinstance(step, Entry) else field_label(step) if step.isidentifier() else step for step in path
-    )
+    said, root = [], schema or {}
+    for step in path:
+        schema = _inside(schema, step, root)
+        said.append(
+            str(step) if isinstance(step, Entry) else field_words(step, schema) if step.isidentifier() else step
+        )
+    return STEP.join(said)
 
 
-def changed_words(before: Any, after: Any, *, within: tuple[str, ...] = ()) -> tuple[ChangeRow, ...]:
-    """The values that differ between two documents, each named by where it is.
+def changed_words(before: Any, after: Any, *, schema: Mapping[str, Any] | None = None) -> tuple[ChangeRow, ...]:
+    """The values that differ between two documents, each named by where it
+    is, through the ``schema`` of the command that sends them when there is one.
 
     Absent and empty are the same nothing: a validated record carries an unset
-    field as a blank where a request omits it, and that is no change. The
+    field as a blank where a request omits it, and that is no change. One
+    whose value before is ``UNREAD`` is always shown. The
     entries of a list of records are matched by content (``_entries``), so one
     inserted reads as one entry added, never as every later entry shifted.
     """
 
-    return _coalesced(_differences(before, after, within))
+    moves = (each for move in _coalesced(_differences(before, after, ())) for each in _opened(move))
+    return tuple(row for move in moves if (row := _worded(move, schema)) is not None)
 
 
 def _record_list(value: Any) -> bool:
     return isinstance(value, (list, tuple)) and not all(_scalar(item) for item in value)
 
 
-# A row as it is found, beside its place: its path with each entry by its
-# position alone, so an entry removed where another is added shares it.
-type Found = list[tuple[tuple[str | int, ...], ChangeRow]]
+class Move(NamedTuple):
+    """One value on each side of a comparison, before it is said in words."""
+
+    path: Path
+    was: Any
+    now: Any
+
+    @property
+    def place(self) -> tuple[str | int, ...]:
+        """Its path with each entry by its position alone, so an entry
+        removed where another is added shares it."""
+
+        return tuple(step.index if isinstance(step, Entry) else step for step in self.path)
 
 
-def _differences(before: Any, after: Any, path: Path) -> Found:
+def _differences(before: Any, after: Any, path: Path) -> list[Move]:
     before, after = document(before), document(after)
     if isinstance(before, Mapping) and before and isinstance(after, Mapping) and after:
         # In the document's own order, then what only the new one holds.
         keys = [*before, *(key for key in after if key not in before)]
         return [
-            row
+            move
             for key in keys
-            for row in _differences(before.get(key, _ABSENT), after.get(key, _ABSENT), (*path, str(key)))
+            for move in _differences(before.get(key, _ABSENT), after.get(key, _ABSENT), (*path, str(key)))
         ]
     if _record_list(before) and _record_list(after):
         return _entries(list(before), list(after), path)
-    return _leaf_rows(before, after, path)
+    return _leaf_moves(before, after, path)
 
 
-def _leaf_rows(before: Any, after: Any, path: Path) -> Found:
-    """Each value two documents hold at the same place that differs, where
-    their shapes give nothing to match: a record or list on one side only is
-    opened by key and position (``_leaves``)."""
+def _leaf_moves(before: Any, after: Any, path: Path) -> list[Move]:
+    """Each value two documents hold at the same place, where their shapes
+    give nothing to match: a record or list on one side only is opened by key
+    and position (``_leaves``)."""
 
-    was_all = {} if before is _ABSENT else _leaves(before, path)
-    now_all = {} if after is _ABSENT else _leaves(after, path)
-    places = {_place(at): at for at in [*was_all, *now_all]}
-    was_at = {_place(at): value for at, value in was_all.items()}
-    now_at = {_place(at): value for at, value in now_all.items()}
-    return [
-        found
-        for place, at in places.items()
-        if (found := _row(at, was_at.get(place, _ABSENT), now_at.get(place, _ABSENT))) is not None
-    ]
+    if before is UNREAD:
+        return [Move(at, UNREAD, value) for at, value in _leaves(after, path).items()]
+    was = {} if before is _ABSENT else _leaves(before, path)
+    now = {} if after is _ABSENT else _leaves(after, path)
+    was_at = {Move(at, value, None).place: value for at, value in was.items()}
+    now_at = {Move(at, None, value).place: value for at, value in now.items()}
+    places = {Move(at, None, None).place: at for at in [*was, *now]}
+    return [Move(at, was_at.get(place, _ABSENT), now_at.get(place, _ABSENT)) for place, at in places.items()]
 
 
-def _place(path: Path) -> tuple[str | int, ...]:
-    return tuple(step.index if isinstance(step, Entry) else step for step in path)
+def _opened(move: Move) -> list[Move]:
+    """``move``, or each value of an entry that comes or goes whole and is
+    too large to say in a few words, so none of it is only counted."""
+
+    sides = [document(side) for side in (move.was, move.now) if side is not _ABSENT]
+    whole = move.path and isinstance(move.path[-1], Entry) and any(isinstance(side, Mapping) for side in sides)
+    if not whole or all(isinstance(side, Mapping) and _said_whole(side) for side in sides):
+        return [move]
+    return _leaf_moves(move.was, move.now, move.path)
 
 
-def _row(path: Path, was: Any, now: Any) -> tuple[tuple[str | int, ...], ChangeRow] | None:
-    was_words = "" if was is _ABSENT else value_words(was)
-    now_words = "" if now is _ABSENT else value_words(now)
-    if was_words == now_words:
+def _amount(value: Any, schema: Mapping[str, Any] | None) -> Decimal | None:
+    """The number ``value`` is, its text among them where ``schema`` takes one,
+    so 120 is no change to "120.00"."""
+
+    if isinstance(value, bool) or not any(option.get("type") in ("number", "integer") for option in _options(schema)):
         return None
-    return _place(path), ChangeRow(
-        label=path_words(path),
-        before=was_words,
-        after=now_words,
-        change="added" if was is _ABSENT else "removed" if now is _ABSENT else "changed",
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _worded(move: Move, schema: Mapping[str, Any] | None) -> ChangeRow | None:
+    """``move`` in words, or None when both sides are the same value."""
+
+    path, was, now = move
+    at, root = schema, schema or {}
+    for step in path:
+        at = _inside(at, step, root)
+    was_words = "" if was is _ABSENT or was is UNREAD else value_words(was, at)
+    now_words = "" if now is _ABSENT else value_words(now, at)
+    if was is not UNREAD:
+        amount = _amount(was, at)
+        if was_words == now_words or (amount is not None and amount == _amount(now, at)):
+            return None
+    hidden = bool(at and at.get("writeOnly"))
+    return ChangeRow(
+        label=path_words(path, schema),
+        before="" if hidden else was_words,
+        after="" if hidden else now_words,
+        change=_kind(was, now, now_words),
+        redacted=hidden,
     )
+
+
+def _kind(was: Any, now: Any, now_words: str) -> str:
+    if was is UNREAD:
+        return "sent" if now_words.strip() else "cleared"
+    if was is _ABSENT:
+        return "added"
+    if now is _ABSENT:
+        return "removed"
+    return "changed" if now_words.strip() else "cleared"
 
 
 def _canonical(value: Any) -> str:
@@ -343,7 +453,7 @@ _ALIKE = 0.75
 _WINDOW = 10
 
 
-def _entries(before: list[Any], after: list[Any], path: Path) -> Found:
+def _entries(before: list[Any], after: list[Any], path: Path) -> list[Move]:
     """Two lists of records compared as ``git diff`` compares lines: the
     longest runs of equal entries are matched (``difflib.SequenceMatcher``,
     without its heuristic that treats a common entry of a long list as junk),
@@ -354,13 +464,11 @@ def _entries(before: list[Any], after: list[Any], path: Path) -> Found:
 
     was, now = [_canonical(entry) for entry in before], [_canonical(entry) for entry in after]
     was_names, now_names = entry_names(before), entry_names(after)
-    rows: Found = []
+    moves: list[Move] = []
 
     def whole(index: int, entry: Any, *, added: bool) -> None:
         step = Entry(index, (now_names if added else was_names)[index])
-        found = _row((*path, step), _ABSENT if added else entry, entry if added else _ABSENT)
-        if found is not None:
-            rows.append(found)
+        moves.append(Move((*path, step), _ABSENT if added else entry, entry if added else _ABSENT))
 
     def unpaired(alo: int, ahi: int, blo: int, bhi: int) -> None:
         for index in range(alo, ahi):
@@ -388,23 +496,23 @@ def _entries(before: list[Any], after: list[Any], path: Path) -> Found:
             if best is None:
                 continue
             unpaired(done_a, best, done_b, j)
-            rows.extend(_differences(before[best], after[j], (*path, Entry(j, was_names[best] or now_names[j]))))
+            moves.extend(_differences(before[best], after[j], (*path, Entry(j, was_names[best] or now_names[j]))))
             done_a, done_b = best + 1, j + 1
         unpaired(done_a, ahi, done_b, bhi)
-    return rows
+    return moves
 
 
-def _coalesced(rows: Found) -> tuple[ChangeRow, ...]:
-    """One row per place: an entry removed where another is added, at the same
+def _coalesced(moves: list[Move]) -> tuple[Move, ...]:
+    """One move per place: an entry removed where another is added, at the same
     position, reads as that position changing from one to the other, named as
     the entry that now stands there."""
 
-    found: dict[tuple[str | int, ...], ChangeRow] = {}
-    for place, row in rows:
-        was = found.get(place)
-        if was is None:
-            found[place] = row
+    found: dict[tuple[str | int, ...], Move] = {}
+    for move in moves:
+        met = found.get(move.place)
+        if met is None:
+            found[move.place] = move
         else:
-            gone, came = (was, row) if was.change == "removed" else (row, was)
-            found[place] = replace(gone, label=came.label, after=came.after, change="changed")
+            gone, came = (met, move) if met.now is _ABSENT else (move, met)
+            found[move.place] = came._replace(was=gone.was)
     return tuple(found.values())

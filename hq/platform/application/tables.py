@@ -227,7 +227,8 @@ class Cell:
     after: str = ""
     shows: Shows = ""
     # Its line is its row's title, bold, each mark after it a box of its own
-    # (`row-line`), as a line holding a gist always is.
+    # (`row-line`), as a line holding a gist always is. It has no lines
+    # beneath: all it says is on the line, before its row's presses.
     lead: bool = False
     # A moment, drawn as ``when`` draws it in ``form``, or an amount of money.
     moment: datetime | date | None = None
@@ -279,16 +280,21 @@ class Cell:
                 "A cell's value is one of words, a moment, an amount, a state, a piece, a field or an editor."
             )
         within = (*self.parts, *self.lines, *(line for block in self.below for line in block.lines))
-        nested = [part.parts for part in self.parts] + [part.lines or part.below for part in within]
+        nested = [part.parts for part in self.parts if part.shows != "gist"] + [
+            part.lines or part.below for part in within
+        ]
         held = [part.fold or part.field is not None or part.editor is not None for part in within]
         if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
             raise ValueError(
-                "A cell's parts are each one value, a fitted run's dotted, and each of its lines one value and its parts."
+                "A cell's parts are each one value or its gist's run, a fitted run's dotted, and each of its lines one value and its parts."
             )
         beneath = within[len(self.parts) :]
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))
         if any(part.shows == "gist" for part in apart):
             raise ValueError("A gist follows the words of its cell's own line, never in a run or a line beneath.")
+
+        if self.lines and (self.lead or any(part.shows == "gist" for part in self.parts)):
+            raise ValueError("A row's title says the rest of its row on its own line, never on lines beneath it.")
 
     @classmethod
     def of(cls, link: EntityLink, *, muted: bool = False, name: bool = False) -> Cell:

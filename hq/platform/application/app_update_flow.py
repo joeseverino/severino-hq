@@ -29,7 +29,7 @@ from .moments import when
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, Example, Holds, Read, SequenceSpec, Step, StepSpec
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
@@ -358,7 +358,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
-def _subjects() -> dict[str, UpdateState]:
+def _subjects(_holds: Holds) -> dict[str, UpdateState]:
     """Each update HQ moves through its steps, by the subject its way is keyed
     by (``UpdateState.way``): one for every container it moves."""
 
@@ -397,15 +397,13 @@ def _about(state: UpdateState) -> str:
     if state.update is not None and len(_items(state)) > 1:
         return f"Update {state.update.pull_request}"
     app = state.update.app if state.update is not None else state.managed.app if state.managed else ""
-    return (
-        _titled([(app, state.target)]) if app and state.target else f"Update {state.move}" if state.move else "Update"
-    )
+    return _titled([(app, state.target)]) if app and (state.target or not state.move) else f"Update {state.move}"
 
 
 def _titled(moves: list[tuple[str, str]]) -> str:
-    """An update's title, by each app it moves and the release it moves it to."""
+    """An update's title, by each app it moves and the release it moves it to, where it moves a pin."""
 
-    return f"Update {get_text_list([f'{app} to {_tag(target)}' for app, target in moves], 'and')}"
+    return f"Update {get_text_list([f'{app} to {_tag(target)}' if target else app for app, target in moves], 'and')}"
 
 
 # The example estate's updates, by the subject each seed leaves its way at
@@ -437,8 +435,7 @@ def _moved_about(work: tuple[OperationRequest, ...]) -> str:
 
     carried = (each.input.get(THEN, {}).get("targets") for each in work)
     targets = next((list(found) for found in carried if found), [])
-    moved = [(app, target) for app, target in targets if target]
-    return _titled(moved) if moved else ""
+    return _titled(targets) if targets else ""
 
 
 UPDATE = SequenceSpec(
@@ -474,7 +471,7 @@ UPDATE = SequenceSpec(
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
         "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING, row="waiting"),
-        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="yours"),
+        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="run"),
         "merging": Example("update-merging", _UPDATED, MERGE, QUEUED, row="waiting"),
         # Its machine refused the login the apply plays as, so it is refused before it is asked.
         "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE, row="yours"),

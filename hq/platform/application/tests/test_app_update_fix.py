@@ -2,13 +2,16 @@
 request HQ commits, then merges and applies it once its checks pass, as an
 approved app update is (``test_app_update_approval``)."""
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..dashboard import readable_queue
+from ..decisions import decision
+from ..instances import instances
 from ..machines import Machine
 from . import test_app_update_approval as approval
 from .procedures import Supply
@@ -62,8 +65,8 @@ class ProposedFixTests(TestCase):
         inventory("portainer.runtime", [runtime("app", service="app", **{**KEPT, "user": "", **fields})])
         store(compose=list(compose), updater=UPDATER, pull_requests=list(pulls))
 
-    def propose(self, key="example-propose-1", principal=PERSON):
-        payload = {"address": f"{APP}:app", "check": "not-root"}
+    def propose(self, key="example-propose-1", principal=PERSON, check="not-root"):
+        payload = {"address": f"{APP}:app", "check": check}
         return run_capability("container.hardening.apply", payload, principal=principal, idempotency_key=key).answer
 
     def proposals(self):
@@ -137,6 +140,8 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.propose(key="example-propose-2")["ok"])
         self.assertFalse(self.proposals().exists())
 
+    # A site host, so the apply asks GitHub for its deployment as well.
+    @override_settings(SEVERINO_SITE_HOST="hq.example.com")
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
         self.opened()
@@ -153,8 +158,19 @@ class ProposedFixTests(TestCase):
         self.worked(stated=receipt())
         (run,) = self.applies()
         self.assertEqual((run.state, run.input["parameters"]), (OperationRequest.State.SUCCEEDED, {"revision": MERGED}))
+        # One press is one row, from the proposal to the apply and its deployment.
+        self.assertEqual([each.spec.name for each in instances().values()], ["app_update"])
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
+
+    def test_a_finding_is_the_row_of_the_fix_pressed_on_it(self):
+        self.arrange(privileged=True)
+        self.assertTrue(self.propose(check="not-privileged")["ok"])
+
+        (row,) = [item for item in readable_queue(PERSON) if item["instance"] or "app:" in item["label"]]
+        self.assertIn("Runs privileged", row["label"])
+        self.assertTrue(row["asked_by"] and row["under_way"])
+        self.assertFalse([press for press in decision(row)["actions"] if press.capability])
 
     def test_a_failing_check_ends_the_press_and_a_later_pass_merges_nothing(self):
         self.propose()

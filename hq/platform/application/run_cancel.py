@@ -18,7 +18,7 @@ from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound
 from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Capability, Principal
-lazy from . import approvals
+lazy from . import held_answer
 lazy from .automation_sources import PLAYBOOKS
 lazy from .controller import release_lapsed
 lazy from .resource_operations import RunAsked, cancel_waiting, operation_asked, serialize_operation
@@ -48,7 +48,7 @@ def _cancellable(operation_id: str, principal: Principal) -> OperationRequest:
         found = OperationRequest.objects.select_for_update().select_related("resource").filter(pk=operation_id).first()
     except ValueError, DjangoValidationError:
         found = None
-    if found is not None and not approvals.reads_every_hold(principal) and not _asked_it(found, principal):
+    if found is not None and not held_answer.reads_every_hold(principal) and not _asked_it(found, principal):
         found = None
     if found is None:
         raise RecordNotFound("No run you may cancel has that id.")

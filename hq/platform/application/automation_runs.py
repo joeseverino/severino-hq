@@ -70,6 +70,7 @@ lazy from .resource_operations import (
     acting_for,
     asked_fields,
     enqueue,
+    following,
     operation_asked,
 )
 lazy from .run_reads import RUNS
@@ -436,7 +437,7 @@ def queue_follow_up(
     manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str, flow: Flow
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
-    operation's requester and its approver, once for ``once``.
+    operation's requester and its approver, once for ``once``, a step of ``flow`` (``following``).
 
     A record that no longer pins ``manifest`` refuses it, as an adoption
     since the step was approved does.
@@ -445,7 +446,9 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flows=(flow,))
+        operation, _ = _enqueue_run(
+            manifest, bound, acting, reason=asked.reason, once=once, flows=following(asked, flow)
+        )
     return operation
 
 

@@ -68,7 +68,7 @@ class RaiseTLSTests(TestCase):
             raise_tls(OperationCommand(), consented=consented(cli_principal()), current_key=KEY)
         self.assertIsNone(ManagedResource.objects.get(key=KEY).spec.get("ssl"))
 
-    def test_a_raise_to_strict_warns_its_approver_an_origin_without_a_certificate_goes_down(self):
+    def test_a_held_raise_shows_the_settings_it_raises_and_warns_what_strict_takes_down(self):
         swept(
             {"zone": "example.com", "posture": {"ssl": "full", "min_tls_version": "1.0"}},
             {"zone": "example.net", "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
@@ -82,7 +82,11 @@ class RaiseTLSTests(TestCase):
 
         from ..approval_review import review
 
-        (warning,) = review(ApprovalRequest.objects.get(), cli_principal())["warnings"]
+        card = review(ApprovalRequest.objects.get(), cli_principal())
+        raised = {row.label: (row.before, row.after) for row in card["preview"].rows}
+        self.assertEqual(raised["Minimum TLS version"], ("1.0", "1.2"))
+        self.assertIn("Encryption mode", raised)
+        (warning,) = card["warnings"]
         self.assertIn("strict", warning.lower())
         self.assertIn("certificate", warning)
 
