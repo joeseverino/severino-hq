@@ -394,10 +394,12 @@ Four rules keep a page from waiting on a writer:
 - A request stores an answer it derived only if the write lock is free
   (`database.without_waiting`). It already has the answer; the pass stores it
   once the writer commits.
-- SQLite keeps no queue for its write lock. A waiting connection retries every
-  100 ms, and a job that begins its next transaction within a millisecond of
-  the last would win every time. So a job lets go after each second of writing
-  (`database.gives_way`, applied by the runner to every job).
+- Writers take the lock in the order they asked. SQLite keeps no queue for it:
+  a waiting connection retries up to 100 ms apart, and an import that begins
+  its next transaction within a millisecond of the last would win every time.
+  So each writer first takes a place in a queue beside the database
+  (`hq/platform/core/sqlite/write_queue.py`), and a save during an import
+  waits for the transaction in progress and one retry.
 - A request never waits on the derive-ahead pass: it derives what it does not
   find stored, and the pass then finds it stored. While writes keep landing
   during passes, the pass waits longer for them to settle

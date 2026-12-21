@@ -12,6 +12,8 @@ transaction SQLite never waits for the lock (sqlite.org/rescode.html#busy):
 refused, what it decided may be stale, so it is ``Stale`` and can never
 commit; ``database.serialized`` runs it again holding the lock from the start.
 
+Every statement that takes the lock takes its turn first (``write_queue``).
+
 The connection that takes the lock notes who it is beside the database file,
 so a writer that gives up names what last took it in its error, which the
 server error log keeps.
@@ -23,7 +25,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, override
 
@@ -32,9 +34,12 @@ from django.db.backends.sqlite3 import base, schema
 
 lazy from hq.platform.core import bound_operation, tracing
 
-# A statement that starts with one of these takes no lock of its own: a read,
+from . import write_queue
+
+# A statement that starts with one of these takes no lock of its own: a read
+# (``VACUUM INTO`` only reads the database it copies, sqlite.org/lang_vacuum.html),
 # or the ``BEGIN`` that takes it.
-UNLOCKED = ("SELECT", "PRAGMA", "EXPLAIN", "VALUES", "BEGIN")
+UNLOCKED = ("SELECT", "PRAGMA", "EXPLAIN", "VALUES", "BEGIN", "VACUUM INTO")
 # Statements that mark or end a transaction's part, which change no row.
 MARKS = ("SAVEPOINT", "RELEASE", "ROLLBACK")
 # What ``writes`` reads of a statement that opens with common table
@@ -48,13 +53,19 @@ LOCKED = "database is locked"
 # holds the lock (SQLITE_BUSY), or committed after this one's snapshot
 # (SQLITE_BUSY_SNAPSHOT).
 BUSY, BUSY_SNAPSHOT = 5, 517
+# How often a queued writer looks whether it is first, in seconds. It sets how
+# long the lock may lie idle between two waiting writers, never their order.
+LOOKS_EVERY = 0.005
 
 
 def writes(sql: str) -> bool:
     """Whether a statement asks for the write lock: the one answer HQ gives of
     every statement it runs."""
 
-    head = sql.lstrip()[:9].upper()
+    head = sql.lstrip()[:15].upper()
+    # The one pragma HQ runs that writes: the statistics its ANALYZE stores.
+    if head == "PRAGMA OPTIMIZE":
+        return True
     if not head.startswith("WITH"):
         return not head.startswith(UNLOCKED + MARKS)
     flat = _QUOTED.sub("''", sql)
@@ -133,8 +144,6 @@ class DatabaseWrapper(base.DatabaseWrapper):
             _note_holder(self.settings_dict["NAME"])
             return
         self.next_optimistic = False
-        # Through ``cursor()``, so every execute wrapper sees the ``BEGIN``
-        # (``database.gives_way``).
         self.cursor().execute("BEGIN DEFERRED")
         self.reading = True
 
@@ -150,10 +159,17 @@ class DatabaseWrapper(base.DatabaseWrapper):
         if self.stale and self.in_atomic_block and not head.startswith(MARKS):
             raise Stale("This transaction read what another has since changed.")
         upgrades = self.reading and writes(query)
+        # Outside a transaction, a ``BEGIN`` that is not deferred or a write.
+        takes_lock = upgrades or (
+            not self.connection.in_transaction and (head.startswith("BEGIN IMM") or writes(query))
+        )
         try:
-            ran = execute(query, *args)
+            with self._turn(waits=not upgrades) if takes_lock else nullcontext():
+                ran = execute(query, *args)
         except sqlite3.OperationalError as exc:
-            if upgrades and (exc.sqlite_errorcode == BUSY_SNAPSHOT or (exc.sqlite_errorcode == BUSY and self._waits())):
+            if upgrades and (
+                exc.sqlite_errorcode == BUSY_SNAPSHOT or (exc.sqlite_errorcode == BUSY and self.busy_timeout)
+            ):
                 self.stale = True
                 raise Stale("This transaction read what another has since changed.") from exc
             if str(exc) != LOCKED:
@@ -166,12 +182,43 @@ class DatabaseWrapper(base.DatabaseWrapper):
             _note_holder(self.settings_dict["NAME"])
         return ran
 
-    def _waits(self) -> bool:
-        """Whether a write here would wait for the lock (``database.without_waiting`` says not)."""
+    @contextmanager
+    def _turn(self, *, waits: bool) -> Iterator[None]:
+        """Run the block, which takes the write lock, once no writer that asked earlier still waits for it.
+
+        The wait for a turn and SQLite's own for the lock share the one busy
+        timeout. A read transaction's first write never waits, as in SQLite.
+        """
+
+        with write_queue.queued(self.settings_dict["NAME"]) as first:
+            if first():
+                yield
+                return
+            allowed = self.busy_timeout
+            asked = time.monotonic()
+            while (left := allowed - int((time.monotonic() - asked) * 1000)) > 0 and waits and not first():
+                time.sleep(LOOKS_EVERY)
+            if left <= 0 or not waits:
+                refused = sqlite3.OperationalError(LOCKED)
+                refused.sqlite_errorcode = BUSY
+                raise refused
+            self.busy_timeout = left
+            try:
+                yield
+            finally:
+                self.busy_timeout = allowed
+
+    @property
+    def busy_timeout(self) -> int:
+        """How long a write here waits for the lock, in milliseconds (``database.without_waiting`` makes it none)."""
 
         # The raw connection's own cursor, outside ``running``.
         (waits,) = self.connection.execute("PRAGMA busy_timeout").fetchone()
-        return int(waits) > 0
+        return int(waits)
+
+    @busy_timeout.setter
+    def busy_timeout(self, waits: int) -> None:
+        self.connection.execute(f"PRAGMA busy_timeout = {waits}")
 
     @override
     def _commit(self):
@@ -202,7 +249,7 @@ def _note_path(database: str) -> Path:
 def _note_holder(database: str) -> None:
     """Write who took the lock beside ``database``; only the holder writes, so writes never overlap."""
 
-    if not database or database == ":memory:" or str(database).startswith("file:"):
+    if not write_queue.on_disk(database):
         return
     door = bound_operation.OPERATION.get()
     note = {

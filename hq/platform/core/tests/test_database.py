@@ -1,7 +1,8 @@
-"""SQLite's one write lock: refreshed statistics, turns between writers, and a lock taken only to write."""
+"""SQLite's one write lock: refreshed statistics, the order writers take it in, and a lock taken only to write."""
 
+import tempfile
 import threading
-import time
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from django.db import OperationalError, connection, transaction
@@ -11,6 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from hq.platform.core import bindings, database
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
+from hq.platform.core.sqlite import write_queue
 
 
 def optimizations(queries) -> list[str]:
@@ -24,42 +26,65 @@ class OptimizeTests(TestCase):
         self.assertEqual(optimizations(queries), [])
 
 
-class GivesWayTests(TransactionTestCase):
-    """A connection waiting for the lock gets it while another writes back to back."""
+class QueueTests(TransactionTestCase):
+    """Writers get the lock in the order they asked, whatever writes back to back."""
 
-    def test_a_waiting_writer_gets_in_within_about_a_turn(self):
-        stop, going = threading.Event(), threading.Event()
-        commits = [0]
-        # Each importer transaction holds the lock at least this long.
-        held = 0.02
+    def test_a_writer_that_commits_and_begins_again_is_behind_every_writer_that_waited(self):
+        placed, wrote = threading.Event(), []
+        queued = write_queue.queued
 
-        def importing():
+        @contextmanager
+        def seen(name):
+            with queued(name) as first:
+                placed.set()
+                yield first
+
+        def write(name):
             try:
-                with database.gives_way():
-                    while not stop.is_set():
-                        with transaction.atomic():
-                            AuditLog.objects.create(action="imported", object_type="bench", message="batch")
-                            time.sleep(held)
-                        commits[0] += 1
-                        if commits[0] == 5:
-                            going.set()
+                with transaction.atomic():
+                    AuditLog.objects.create(action="updated", object_type="example", message=name)
+                    wrote.append(name)
             finally:
                 connection.close()
 
-        writer = threading.Thread(target=importing)
-        writer.start()
-        try:
-            self.assertTrue(going.wait(10))
-            before = commits[0]
+        waiting = [threading.Thread(target=write, args=(f"waiter {n}",)) for n in range(3)]
+        with patch.object(write_queue, "queued", seen):
             with transaction.atomic():
-                AuditLog.objects.create(action="updated", object_type="report", message="the controller")
-            landed = commits[0] - before
-        finally:
-            stop.set()
-            writer.join()
+                for waiter in waiting:
+                    placed.clear()
+                    waiter.start()
+                    self.assertTrue(placed.wait(10))
+            with transaction.atomic():
+                wrote.append("importer")
+        for waiter in waiting:
+            waiter.join()
+        self.assertEqual(wrote, ["waiter 0", "waiter 1", "waiter 2", "importer"])
 
-        # Within two turns of the importer's writing, however long its commits take.
-        self.assertLessEqual(landed, 2 * database.HOLDS / held)
+    def test_a_first_write_after_reading_never_passes_a_waiting_writer(self):
+        waiting = write_queue.queued(connection.settings_dict["NAME"])
+        waiting.__enter__()
+        runs = []
+
+        def work():
+            runs.append(AuditLog.objects.count())
+            try:
+                AuditLog.objects.create(action="updated", object_type="example", message="derived")
+            finally:
+                if len(runs) == 1:
+                    waiting.__exit__(None, None, None)
+
+        database.serialized(work)
+        self.assertEqual(runs, [0, 0])
+        self.assertEqual(AuditLog.objects.filter(message="derived").count(), 1)
+
+    def test_only_a_write_takes_a_place(self):
+        with patch.object(write_queue, "queued", side_effect=AssertionError("took a place")) as queued:
+            AuditLog.objects.count()
+            database.serialized(AuditLog.objects.count)
+            # A backup's copy only reads, so it holds no writer back.
+            with tempfile.TemporaryDirectory() as beside, connection.cursor() as cursor:
+                cursor.execute("VACUUM INTO %s", [f"{beside}/copy.sqlite3"])
+            queued.assert_not_called()
 
 
 def another_writer() -> str:
@@ -140,6 +165,10 @@ class WriteLockTests(TransactionTestCase):
             bindings.operation_context(interface="web", actor="example", operation="example.slow"),
             transaction.atomic(),
         ):
-            refused = another_writer()
-        self.assertIn("database is locked", refused)
-        self.assertIn("example.slow", refused)
+            refused = [another_writer()]
+            # Behind a writer already waiting, it gives up in the queue.
+            with write_queue.queued(connection.settings_dict["NAME"]):
+                refused.append(another_writer())
+        for answer in refused:
+            self.assertIn("database is locked", answer)
+            self.assertIn("example.slow", answer)
