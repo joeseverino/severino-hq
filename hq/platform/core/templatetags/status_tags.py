@@ -18,7 +18,7 @@ from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
-lazy from hq.platform.application.tables import Cell, DataTable, TableColumn, quiet
+lazy from hq.platform.application.tables import Cell, DataTable, Field, quiet
 lazy from hq.platform.application.ui import ended
 
 register = template.Library()
@@ -109,14 +109,14 @@ def _state_in_a_cell() -> DataTable:
         Urgency.NEEDS_ATTENTION: "since the example machine started",
         Urgency.FINE: "",
     }
-    state = TableColumn(
+    state = Field(
         "State",
         kind="status",
-        cell=lambda each: replace(Cell.state(each), lines=quiet(notes[each])),
+        value=lambda each: replace(Cell.state(each), lines=quiet(notes[each])),
     )
     return DataTable.of(
         "Example states",
-        (TableColumn("Check", cell=lambda each: Cell(f"Example {each.lower()} check")), state),
+        (Field("Check", value=lambda each: Cell(f"Example {each.lower()} check")), state),
         tuple(notes),
     )
 

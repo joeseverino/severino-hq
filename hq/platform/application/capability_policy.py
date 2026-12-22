@@ -327,9 +327,9 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
         )
 
     heads = (
-        tables.TableColumn("Action"),
-        tables.TableColumn("Default", css="key-col"),
-        *(tables.TableColumn(each.label, kind="control", title=each.detail) for each in columns),
+        tables.Field("Action"),
+        tables.Field("Default", css="key-col"),
+        *(tables.Field(each.label, kind="control", title=each.detail) for each in columns),
     )
     rows = (
         tables.Group(

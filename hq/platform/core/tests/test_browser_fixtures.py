@@ -19,11 +19,11 @@ from django.urls import reverse
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.activity_calendar import ActivityCalendar, CalendarDay
 from hq.platform.application.cadence_testing import controller_arrived
-from hq.platform.application.card_items import Kpi
 from hq.platform.application.contracts import Effect
 from hq.platform.application.drawings import Dot, Dots
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.tables import Fact
 from hq.platform.application.tests.links import example_command
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 from hq.platform.core import sign_in_key
@@ -65,9 +65,9 @@ def _highlights():
         series=series,
         period_label="Example period",
     )
-    short = tuple(Kpi(f"Reading {i}", str(i), url="/example/") for i in range(4))
+    short = tuple(Fact(f"Reading {i}", str(i), url="/example/") for i in range(4))
     long = tuple(
-        Kpi(
+        Fact(
             f"Longer example reading {i}",
             str(i),
             "An intentionally longer reporting window and explanation.",
@@ -78,27 +78,30 @@ def _highlights():
     # The most dots a figure draws, each a link a target apart, in a card that
     # shares its row and so sets its six figures three to a row.
     linked = tuple(
-        Kpi(f"Linked {count}", str(count), "of them up", "/example/", drawing=_linked_dots(count)) for count in (12, 8)
+        Fact(f"Linked {count}", str(count), "of them up", "/example/", drawing=_linked_dots(count)) for count in (12, 8)
     )
-    dense = (*linked, Kpi("Plain", "4", url="/example/"), Kpi("Counted", "7", drawing=Dots.of(5, 7)), *short[:2])
+    dense = (*linked, Fact("Plain", "4", url="/example/"), Fact("Counted", "7", drawing=Dots.of(5, 7)), *short[:2])
     return {
         "highlights": [
             {
                 "id": "example.dense",
                 "label": "Example dense",
                 "cards": [],
+                "figures": dense,
                 "overview": DomainOverview("Example", "/example/", dense),
             },
             {
                 "id": "example.first",
                 "label": "Example one",
                 "cards": [],
+                "figures": short,
                 "overview": DomainOverview("Example", "/example/", short),
             },
             {
                 "id": "example.second",
                 "label": "Example two",
                 "cards": [],
+                "figures": long,
                 "overview": DomainOverview("Example", "/example/", long, (chart,), (calendar,)),
             },
         ],
@@ -106,21 +109,11 @@ def _highlights():
         # A strip of counts as an installation fills it, some with a detail
         # after their words, wide enough to wrap on a phone.
         "compact": [
-            {"label": "Example counts", "value": 3, "url": "/example/"},
-            {"label": "Example open updates", "value": 2, "url": "/example/u/"},
-            {"label": "Example new advisories", "value": 15, "url": "/example/a/"},
-            {
-                "label": "Example draft",
-                "value": 1,
-                "url": "/example/drafts/",
-                "detail": "22 published",
-            },
-            {
-                "label": "Example expenses",
-                "value": "$1,204.50",
-                "url": "/example/expenses/",
-                "detail": "All deductible est.",
-            },
+            Fact("Example counts", 3, url="/example/"),
+            Fact("Example open updates", 2, url="/example/u/"),
+            Fact("Example new advisories", 15, url="/example/a/"),
+            Fact("Example draft", 1, "22 published", "/example/drafts/"),
+            Fact("Example expenses", "$1,204.50", "All deductible est.", "/example/expenses/"),
         ],
     }
 

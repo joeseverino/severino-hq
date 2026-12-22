@@ -12,7 +12,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
+from hq.platform.application.tables import Cell, DataTable, Field, Row, check_drop, column_kind
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, answers, slotted
 lazy from hq.platform.application.cadence_chart import CadenceMatrix
@@ -118,22 +118,14 @@ def table_heading(
 
 
 @register.filter
-def data_attributes(data: Any) -> SafeString:
-    """Each ``data-`` attribute a declaration names (``tables.held_data``), as
-    the start tag it belongs to writes it."""
-
-    return mark_safe("".join(f' data-{name}="{escape(value)}"' for name, value in data.items()))  # noqa: S308 - each value escaped, each name held
-
-
-@register.filter
 def chart_table(chart: Any) -> DataTable:
     """``{% data_table chart|chart_table %}``: what a chart (``ui.ChartDrawing``)
     draws, as a table read in its own order: a row per period or date, headed
     by it, a column per series, each value as its tooltip writes it."""
 
     columns = (
-        TableColumn("Period" if chart.stacked else "Date", kind="status"),
-        *(TableColumn(heading, kind="numeric") for heading in chart.table_headings),
+        Field("Period" if chart.stacked else "Date", kind="status"),
+        *(Field(heading, kind="numeric") for heading in chart.table_headings),
     )
     rows = tuple(Row((Cell(row.label, header=True), *map(Cell, row.cells))) for row in chart.table_rows)
     return DataTable(chart.title, columns, rows, region={"chart": True})
@@ -165,13 +157,13 @@ TABLE_HEADING = Part(
     purpose=Purpose.RECORDS,
     name="",
     rules="""
-    Each column that may leave has a rank, 1 first (`TableColumn(drop=N)`). A table that declares none
+    Each column that may leave has a rank, 1 first (`Field(drop=N)`). A table that declares none
     has its order derived by the region (`table_layout.leaving_order`): `optional-col` first, then
     from the far end. It never lets go the column that names the row, one marked `key-col`, the
     closing figure of a table that marks none, a row's state or its controls; the region turns the
     ranks into the widths each leaves at.
 
-    **Every table sorts.** A list its server sorts has links in its headings (`TableColumn(sort=)`). Every other
+    **Every table sorts.** A list its server sorts has links in its headings (`Field(sort=)`). Every other
     heading has the same control, looking the same, drawn as a button, which the region keeps only
     where the table holds two rows to put in order, counted across its groups. A column of controls
     and a heading named for assistive technology alone have nothing to order, and
@@ -287,7 +279,7 @@ DATA_TABLE = Part(
     the column and wrap with it, the rest ask the column for nothing and show as many as their line
     has room for, each whole, and the row opens only when one is cut.
 
-    The region turns a table's ranks (`TableColumn(drop=)`) into at most four levels from the widest
+    The region turns a table's ranks (`Field(drop=)`) into at most four levels from the widest
     (`data-drop`, `table_layout`): its first rank leaves while the region is narrower than 64rem, its
     next below 56rem, then 48rem and 40rem, by four container-query rules written once in tables.css,
     and any rank past the fourth leaves with it. So a narrow box holds only the columns a row keeps.

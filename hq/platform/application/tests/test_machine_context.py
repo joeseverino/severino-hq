@@ -87,7 +87,7 @@ class NamesTests(TestCase):
 
     def test_a_part_with_an_open_problem_says_its_worst_in_its_tone(self):
         declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
-        worst = {"label": "10.9.9.9 does not answer", "status": "serious"}
+        worst = {"claim": "does not answer", "status": "serious"}
 
         def about(url, _principal):
             return [worst] if "site-dns" in url else []
@@ -193,7 +193,7 @@ class ReachedThroughTests(TestCase):
         from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
         from hq.platform.core.testing import connection
 
-        from ..machine_context import machine_links
+        from ..machine_context import reached_through
 
         provider, kind = next(iter(CONNECTION_LABELS.items()))
         connection(provider, "box", manages=True)
@@ -207,31 +207,9 @@ class ReachedThroughTests(TestCase):
             "presence": None,
         }
 
-        (own, _), (other, _) = machine_links(record)["reached_links"]
+        own, other = (reached_through(record, ref) for ref in record["reached_by"])
 
         self.assertEqual((own.label, own.title), (kind, "box"))
         self.assertTrue(own.url)
         self.assertIn("example-other", other.label)
         self.assertNotEqual(other.label, own.label)
-
-
-class BandCountTests(TestCase):
-    """A band fact that holds several is their count, each listed whole in its panel."""
-
-    def test_several_names_are_counted_and_each_is_in_the_panel_hq_leading(self):
-        from ..entity_links import EntityLink
-        from ..machine_context import band_counts
-
-        serves = (EntityLink("hq.example.com", identity="hq.example.com"), EntityLink("www.example.com"))
-        roles = (SimpleNamespace(label="Exit node", detail="Example detail."),)
-        machine = SimpleNamespace(hq_hostnames=("hq.example.com",), roles=roles)
-
-        counts = band_counts(machine, serves, ((serves[1], ""),))
-
-        served = counts["served_counted"]
-        self.assertEqual([each.label for each in served.each[1:]], ["hq.example.com", "www.example.com"])
-        self.assertTrue(served.each[0].url)
-        # One connection the band draws as itself; one role opens what it does.
-        self.assertIsNone(counts["reached_counted"])
-        self.assertEqual(counts["roles_counted"].short, "Exit node")
-        self.assertEqual(counts["roles_counted"].each[0].detail, "Example detail.")

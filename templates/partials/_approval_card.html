@@ -7,22 +7,7 @@
   {% endif %}
   {% change_table entry.preview section=False %}
 
-  {% facts %}
-    {% fact "Asked by" %}{{ entry.who.asker }}{% dot %}{{ entry.held.created_at|when }}{% endfact %}
-    {% if entry.held.state == 'pending' %}
-      {% fact "Expires" %}{{ entry.held.expires_at|when }}{% endfact %}
-    {% elif entry.decided_by %}
-      {% fact entry.held.get_state_display|add:" by" %}{{ entry.decided_by.words }}{% if entry.held.decided_at %}{% dot %}{{ entry.held.decided_at|when }}{% endif %}{% endfact %}
-    {% else %}
-      {% fact entry.held.get_state_display %}{% if entry.held.decided_at %}{{ entry.held.decided_at|when }}{% endif %}{% endfact %}
-    {% endif %}
-    {% if entry.held.reason %}{% fact "Reason" value=entry.held.reason %}{% endif %}
-    {% if entry.held.decision_note %}{% fact "Decision note" value=entry.held.decision_note %}{% endif %}
-    {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld %}{% endif %}
-    {% if entry.ends %}{% fact "Ends if" value=entry.ends %}{% endif %}
-    {% if entry.resource_url %}{% fact "Applies to" value=entry.resource_label url=entry.resource_url %}{% endif %}
-    {% if entry.run_fact %}{% fact "Run" %}{% status entry.run_fact.label href=entry.run_fact.url %}{% if entry.run_fact.note %}{% dot %}{{ entry.run_fact.note }}{% endif %}{% if entry.run_fact.stated %}{% dot %}{{ entry.run_fact.stated }}{% endif %}{% endfact %}{% endif %}
-  {% endfacts %}
+  {% facts items=entry.facts %}
 
   {% remedies entry.offer.actions|default:entry.run as shown %}
   {% if shown %}

@@ -10,8 +10,8 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted
-from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.icon_tags import drawn
+from hq.platform.core.templatetags.value_tags import OUTSIDE
 
 register = template.Library()
 
@@ -162,22 +162,20 @@ slotted(
         states={**tags.STEPS_STATES, **sequence.STATES},
     ),
 )
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.PROBLEMS,
-        name="step",
-        example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
-        classes=("is-done", "is-later", "step-head"),
-        draws=(FACT,),
-        partial="partials/_step.html",
-        about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
-        options={
-            "icon": Option(reads=drawn, about="The icon before what it says."),
-            "done": Option(about="A finished step, drawn quiet."),
-        },
-    ),
+STEP = Part(
+    purpose=Purpose.PROBLEMS,
+    name="step",
+    example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
+    classes=("band-icon", "is-done", "is-later", "step-head"),
+    draws=(OUTSIDE,),
+    partial="partials/_step.html",
+    about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
+    options={
+        "icon": Option(reads=drawn, about="The icon before what it says."),
+        "done": Option(about="A finished step, drawn quiet."),
+    },
 )
+slotted(STEP, library=register)
 slotted(
     library=register,
     part=Part(

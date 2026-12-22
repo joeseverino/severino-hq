@@ -1,0 +1,19 @@
+{% comment %}
+What a glance panel's reading opens (`glance.panel_fact`), given `panel`: when
+it was read, every reading, the hours ahead, where the whole story is, and its
+Refresh, whose note is heard since the fact's own line says how it stands.
+{% endcomment %}<header class="fact-panel-head">
+  <strong>{{ panel.label }}</strong>
+  {% if panel.payload.summary %}<span>{{ panel.payload.summary }}</span>{% endif %}
+  {% if panel.observed_at %}{% include "partials/_reading_age.html" with at=panel.observed_at only %}{% endif %}
+</header>
+{% if panel.payload.refresh_failed and panel.figures %}<p>The last reading failed ({{ panel.payload.refresh_failed }}). These figures are from the one before.</p>{% endif %}
+{% if panel.figures %}{% facts items=panel.figures %}{% else %}<p>{% if panel.refreshing %}{% refreshing %}{% else %}{% firstof panel.payload.summary panel.empty %}{% endif %}</p>{% endif %}
+{% if panel.hours %}{% facts layout="band" size="small" items=panel.hours label="The hours ahead" %}{% endif %}
+<footer class="fact-panel-foot">
+  {% if panel.link %}<a href="{{ panel.link.url }}">{{ panel.link.label }}{% arrow %}</a>{% endif %}
+  <span>
+    {% if panel.ask %}{% include "partials/_ask.html" with ask=panel.ask heard=True extra="link" %}{% endif %}
+    <a href="{% url 'dashboard_glance_settings' %}">Settings</a>
+  </span>
+</footer>

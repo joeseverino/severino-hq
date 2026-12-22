@@ -30,6 +30,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import Span, stamp_day, today
 from hq.platform.application.projection import page_of
+from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import measured
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -614,24 +615,9 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     coverage = coverage_summary(days=days)
     return {
         "kpis": (
-            {
-                "label": "Page views",
-                "value": f"{totals['pageviews']:,}",
-                "detail": Span(timedelta(days=days)),
-                "is_zero": not totals["pageviews"],
-            },
-            {
-                "label": "Visits",
-                "value": f"{totals['visits']:,}",
-                "detail": "",
-                "is_zero": not totals["visits"],
-            },
-            {
-                "label": "Different pages viewed",
-                "value": f"{measured_paths:,}",
-                "detail": "",
-                "is_zero": not measured_paths,
-            },
+            Fact("Page views", totals["pageviews"], Span(timedelta(days=days))),
+            Fact("Visits", totals["visits"]),
+            Fact("Different pages viewed", measured_paths),
         ),
         "totals": totals,
         "coverage": coverage,

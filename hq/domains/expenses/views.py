@@ -12,17 +12,34 @@ from hq.domains.docs_index.services import document_link
 from hq.domains.expenses.services import category_figures, said_totals
 from hq.platform.application import related
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day, when_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import referenced_by_row, resolve_many
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, TableColumn
+from hq.platform.application.tables import Cell, Fact, Field, facts
 from hq.platform.application.ui import measured
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import EXPENSE_CATEGORY_CHOICES, Expense
+
+# What one cost says of its money, an expense or an asset.
+COSTS = (
+    Field("Cost", lambda row: Cell(amount=row["total_cost"]), sort="total_cost", css="key-col"),
+    Field(
+        "Business use",
+        lambda row: measured(row["business_use_percentage"], "%"),
+        sort="business_use_percentage",
+        quiet=True,
+    ),
+    Field(
+        "Deductible (est.)",
+        lambda row: Cell(amount=row["estimated_deductible_amount"]),
+        sort="estimated_deductible_amount",
+    ),
+)
 
 
 class ExpenseListView(ListPageMixin, TemplateView):
@@ -33,25 +50,15 @@ class ExpenseListView(ListPageMixin, TemplateView):
     page_title = "Expenses"
     table_selectable = True
     table_columns = (
-        TableColumn(
+        Field(
             "Vendor",
-            "vendor",
-            cell=lambda row: Cell.of(entity_link("expense", row["id"], label=row["vendor"])),
+            sort="vendor",
+            value=lambda row: Cell.of(entity_link("expense", row["id"], label=row["vendor"])),
         ),
-        TableColumn("Date", "date", cell=lambda row: Cell(moment=stamp_day(row["date"]))),
-        TableColumn("Item", "item", cell=lambda row: Cell(row["item"] or "")),
-        TableColumn("Category", "category", cell=lambda row: Cell(row["category_label"])),
-        TableColumn("Cost", "total_cost", css="key-col", cell=lambda row: Cell(amount=row["total_cost"])),
-        TableColumn(
-            "Business use",
-            "business_use_percentage",
-            cell=lambda row: Cell(measured(row["business_use_percentage"], "%"), muted=True),
-        ),
-        TableColumn(
-            "Deductible (est.)",
-            "estimated_deductible_amount",
-            cell=lambda row: Cell(amount=row["estimated_deductible_amount"]),
-        ),
+        Field("Date", sort="date", value=lambda row: Cell(moment=stamp_day(row["date"]))),
+        Field("Item", sort="item", value=lambda row: Cell(row["item"] or "")),
+        Field("Category", sort="category", value=lambda row: Cell(row["category_label"])),
+        *COSTS,
     )
     table_search_placeholder = "Search vendors, items, purpose, and notes…"
 
@@ -102,15 +109,25 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             ("asset", record["related_asset"], record["asset_name"]),
             ("writeup", record["related_content"], record["content_title"]),
         )
-        context["links"] = {kind: entity_link(kind, key, label=name) if key else None for kind, key, name in named}
+        links = {kind: entity_link(kind, key, label=name) if key else None for kind, key, name in named}
         doc_id = record["related_documentation"]
-        context["document"] = document_link(doc_id, record["document_title"]) if doc_id else None
         # The records of other kinds that name this one, read by it, and the
         # saved names of its references, which its record leaves to their owner.
         found = self.stored
-        context["account"], context["about"] = resolve_many(
+        account, about = resolve_many(
             [(record["paid_from"], found.paid_from_name), (record["about"], found.about_name)],
             principal=principal,
+        )
+        context["facts"] = (
+            *facts(record, *COSTS),
+            Fact("Payment method", record["payment_method_label"]),
+            Fact("Paid from", account),
+            Fact("Business purpose", Quoted(record["business_purpose"])),
+            Fact("Project", links["project"]),
+            Fact("Asset", links["asset"]),
+            Fact("Writeup or page", links["writeup"]),
+            Fact("Document", document_link(doc_id, record["document_title"]) if doc_id else None),
+            Fact("For", about and Listed(about.kind_label, about, join="spaced")),
         )
         receipts = related.receipts(found.receipts.all())
         context["receipted"] = bool(receipts.items)

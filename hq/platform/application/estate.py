@@ -18,18 +18,19 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.names import in_zone
 
 from .action_links import read_link
-from .card_items import Counted, Kpi
+from .card_items import Counted
 from .certificate_expiry import WARN_DAYS, serving
 from .connections.lifecycle import UNREADABLE, Lifecycle
-from .display_words import Code
 from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import days_until
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
 from .projection import projected
+from .quoted import Quoted
 from .resources import EmptyQuery
 from .security import Capability, Principal
+from .tables import Fact
 from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
@@ -71,8 +72,9 @@ class Expiry:
     covers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        # A hostname, said as written wherever it opens a line.
-        object.__setattr__(self, "subject", Code(self.subject))
+        # A hostname and what holds it, said as written wherever they stand in a line.
+        object.__setattr__(self, "subject", Quoted(self.subject))
+        object.__setattr__(self, "source", Quoted(self.source))
 
     @property
     def days(self) -> int:
@@ -336,7 +338,7 @@ def overview(*, principal: Principal) -> DomainOverview:
     )
 
 
-def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
+def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
     """The estate card's figures, as the dashboard draws them from the reading
     and the catalog from example inputs."""
 
@@ -397,7 +399,7 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
         "hq.estate.connections": "link",
     }
     return tuple(
-        Kpi(
+        Fact(
             label=labels.get(card["id"], card["label"]),
             value=card.get("value", ""),
             detail=notes.get(card["id"]) or card.get("detail", ""),

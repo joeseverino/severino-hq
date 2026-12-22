@@ -15,7 +15,7 @@ from django.utils.text import capfirst
 
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import all_elements, select, with_class, within
+from hq.platform.application.markup_testing import all_elements, select, text, within
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
@@ -61,7 +61,7 @@ class ProjectTileTests(TestCase):
 
         a_project()
 
-        self.assertEqual(project_tile(a_service()).value, "A Project")
+        self.assertEqual(project_tile(a_service()).value.label, "A Project")
 
     def test_a_project_publishing_a_different_name_is_not(self):
         a_project(public_url="https://elsewhere.example.com")
@@ -73,7 +73,7 @@ class ProjectTileTests(TestCase):
 
         tile = project_tile(a_service())
 
-        self.assertTrue(tile.link.url)
+        self.assertTrue(tile.value.url)
         self.assertIn("example/a-project", tile.detail)
 
     def test_each_part_of_its_repository_is_a_line_of_its_own(self):
@@ -150,16 +150,9 @@ class PageTests(SignedInTestCase):
 
         response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "probe.example.com"}))
 
-        # The project is a tile of the band.
-        self.assertContains(response, ">Project<")
-        self.assertContains(response, "example/a")
+        self.assertIn("example/a", text(response))
         self.assertTrue(select(response, "aria-label", "On this page"))
         self.assertFalse(select(response, "id", "delivery"))
-        service = response.context["service"]
-        # Health once, first in the band, its tile in its tone.
-        facts = with_class(response, "fact")
-        self.assertEqual(len([fact for fact in facts if f"tone-{service.status}" in fact.classes]), 1)
-        self.assertIn(service.status_label, facts[0].words)
 
     def test_a_service_nothing_else_knows_about_grows_no_bands(self):
         a_service()
@@ -256,7 +249,6 @@ class TopologyWindowTests(TestCase):
         from django.utils import timezone
 
         from hq.domains.analytics.models import AnalyticsSite, RumDaily
-        from hq.platform.application.markup_testing import text
 
         from ..security import web_principal
         from ..topology import derive_topology

@@ -39,6 +39,7 @@ lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
 lazy from .security import Capability, Principal, host_capabilities
 lazy from .sequences import lines_of
+lazy from .tables import Fact
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -631,6 +632,12 @@ def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any
         else card
         for card in cards
     )
+
+
+def card_figures(cards: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
+    """Checked dashboard cards as the figures a band draws."""
+
+    return tuple(Fact(card["label"], card["value"], card.get("detail", ""), card["url"]) for card in cards)
 
 
 def card_tone(card: Mapping[str, Any]) -> str:

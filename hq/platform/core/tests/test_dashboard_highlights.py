@@ -8,7 +8,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 
-from hq.platform.application.card_items import Counted, Kpi
+from hq.platform.application.card_items import Counted
 from hq.platform.application.dashboard import dashboard_highlights
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.domains import Domain, domain_dashboard_cards
@@ -17,6 +17,7 @@ from hq.platform.application.markup_testing import all_elements, elements, hrefs
 from hq.platform.application.plugins import NavigationItem, PluginIntegration
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
+from hq.platform.application.tables import Fact
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 
 
@@ -104,14 +105,14 @@ class DashboardHighlightTests(SimpleTestCase):
         result = self.highlights_of(domain)
 
         self.assertFalse(result["highlights"])
-        self.assertEqual([card["label"] for card in result["compact"]], ["First", "Second"])
+        self.assertEqual([card.label for card in result["compact"]], ["First", "Second"])
 
     def test_an_overview_counts_its_own_figures_and_a_chart_holds_a_card(self):
-        short = DomainOverview("Example", "/example/", (Kpi("One", "1"), Kpi("Two", "2")))
+        short = DomainOverview("Example", "/example/", (Fact("One", "1"), Fact("Two", "2")))
         charted = DomainOverview(
             "Example",
             "/example/",
-            (Kpi("One", "1"),),
+            (Fact("One", "1"),),
             (stacked_bar_chart("Example", "", ("One",), (ChartSeries("Example", (1,), 1),), unit="units"),),
         )
         self.assertFalse(self.highlights_of(contributor(1, overview=Mock(return_value=short)))["highlights"])
@@ -128,7 +129,7 @@ class FigureDrawingTests(SimpleTestCase):
 
     def test_a_count_of_a_whole_is_one_dot_each_filled_first(self):
         drawing = Dots.of(3, 5)
-        html = self.render(Kpi("Machines", "3", "2 offline", drawing=drawing))
+        html = self.render(Fact("Machines", "3", "2 offline", drawing=drawing))
 
         self.assertEqual([dot.filled for dot in drawing.shown], [True, True, True, False, False])
         (dots,) = with_class(html, "figure-dots")
@@ -140,10 +141,10 @@ class FigureDrawingTests(SimpleTestCase):
         self.assertIn("2 offline", text(html))
 
     def test_every_thing_counted_is_a_dot_however_many(self):
-        self.assertEqual(len(with_class(self.render(Kpi("Records", "2", drawing=Dots.of(2, 90))), "figure-dot")), 90)
+        self.assertEqual(len(with_class(self.render(Fact("Records", "2", drawing=Dots.of(2, 90))), "figure-dot")), 90)
         # Of a whole, the filled lead, and one nothing read, last, is drawn as neither filled nor hollow.
         whole = Dots((Dot(filled=None), Dot(filled=False), Dot(filled=True)))
-        shown = with_class(self.render(Kpi("Records", "1", drawing=whole)), "figure-dot")
+        shown = with_class(self.render(Fact("Records", "1", drawing=whole)), "figure-dot")
         drawn = [("is-filled" in dot.classes, "is-unread" in dot.classes) for dot in shown]
         self.assertEqual(drawn, [(True, False), (False, False), (False, True)])
         # Two rows hold a run, so where they cannot hold all, the dots that need a reader are kept:
@@ -153,7 +154,7 @@ class FigureDrawingTests(SimpleTestCase):
         # Of a history, every run, in its order.
         history = Dots(tuple(Dot(filled=True, tip=f"run {index}") for index in range(9)), ordered=True)
         self.assertEqual([dot.tip for dot in history.shown], [f"run {index}" for index in range(9)])
-        self.assertEqual(with_class(self.render(Kpi("Records", "0", drawing=Dots.of(0, 0))), "figure-dot"), [])
+        self.assertEqual(with_class(self.render(Fact("Records", "0", drawing=Dots.of(0, 0))), "figure-dot"), [])
 
     def test_a_part_larger_than_its_whole_is_refused(self):
         for filled, whole in ((6, 5), (-1, 5)):
@@ -167,7 +168,7 @@ class FigureDrawingTests(SimpleTestCase):
                 Dot(filled=True, tip="alpha · 192.0.2.1 · online", url="/machines/alpha/"),
             )
         )
-        html = self.render(Kpi("Machines", "1", url="/machines/", drawing=drawing))
+        html = self.render(Fact("Machines", "1", url="/machines/", drawing=drawing))
 
         # Filled first, whatever order they were given in.
         self.assertEqual([dot.tip.split(" ")[0] for dot in drawing.shown], ["alpha", "beta"])
@@ -183,7 +184,7 @@ class FigureDrawingTests(SimpleTestCase):
         self.assertNotIn("aria-hidden", dots.attrs)
 
     def test_dots_that_lead_nowhere_leave_the_figure_one_link(self):
-        html = self.render(Kpi("Machines", "3", url="/machines/", drawing=Dots.of(3, 5)))
+        html = self.render(Fact("Machines", "3", url="/machines/", drawing=Dots.of(3, 5)))
 
         (cell,) = elements(html, "a")
         self.assertEqual(cell.attrs["href"], "/machines/")
@@ -204,7 +205,7 @@ class FigureDrawingTests(SimpleTestCase):
         for values in ((), (4.0,)):
             drawing = Trend(values)
             self.assertEqual(drawing.points, "")
-            self.assertEqual(select(self.render(Kpi("Balance", "$4", drawing=drawing)), "data-tip"), [])
+            self.assertEqual(select(self.render(Fact("Balance", "$4", drawing=drawing)), "data-tip"), [])
 
     def test_a_flat_trend_sits_mid_box_rather_than_dividing_by_zero(self):
         points = Trend((2.0, 2.0)).points.split()
@@ -213,7 +214,7 @@ class FigureDrawingTests(SimpleTestCase):
 
     def test_every_reading_answers_when_pointed_at_in_the_domains_words(self):
         drawing = Trend((1.0, 3.0), ("Sep 1 · $1", "Sep 2 · $3"))
-        html = self.render(Kpi("Balance", "$3", drawing=drawing))
+        html = self.render(Fact("Balance", "$3", drawing=drawing))
 
         self.assertEqual([mark.attrs["data-tip"] for mark in select(html, "data-tip")], ["Sep 1 · $1", "Sep 2 · $3"])
         # The strips meet in the middle and cover the box between them.
@@ -239,20 +240,13 @@ class FigureDrawingTests(SimpleTestCase):
     def test_a_figure_has_one_drawing_or_none(self):
         """One field, so a figure cannot be asked to be two things at once."""
 
-        plain = self.render(Kpi("Domains", "4"))
+        plain = self.render(Fact("Domains", "4"))
 
         self.assertEqual(elements(plain, "svg") + with_class(plain, "figure-dot"), [])
         self.assertEqual(text(plain), "Domains 4")
 
-    def test_a_card_given_as_a_mapping_still_renders(self):
-        html = self.render({"label": "First", "value": 1, "url": "/"})
-
-        (cell,) = elements(html, "a")
-        self.assertEqual((cell.attrs["href"], cell.words), ("/", "1"))
-        self.assertEqual(elements(html, "svg") + with_class(html, "figure-dot"), [])
-
     def test_an_icon_goes_before_the_label_by_its_name(self):
-        known = self.render(Kpi("Domains", "4", icon="globe"))
+        known = self.render(Fact("Domains", "4", icon="globe"))
 
         page = all_elements(known)
         (label,) = with_class(known, "fact-label")
@@ -270,7 +264,7 @@ class DashboardHighlightQueryTests(TestCase):
         def overview():
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")
-            return DomainOverview("Example", "/", (Kpi("Reading", "1"),))
+            return DomainOverview("Example", "/", (Fact("Reading", "1"),))
 
         for count in (1, 8):
             domains = tuple(contributor(i, overview=overview) for i in range(count))

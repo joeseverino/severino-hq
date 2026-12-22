@@ -10,7 +10,7 @@ from ..attention import INFRASTRUCTURE, rated
 from ..labels import capfirst
 from ..routes import reverse
 from ..security import Principal
-from ..tables import Cell, DataTable, Group, Row, TableColumn
+from ..tables import Cell, DataTable, Field, Group, Row
 from ..tone import Tone
 from ..ui import ended
 from ..url_query import with_query
@@ -64,9 +64,9 @@ def _open(check: Check) -> Cell:
 
 
 COLUMNS = (
-    TableColumn(
+    Field(
         "Check",
-        cell=lambda check: Cell(
+        value=lambda check: Cell(
             check.rule.title,
             lines=(
                 Cell(check.rule.name, readout=True, muted=True),
@@ -78,19 +78,19 @@ COLUMNS = (
             ),
         ),
     ),
-    TableColumn("Severity", kind="status", cell=lambda check: Cell.state(check.rule.severity.urgency)),
-    TableColumn(
+    Field("Severity", kind="status", value=lambda check: Cell.state(check.rule.severity.urgency)),
+    Field(
         "Bars",
         drop=3,
-        cell=lambda check: _lines(*(capfirst(rated(tone, bar)) for tone, bar in check.rule.bars.items())),
+        value=lambda check: _lines(*(capfirst(rated(tone, bar)) for tone, bar in check.rule.bars.items())),
     ),
-    TableColumn("Clears once", drop=2, cell=lambda check: Cell(capfirst(check.rule.clears))),
-    TableColumn(
+    Field("Clears once", drop=2, value=lambda check: Cell(capfirst(check.rule.clears))),
+    Field(
         "To resolve",
         drop=1,
-        cell=lambda check: _to_resolve(check.rule.remedy),
+        value=lambda check: _to_resolve(check.rule.remedy),
     ),
-    TableColumn("Open", kind="numeric", css="key-col", cell=_open),
+    Field("Open", kind="numeric", css="key-col", value=_open),
 )
 
 
@@ -107,7 +107,7 @@ def checks(principal: Principal) -> DataTable:
         check = Check(rule, raised[rule.name])
         grouped.setdefault(rule.domain or INFRASTRUCTURE, []).append(
             Row(
-                tuple(column.cell(check) for column in COLUMNS if column.cell),
+                tuple(column.cell(check) for column in COLUMNS if column.value),
                 id=_anchor(rule.name),
             )
         )

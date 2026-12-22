@@ -87,9 +87,8 @@ def measures(pace: float, beats: int, unread: float | None) -> None:
 
 def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
-    ui.Kpi("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
+    tables.Fact("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
     ui.Phrase("Behind", tone=3)  # type: ignore[arg-type]
-    ui.Kpi("Notes", 3)  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Group"), actions=("Up",))  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Backup host"), snippet="nightly backup")  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Backup host"), chips="Running")  # type: ignore[arg-type]
@@ -293,7 +292,7 @@ class WronglyDeclared(tables.ListPageMixin):
 
 
 def a_column() -> None:
-    tables.TableColumn("Note", drop="2")  # type: ignore[arg-type]
+    tables.Field("Note", drop="2")  # type: ignore[arg-type]
 
 
 def the_deployment() -> None:

@@ -5,16 +5,7 @@
 The summary first: what it is, where it runs, and whether it is healthy, as
 the record says it. The path is the next section, drawn once.
 {% endcomment %}
-{% card element="div" %}{% facts layout="band" %}
-  {% for item in record.summary %}
-    {% fact item.label icon=item.icon detail=item.detail %}
-      {% if item.link and item.link.url %}{% entity item.link label=item.value %}{% elif item.tone %}{% status item.value tone=item.tone %}{% else %}{{ item.value|or_empty }}{% endif %}
-    {% endfact %}
-  {% endfor %}
-  {% if record.aliases %}
-    {% fact "Also at" value=record.aliases|length|counted:"other name,other names" detail=record.aliases icon="globe" %}
-  {% endif %}
-{% endfacts %}{% endcard %}
+{% card element="div" %}{% facts layout="band" items=summary %}{% endcard %}
 {% comment %}
 What is wrong with this name, as the queue says it. Its setup's finding
 carries the faults, so they are drawn as that finding when the queue has
@@ -49,7 +40,7 @@ none open about it.
 {% aside %}{% muted %}{% if routes|length == 1 %}via {{ routes.0.via_phrase }}{% dot %}{% endif %}{% status record.exposure.label tone=record.exposure.tone data_exposure=record.exposure.level %}{% if record.exposure.path_gates %}{% dot %}login only at {% listed record.exposure.path_gates kind="words" code=True %}{% endif %}{% endmuted %}{% if topology_url %} {% button "View on map" topology_url look="ghost compact" %}{% endif %}
 {% endsection %}
 
-{% if missing_facets %}
+{% if missing %}
 {% section not_set_up.head id="parts" %}
 {% comment %}
 The headline is the value, not the word "Declared". Each line comes from the
@@ -58,87 +49,7 @@ template learning anything about it. Each branch is one fact; the lines its
 readings add (one per reading kind, named unless the headline already is it)
 close every one.
 {% endcomment %}
-{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}{{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
-{% card element="div" %}{% facts layout="band" label="Missing parts" %}
-  {% for facet in missing_facets %}
-    {% if facet.readings %}
-      {% comment %}Observed through a reading joined to the name. Not a declaration. Its lines follow.{% endcomment %}
-      {% fact facet.label %}{{ facet.reading_lines.0.label }}{% detail %}{% partial reading_lines %}{% endfact %}
-    {% elif record.origin.external and facet.routes %}
-      {% comment %}
-      Not a gap. A name resolving straight to something outside is already
-      routed, and nothing on this network should answer for it: saying "nothing
-      supplies this" beside a fact naming what does, or offering a proxy in front
-      of a site that must not have one, would both be wrong.
-
-      Named by what it would otherwise have taken, rather than by whoever
-      answers instead. Every facet that routes takes this branch, so naming
-      the operator here prints one fact once per facet. Who serves it belongs
-      in one place: the note below the band.
-
-      What differs per facet is what is not needed, and each facet already
-      says that: its own providers are the things it would otherwise want.
-      {% endcomment %}
-      {% fact facet.label %}{% status "Not needed" tone="neutral" %}{% detail %}
-        {% for kind, label in facet.declarable %}<small>No {{ label }} needed.</small>{% endfor %}
-        {% if facet.id == runtime_facet and not record.provider_answers %}<small>Served by <strong>{{ record.origin.headline }}</strong> from {{ record.origin.address|readout }}</small>{% endif %}
-        {% partial reading_lines %}
-      {% endfact %}
-    {% elif facet.observed %}
-      {% comment %}
-      Found, not declared. Two lines and a disclosure: the state and the name
-      are what a glance is for, and everything else is what you open when the
-      glance was not reassuring.
-
-      Never an Edit link. HQ does not manage this and must not imply it could.
-      {% endcomment %}
-      {% fact facet.label %}{% status facet.observed.state pill=False %}{% detail %}
-        <small class="prose"><code>{{ facet.observed.name }}</code>{% if facet.machine %} on {% entity facet.machine.link %}{% else %} on {{ facet.observed.host }}{% endif %}</small>
-        {% section "Running now" fold=True %}
-          {% facts %}
-            {% if facet.observed.image %}{% fact "Image" %}{{ facet.observed.image_label|readout }}{% endfact %}{% endif %}
-            {% if facet.observed.published %}{% fact "Publishes" value=facet.observed.published %}{% endif %}
-            {% if facet.observed.status %}{% fact "Status" value=facet.observed.status %}{% endif %}
-            {% comment %}
-            Only when it differs from the container's own name.
-            {% endcomment %}
-            {% if facet.observed.stack and facet.observed.stack != facet.observed.name %}{% fact "Compose project" %}<code>{{ facet.observed.stack }}</code>{% endfact %}{% endif %}
-            {% fact "Reading" %}{% include "partials/_reading_age.html" with at=facet.observed.observed_at only %}{% endfact %}
-            {% fact "Defined by" %}{% if facet.observed.portainer_managed %}Portainer{% else %}A compose file{% endif %}{% detail %}{% if not facet.observed.portainer_managed %}<small>On {{ facet.observed.host }}, where HQ cannot read it</small>{% endif %}{% endfact %}
-          {% endfacts %}
-        {% endsection %}
-        {% partial reading_lines %}
-      {% endfact %}
-    {% elif read_only and facet.id == runtime_facet and hq_machine %}
-      {% comment %}HQ's own service: derived, never declared, never offered anything.{% endcomment %}
-      {% fact facet.label %}{{ hq_label }}{% detail %}<small>Runs on {% entity hq_machine %}</small>{% partial reading_lines %}{% endfact %}
-    {% elif facet.not_visible and not facet.reading_lines %}
-      {% fact facet.label %}{% status "Not visible" tone="neutral" %}{% detail %}
-        <small>{% status facet.not_visible %}</small>
-        {% if not read_only %}{% for add in facet.additions %}<small>{% include "partials/_page_action.html" with action=add extra="quiet" only %}</small>{% endfor %}{% endif %}
-      {% endfact %}
-    {% elif read_only %}
-      {% fact facet.label %}{{ facet.absent|or_empty }}{% detail %}{% partial reading_lines %}{% endfact %}
-    {% else %}
-      {% comment %}
-      Each offer is the create command's, in the words its kind declares.
-      The hostname rides along, so the form opens already knowing which name
-      it is being asked about.
-
-      An option that is not available is named, not silently dropped. An
-      option disappearing without explanation reads as a missing feature; the
-      sentence turns it into an answer, and each one names the alternative
-      that does work.
-      {% endcomment %}
-      {% fact facet.label %}{{ facet.absent|or_empty }}{% detail %}
-        <small>{% status "HQ has none for" record.hostname|add:"." tone="neutral" %}</small>
-        {% for add in facet.additions %}<small>{% include "partials/_page_action.html" with action=add extra="quiet" only %}</small>{% endfor %}
-        {% for label, reason in facet.unavailable %}<small>{{ label }} {{ reason }}</small>{% endfor %}
-        {% partial reading_lines %}
-      {% endfact %}
-    {% endif %}
-  {% endfor %}
-{% endfacts %}{% endcard %}
+{% card element="div" %}{% facts layout="band" label="Missing parts" items=missing %}{% endcard %}
 {% endsection %}
 {% endif %}
 

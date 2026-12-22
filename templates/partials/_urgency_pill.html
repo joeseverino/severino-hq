@@ -1,12 +1,11 @@
 {% comment %}
 How urgent a card is, and behind it why: Cmd- or Ctrl-click opens what raised
-it (`partials/_origin_panel.html`, which `#panel` draws, by the caller after
+it (`partials/_origin_panel.html`, drawn by the caller after
 the line the pill sits in), and hovering says why in a tooltip. A plain click
 does nothing. With `mark` (a queue row) it is a small word
 in its tone after the title when the item is urgent, and for a screen reader
 only when it is not or when the row is `quiet`.
 {% endcomment %}
-{% partialdef panel %}{% include "partials/_origin_panel.html" %}{% endpartialdef %}
 {% with dialog="modal-"|add:item.origin.panel %}
 {% if not mark %}{% status item.urgency tone=item|urgency_tone tip=item|origin_tip data_origin=dialog %}{% elif quiet or item.notice or item.status != "serious" %}{% status item.urgency tone=item|urgency_tone css="is-mark visually-hidden" tip=item|origin_tip:"mark" data_origin=dialog %}{% else %}{% status item.urgency tone=item|urgency_tone css="is-mark" tip=item|origin_tip:"mark" data_origin=dialog %}{% endif %}
 {% endwith %}

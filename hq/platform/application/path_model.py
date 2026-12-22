@@ -16,10 +16,12 @@ from hq.platform.core.network import IGNORED, JUDGED
 
 from .checks import Standing
 from .describe import Describe
+from .display_words import Code
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
 from .labels import Listed, capfirst, dotted, lower_first, say
+from .tables import Fact
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
@@ -234,14 +236,16 @@ class Hop:
         return _HOP_ICONS.get(self.step, "")
 
     @property
-    def facts(self) -> tuple[Evidence, ...]:
+    def facts(self) -> tuple[Fact, ...]:
         """What the request carried here that neither the stop's line nor
         any of its checks already shows."""
 
         said = (self.name, str(self.detail), self.link.label if self.link else "")
         read = (part for result in self.checks for part in (result.reading.evidence, result.reading.unread))
         shown = set(_WORDS.findall(" ".join((*said, *read))))
-        return tuple(item for item in self.evidence if item.value not in shown)
+        return tuple(
+            Fact(item.label, Code(item.value), item.role_said) for item in self.evidence if item.value not in shown
+        )
 
     @property
     def disagrees(self) -> str:

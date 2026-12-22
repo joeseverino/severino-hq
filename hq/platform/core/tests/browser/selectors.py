@@ -334,9 +334,9 @@ _DECLARED = {
     # The flow of sibling sections or cards, and of charts (layout.css).
     "flow": _S(".section-flow, .domain-charts", "layout", optional=True),
     # One fact of a band, and the label that names its value.
-    "band_fact": _S(".facts-band > .fact", "fact"),
-    "band_label": _S(".fact-label", "fact"),
-    "fact_value": _S(".fact-value", "fact"),
+    "band_fact": _S(".facts-band > .fact", "facts"),
+    "band_label": _S(".fact-label", "facts"),
+    "fact_value": _S(".fact-value", "facts"),
     # What keeps its line wherever it is drawn: the count of planned days kept
     # beside a calendar's legend.
     "one_line": _S(".calendar-legend > .count", "partials/_activity_calendar.html"),

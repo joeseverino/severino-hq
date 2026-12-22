@@ -7,14 +7,7 @@ under them.
 {% endcomment %}
 {% url "receipts:edit" receipt.id as edit_url %}
 {% layout %}
-{% card label="Receipt" %}{% facts %}
-  {% fact "Date" %}{{ receipt.date|when }}{% endfact %}
-  {% fact "Amount" %}{{ receipt.amount|money }}{% endfact %}
-  {% if receipt.related_expense %}{% fact "Expense" %}{% entity "expense"|entity_of:receipt.related_expense label=receipt.expense_label %} {% muted %}{{ receipt.expense_date|when:"day" }}{% endmuted %}{% endfact %}{% endif %}
-  {% if receipt.related_asset %}{% fact "Asset" %}{% entity "asset"|entity_of:receipt.related_asset label=receipt.asset_name %}{% endfact %}{% endif %}
-  {% comment %}Its name is the lede's, so a file that is no picture is its type and size, linked: the head's download can wait in its menu on a phone, behind the action that files the receipt.{% endcomment %}
-  {% if receipt.file == "stored" and not file_picture %}{% url "receipts:file" receipt.id as file_url %}{% fact "File" value=file_line|or_empty url=file_url data_receipt_file="link" %}{% endif %}
-{% endfacts %}{% endcard %}
+{% card label="Receipt" %}{% facts items=facts %}{% endcard %}
 
 {% if receipt.file == "missing" %}
 {% section "File" data_receipt_file="missing" remedy_label="Replace the file" remedy_url=edit_url %}{% empty %}{{ receipt.original_filename|default:"This receipt's file" }} is missing from storage.{% endsection %}

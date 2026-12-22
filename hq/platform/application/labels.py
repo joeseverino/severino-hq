@@ -10,6 +10,7 @@ lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 lazy from django.utils.text import get_text_list
 
+from .linked import Linked
 from .moments import Fresh, rewords
 from .tone import Phrase
 lazy from .display_words import Code, refused
@@ -68,18 +69,23 @@ def adding(noun: str) -> str:
     return f"Add {one(noun)}"
 
 
+# A day as HQ writes one, which opens on its month's name.
+_DAY = re.compile(r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s\d")
+
+
 def _as_written(text: object) -> bool:
     """Whether a first letter keeps its case whatever place the text takes: a
     ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
-    own words) by its kind, and a word whose second letter is a capital ("HQ",
-    "TLS", "IPv6", "iOS"), an acronym, by its own spelling. A ``Phrase``
+    own words) by its kind, a day ("Oct 3") by its month's name, and a word
+    whose second letter is a capital ("HQ", "TLS", "IPv6", "iOS"), an
+    acronym, by its own spelling. A ``Phrase``
     of such a value keeps its kind beside its tone, and a run (``Listed``)
     its first item's."""
 
     return (
         isinstance(text, Code | Quoted)
         or getattr(text, "as_written", False) is True
-        or (isinstance(text, str) and text[1:2].isupper())
+        or (isinstance(text, str) and (text[1:2].isupper() or bool(_DAY.match(text))))
     )
 
 
@@ -183,6 +189,12 @@ def short_commit(sha: object) -> Code:
     form, its first seven characters, kept as written."""
 
     return Code(str(sha or "")[:7])
+
+
+class Commit(Linked):
+    """A commit by its whole hash, as a record holds it: a value drawn in its
+    short form wherever it is said (``tables.Cell.saying``), whole on a hover,
+    a link where it has a page."""
 
 
 # A whole digest among words: a commit's 40 hex digits or a content digest's

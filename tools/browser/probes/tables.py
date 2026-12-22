@@ -1,6 +1,6 @@
 """Probes of tables: their cells, rows and columns, and the tables drawn to probe them."""
 
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant
@@ -286,7 +286,7 @@ _LINED_KEY = "{% data_table lined %}"
 
 
 def _lined_key_values() -> dict[str, DataTable]:
-    columns = (TableColumn("Name", kind="identifier"), TableColumn("Size", css="key-col", kind="numeric"))
+    columns = (Field("Name", kind="identifier"), Field("Size", css="key-col", kind="numeric"))
     rows = tuple(Row((Cell(f"example-{n:02}-a-long-identifier.example.com"), Cell(f"{n} GB"))) for n in (1, 2))
     return {"lined": DataTable("Lined", columns, rows)}
 

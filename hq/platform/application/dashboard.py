@@ -36,7 +36,7 @@ from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import WrittenStep
 from .json_schemas import as_written
-from .plugins import DashboardPlace, source_overview
+from .plugins import DashboardPlace, card_figures, source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal, person_of
 from .workflows import WrittenAction
@@ -68,10 +68,16 @@ def dashboard_highlights(principal: Principal) -> dict[str, Any]:
     for section in domain_dashboard_sections(principal):
         domain = domains[section["id"]]
         overview = _overview(domain, principal) if len(section["cards"]) > 1 else None
-        if not _holds_a_card(section["cards"], overview):
-            compact.extend(section["cards"])
+        figures = card_figures(section["cards"])
+        charted = overview is not None and overview.charts
+        if overview is not None and overview.kpis:
+            figures = overview.kpis
+        # A section fills a card of its own with a chart to lead with, or
+        # figures enough to stand level with the card beside it.
+        if not charted and len(figures) < CARD_FIGURES:
+            compact.extend(figures)
             continue
-        placed[domain.integration.dashboard_place].append({**section, "overview": overview})
+        placed[domain.integration.dashboard_place].append({**section, "overview": overview, "figures": figures})
     return {"highlights": placed[DashboardPlace.TOP], "below": placed[DashboardPlace.BOTTOM], "compact": compact}
 
 
@@ -83,16 +89,6 @@ CARD_FIGURES = 3
 def _overview(domain, principal: Principal) -> DomainOverview | None:
     provider = domain.integration.overview
     return source_overview(domain.id, partial(provided, provider, principal)) if provider else None
-
-
-def _holds_a_card(cards, overview: DomainOverview | None) -> bool:
-    """Whether a section fills a card of its own: a chart to lead with, or
-    figures enough to stand level with the card beside it."""
-
-    if overview is not None and overview.charts:
-        return True
-    figures = overview.kpis if overview is not None and overview.kpis else cards
-    return len(figures) >= CARD_FIGURES
 
 
 @derivation("attention.work", reads=QUEUE_READS, vary=composed_variant)

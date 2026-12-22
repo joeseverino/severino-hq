@@ -20,9 +20,10 @@ from .automation_runs import (
     timeout_words,
 )
 from .contracts import Effect
-from .integration_specs import CommandAbout, CommandFact
-from .labels import short_commit
+from .integration_specs import CommandAbout
+from .labels import Listed, short_commit
 from .security import Principal
+from .tables import Fact
 from .tone import Tone
 lazy from . import automation_adoption, held_answer
 lazy from .approval_review import ChangePreview
@@ -40,18 +41,10 @@ lazy from .service_context import Cell, ServiceSection, machines_cell, recent_wo
 lazy from .work_runs import recent_runs
 
 
-def _rule_fact(label: str, rules: tuple[str, ...]) -> tuple[CommandFact, ...]:
+def _rules(rules: tuple[str, ...]) -> str:
     """The findings a playbook names, in those rules' words."""
 
-    titles = "; ".join(found.title for rule in rules if (found := rule_for(rule)))
-    return (CommandFact(label, titles),) if titles else ()
-
-
-def _runs_on(manifest: OperationManifest) -> tuple[CommandFact, ...]:
-    """The machines a run of the procedure can be asked on now, each by its link."""
-
-    links = tuple(entity_link("machine", host) for host in reachable(manifest))
-    return (CommandFact("Runs on", links=links),) if links else ()
+    return "; ".join(found.title for rule in rules if (found := rule_for(rule)))
 
 
 def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSection | None:
@@ -88,28 +81,21 @@ def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
     inputs are the form's own fields."""
 
     facts = (
-        *_runs_on(manifest),
-        CommandFact("Effect", manifest.effect.label),
-        CommandFact("Access", access_words(manifest.privilege)),
-        CommandFact("Timeout", timeout_words(manifest.timeout_seconds)),
-        CommandFact("Preconditions", stated_words(manifest.preconditions)),
-        CommandFact("Verification", stated_words(manifest.verification)),
-        CommandFact("Recovery", stated_words(manifest.recovery)),
-        CommandFact("Retry", RETRY_WORDS[manifest.retry]),
-        *_rule_fact("Fixes", manifest.fixes),
-        *_rule_fact("Investigates", manifest.investigates),
-        *(
-            (CommandFact("Reading", "; ".join(reading_words(kind) for kind in manifest.readings)),)
-            if manifest.readings
-            else ()
-        ),
-        *(
-            (CommandFact("Previews", "Each new head of its branch, which you approve to apply"),)
-            if manifest.previews_head
-            else ()
-        ),
-        CommandFact("Adopted commit", short_commit(manifest.revision)),
-        CommandFact("Playbook file", manifest.playbook),
+        # The machines a run of it can be asked on now.
+        Fact("Runs on", Listed(*(entity_link("machine", host) for host in reachable(manifest)))),
+        Fact("Effect", manifest.effect.label),
+        Fact("Access", access_words(manifest.privilege)),
+        Fact("Timeout", timeout_words(manifest.timeout_seconds)),
+        Fact("Preconditions", stated_words(manifest.preconditions)),
+        Fact("Verification", stated_words(manifest.verification)),
+        Fact("Recovery", stated_words(manifest.recovery)),
+        Fact("Retry", RETRY_WORDS[manifest.retry]),
+        Fact("Fixes", _rules(manifest.fixes)),
+        Fact("Investigates", _rules(manifest.investigates)),
+        Fact("Reading", "; ".join(map(reading_words, manifest.readings))),
+        Fact("Previews", "Each new head of its branch, which you approve to apply" if manifest.previews_head else None),
+        Fact("Adopted commit", short_commit(manifest.revision)),
+        Fact("Playbook file", manifest.playbook),
     )
     every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id)})
     sections = (

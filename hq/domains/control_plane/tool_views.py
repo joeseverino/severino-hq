@@ -6,7 +6,7 @@ from django import forms
 from django.views.generic import TemplateView
 
 from hq.platform.application.capabilities import run_capability
-from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, answers_table
+from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, address_facts, answers_table
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
 lazy from hq.platform.application import security
@@ -64,6 +64,8 @@ class ToolsView(PageMixin, TemplateView):
         # A stored answer is read again by a press of its own, beside the
         # moment it was read, which comes back to this page.
         address = context["results"].get(LOOK_UP_ADDRESS)
+        if isinstance(address, dict) and address.get("address"):
+            context["address"] = address_facts(address)
         if isinstance(address, dict) and address.get("observed_at"):
             context["reread"] = PageAction.post(LOOK_UP_ADDRESS, sends={"address": asked[LOOK_UP_ADDRESS]})
         return context

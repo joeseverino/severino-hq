@@ -28,37 +28,23 @@ held request writes nothing and queues nothing by design.
 {% include "partials/_problems.html" %}
 
 {% comment %}
-The record's problems hold its way's row while its instance is listed, the
-row Needs you draws of it (record_ways.WayHere), so the page says its way
-there alone; otherwise the step its way waits at is one of its facts.
-{% endcomment %}
-{% partialdef waits %}{% if way.waits %}{% fact way.waits.title value=way.waits.words|default:way.waits.standing.label %}{% endif %}{% endpartialdef %}
-
-{% comment %}
 A running container is summarized by what it runs rather than by the
 declaration's machinery: the controller's actions are the buttons above, and
 "declared" says nothing a container page is opened to learn.
 {% endcomment %}
 {% if container.standing %}
-  {% include "control_plane/_container_band.html" with standing=container.standing update=container.update state=container.state running=container.running machine=band_machine %}
+  {% card element="div" %}{% facts layout="band" items=container_band %}{% endcard %}
   {% if container.running.unit %}{% muted element="p" data_run_by_unit=container.running.unit %}The systemd unit <code>{{ container.running.unit }}</code> runs it, and Start, Stop and Restart go through that unit.{% endmuted %}{% endif %}
   {% if container.item %}
-  {% if container.plan and not container.state.workflow %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan only %}{% endif %}
-  {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit problems=container.problems %}
+  {% if container.plan and not container.state.workflow %}{% include "control_plane/_container_upgrade.html" with plan=container.plan %}{% endif %}
+  {% include "control_plane/_container_detail.html" with item=container.item problems=container.problems %}
   {% endif %}
 {% endif %}
 
 {% if resource.certificate %}
   {% layout kind="pair" %}
     {% section "Certificate" %}
-      {% facts %}
-        {% if resource.certificate.certificate_name != page.title %}{% fact "Name" value=resource.certificate.certificate_name %}{% endif %}
-        {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
-        {% comment %}When it expires is its way's row while that is listed.{% endcomment %}
-        {% if not way.listed %}{% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}{% endif %}
-        {% comment %}When HQ renews it, by the day its renewal's window opens, while that is to come.{% endcomment %}
-        {% if way.waits.until %}{% fact "Renews" %}{{ way.waits.until|when:"day" }}{% endfact %}{% endif %}
-      {% endfacts %}
+      {% facts items=certificate_facts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}
     {% section "Installed on" %}
@@ -103,7 +89,12 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% comment %}A running container says all of this in its Upgrade and Runtime sections.{% endcomment %}
   {% if not container.item and not resource.certificate %}
   {% partialdef says %}
-    {% if way.waits %}{% facts %}{% partial waits %}{% endfacts %}{% endif %}
+    {% comment %}
+    The record's problems hold its way's row while its instance is listed, the
+    row Needs you draws of it (record_ways.WayHere), so the page says its way
+    there alone; otherwise the step its way waits at is one of its facts.
+    {% endcomment %}
+    {% if waits %}{% facts items=waits %}{% endif %}
     {% comment %}
     The names this serves, and the way through to them: the hostname, and the
     service page where the rest of what answers for that name lives, rather
@@ -134,52 +125,16 @@ where it is saved and how it relates follow, short cards sharing rows.
     of what a service page does, matching a proxy's forwarding port against the
     ports a container publishes.
     {% endcomment %}
-    {% if container %}
-      {% facts %}
-        {% if container.machine and not container.standing %}
-          {% fact "Runs on" %}{% entity container.machine.link %}{% if container.machine.role %} {% muted %}{{ container.machine.role }}{% endmuted %}{% endif %}{% endfact %}
-        {% endif %}
-        {% if container.running and container.standing %}
-          {% if container.running.published %}{% fact "Publishes" value=container.running.published %}{% endif %}
-          {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
-        {% elif container.running %}
-          {% fact "State" %}{% status container.running.state %}{% if container.running.status %} {% muted %}{{ container.running.status }}{% endmuted %}{% endif %}{% endfact %}
-          {% fact "Image" %}{{ container.running.image_label|readout }}{% endfact %}
-          {% if container.running.published %}{% fact "Publishes" value=container.running.published %}{% endif %}
-          {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
-        {% else %}
-          {% fact "State" value="Not read yet" %}
-        {% endif %}
-        {% if container.running.unit %}
-          {% fact "Run by" %}<code data-run-by-unit="{{ container.running.unit }}">{{ container.running.unit }}</code>{% detail %}Start, Stop and Restart go through this systemd unit.{% endfact %}
-        {% endif %}
-        {% if container.serves %}
-          {% fact "Serves" %}{% listed container.serves of="service" %}{% endfact %}
-        {% endif %}
-      {% endfacts %}
-    {% endif %}
-    {% if readout_rows %}
-      {% facts %}
-        {% for row_label, desired, observed, links in readout_rows %}
-          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if row_label == origin_row %} {% muted %}on{% endmuted %} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
-        {% endfor %}
-      {% endfacts %}
-    {% endif %}
+    {% if declared_facts %}{% facts items=declared_facts %}{% endif %}
+    {% if readout %}{% facts items=readout %}{% endif %}
     {% comment %}
     Only what the readout above has not already said. On a declaration with a
     handful of fields the readout is the whole spec, and printing it again
     under a heading promising more says nothing.
     {% endcomment %}
-    {% if spec_rows.primary or spec_rows.advanced %}
+    {% if settings %}
       {% section "Other settings" fold=True %}
-        {% facts %}
-          {% for row_label, value in spec_rows.primary %}
-            {% fact row_label %}{{ value|readout }}{% endfact %}
-          {% endfor %}
-          {% for row_label, value in spec_rows.advanced %}
-            {% fact row_label %}{{ value|readout }}{% endfact %}
-          {% endfor %}
-        {% endfacts %}
+        {% facts items=settings %}
       {% endsection %}
     {% endif %}
   {% endpartialdef %}
@@ -197,9 +152,7 @@ certificate, so the relation reads from both ends.
   {% section "Used by" id="used-by" %}
     {% if resource.used_by %}
       <p>{{ resource.used_by|length|counted:"service" }}: {% listed resource.used_by kind="words" of="service" %}</p>
-      {% if resource.unused_names %}
-        {% facts %}{% fact "Not served" %}{% list kind="codes" %}{% for name in resource.unused_names %}<li><code>{{ name }}</code></li>{% endfor %}{% endlist %}{% endfact %}{% endfacts %}
-      {% endif %}
+      {% if not_served %}{% facts items=not_served %}{% endif %}
     {% endif %}
   {% empty %}No service uses this certificate.
   {% endsection %}

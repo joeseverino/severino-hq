@@ -16,7 +16,7 @@ from . import readings
 from .cadence import WorkerStanding, automation_profiles, automation_standing
 from .labels import Listed
 from .projection import read_once
-from .tables import Cell, DataTable, TableColumn
+from .tables import Cell, DataTable, Field
 lazy from .entity_links import entity_link
 lazy from .infrastructure import declared_resources
 lazy from .playbook_reach import runner_reaches
@@ -65,9 +65,9 @@ def machines_cell(machines: tuple[str, ...]) -> Cell:
 def workers_table(workers: tuple[ProfileWorker, ...]) -> DataTable:
     reached = reached_by_profile() if workers else {}
     columns = (
-        TableColumn("Profile", kind="identifier", cell=lambda worker: Cell(worker.profile)),
-        TableColumn("Reaches", drop=2, cell=lambda worker: machines_cell(reached.get(worker.profile, ()))),
-        TableColumn("State", kind="status", css="key-col", cell=lambda worker: Cell.state(worker.standing.state)),
-        TableColumn("Last claim", kind="status", drop=1, cell=lambda worker: Cell(moment=worker.standing.claimed_at)),
+        Field("Profile", kind="identifier", value=lambda worker: Cell(worker.profile)),
+        Field("Reaches", drop=2, value=lambda worker: machines_cell(reached.get(worker.profile, ()))),
+        Field("State", kind="status", css="key-col", value=lambda worker: Cell.state(worker.standing.state)),
+        Field("Last claim", kind="status", drop=1, value=lambda worker: Cell(moment=worker.standing.claimed_at)),
     )
     return DataTable.of("Playbook workers", columns, workers, keeps_order=True)

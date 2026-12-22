@@ -1,61 +1,26 @@
 {% comment %}
-Sweep freshness: how old the provider readings on this page are.
-
-  {% include "partials/_sweep_freshness.html" with inventory=inventory %}
-  {% include "partials/_sweep_freshness.html" with inventory=inventory only_kind=record_kind %}
+How old the provider readings on this page are: `facts`, a band of them
+(`inventory.sweep_facts`), or, of an `inventory`, the one named `only_kind` in
+a sentence, since the page around it has already said which provider it is.
 
 Every surface that shows what a provider holds has to say this, because
 everything above it is a claim about a moment: a provider the controller could
 not reach still shows its last sweep, and not saying how old it is lets a stale
-list read as current.
-
-`snapshot.label` comes from the registry, so a provider names itself and no
-template names one.
-
-Listed rather than written out. Providers swept together produce identical
-clauses, and in prose the stale one is a phrase mid-paragraph. In a band of
-facts each count stands under its provider, and the odd one out is drawn in
-its tone.
-
-`inline` gives just the age, after a ` · `, for a heading's aside that already says
-what it counts, and only where it needs a look (`partials/_reading_age.html`);
-otherwise it gives nothing, separator included. The folded band is where each
-reading's moment is said.
-`only_kind` narrows it to one provider, and stays a sentence: one reading needs
-no band, and the page around it has already said which provider it is about.
-`count` replaces the sweep's total when the page shows part of it: one domain's
-records. Each state, its tone and its age are `connections.credential_sight.standing`'s.
-An error is HQ's words; the cause's own text behind it is its `detail`, held
-in a title.
-{% endcomment %}{% if inventory %}{% if only_kind and inline %}{% for snapshot in inventory %}{% if snapshot.kind == only_kind %}{% if not snapshot.read %}{% dot %}<span title="{{ snapshot.error }}">{{ snapshot.state_label|lower }}</span>{% elif snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}{% endif %}{% endfor %}
+list read as current. Folded, like every reference section: how old each
+reading is matters when something looks wrong, and thirty rows of it push the
+page's own content off a phone.
+{% endcomment %}{% if facts %}
+    {% section "Last read" counts=facts fold=True css="sweep" %}{% facts layout="band" items=facts %}{% endsection %}
   {% elif only_kind %}
     {% muted element="p" %}
       {% for snapshot in inventory %}
         {% if snapshot.kind == only_kind %}
           {% if snapshot.read %}
-            {% if count or count == 0 %}{{ count|counted:"record" }}{% else %}{{ snapshot.count|counted:"record" }}{% endif %}{% if snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}
+            {{ snapshot.count|counted:"record" }}{% if snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}
           {% else %}
             {{ snapshot.state_label|lower }}{% if snapshot.error %} <span{% if snapshot.detail %} title="{{ snapshot.detail }}"{% endif %}>({{ snapshot.error }})</span>{% endif %}
           {% endif %}
         {% endif %}
       {% endfor %}
     {% endmuted %}
-  {% else %}
-    {% comment %}
-    Folded, like every reference section: how old each reading is matters when
-    something looks wrong, not on every visit, and thirty rows of it push the
-    page's own content off a phone.
-    {% endcomment %}
-    {% section "Last read" counts=inventory fold=True css="sweep" %}
-      {% facts layout="band" %}
-        {% for snapshot in inventory %}
-          {% if not snapshot.read %}
-            {% fact snapshot.label value=snapshot.state_label title=snapshot.error %}
-          {% else %}
-            {% fact snapshot.label title=snapshot.refused %}{% if snapshot.state_label.tone %}{% status snapshot.state_label %}{% else %}{{ snapshot.count }}{% endif %}{% detail %}{% if snapshot.state_label.tone %}<small>{{ snapshot.count|measured:"read" }}</small>{% endif %}{% include "partials/_reading_age.html" with at=snapshot.age.observed_at only %}{% endfact %}
-          {% endif %}
-        {% endfor %}
-      {% endfacts %}
-    {% endsection %}
   {% endif %}
-{% endif %}

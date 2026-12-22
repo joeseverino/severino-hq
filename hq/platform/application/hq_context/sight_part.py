@@ -12,7 +12,7 @@ lazy from hq.domains.control_plane.providers import Read, provider_reads
 lazy from hq.domains.jobs.models import JobState
 
 from ..absence import NotRead
-from ..card_items import Answer, Kpi
+from ..card_items import Answer
 from ..connections.credential_sight import (
     NEVER_SWEPT,
     NOT_CONNECTED,
@@ -24,7 +24,7 @@ from ..connections.credential_sight import (
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import capfirst, dotted, short_commit
 from ..projection import iso, projected
-from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
+from ..tables import Below, Cell, DataTable, Fact, Field, Group, Row
 from ..tone import Phrase, Tone
 from ..ui import counted
 lazy from ..automation_runs import HERE, READS, capability_name, readers
@@ -151,7 +151,7 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
     """A reading's row, by its anchor, and folded under it each reason its
     refused parts were not read for: a row that folds is named by the fold."""
 
-    cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.cell)
+    cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.value)
     reasons = standing.sight.part_refusals
     anchor = reading_anchor(standing.sight.kind)
     left = _untaken(standing)
@@ -285,10 +285,10 @@ def _owed(row: Standing) -> bool:
 
 
 _SEES_COLUMNS = (
-    TableColumn("Reading", cell=_reading),
-    TableColumn("State", kind="status", css="key-col", cell=_state),
-    TableColumn("Records", kind="numeric", drop=2, cell=lambda row: Cell(str(row.sight.records) if row.read else "")),
-    TableColumn(LAST_READ, kind="status", css="optional-col", drop=1, cell=_age),
+    Field("Reading", value=_reading),
+    Field("State", kind="status", css="key-col", value=_state),
+    Field("Records", kind="numeric", drop=2, value=lambda row: Cell(str(row.sight.records) if row.read else "")),
+    Field(LAST_READ, kind="status", css="optional-col", drop=1, value=_age),
 )
 
 
@@ -331,8 +331,8 @@ def sight() -> HqSight:
     )
 
 
-def sight_tile(seen: HqSight) -> Kpi:
-    return Kpi("Sees", Answer.of(seen.sees, *(seen.behind or (seen.said,))), url=readings_url(), icon="eye")
+def sight_tile(seen: HqSight) -> Fact:
+    return Fact("Sees", Answer.of(seen.sees, *(seen.behind or (seen.said,))), url=readings_url(), icon="eye")
 
 
 def sight_json(seen: HqSight) -> dict[str, Any]:

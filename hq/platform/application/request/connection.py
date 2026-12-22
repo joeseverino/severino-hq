@@ -15,9 +15,13 @@ from hq.platform.core.network import split_host_port
 from .. import tailnet
 from ..absence import NotRead
 from ..checks import Standing
-from ..labels import Listed, dotted, human_bytes
+from ..display_words import Code
+from ..labels import Listed, capfirst, dotted, human_bytes
+from ..pieces import Partial
 from ..reach import network_of, on_link_networks
+from ..routes import reverse
 from ..standards import CheckResult, Measurement
+from ..tables import Cell, Fact, Piece, Said
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .channel import Channel, encryption, forwarding_of
@@ -82,6 +86,10 @@ def _peering(presence) -> Peering | None:
     # An endpoint in the tailnet's own range is a peer relay: another node
     # carries the link.
     return Peering("indirect", "Peer relay", address=host)
+
+
+def _named(name: str, *more: Said) -> Listed[Said]:
+    return Listed(Cell(name, name=True), *more, join="spaced")
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +224,19 @@ class Connection:
         return str(dotted(tally.lower(), self.path_label, self.transport))
 
     @property
+    def glance_fact(self) -> Fact:
+        """How this browser reaches HQ, in the glance: its link opens the panel."""
+
+        opens = {"modal_open": "connection"}
+        copied = Cell(piece=Piece(Partial.EXAMPLE_CONNECTION, {}, words="example connection"))
+        return Fact(
+            "Your connection",
+            Cell.toned(self.channel.label, self.tone, reverse("connection"), dot=True, ink="context", data=opens),
+            (Listed(self.transport, copied, join="spaced"), None if self.holds else self.summary),
+            icon="network",
+        )
+
+    @property
     def transport(self) -> str:
         return encryption(self.channel, self.facts.secure)
 
@@ -347,6 +368,55 @@ class Connection:
         if self.observer and self.observer.public_key:
             found.append((self.facts.named(self.observer), self.observer.public_key))
         return tuple(found)
+
+    @property
+    def identity_facts(self) -> tuple[Fact, ...]:
+        """Who is asking and from which device. The strip above already says why there is no device."""
+
+        who, device = self.identity, self.caller_device
+        reported = self.untrusted_forwarding and self.reported_device
+        return (
+            Fact("Signed in", _named(who.full_name or who.username, Code(who.email))),
+            Fact("Tailnet account", Code(who.tailnet_user)),
+            Fact(
+                "Device",
+                device
+                and _named(
+                    self.device_name,
+                    Cell(device.os, muted=True),
+                    Cell("From the proxy's header" if reported else "", muted=True),
+                ),
+            ),
+            Fact("MagicDNS", device and Code(device.dns_name)),
+            Fact("Tags", device and Listed(*map(Code, device.tags), join="spaced")),
+            Fact("Signed in via", who.route and Listed(who.route, Code(who.provider), join="spaced")),
+            Fact("Groups", Listed(*map(Code, who.groups), join="spaced")),
+            Fact("Rights", "superuser" if who.superuser else "staff" if who.staff else "standard"),
+            Fact("Last sign-in", who.last_sign_in),
+            Fact("Session until", who.session_expires),
+        )
+
+    @property
+    def link_facts(self) -> tuple[Fact, ...]:
+        """How the request is carried, each part left out where no reading says it."""
+
+        peering, presence = self.peering, self.presence
+        measured_by = Cell(self.measurement_label, name=True, title=capfirst(self.serving_basis))
+        carriage = peering and Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label))
+        return (
+            Fact("Path", Cell(self.path_label, name=True)),
+            Fact("Measured by", measured_by if self.observer else None),
+            Fact("Connection", carriage),
+            Fact("WireGuard endpoint", presence and Code(presence.direct_endpoint)),
+            Fact("Last handshake", capfirst(self.handshake) if presence else None),
+            Fact("Node traffic", self.carried),
+            Fact("Browser round trip", Cell(piece=Piece(Partial.ROUND_TRIP, {}, words="round trip"))),
+            Fact("Encryption", self.transport_path),
+        )
+
+    @property
+    def key_facts(self) -> tuple[Fact, ...]:
+        return tuple(Fact(label, Code(key)) for label, key in self.peer_keys)
 
     @property
     def peering(self) -> Peering | None:

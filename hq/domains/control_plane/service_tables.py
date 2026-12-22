@@ -1,17 +1,30 @@
 """The services board's tables: every service under its group, and the names
 HQ does not manage."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.platform.application.card_items import Answer
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
 from hq.platform.application.freshness import never_read, reading_age
+from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.machines import Running
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
-from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
+from hq.platform.application.quoted import Quoted
+from hq.platform.application.service_facets import (
+    CERTIFICATE_FACET,
+    DNS_FACET,
+    RUNTIME_FACET,
+    ReadingLine,
+    ServiceFacet,
+)
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said, quiet
+from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.ui import ended
 from hq.platform.core.templatetags.status_tags import drift_tip
 
 from .cells import run
@@ -31,12 +44,12 @@ def services_table(
     the pair that moves it. Columns leave a narrow table from the far end."""
 
     columns = (
-        TableColumn("Service", kind="identifier"),
-        TableColumn("Open to", drop=len(facets) + 3),
-        *(TableColumn(label, drop=len(facets) - at + 2) for at, (_id, label) in enumerate(facets)),
-        TableColumn("Runs on", drop=2),
-        *((TableColumn("Project", drop=1),) if projects else ()),
-        TableColumn("State", kind="status", css="key-col"),
+        Field("Service", kind="identifier"),
+        Field("Open to", drop=len(facets) + 3),
+        *(Field(label, drop=len(facets) - at + 2) for at, (_id, label) in enumerate(facets)),
+        Field("Runs on", drop=2),
+        *((Field("Project", drop=1),) if projects else ()),
+        Field("State", kind="status", css="key-col"),
     )
     shown = [facet_id for facet_id, _label in facets]
     return DataTable(
@@ -135,11 +148,8 @@ def unmanaged_table(unmanaged: Sequence[tuple[Any, tuple[PageAction, ...]]]) -> 
 
     facets = unmanaged[0][0].facets if unmanaged else ()
     columns = (
-        TableColumn("Name", kind="identifier"),
-        *(
-            TableColumn(label, kind="identifier", drop=len(facets) - at + 1)
-            for at, (_id, label, _value) in enumerate(facets)
-        ),
+        Field("Name", kind="identifier"),
+        *(Field(label, kind="identifier", drop=len(facets) - at + 1) for at, (_id, label, _value) in enumerate(facets)),
     )
     return DataTable(
         "Unmanaged names",
@@ -161,11 +171,11 @@ def unmanaged_table(unmanaged: Sequence[tuple[Any, tuple[PageAction, ...]]]) -> 
 
 
 PART_COLUMNS = (
-    TableColumn("Step"),
-    TableColumn("Name", kind="identifier", drop=3),
-    TableColumn("State", kind="status", css="key-col"),
-    TableColumn("Impact", drop=2),
-    TableColumn("Read from", drop=1),
+    Field("Step"),
+    Field("Name", kind="identifier", drop=3),
+    Field("State", kind="status", css="key-col"),
+    Field("Impact", drop=2),
+    Field("Read from", drop=1),
 )
 
 
@@ -285,15 +295,23 @@ def _read_from(part: Any) -> Cell:
     return Cell("In HQ, not on the path", muted=True) if part.hop is None else Cell()
 
 
+def summary_fact(part: Mapping[str, Any]) -> Fact:
+    """One line of the record's summary (``SummaryPart``), as its read answered it."""
+
+    said = EntityLink(**part["link"]) if part["link"] else Phrase(part["value"], part["tone"] or "")
+    backed = (line if isinstance(line, str) else Listed(*line, join="dots") for line in part["detail"])
+    return Fact(part["label"], said, tuple(backed), icon=part["icon"])
+
+
 ALIAS_COLUMNS = (
-    TableColumn("Record", kind="identifier", cell=lambda each: Cell.of(EntityLink(**each["link"]))),
-    TableColumn("Type", drop=2, cell=lambda each: Cell(kind_label(each["kind"]))),
-    TableColumn("For", kind="identifier", drop=1, cell=lambda each: Cell(each["alias"])),
-    TableColumn(
+    Field("Record", kind="identifier", value=lambda each: Cell.of(EntityLink(**each["link"]))),
+    Field("Type", drop=2, value=lambda each: Cell(kind_label(each["kind"]))),
+    Field("For", kind="identifier", drop=1, value=lambda each: Cell(each["alias"])),
+    Field(
         "State",
         kind="status",
         css="key-col",
-        cell=lambda each: Cell.toned(each["health"]["label"], each["health"]["state"]),
+        value=lambda each: Cell.toned(each["health"]["label"], each["health"]["state"]),
     ),
 )
 
@@ -302,3 +320,59 @@ def aliases_table(aliases: Sequence[Any]) -> DataTable:
     """The declarations behind a service's other names, from its record."""
 
     return DataTable.of("Other names", ALIAS_COLUMNS, aliases)
+
+
+def missing_part(facet: ServiceFacet, *, read_only: bool, own: EntityLink | None) -> Fact:
+    """A part of a service nothing declares: supplied by a reading, found
+    running, HQ's own, one nothing HQ reads could show, or missing, with each
+    way to add it and why the others cannot be, since one that vanished
+    unexplained reads as a feature HQ lacks. Never a way to edit what HQ does
+    not manage."""
+
+    label, readings = facet.label, facet.reading_lines
+    lines = tuple(_reading_line(each) for each in readings)
+    if readings:
+        return Fact(label, readings[0].label, (_reading_line(readings[0], named=False), *lines[1:]))
+    if facet.observed:
+        return _found_running(facet, facet.observed)
+    if read_only and facet.id == RUNTIME_FACET and own:
+        return Fact(label, HQ_LABEL, Listed("Runs on", own, join="spaced"))
+    additions = () if read_only else facet.additions
+    if facet.not_visible:
+        return Fact(label, "Not visible", facet.not_visible, press=additions)
+    if read_only:
+        return Fact(label, facet.absent)
+    unavailable = (f"{kind} {reason}" for kind, reason in facet.unavailable)
+    return Fact(
+        label, facet.absent, (ended(f"HQ has none for {facet.context.hostname}"), *unavailable), press=additions
+    )
+
+
+def _found_running(facet: ServiceFacet, running: Running) -> Fact:
+    """Its state and its name at a glance, the rest in the panel its state opens."""
+
+    named = Code(running.name)
+    stack = Code(running.stack) if running.stack and running.stack != running.name else None
+    where = "Portainer" if running.portainer_managed else f"a compose file on {running.host}, where HQ cannot read it"
+    each = (
+        Listed("Image", Code(running.image_label), join="spaced") if running.image else None,
+        f"Publishes {running.published}" if running.published else None,
+        running.status or None,
+        Listed("Compose project", stack, join="spaced") if stack else None,
+        Cell.reading(at=running.observed_at),
+        f"Defined by {where}",
+    )
+    on = Listed(named, "on", facet.machine.link if facet.machine else Quoted(running.host), join="spaced")
+    state = Phrase(running.state.label, running.state.tone)
+    return Fact(facet.label, Answer(state, (on,), each=tuple(line for line in each if line)))
+
+
+def _reading_line(line: ReadingLine, *, named: bool = True) -> Said:
+    """What a reading says of a part: who issued it, else each record of it, and its earliest expiry."""
+
+    said = line.detail if line.issued else Listed(*line.entities)
+    return Listed(
+        Listed(line.label if named else None, said, join="spaced"),
+        line.expiry or None,
+        Cell.toned("Out of date", Tone.ATTENTION) if line.stale else None,
+    )

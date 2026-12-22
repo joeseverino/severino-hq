@@ -4,7 +4,7 @@ registered; the template contract reads both (``template_contract.parts``).
 A ``public`` one is an extension's to include too."""
 
 from hq.platform.application.pieces import Partial
-from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, WRITE_GAP
+from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE, WRITE_GAP
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL, WORK_QUEUE
 from hq.platform.core.part_examples import charts, connection, forms, graph, pages, records, tags
 from hq.platform.core.template_parts import Part, Purpose, included as _part
@@ -366,6 +366,7 @@ PARTS = (
     ASK,
     PAGE_ACTION,
     WRITE_GAP,
+    RUN_EVIDENCE,
     APPROVAL_CARD,
     PAGE_HEAD,
     MODAL,

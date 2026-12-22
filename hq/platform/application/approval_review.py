@@ -17,9 +17,11 @@ from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
+from .labels import dotted
 from .payload_words import UNREAD, ChangeRow, changed_words, document, path_words
 from .quoted import Quoted
 from .security import Principal
+from .tables import Fact
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
@@ -615,7 +617,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
     shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
-    return {
+    entry = {
         "held": held,
         "who": who,
         "decided_by": decided_by,
@@ -630,6 +632,30 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         # Once approved, it follows its work and cancels it while nothing has taken it.
         **following(shown, standing, cancel),
     }
+    return entry | {"facts": approval_facts(entry)}
+
+
+def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
+    """Who asked and until when it waits or how it ended, why, and what it acts on."""
+
+    held, ran = entry["held"], entry["run_fact"]
+    ended = held.get_state_display()
+    if held.state == ApprovalRequest.State.PENDING:
+        stands = Fact("Expires", held.expires_at)
+    elif entry["decided_by"]:
+        stands = Fact(f"{ended} by", dotted(Quoted(entry["decided_by"].words), held.decided_at))
+    else:
+        stands = Fact(ended, held.decided_at)
+    return (
+        Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
+        stands,
+        Fact("Reason", Quoted(held.reason)),
+        Fact("Decision note", Quoted(held.decision_note)),
+        Fact("Decision", entry["offer"].withheld),
+        Fact("Ends if", entry["ends"]),
+        Fact("Applies to", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
+        Fact("Run", ran and dotted(Cell.toned(ran.label, ran.tone, ran.url), ran.note, ran.stated)),
+    )
 
 
 def applies_to(shown: ChangePreview, label: str, url: str) -> tuple[ChangePreview, str, str]:

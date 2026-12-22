@@ -9,13 +9,14 @@ from typing import Any
 from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.app_updates import update_said, update_state
+from hq.platform.application.containers.facts import IMAGE
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link
 from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import moment, when_day
-from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn, quiet
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 from hq.platform.application.web_addresses import web_url
@@ -72,12 +73,12 @@ def status_cell(container: Any, up: str) -> Cell:
 
 
 MACHINE_COLUMNS = (
-    TableColumn("Container", kind="identifier"),
-    TableColumn("Image", kind="identifier", drop=4),
-    TableColumn("Vulnerabilities", kind="status", drop=3),
-    TableColumn("Update", kind="status", drop=2),
-    TableColumn("Ports", kind="identifier", css="optional-col", drop=1),
-    TableColumn("Status", kind="status", css="key-col"),
+    Field("Container", kind="identifier"),
+    Field("Image", kind="identifier", drop=4),
+    Field("Vulnerabilities", kind="status", drop=3),
+    Field("Update", kind="status", drop=2),
+    Field("Ports", kind="identifier", css="optional-col", drop=1),
+    Field("Status", kind="status", css="key-col"),
 )
 
 
@@ -122,13 +123,13 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
 
 
 EVERY_COLUMNS = (
-    TableColumn("Container", kind="identifier"),
-    TableColumn("Image", kind="identifier", drop=5),
-    TableColumn("Vulnerabilities", kind="status", drop=4),
-    TableColumn("Update", kind="status", drop=3),
-    TableColumn("Hardening", kind="status", css="optional-col", drop=2),
-    TableColumn("Serves", kind="identifier", css="optional-col", drop=1),
-    TableColumn("Status", kind="status", css="key-col"),
+    Field("Container", kind="identifier"),
+    IMAGE,
+    Field("Vulnerabilities", kind="status", drop=4),
+    Field("Update", kind="status", drop=3),
+    Field("Hardening", kind="status", css="optional-col", drop=2),
+    Field("Serves", kind="identifier", css="optional-col", drop=1),
+    Field("Status", kind="status", css="key-col"),
 )
 
 
@@ -147,7 +148,7 @@ def every_container(found: Sequence[Any]) -> DataTable:
                         item.url,
                         lines=(Cell("on", muted=True, parts=Listed(Cell.of(item.machine.link), join="spaced")),),
                     ),
-                    _image(item.standing),
+                    IMAGE.cell(item.standing),
                     *standing_cells(item),
                     _hardening(item.posture),
                     Cell(lines=tuple(Cell.of(entity_link("service", hostname)) for hostname in item.serves)),
@@ -156,23 +157,6 @@ def every_container(found: Sequence[Any]) -> DataTable:
             )
             for item in found
         ),
-    )
-
-
-def _image(standing: Any) -> Cell:
-    """The image by its short name, then its tag, how it is pinned and when it was built."""
-
-    if standing.pinned:
-        pinned = Cell("locked", tip="Pinned to its digest, so a moved tag does not change it.")
-    elif standing.built_here:
-        pinned = Cell("built on its host")
-    else:
-        pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.")
-    built = Cell(f"built {when_day(standing.built)}") if standing.built else None
-    return Cell(
-        Code(standing.image.short),
-        readout=True,
-        lines=(Cell(standing.tag or "no version tag", muted=True, parts=Listed(pinned, built)),),
     )
 
 
@@ -196,10 +180,10 @@ def _hardening(posture: Any) -> Cell:
 
 
 NEED_COLUMNS = (
-    TableColumn("Image", kind="identifier"),
-    TableColumn("Change", drop=2),
-    TableColumn("Known", kind="status", drop=1),
-    TableColumn("Runs as", css="key-col"),
+    Field("Image", kind="identifier"),
+    Field("Change", drop=2),
+    Field("Known", kind="status", drop=1),
+    Field("Runs as", css="key-col"),
 )
 
 

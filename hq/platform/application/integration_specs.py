@@ -45,9 +45,9 @@ if TYPE_CHECKING:
 
     from .approval_subjects import Change
     from .checks import Need
-    from .entity_links import EntityLink
     from .refusal_status import RefusalDetails
     from .service_context import ServiceSection
+    from .tables import Fact
 
 
 @cache
@@ -229,24 +229,12 @@ def capability_fields(spec: CapabilitySpec) -> dict[str, dict[str, Any]]:
 
 
 @display
-class CommandFact:
-    """One thing a command's page states about what the command is."""
-
-    label: str
-    value: str = ""
-    # Lines under the value, one each.
-    detail: tuple[str, ...] = ()
-    # The things it names, each drawn as its link in place of ``value``.
-    links: tuple[EntityLink, ...] = ()
-
-
-@display
 class CommandAbout:
     """What a command's page shows beside its form: the facts of what it is,
     under ``label``, and the sections of how it has gone (its recent runs)."""
 
     label: str = ""
-    facts: tuple[CommandFact, ...] = ()
+    facts: tuple[Fact, ...] = ()
     sections: tuple[ServiceSection, ...] = ()
 
     def __post_init__(self) -> None:

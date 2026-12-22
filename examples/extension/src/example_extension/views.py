@@ -1,7 +1,7 @@
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from hq_sdk.pages import page_context
-from hq_sdk.tables import Cell, DataTable, Listed, Row, TableColumn, record_link
+from hq_sdk.tables import Cell, DataTable, Field, Listed, Row, record_link
 
 from .models import Note
 
@@ -14,7 +14,7 @@ def _row(note: Note) -> Row:
 
 
 def index(request: HttpRequest) -> HttpResponse:
-    notes = DataTable("Notes", (TableColumn("Note"), TableColumn("Written")), tuple(map(_row, Note.objects.all())))
+    notes = DataTable("Notes", (Field("Note"), Field("Written")), tuple(map(_row, Note.objects.all())))
     return render(
         request,
         "example_extension/index.html",

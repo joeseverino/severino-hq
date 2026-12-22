@@ -152,7 +152,7 @@ class DeclarationTests(SimpleTestCase):
 
     def test_only_the_contracts_frozen_declarations_and_their_classmethods_declare(self):
         head = (
-            "from hq.platform.application.integration_specs import CommandFact, ListRead, ListSort, ResourceSpec\n"
+            "from hq.platform.application.integration_specs import CommandAbout, ListRead, ListSort, ResourceSpec\n"
             "from hq.platform.application.search_contracts import SearchDefinition\n"
             "from example.helpers import sorted_by\n"
         )
@@ -169,7 +169,7 @@ class DeclarationTests(SimpleTestCase):
             'sorts=sorted_by("-at")',
             "rows=Model.objects.filter(kept=True)",
             'listing=ListRead.ordering("-at")',
-            'about=CommandFact("Example")',
+            'about=CommandAbout("Example")',
         )
         for part in refused:
             with self.subTest(part=part):

@@ -2,7 +2,7 @@
 sorted, a heading that sticks, a cut name drawn whole, and a toggle owed only
 to what a reader cannot see."""
 
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import with_script
@@ -151,9 +151,7 @@ class TableComponentTests(LayoutBrowserTests):
         rows = tuple(Row((Cell(f"Example {index}"),)) for index in range(60))
         self.pages = {
             **self.pages,
-            "headerless-probe": probe(
-                "{% data_table table %}", table=DataTable("Things", (TableColumn("Name"),), rows)
-            ),
+            "headerless-probe": probe("{% data_table table %}", table=DataTable("Things", (Field("Name"),), rows)),
         }
         self.open("headerless-probe", WIDE)
         self.assertEqual(self.page.evaluate(_STUCK_HEADING_TOP, self.css(SELECTORS["table_scroll"])), 0)

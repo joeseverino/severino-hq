@@ -9,7 +9,7 @@ from typing import Literal
 
 from .display_words import display
 from .pieces import Partial
-from .tables import Cell, DataTable, Piece, Row, TableColumn
+from .tables import Cell, DataTable, Field, Piece, Row
 lazy from .absence import NoneHeld
 
 
@@ -141,16 +141,16 @@ class CadenceMatrix:
         named = label or "Tracked"
         newest = len(self.periods) - 3
         columns = (
-            TableColumn(named),
+            Field(named),
             *(
-                TableColumn(
+                Field(
                     period,
                     kind="status",
                     css="cadence-period key-col wide-only" if at < newest else "cadence-period key-col",
                 )
                 for at, period in enumerate(self.periods)
             ),
-            TableColumn("Hit", kind="numeric", css="cadence-total key-col"),
+            Field("Hit", kind="numeric", css="cadence-total key-col"),
         )
         rows = tuple(
             Row(

@@ -3,25 +3,32 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 lazy from datetime import date, timedelta
+lazy from decimal import Decimal
 
 lazy from django.template import Context, Engine
 lazy from django.utils import timezone
 lazy from django.utils.safestring import SafeString
 
+from hq.platform.application.labels import Commit
+from hq.platform.application.linked import Linked
+from hq.platform.application.quoted import Quoted
+from hq.platform.application.tables import Cell, Fact, labeled
 from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application import machines as machine_states, service_health
-lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
-lazy from hq.platform.application.card_items import Answer, Counted, Kpi
+lazy from hq.platform.application.absence import NOT_SET_UP
+lazy from hq.platform.application.asks import FAILED, Standing
+lazy from hq.platform.application.card_items import Answer, Counted
 lazy from hq.platform.application.connections.catalog import ConnectionTotal
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.estate import Estate, Expiry, figures
+lazy from hq.platform.application.freshness import CURRENT, NEVER, Freshness, ReadCadence
+lazy from hq.platform.application.glance import panel_fact
 lazy from hq.platform.application.inbound_events import RouteAnswers
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.pages import Page, PageVisit
-lazy from hq.platform.application.plugins import checked_cards
 lazy from hq.platform.application.tone import Phrase, Tone
 
 if TYPE_CHECKING:
@@ -39,71 +46,51 @@ class _Drawn:
         return Engine.get_default().from_string(self.source).render(context)
 
 
-# A page head's band of facts, as the dashboard's glance draws it, in each
-# form a fact there takes: one leading to a dialog with a run of problems,
-# one whose line needs attention, and a region holding facts that open a
-# panel, one needing attention, its note a run longer than a phone's line,
-# and one past its time.
-_GLANCE = (
-    '<div data-example-region>{% facts layout="band" label="Example glance" %}'
-    '{% fact "Example connection" icon="network" url="/example/" modal="example" %}'
-    '{% status "Example" tone="good" dot=True ink="context" %}'
-    "{% detail %}<small>Example TLS 1.3</small>{% listed checks %}"
-    "{% endfact %}"
-    '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
-    '{% status "Silent" tone="attention" dot=True ink="context" %}'
-    "{% detail %}<small>Last read an example day ago</small>{% endfact %}"
-    '{% fact "example-host-01" icon="server" id="example-host" title="Example containers" '
-    'data_fragment_part="example-host" %}12 <small>containers</small>'
-    '{% detail %}<small>{% status "2 example alerts" tone="attention" %}</small>'
-    '{% list kind="dots" %}<li>CPU 4%</li><li>Memory 48%</li><li>Storage 38.2 GB</li>{% endlist %}'
-    "{% heading %}<strong>Example host</strong><span>An example summary</span>"
-    '{% panel %}{% facts %}{% fact "Example CPU" value="4%" %}{% fact "Example memory" value="583 MB" %}{% endfacts %}'
-    '{% foot %}<a href="/example/">Example containers</a><span><button type="button">Refresh</button>'
-    '<a href="/example/settings/">Settings</a></span>{% endfact %}'
-    '{% fact "Example weather" icon="cloud" id="example-weather" data_fragment_part="example-weather" %}71°'
-    '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy</li><li>71–86°</li>{% endlist %}'
-    "<small>Last read an example 3 days ago{% dot %}out of date</small>"
-    "{% heading %}<strong>Example weather</strong>"
-    "{% panel %}<p>The last reading failed (ExampleError). These figures are from the one before.</p>"
-    '{% facts layout="band" size="small" items=hours label="Example hours ahead" %}'
-    '{% foot %}<span><a href="/example/settings/">Settings</a></span>{% endfact %}'
-    "{% endfacts %}</div>"
-)
+# A page head's band of facts, as the dashboard's glance draws it.
+_GLANCE = '<div data-example-region>{% facts layout="band" label="Example glance" items=glance %}</div>'
 
 
-# The same band with nothing read yet, a long line that wraps inside its fact.
-# Two readings beside a page's title, as a new install's dashboard draws them.
-_GLANCE_TWO = (
-    '<div data-example-region>{% facts layout="band" label="Example glance" %}'
-    '{% fact "Example connection" icon="network" url="/example/" %}{% status "Example" tone="good" dot=True ink="context" %}'
-    "{% detail %}<small>Example TLS 1.3</small>{% endfact %}"
-    '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
-    '{% status "Online" tone="good" dot=True ink="context" %}{% detail %}<small>Last read just now</small>{% endfact %}'
-    "{% endfacts %}</div>"
-)
+def _glance_fact(label: str, state: Phrase, *under: Any, icon: str = "network", **data: str) -> Fact:
+    """A fact a dot stands before, leading to its page."""
+
+    return Fact(label, Cell.toned(state, state.tone, "/example/", dot=True, ink="context", data=data), under, icon=icon)
 
 
-_GLANCE_EMPTY = (
-    '<div data-example-region>{% facts layout="band" label="Example glance" %}'
-    '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
-    "{{ not_set_up|or_empty }}{% endfact %}"
-    '{% fact "Example host" icon="server" id="example-empty" data_fragment_part="example-empty" %}{% empty_value %}'
-    "{% detail %}<small>{{ never|or_empty }}</small>"
-    "{% heading %}<strong>Example host</strong>{% panel %}<p>An example host has not been read yet.</p>{% endfact %}"
-    '{% fact "Example weather" icon="cloud" id="example-long" data_fragment_part="example-long" %}71°'
-    '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy with an example chance of showers later</li>'
-    "<li>71–86°</li><li>Example wind 12 mph</li>{% endlist %}"
-    "{% heading %}<strong>Example weather</strong>{% panel %}<p>An example forecast.</p>{% endfact %}"
-    "{% endfacts %}</div>"
-)
+def _panel(name: str, lead: str, unit: str = "", state: str = "", **said: Any) -> Fact:
+    """A fact of the glance that opens a panel (``glance.panel_fact``)."""
+
+    first = {"label": f"{name} reading", "value": lead, "detail": "", "tip": f"{name} reading", "unit": unit}
+    return panel_fact(
+        {
+            "id": name.lower().replace(" ", "-"),
+            "label": name,
+            "subject": "",
+            "icon": "server",
+            "lead": first if lead else None,
+            "caption": (),
+            "alert": "",
+            "readings": (first, {"label": "Example memory", "value": "583 MB", "detail": ""}) if lead else (),
+            "payload": {},
+            "freshness": Freshness(
+                state or CURRENT, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"
+            ),
+            "refreshing": False,
+            "outdated": False,
+            "empty": "An example host has not been read yet.",
+        }
+        | said
+    )
+
+
+def _short(*values: str) -> tuple[dict[str, str], ...]:
+    return tuple({"unit": "", "value": value, "tip": value} for value in values)
 
 
 # A forecast's hours, a strip of small figures: one with a note and one
 # without, side by side, more than one line holds in a narrow box.
-def _hours() -> tuple[Kpi, ...]:
+def _hours() -> tuple[Fact, ...]:
     return tuple(
-        Kpi(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
+        Fact(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
         for hour in range(1, 13)
     )
 
@@ -115,13 +102,27 @@ def _route(accepted: int, unsigned: int, otherwise: tuple[tuple[int, int], ...],
     ).said
 
 
+# The plain ways a page places its facts, given `items`.
+_LIST = "{% facts items=items %}"
+_CARD = '{% card element="div" %}{% facts layout="band" items=items %}{% endcard %}'
+_HELD = '<div style="max-inline-size: 300px">{% facts items=items %}</div>'
+
+
+def _items(*items: Fact) -> dict[str, Any]:
+    return {"items": items}
+
+
+# A list on its page: its values as they come.
+FACTS = Example(_LIST, lambda: _items(Fact("Version", Code("1.4.2"), "Tag only"), Fact("State", "Online")))
+
+
 # Headline figures, the first a whole drawn as its parts in the tones of done,
 # under way and not started, its legend under it, beside a figure with a line
 # in its tone and a value of two words.
-def _standing() -> dict[str, list[Kpi]]:
+def _standing() -> dict[str, list[Fact]]:
     return {
         "items": [
-            Kpi(
+            Fact(
                 "Example credits",
                 "12 of 32",
                 url="/example/program/",
@@ -134,8 +135,8 @@ def _standing() -> dict[str, list[Kpi]]:
                     ),
                 ),
             ),
-            Kpi("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
-            Kpi("Example finish", "Summer 2028", "5 more terms"),
+            Fact("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
+            Fact("Example finish", "Summer 2028", "5 more terms"),
         ]
     }
 
@@ -167,7 +168,7 @@ class _Service:
 
 
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
-    def estate(machines: int, services: int, *, lapsed: bool) -> tuple[Kpi, ...]:
+    def estate(machines: int, services: int, *, lapsed: bool) -> tuple[Fact, ...]:
         # Every machine but each fifth online, that one away (no reader needed); every service healthy but
         # each fifth, down, and each seventh, a DNS record only, whose health nothing reads.
         now = timezone.now()
@@ -205,25 +206,25 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
             "width": width,
             "estate": estate(machines, services, lapsed=lapsed),
             "finance": [
-                Kpi(
+                Fact(
                     "Net worth",
                     "$113,971",
                     "Across every example account",
                     drawing=Trend((98.0, 104.0, 101.0, 114.0)),
                 ),
-                Kpi("Income", "$8,400"),
-                Kpi("Spending", "$5,306"),
-                Kpi("Saved", "37%"),
+                Fact("Income", "$8,400"),
+                Fact("Spending", "$5,306"),
+                Fact("Saved", "37%"),
             ],
             "moving": [
-                Kpi(
+                Fact(
                     "Distance",
                     "1,284 mi",
                     "Across 52 example runs",
                     drawing=Trend((31.0, 36.0, 29.0, 40.0)),
                 ),
-                Kpi("Runs", "12"),
-                Kpi("Pace", "8:12 /mi"),
+                Fact("Runs", "12"),
+                Fact("Pace", "8:12 /mi"),
             ],
         }
 
@@ -404,24 +405,39 @@ FACTS_STATES = {
     # One thing kept as two records: what they agree on said once, what one
     # says apart under its name, and one with nothing apart its name alone.
     "grouped": Example(
-        '{% section "Example machine" %}{% facts %}{% fact "Example settings" value="Applied and checked" %}'
-        '{% endfacts %}{% facts %}{% fact "Example changes" value="Read only" detail="An example reason" %}'
-        '{% heading %}<a href="/example/records/one/">example-record-one</a> {% muted %}Example device{% endmuted %}'
-        '{% endfacts %}{% facts %}{% heading %}<a href="/example/records/two/">example-record-two</a> '
-        "{% muted %}Example machine{% endmuted %}{% endfacts %}{% endsection %}"
+        '{% section "Example machine" %}{% facts items=items %}{% facts items=apart heading=one %}'
+        "{% facts items=none heading=two %}{% endsection %}",
+        lambda: {
+            **_items(Fact("Example settings", "Applied and checked")),
+            "apart": (Fact("Example changes", "Read only", "An example reason"),),
+            "one": Listed(
+                Linked("example-record-one", "/example/records/one/"),
+                Cell("Example device", muted=True),
+                join="spaced",
+            ),
+            "two": Linked("example-record-two", "/example/records/two/"),
+            "none": (),
+        },
     ),
     # A detail line naming something longer than its cell, cut at its end on
     # one line and read whole from its tip, over a line opening a tip of its
     # own in a cell four share, so each must be a target clear of the other.
     "detail-cut": Example(
-        '{% card element="div" %}{% facts layout="band" %}{% fact "Example version" icon="layers" '
-        'cut="registry.example.net/example-builds/example-app-server" %}<code>1.2.3</code>{% detail %}'
-        '<small>{% muted tip="sha256:0123abcd" %}Pinned by digest{% endmuted %}{% dot %}built an example week ago</small>'
-        '{% endfact %}{% fact "Example update" icon="deploy" %}Up to date{% detail %}<small>No newer version.</small>'
-        "{% endfact %}"
-        '{% fact "Example state" icon="activity" %}Up{% detail %}<small>Passing</small>{% endfact %}'
-        '{% fact "Example risk" icon="shield" %}None known{% detail %}<small>Read an example hour ago</small>'
-        "{% endfact %}{% endfacts %}{% endcard %}"
+        _CARD,
+        lambda: _items(
+            Fact(
+                "Example version",
+                Code("1.2.3"),
+                (
+                    Cell("registry.example.net/example-builds/example-app-server", cut=True),
+                    dotted(Cell("Pinned by digest", tip="An example digest", muted=True), "built an example week ago"),
+                ),
+                icon="layers",
+            ),
+            Fact("Example update", "Up to date", "No newer version.", icon="deploy"),
+            Fact("Example state", "Up", "Passing", icon="activity"),
+            Fact("Example risk", "None known", "Read an example hour ago", icon="shield"),
+        ),
     ),
     # A domain's overview as the dashboard draws it, its lead figure with the
     # line of its recent readings beside it.
@@ -430,12 +446,12 @@ FACTS_STATES = {
         '{% facts layout="band" size="lead" items=items %}{% endsection %}{% endlayout %}',
         lambda: {
             "items": [
-                Kpi(
+                Fact(
                     "Example balance", "$12,480", "Across every example account", drawing=Trend((9.0, 11.0, 10.0, 12.5))
                 ),
-                Kpi("Example income", "$4,200"),
-                Kpi("Example spending", "$3,100"),
-                Kpi("Example saved", "26%"),
+                Fact("Example income", "$4,200"),
+                Fact("Example spending", "$3,100"),
+                Fact("Example saved", "26%"),
             ]
         },
     ),
@@ -446,7 +462,7 @@ FACTS_STATES = {
         '{% section "Example net worth" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
         lambda: {
             "items": [
-                Kpi(
+                Fact(
                     "Example net worth",
                     "$15,500.00",
                     Phrase("+$1,240.00 in the last 30 days", Tone.GOOD),
@@ -460,9 +476,9 @@ FACTS_STATES = {
                         ),
                     ),
                 ),
-                Kpi("Since yesterday", Phrase("+$120.00", Tone.GOOD)),
-                Kpi("Available credit", Phrase("$8,000.00", Tone.NEUTRAL)),
-                Kpi("Unrealized gain", Phrase("−$40.00", Tone.ATTENTION)),
+                Fact("Since yesterday", Phrase("+$120.00", Tone.GOOD)),
+                Fact("Available credit", Phrase("$8,000.00", Tone.NEUTRAL)),
+                Fact("Unrealized gain", Phrase("−$40.00", Tone.ATTENTION)),
             ]
         },
         premise=(_WHOLE, ".fact"),
@@ -482,9 +498,9 @@ FACTS_STATES = {
         '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
         lambda: {
             "items": [
-                Kpi("Example distance", "1,284 mi", "Across 52 example runs"),
-                Kpi("Example longest streak", "14 days", "Since the example spring season"),
-                Kpi("Example average pace", "8:12 /mi", "Across every example run this year"),
+                Fact("Example distance", "1,284 mi", "Across 52 example runs"),
+                Fact("Example longest streak", "14 days", "Since the example spring season"),
+                Fact("Example average pace", "8:12 /mi", "Across every example run this year"),
             ]
         },
         premise=(_LEAD_WHOLE, ".facts-band"),
@@ -496,9 +512,9 @@ FACTS_STATES = {
         '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
         lambda: {
             "items": [
-                Kpi("Example net worth", "$1,284,560"),
-                Kpi("Example income", "$8,410"),
-                Kpi("Example saved", "31%"),
+                Fact("Example net worth", "$1,284,560"),
+                Fact("Example income", "$8,410"),
+                Fact("Example saved", "31%"),
             ]
         },
         premise=(_LEAD_WHOLE, ".facts-band"),
@@ -534,99 +550,70 @@ FACTS_STATES = {
         '{% card element="div" %}{% facts layout="band" size="large" items=items %}{% endcard %}',
         lambda: {
             "items": [
-                Kpi("Example expenses", "$1,204.50", "12 example expenses", detail_url="/example/expenses/"),
-                Kpi(Counted(3, "Example doc due", "Example docs due"), url="/example/docs/", icon="page"),
-                Kpi(Counted(0, "Example asset", "Example assets"), detail="$0.00 total"),
+                Fact("Example expenses", "$1,204.50", Linked("12 example expenses", "/example/expenses/")),
+                Fact(Counted(3, "Example doc due", "Example docs due"), url="/example/docs/", icon="page"),
+                Fact(Counted(0, "Example asset", "Example assets"), detail="$0.00 total"),
             ]
         },
     ),
-    # Facts ({% facts %}) in each layout and with each option; a new layout
-    # or option of the tags comes with an entry here. A
-    # zero beside a linked count stands on its value's line, as the Agents
-    # card's counts do.
     # Values a domain object words (``Answer``), as a container's Upgrade card
     # draws them: a state over what it waits on and when it was asked, a
     # reason a check cannot run, a count in attention over why, opening each
     # thing it counts as code, a count opening the links it names, and a thing
     # said in phrases led by the one that asks something of a reader.
     "answered": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example containers" icon="container" value=phrased %}'
-        '{% fact "Example approval" icon="commit" value=waiting url="/example/run/" %}'
-        '{% fact "Example new vulnerabilities" icon="info" value=unchecked %}'
-        '{% fact "Example data" icon="layers" value=data %}'
-        '{% fact "Example fixes" icon="shield" value=fixes %}'
-        "{% endfacts %}{% endcard %}",
-        lambda: {
-            "phrased": Answer.of("3 of 3 running", Phrase("1 vulnerable", Tone.ATTENTION), "All up to date"),
-            "waiting": Answer(
-                Phrase("Waiting", Tone.ATTENTION),
-                ("asked an example minute ago",),
+        _CARD,
+        lambda: _items(
+            Fact(
+                "Example containers",
+                Answer.of("3 of 3 running", Phrase("1 vulnerable", Tone.ATTENTION), "All up to date"),
+                icon="container",
             ),
-            "unchecked": Answer(
-                Phrase("Can't check", Tone.ATTENTION), ("example-builds/example-app publishes no package list",)
+            Fact(
+                "Example approval",
+                Answer(Phrase("Waiting", Tone.ATTENTION), ("asked an example minute ago",)),
+                url="/example/run/",
+                icon="commit",
             ),
-            "data": Answer(
-                Phrase("2 mounts", Tone.ATTENTION),
-                ("An example new version may rewrite it",),
-                each=(Code("example_data"), Code("/srv/example")),
-            ),
-            "fixes": Answer(
-                Phrase("2 known vulnerabilities", Tone.GOOD),
-                each=(
-                    EntityLink("GHSA-example-0001", "https://example.com/a", external=True),
-                    EntityLink("GHSA-example-0002", "https://example.com/b", external=True),
+            Fact(
+                "Example new vulnerabilities",
+                Answer(
+                    Phrase("Can't check", Tone.ATTENTION), ("example-builds/example-app publishes no package list",)
                 ),
+                icon="info",
             ),
-        },
+            Fact(
+                "Example data",
+                Answer(
+                    Phrase("2 mounts", Tone.ATTENTION),
+                    ("An example new version may rewrite it",),
+                    each=(Code("example_data"), Code("/srv/example")),
+                ),
+                icon="layers",
+            ),
+            Fact(
+                "Example fixes",
+                Answer(
+                    Phrase("2 known vulnerabilities", Tone.GOOD),
+                    each=(
+                        EntityLink("GHSA-example-0001", "https://example.com/a", external=True),
+                        EntityLink("GHSA-example-0002", "https://example.com/b", external=True),
+                    ),
+                ),
+                icon="shield",
+            ),
+        ),
     ),
+    # A band's cells: states, a linked count, a zero beside it, code as wide
+    # as an identifier, and a fact with a press of its own.
     "band": Example(
-        '{% card element="div" %}{% facts layout="band" label="Example status" %}'
-        '{% fact "Example rules" value=0 %}'
-        '{% fact "Example held for approval" value=held url="/example/?held=1" %}'
-        '{% fact "Example refused in the last day" value=13 url="/example/?refused=1" detail="An example detail" %}'
-        "{% endfacts %}{% endcard %}",
-        lambda: {"held": Phrase("2", Tone.ATTENTION)},
-    ),
-    "band-icons": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example running" icon="container" %}12{% detail %}<small>on 3 example machines</small>{% endfact %}'
-        '{% fact "Example version" icon="layers" %}<code>example-1.2.3</code>{% detail %}'
-        "<small>example.com/example/image</small><small>Tag only</small>{% endfact %}"
-        '{% fact "An example label long enough to wrap onto a second line in its cell" icon="shield" %}'
-        '{% status findings href="/example/" %}{% detail %}<small>An example detail</small>{% endfact %}'
-        '{% fact "Example checks" icon="check-circle" value=passing %}'
-        "{% endfacts %}{% endcard %}",
-        lambda: {"findings": Phrase("2\u00a0example findings", Tone.SERIOUS), "passing": Phrase("Passing", Tone.GOOD)},
-    ),
-    # Six facts, one of them a pin's change from one version to the next, as
-    # a container's Upgrade card draws them: each version stands whole on its
-    # line, the band counting its rows on a floor as wide as one.
-    "band-pins": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example request" icon="commit" value="#58" %}'
-        '{% fact "Example pin" icon="deploy" %}'
-        '{% include "partials/_change.html" with from="2024.11.3-example-ls45" to="2024.12.1-example-ls48" code=True only %}'
-        "{% endfact %}"
-        '{% fact "Example fixes" icon="shield" value="None known" %}'
-        '{% fact "Example brings" icon="info" value="Nothing serious" %}'
-        '{% fact "Example data" icon="layers" value="1 mount" %}'
-        '{% fact "Example check" icon="check-circle" value="Its health check" %}'
-        "{% endfacts %}{% endcard %}"
-    ),
-    # An identifier longer than its fact's bound beside a plain value, then
-    # one linked outside, as a container's Version and Update facts draw
-    # them: each wraps a chip to a line and stands on its row's baseline.
-    "band-code": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example running" icon="activity" value="Up 1 week" %}'
-        '{% fact "Example version" icon="layers" %}<code>{{ tag }}</code>{% endfact %}'
-        "{% endfacts %}{% endcard %}"
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example running" icon="activity" value="Up 1 week" %}'
-        '{% fact "Example update" icon="deploy" %}{% entity url|outside label=tag code=True %}{% endfact %}'
-        "{% endfacts %}{% endcard %}",
-        {"tag": "2024.11.3-example2404-ls45-example-build", "url": "https://example.com/releases/2024.11.3"},
+        _CARD,
+        lambda: _items(
+            Fact("Example state", Phrase("Online", Tone.GOOD), "Read an example minute ago", icon="activity"),
+            Fact("Example updates", 13, url="/example/updates/", icon="deploy"),
+            Fact("Example errors", 0, icon="info"),
+            Fact("Example image", Code("2024.11.3-example2404"), Commit("0123abc" + "0" * 33), icon="layers"),
+        ),
     ),
     # Counts as the events Worker's band draws them, one a figure held to its
     # counted word that is wider than the narrowest cell: it stands whole on
@@ -634,142 +621,121 @@ FACTS_STATES = {
     # counts many things, which its value opens as a list, so its cell is
     # no taller than the cells beside it however many there are.
     "band-counted": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example version" value="14" %}{% fact "Example routes" value="Current" %}'
-        '{% fact "Example invocations" value="1284" %}{% fact "Example errors" value="3" %}'
-        '{% fact "Example bindings" value=bindings %}'
-        '{% fact "Example route" value=route %}{% fact "Example refusing route" value=refusing %}'
-        '{% fact "Example other route" value=other %}'
-        '{% fact "Example reading" value="Last read just now" %}'
-        "{% endfacts %}{% endcard %}",
-        lambda: {
-            "bindings": Answer(
-                "12 bindings",
-                each=tuple(f"EXAMPLE_BINDING_{number} (secret_text)" for number in range(1, 13)),
-            ),
-            "route": _route(12340, 3, ((413, 1),)),
-            "refusing": _route(0, 34, (), unsigned_last_hour=4),
-            "other": _route(2, 0, ()),
-        },
+        _CARD,
+        lambda: _items(
+            Fact("Example version", "14"),
+            Fact("Example routes", "Current"),
+            Fact("Example invocations", 1284),
+            Fact("Example errors", 3),
+            Fact("Example bindings", Answer("12 bindings", each=tuple(f"EXAMPLE_BINDING_{n}" for n in range(1, 13)))),
+            Fact("Example route", _route(12340, 3, ((413, 1),))),
+            Fact("Example refusing route", _route(0, 34, (), unsigned_last_hour=4)),
+            Fact("Example other route", _route(2, 0, ())),
+            Fact("Example reading", "Last read just now"),
+        ),
     ),
     # A page's headline figures (`size="large"`), two drawn as well as said,
     # standing alone and in a section's frame.
     "band-figures": Example(
-        '{% card element="div" %}{% facts layout="band" size="large" label="Example estate" %}'
-        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
-        '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
-        '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
-        '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
-        "{% endfacts %}{% endcard %}"
-        '{% section "Example estate" %}{% facts layout="band" size="large" %}'
-        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
-        '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
-        '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
-        '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
-        "{% endfacts %}{% endsection %}",
-        lambda: {"hosts": hosts(), "runs": runs(), "expiry": dotted("example-com", "Dec 11")},
+        '{% card element="div" %}{% facts layout="band" size="large" label="Example estate" items=items %}{% endcard %}'
+        '{% section "Example estate" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
+        lambda: _items(
+            Fact("Example hosts online", "7 of 10", "3 example hosts offline", icon="server", drawing=hosts()),
+            Fact("Example runs", "4 of 6", "The last six example runs", icon="activity", drawing=runs()),
+            Fact("Example certificate", "24 days", dotted("example-com", "Dec 11"), icon="lock"),
+            Fact("Example connections", 12, url="/example/", icon="network"),
+        ),
     ),
     # A range beside its unit, and a phrase, in a cell held narrow, as the
     # three under a lead hold it on a phone: each wraps, its lines clear of each other.
-    # The values come as a view hands them, so the filter reads them as text:
-    # a literal in a template is already markup, which it passes as it is.
     "band-wrapped": Example(
-        '<div style="inline-size: 80px">{% facts layout="band" size="large" %}'
-        '{% fact "Example range" value=range %}{% fact "Example phrase" value=phrase %}'
-        "{% endfacts %}</div>",
-        {"range": "10.5–12.5 mi", "phrase": "up to 2 a week"},
+        '<div style="inline-size: 80px">{% facts layout="band" size="large" items=items %}</div>',
+        lambda: _items(Fact("Example range", "10.5–12.5 mi"), Fact("Example phrase", "up to 2 a week")),
         premise=(_ONE_LINE, ".fact-value"),
     ),
     # A detail given as lines, one holding a link among its words and one a link alone.
     "band-lines": Example(
-        '{% card element="div" %}{% facts layout="band" %}'
-        '{% fact "Example certificate" value="example-com" url="/example/" detail=lines icon="lock" %}'
-        '{% fact "Example health" icon="activity" %}{% status passing %}{% detail %}'
-        '<small>Forwards to example-app on <a href="/example/host/">example-host-01</a>.</small>'
-        "<small>Read an example minute ago</small>"
-        '<small><a href="/example/before/"><code>0123abc</code></a></small>{% endfact %}'
-        "{% endfacts %}{% endcard %}",
-        lambda: {"lines": ("Example issuer", "24 example days left"), "passing": Phrase("Passing", Tone.GOOD)},
+        _CARD,
+        lambda: _items(
+            Fact(
+                "Example certificate",
+                "example-com",
+                ("Example issuer", "24 example days left"),
+                url="/example/",
+                icon="lock",
+            ),
+            Fact(
+                "Example health",
+                Phrase("Passing", Tone.GOOD),
+                (
+                    Listed("Forwards to example-app on", Linked("example-host-01", "/example/host/"), join="spaced"),
+                    "Read an example minute ago",
+                    Commit("0123abc" + "0" * 33, "/example/before/"),
+                ),
+                icon="activity",
+            ),
+        ),
     ),
     # A card's summary line, as the dashboard's counts across HQ draw it: a
     # zero, a linked count, a toned count, one with its detail, a count of one
     # saying its label for one, enough to wrap at a phone's width.
     "inline": Example(
-        '{% card element="div" %}{% facts layout="inline" label="Example summary" %}'
-        "{% for card in cards %}{% fact card.label value=card.value url=card.url detail=card.detail %}"
-        "{% endfor %}{% endfacts %}{% endcard %}",
-        lambda: {
-            "cards": checked_cards(
-                "example",
-                (
-                    {"id": "rules", "label": Counted(0, "Example rule", "Example rules"), "url": "/example/"},
-                    {
-                        "id": "waiting",
-                        "label": Counted(1, "Example device waiting", "Example devices waiting"),
-                        "url": "/example/?waiting=1",
-                        "detail": Phrase("Example approval needed", Tone.SERIOUS),
-                    },
-                    {
-                        "id": "updates",
-                        "label": Counted(2, "Example open update", "Example open updates"),
-                        "url": "/example/updates/",
-                        "detail": "2 example alerts with no update open",
-                    },
-                    {
-                        "id": "drafts",
-                        "label": Counted(1, "Example draft", "Example drafts"),
-                        "url": "/example/drafts/",
-                        "detail": "22 published",
-                    },
-                    {
-                        "id": "expenses",
-                        "label": "Example expenses",
-                        "value": "$1,204.50",
-                        "url": "/example/expenses/",
-                        "detail": "All deductible est.",
-                    },
-                ),
-            )
-        },
+        '{% card element="div" %}{% facts layout="inline" label="Example summary" items=items %}{% endcard %}',
+        lambda: _items(
+            Fact(Counted(0, "Example rule", "Example rules"), url="/example/"),
+            Fact(
+                Counted(1, "Example device waiting", "Example devices waiting"),
+                detail=Phrase("Example approval needed", Tone.SERIOUS),
+                url="/example/?waiting=1",
+            ),
+            Fact(
+                Counted(2, "Example open update", "Example open updates"),
+                detail="2 example alerts with no update open",
+                url="/example/updates/",
+            ),
+            Fact(Counted(1, "Example draft", "Example drafts"), detail="22 published", url="/example/drafts/"),
+            Fact("Example expenses", "$1,204.50", "All deductible est.", url="/example/expenses/"),
+        ),
         premise=(_WHOLE, ".fact"),
     ),
     # A few short pairs, one of them a long address that wraps in its own
     # value's track as the pairs go across the page.
     "list": Example(
-        '{% facts layout="list" %}'
-        '{% fact "Address" %}<code>https://hq.example.com/mcp/</code>{% endfact %}'
-        '{% fact "Sign-in" %}<a href="/example/">{{ sign_in }}</a>{% endfact %}'
-        '{% fact "Protocol" %}<code>2025-06-18</code>{% endfact %}'
-        "{% endfacts %}",
-        {"sign_in": "https://auth.example.com/application/o/example-hq-agent/.well-known/openid-configuration"},
+        _LIST,
+        lambda: _items(
+            Fact("Address", Code("https://hq.example.com/mcp/")),
+            Fact(
+                "Sign-in",
+                "https://auth.example.com/application/o/example-hq-agent/.well-known/openid-configuration",
+                url="/example/",
+            ),
+            Fact("Protocol", Code("2025-06-18")),
+        ),
     ),
     # Identifiers that wrap in a list held narrow, code, a bare path, an
     # entity's name, one linked outside and a digest the value opens on with
     # words after it, each under a fact of one line: every value stands on
     # its label's line, clear of the fact above it.
     "list-identifiers": Example(
-        '<div style="max-inline-size: 300px">{% facts %}'
-        '{% fact "Example name" value="example-01" %}'
-        '{% fact "Example image" %}<code>{{ image }}</code>{% endfact %}'
-        '{% fact "Example kind" value="Renewal" %}'
-        '{% fact "Example path" value=path %}'
-        '{% fact "Example port" value="8123" %}'
-        '{% fact "Example serves" %}{% entity service %}{% endfact %}'
-        '{% fact "Example state" value="Running" %}'
-        '{% fact "Example update" %}{% entity url|outside label=tag code=True %}{% endfact %}'
-        '{% fact "Example source" value="Example" %}'
-        '{% fact "Example account" value=account %}'
-        "{% endfacts %}</div>",
-        lambda: {
-            "account": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef on example",
-            "image": "registry.example.com/example-team/example-image:2024.11.3-example-build",
-            "path": "example-vault/renewals/example-renewal-with-a-long-name.md",
-            "service": EntityLink(
-                label="example-automation-dashboard.example.com", url="/example/", kind_label="Service"
+        _HELD,
+        lambda: _items(
+            Fact("Example name", "example-01"),
+            Fact("Example image", Code("registry.example.com/example-team/example-image:2024.11.3-example-build")),
+            Fact("Example kind", "Renewal"),
+            Fact("Example path", "example-vault/renewals/example-renewal-with-a-long-name.md"),
+            Fact("Example port", "8123"),
+            Fact(
+                "Example serves",
+                EntityLink("example-automation-dashboard.example.com", "/example/", kind_label="Service"),
             ),
-            "tag": "2024.11.3-example2404-ls45-example-build",
-            "url": "https://example.com/releases/2024.11.3",
-        },
+            Fact("Example state", "Running"),
+            Fact(
+                "Example update",
+                Code("2024.11.3-example2404-ls45-example-build"),
+                url="https://example.com/releases/2024.11.3",
+            ),
+            Fact("Example source", "Example"),
+        ),
         premise=(_ONE_LINE, ".fact:nth-child(even) > .fact-value"),
     ),
     # Labels longer than their column in a list held narrow, as a sign-in
@@ -778,79 +744,98 @@ FACTS_STATES = {
     # value of one line. Each label stands in its own row, clear of the fact
     # above it.
     "list-labels": Example(
-        '<div style="max-inline-size: 300px">{% facts %}'
-        "{% for client, said in clients %}{% fact client %}{% listed said %}{% endfact %}{% endfor %}"
-        '{% fact "Example setting read from its environment" value="On" %}'
-        '{% fact "Example kind" value="Client" %}'
-        "{% endfacts %}</div>",
-        lambda: {
-            "clients": (
-                ("example-client", dotted("1 example key", "Replay protection on", "No secret", "Any user")),
-                ("example-client-manager", dotted("1 example key", "Replay protection on", "No secret", "Any user")),
-                ("example-runner", dotted("No secret", "Device code on", "Groups admins")),
+        _HELD,
+        lambda: _items(
+            *(
+                Fact(client, dotted("1 example key", "Replay protection on", "No secret", "Any user"))
+                for client in ("example-client", "example-client-manager")
             ),
-        },
+            Fact("example-runner", dotted("No secret", "Device code on", "Groups admins")),
+            Fact("Example setting read from its environment", "On"),
+            Fact("Example kind", "Client"),
+        ),
     ),
     # Each kind of value a list holds, the last two a link among words.
     "list-many": Example(
-        "{% facts %}"
-        '{% fact "Example name" value="example-01" %}'
-        '{% fact "Example address" value="192.0.2.10" detail="Read an example minute ago" %}'
-        '{% fact "Example owner" value=none %}'
-        '{% fact "Example count" value=0 %}'
-        '{% fact "Example link" value="example.com" url="/example/" %}'
-        '{% fact "An example label long enough to take its column\'s room" value="Example value" %}'
-        '{% fact "Example list" %}{% list kind="dots" %}<li>example-one</li><li>example-two</li>'
-        "<li>example-three</li>{% endlist %}{% endfact %}"
-        '{% fact "Example prose" %}An example value that is a sentence long enough to wrap onto a second '
-        "line at the narrower widths, as a reading's note does.{% endfact %}"
-        '{% fact "Example forward" %}<code>192.0.2.10:8080</code> on <a href="/example/host/">example-host-01</a>'
-        "{% endfact %}"
-        '{% fact "Example runs on" %}<a href="/example/host/">example-host-01</a> {% muted %}Example host{% endmuted %}'
-        "{% endfact %}"
-        "{% endfacts %}",
-        {"none": None},
+        _LIST,
+        lambda: _items(
+            Fact("Example name", "example-01"),
+            Fact("Example address", "192.0.2.10", "Read an example minute ago"),
+            Fact("Example owner", NOT_SET_UP),
+            Fact("Example nothing", None),
+            Fact("Example count", 0),
+            Fact("Example link", "example.com", url="/example/"),
+            Fact("Example day", Cell(moment=date(2026, 1, 5), form="day")),
+            Fact("Example amount", Decimal("1204.50")),
+            Fact("Example words", Quoted("an example someone wrote")),
+            Fact("Example bold", Cell("Example stressed", name=True)),
+            Fact("An example label long enough to take its column's room", "Example value"),
+            Fact("Example list", (Code("192.0.2.10"), Code("198.51.100.20"))),
+            Fact(
+                "Example prose",
+                "An example value that is a sentence long enough to wrap onto a second line at the narrower "
+                "widths, as a reading's note does.",
+            ),
+            Fact(
+                "Example forward",
+                Listed(Code("192.0.2.10:8080"), "on", Linked("example-host-01", "/example/host/"), join="spaced"),
+            ),
+        ),
     ),
     # A run of links long enough to wrap, as a record's relationships list
     # what each phrase reaches: every line a target tall.
     "list-links": Example(
-        "{% facts %}"
-        '{% fact "Example forwards to" %}{% list kind="dots" %}'
-        '<li><a href="/example/one/">example-app-one</a></li><li><a href="/example/two/">example-app-two</a></li>'
-        '<li><a href="/example/three/">example-app-three</a></li><li><a href="/example/four/">example-four</a></li>'
-        '<li><a href="/example/five/">example-five</a></li><li><a href="/example/six/">example-app-six</a></li>'
-        "{% endlist %}{% endfact %}"
-        "{% endfacts %}"
+        _LIST,
+        lambda: _items(
+            Fact(
+                "Example forwards to",
+                dotted(
+                    *(Linked(f"example-app-{n}", f"/example/{n}/") for n in ("one", "two", "three", "4", "5", "six"))
+                ),
+            )
+        ),
     ),
     # A list on the page and one in a disclosure under it, as a resource's
     # other settings are drawn: the list opened to read more sits closer.
     "list-compact": Example(
-        '{% section "Example settings" %}{% facts %}'
-        '{% fact "Example name" value="example-01" %}'
-        '{% fact "Example image" %}<code>{{ image }}</code>{% endfact %}'
-        "{% endfacts %}"
-        '{% section "Example other settings" fold=True open=True %}{% facts %}'
-        '{% fact "Example port" value="8123" %}'
-        '{% fact "Example restart" value="unless-stopped" %}'
-        '{% fact "Example network" %}<code>example-network</code>{% endfact %}'
-        "{% endfacts %}{% endsection %}{% endsection %}",
-        {"image": "registry.example.com/example-team/example-image:2024.11.3"},
+        '{% section "Example settings" %}{% facts items=items %}'
+        '{% section "Example other settings" fold=True open=True %}{% facts items=more %}{% endsection %}{% endsection %}',
+        lambda: {
+            **_items(
+                Fact("Example name", "example-01"),
+                Fact("Example image", Code("registry.example.com/example-team/example-image:2024.11.3")),
+            ),
+            "more": (
+                Fact("Example port", "8123"),
+                Fact("Example restart", "unless-stopped"),
+                Fact("Example network", Code("example-network")),
+            ),
+        },
         premise=(_TIGHTER, ".facts-list"),
     ),
     # A list's fact whose names are a panel its value opens, as a project's
     # branch rules are drawn: the value and a toned line under it, the names
     # read in place.
     "list-panel": Example(
-        '{% section "Example repository" %}{% facts %}'
-        '{% fact "Example updates" value="Off" %}'
-        '{% fact "Example changes" id="example-rules" %}Pull request and 3 checks'
-        '{% detail %}<small>{% status "2 checks not required" tone="attention" %}</small>'
-        '{% panel %}{% facts %}{% fact "Required" %}{% list kind="dots" %}<li>lint</li><li>test</li><li>scan</li>'
-        '{% endlist %}{% endfact %}{% fact "Not required" %}{% list kind="dots" %}<li>example-one</li>'
-        '<li>example-two</li>{% endlist %}{% endfact %}{% fact "Force-push" value="Blocked" %}{% endfacts %}'
-        "{% endfact %}"
-        '{% fact "Example runner" %}Idle{% detail %}<small>example-host-01</small>{% endfact %}'
-        "{% endfacts %}{% endsection %}",
+        '{% section "Example repository" %}{% facts items=items %}{% endsection %}',
+        lambda: _items(
+            Fact("Example updates", "Off"),
+            Fact(
+                "Example changes",
+                Answer(
+                    "Pull request and 3 checks",
+                    each=labeled(
+                        (
+                            ("Required", dotted("lint", "test", "scan")),
+                            ("Not required", dotted("example-one", "example-two")),
+                            ("Force-push", "Blocked"),
+                        )
+                    ).lines,
+                ),
+                Phrase("2 checks not required", Tone.ATTENTION),
+            ),
+            Fact("Example runner", "Idle", "example-host-01"),
+        ),
     ),
     # A band of facts beside a page's title, as the dashboard's glance draws it.
     "band-glance": Example(
@@ -858,10 +843,38 @@ FACTS_STATES = {
         lambda: {
             "page": Page(title="Example glance"),
             "page_aside": _Drawn(_GLANCE),
-            "hours": _hours(),
-            # The connection's checks as its fact says them, a run in the tone that asks.
-            "checks": Listed(
-                Phrase("1 example check failed", Tone.ATTENTION), Phrase("2 not confirmed", Tone.ATTENTION)
+            "glance": (
+                _glance_fact(
+                    "Example connection",
+                    Phrase("Example", Tone.GOOD),
+                    "Example TLS 1.3",
+                    # A run in the tone that asks.
+                    dotted(Phrase("1 example check failed", Tone.ATTENTION), Phrase("2 not confirmed", Tone.ATTENTION)),
+                    modal_open="example",
+                ),
+                _glance_fact(
+                    "Example controller",
+                    Phrase("Silent", Tone.ATTENTION),
+                    "Last read an example day ago",
+                    icon="activity",
+                ),
+                _panel(
+                    "Example host",
+                    "12",
+                    "containers",
+                    alert=Phrase("2 example alerts", Tone.ATTENTION),
+                    caption=_short("CPU 4%", "Memory 48%", "Storage 38.2 GB"),
+                    link={"label": "Example containers", "url": "/example/"},
+                ),
+                _panel(
+                    "Example weather",
+                    "71°",
+                    icon="weather",
+                    caption=_short("Example Mostly Cloudy", "71–86°"),
+                    payload={"refresh_failed": "ExampleError"},
+                    standing=Standing(FAILED, "An example reading failed."),
+                    hours=_hours(),
+                ),
             ),
         },
         premise=(_WHOLE, ".fact"),
@@ -875,9 +888,19 @@ FACTS_STATES = {
             "page_dateline": date(2026, 11, 18),
             "page_visit": PageVisit("page", "dashboard"),
             "page_facts": str(dotted("An example fact", "another example fact")),
-            "page_aside": _Drawn(_GLANCE_EMPTY),
-            "not_set_up": NOT_SET_UP,
-            "never": NotRead("Example"),
+            "page_aside": _Drawn(_GLANCE),
+            "glance": (
+                Fact("Example controller", NOT_SET_UP, url="/example/controller/", icon="activity"),
+                _panel("Example host", "", state=NEVER),
+                _panel(
+                    "Example weather",
+                    "71°",
+                    icon="weather",
+                    caption=_short(
+                        "Example Mostly Cloudy with an example chance of showers later", "71–86°", "Example wind 12 mph"
+                    ),
+                ),
+            ),
         },
         heads_the_page=True,
     ),
@@ -885,7 +908,14 @@ FACTS_STATES = {
     # four would take.
     "band-glance-two": Example(
         '{% include "partials/_page_head.html" %}{% section "Example section 3" %}<p>An example line.</p>{% endsection %}',
-        lambda: {"page": Page(title="Example glance"), "page_aside": _Drawn(_GLANCE_TWO)},
+        lambda: {
+            "page": Page(title="Example glance"),
+            "page_aside": _Drawn(_GLANCE),
+            "glance": (
+                _glance_fact("Example connection", Phrase("Example", Tone.GOOD), "Example TLS 1.3"),
+                _glance_fact("Example controller", Phrase("Online", Tone.GOOD), "Last read just now", icon="activity"),
+            ),
+        },
         heads_the_page=True,
     ),
     # A strip of small figures, more than one line holds in a narrow box.

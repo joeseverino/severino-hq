@@ -14,13 +14,8 @@ Below it, folded, every audit entry of its chain.
 <div{% live_region workflow.follows|default:"estate" workflow.live at="" %} data-fragment-name="workflow_status">
 {% include "partials/_page_head.html" %}
 {% layout %}
-{% if row or changes or on %}{% card element="div" %}
-  {% facts label="Workflow" %}
-    {% if changes %}{% fact "Changes" %}{% list %}{% for change in changes %}<li>{% entity change %}</li>{% endfor %}{% endlist %}{% endfact %}{% endif %}
-    {% for label, answer in weighed %}{% fact label value=answer %}{% endfor %}
-    {% if on %}{% fact "Acts on" %}{% listed on kind="words" %}{% endfact %}{% endif %}
-    {% if row %}{% fact "Asked" %}{% if asked_by %}{{ asked_by }}, {% endif %}{{ row.opened_at|when }}{% endfact %}{% endif %}
-  {% endfacts %}
+{% if facts %}{% card element="div" %}
+  {% facts label="Workflow" items=facts %}
 {% endcard %}{% endif %}
 {% section "Steps" %}{% steps of=workflow listed=actions %}{% endsection %}
 {% endlayout %}

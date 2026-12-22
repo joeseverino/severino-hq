@@ -23,16 +23,8 @@
     {% endlayout %}
 
     {% section "Page speed" %}
-      {% if vitals_measured %}
-      {% facts layout="band" %}
-        {% for label, metric in vitals_named %}
-          {% if metric.percent is None %}
-            {% fact label value="" detail="Not enough visits to measure" %}
-          {% else %}
-            {% fact label value=metric.said %}
-          {% endif %}
-        {% endfor %}
-      {% endfacts %}
+      {% if speeds %}
+      {% facts layout="band" items=speeds %}
       {% endif %}
     {% empty %}Not enough visits to measure.
     {% endsection %}

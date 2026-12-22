@@ -661,7 +661,7 @@ belongs on the extension's own pages, and an import that is due is a
 finding. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
-`Kpi` given one does; a count given as a value, an int or text, is refused.
+`Fact` given one does; a count given as a value, an int or text, is refused.
 A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
 (`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
 tone. A section leads the dashboard in its top row unless its integration
@@ -1121,7 +1121,7 @@ A block a frame does not list is the host's. An override of it is refused,
 rather than silently ignored the day the frame stops rendering it.
 
 A data table is declared whole in the view, as an `hq_sdk.tables.DataTable`
-of `TableColumn`s and `Row`s of `Cell`s, and drawn by `{% data_table table %}`,
+of `Field`s and `Row`s of `Cell`s, and drawn by `{% data_table table %}`,
 so its shape is in the HTML on first paint. No template writes a `<td>` or a
 `<th>`: HQ's template loaders refuse one, as they do each shape the table at
 the end of this section names.
@@ -1132,11 +1132,11 @@ def _row(note: Note) -> Row:
     return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=Listed(filed))))
 
 
-notes = DataTable("Notes", (TableColumn("Note"), TableColumn("Written")), tuple(map(_row, Note.objects.all())))
+notes = DataTable("Notes", (Field("Note"), Field("Written")), tuple(map(_row, Note.objects.all())))
 ```
 
 The table derives the width each column leaves at, by rank, from what it
-holds (`TableColumn(kind=)`: `prose`, `identifier`, `numeric`, `status` or
+holds (`Field(kind=)`: `prose`, `identifier`, `numeric`, `status` or
 `control`), unless one says `drop=`; the column that names the row and a
 `key-col` never leave. A cell says what it holds (a link, an entity, a
 moment, an amount, a state), what follows it on its line (`parts`, a
@@ -1215,7 +1215,7 @@ title the `{% title %}` part after the body
 (`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
 `hq plugin check` refuses one written by hand.
 
-A list page declares the same through `TableColumn(kind=)`, its
+A list page declares the same through `Field(kind=)`, its
 ranks derived from the columns unless one says `drop=`.
 
 A list page is `hq_sdk.tables.ListPageMixin` over a `TemplateView`. It names

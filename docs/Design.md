@@ -192,8 +192,8 @@ hyphens, and a word only where it alone is longer than its line
 (`overflow-wrap: break-word`, `base.css`). HQ writes no break, box or hidden
 character into a name, so what a person copies is the value. `white-space:
 nowrap` is for a control's label or a line cut with an ellipsis, in the shared
-rule that says why. A line that
-must stay one line (a commit's message) is a `.one-line`, cut with an ellipsis.
+rule that says why. A fact's line that
+must stay one line (a commit's message) is its detail, cut with an ellipsis.
 A key to press is said in a `.keyboard-only`, which a touch screen hides;
 `.visually-hidden` is the other way round, read only by a screen reader.
 
@@ -396,10 +396,10 @@ the same way, reads both.
 A state's color is its tone's. A part drawn in one carries the tone's class
 (`tone-good`, through `tone_class` or `{% status %}`; a series that is a
 state, `series-good`, through its slot) and reads a role the tone map in
-tokens.css sets for it: `--tone-mark` for a mark or words that
-stand alone, `--tone-ink` for words on a fill, `--tone-bg`, `--tone-tint` and
+tokens.css sets for it: `--tone-mark` for its marks and words, on a
+fill or alone, `--tone-bg`, `--tone-tint` and
 `--tone-wash` for fills, `--tone-line` for an edge. No other rule reads a
-tone's palette (`--ok`, `--tone-caution-ink`), so a state looks one way
+tone's palette (`--ok`, `--tone-caution-bg`), so a state looks one way
 wherever it stands; the button's destructive look, which is no state, is the
 one exception.
 *Gate:* `lint:css`.

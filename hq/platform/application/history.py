@@ -52,7 +52,7 @@ from .projection import read_once
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
-from .tables import Cell, DataTable, Group, Row, TableColumn
+from .tables import Cell, DataTable, Field, Group, Row
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
@@ -435,16 +435,16 @@ class HistoryGroup:
         return tuple(line for event in self.lines for line in event.lines if line.rest is None)
 
 
-def columns(*, hide_who: bool = False) -> tuple[TableColumn, ...]:
+def columns(*, hide_who: bool = False) -> tuple[Field[Any], ...]:
     """The headings of a table of history, without who did each where ``hide_who``."""
 
-    return tuple(TableColumn(heading, css=css) for heading, css in COLUMNS if not (hide_who and heading == WHO))
+    return tuple(Field(heading, css=css) for heading, css in COLUMNS if not (hide_who and heading == WHO))
 
 
 def table(
     label: str,
     groups: Iterable[HistoryGroup],
-    headings: tuple[TableColumn, ...],
+    headings: tuple[Field[Any], ...],
     *,
     selectable: bool = False,
     sorted_by: str | None = None,

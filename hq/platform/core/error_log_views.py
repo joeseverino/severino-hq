@@ -5,32 +5,21 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application.error_reads import SERVER_ERRORS
+from hq.platform.application.error_reads import (
+    BY,
+    MESSAGE,
+    RAISED,
+    RELEASE,
+    REQUEST,
+    REQUEST_ID,
+    SERVER_ERRORS,
+    WHEN,
+)
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
-from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import Capability
-from hq.platform.application.tables import Cell, TableColumn
 
 from .models import ServerError, exception_class
-
-# An error's row, wherever errors are listed: the errors page, and a release's.
-COLUMNS = (
-    TableColumn(
-        "Error", kind="prose", cell=lambda row: Cell(exception_class(row["exception"]), row["url"], role="data")
-    ),
-    TableColumn("Message", kind="prose", cell=lambda row: Cell(Quoted(row["message"]), cut=bool(row["message"]))),
-    TableColumn("Path", kind="prose", cell=lambda row: Cell(f"{row['method']} {row['path']}".strip(), cut=True)),
-    TableColumn("By", kind="prose", cell=lambda row: Cell(row["by"])),
-    TableColumn("When", sort="occurred_at", cell=lambda row: Cell(moment=moment(row["occurred_at"]))),
-)
-# The release production ran when it failed.
-RELEASE = TableColumn(
-    "Release",
-    kind="identifier",
-    cell=lambda row: Cell(row["release"]["short"], row["release"]["url"], readout=True) if row["release"] else Cell(),
-)
 
 
 class ServerErrorListView(ListPageMixin, TemplateView):
@@ -46,7 +35,7 @@ class ServerErrorListView(ListPageMixin, TemplateView):
     page_size = 50
     table_empty = "No errors kept."
     table_empty_remedy = False
-    table_columns = (*COLUMNS[:-1], RELEASE, COLUMNS[-1])
+    table_columns = (RAISED, MESSAGE, REQUEST, BY, RELEASE, WHEN)
 
 
 class ServerErrorView(RecordPageMixin, TemplateView):
@@ -56,6 +45,7 @@ class ServerErrorView(RecordPageMixin, TemplateView):
     resource = SERVER_ERRORS
     context_object_name = "error"
     template_name = "core/server_error_detail.html"
+    record_facts = (REQUEST_ID, WHEN, REQUEST, RELEASE, BY, RAISED, MESSAGE)
     page_trail = (("Errors", reverse_lazy("errors:list")),)
 
     @override

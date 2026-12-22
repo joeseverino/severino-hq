@@ -9,11 +9,7 @@ production's data and, a click deeper, the ones that did not
 of its deployment.
 {% endcomment %}
 {% block page %}
-{% card element="div" %}{% facts layout="band" label="Release" %}
-  {% fact "Outcome" %}{% status outcome %}{% endfact %}
-  {% if release.live_from %}{% fact "Deployed" %}{{ release.live_from|when }}{% endfact %}{% endif %}
-  {% if release.verdict.said %}{% fact "Since the release before" %}{% status verdict %}{% detail %}{% if release.verdict.compared_with %}<small><a href="{{ release.previous.url }}"><code>{{ release.verdict.compared_with|short_commit }}</code></a></small>{% endif %}{% endfact %}{% endif %}
-{% endfacts %}{% endcard %}
+{% card element="div" %}{% facts layout="band" label="Release" items=band %}{% endcard %}
 {% include "partials/_problems.html" %}
 {% if figures.groups %}
 {% section "Measures" %}{% data_table figures %}{% endsection %}
@@ -39,15 +35,6 @@ of its deployment.
 {% section errors.label id="errors" counts=errors.rows %}{% data_table errors %}{% endsection %}
 {% endif %}
 {% section "Deployment" %}
-  {% facts label="Deployment" %}
-    {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|short_commit code=True %}{% else %}<code>{{ release.commit|short_commit }}</code>{% endif %}{% detail %}{% if release.subject %}<small>{{ release.subject }}</small>{% endif %}{% endfact %}
-    {% if release.pull_request %}{% fact "Pull request" %}{% entity release.pull_request.url|outside label=pull %}{% endfact %}{% endif %}
-    {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="GitHub Actions" %}{% endfact %}{% endif %}
-    {% if release.approved_by %}{% fact "Approved by" value=release.approved_by %}{% endif %}
-    {% if release.previous %}{% fact "Previous release" %}<a href="{{ release.previous.url }}"><code>{{ release.previous.short }}</code></a>{% endfact %}{% endif %}
-    {% if release.failed %}{% fact "Failed units" %}{% listed release.failed kind="codes" %}{% endfact %}{% endif %}
-    {% if extensions %}{% fact "Extensions" %}{% listed extensions kind="codes" %}{% endfact %}{% endif %}
-    {% if image %}{% fact "Image" value=image.short cut=image.digest|truncatechars:20 cut_whole=image.exact %}{% endif %}
-  {% endfacts %}
+  {% facts label="Deployment" items=deployment %}
 {% endsection %}
 {% endblock %}

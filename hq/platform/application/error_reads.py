@@ -10,19 +10,24 @@ from typing import Annotated, Any, TypedDict
 
 from django.db.models import Max
 
-from hq.platform.core.models import ServerError
+from hq.platform.core.models import ServerError, exception_class
 
 from . import releases
 from .alike import alike
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
+from .display_words import Code
 from .doors import Attribution
 from .integration_specs import DetailRead, ListRead, ListSort, ResourceSpec
+from .labels import Listed
+from .moments import moment
 from .projection import guarded, iso, page_of
+from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, SearchText
 from .search_contracts import SearchDefinition
 from .security import Capability
+from .tables import Cell, Field
 
 SERVER_ERRORS = "server_errors"
 
@@ -58,6 +63,28 @@ class ServerErrorRecord(ServerErrorItem):
     """One error whole: its row, and the traceback its log line carries."""
 
     traceback: Annotated[str, Describe("The traceback, as the log line carries it; it holds no frame's values.")]
+
+
+# The facts of an error, as its row and its page say them.
+REQUEST_ID = Field[ServerErrorItem]("Request id", lambda e: Code(e["request_id"]))
+RAISED = Field[ServerErrorItem](
+    "Exception",
+    lambda e: Quoted(e["exception"]),
+    brief=lambda e: Cell(exception_class(e["exception"]), e["url"], role="data"),
+    kind="prose",
+)
+MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind="prose", cut=True)
+REQUEST = Field[ServerErrorItem](
+    "Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose", cut=True
+)
+BY = Field[ServerErrorItem]("By", lambda e: e["by"], kind="prose")
+# The release production ran when it failed.
+RELEASE = Field[ServerErrorItem](
+    "Release",
+    lambda e: Cell(Code(e["release"]["short"]), e["release"]["url"], readout=True) if e["release"] else None,
+    kind="identifier",
+)
+WHEN = Field[ServerErrorItem]("When", lambda e: moment(e["occurred_at"]), sort="occurred_at")
 
 
 def _item(error: ServerError, live_at: Callable[[Any], Mapping[str, Any] | None]) -> dict[str, Any]:

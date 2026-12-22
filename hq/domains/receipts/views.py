@@ -31,14 +31,14 @@ from hq.domains.receipts.services import (
     stored_file,
 )
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted, dotted_html, human_bytes
+from hq.platform.application.labels import Listed, dotted, dotted_html, human_bytes
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, stamp_day, when
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.printable import format_html
 from hq.platform.application.routes import reverse
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, facts
 from hq.platform.application.url_query import with_query
 from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, CommandPress, RecordDeleteMixin
 
@@ -62,6 +62,13 @@ def _paid_for(row) -> tuple[Cell, ...]:
     return tuple(found)
 
 
+# When and how much it says was paid.
+PAID = (
+    Field("Date", lambda row: stamp_day(row["date"]), sort="date"),
+    Field("Amount", lambda row: Cell(amount=row["amount"]), sort="amount", css="key-col", kind="numeric"),
+)
+
+
 class ReceiptListView(ListPageMixin, TemplateView):
     resource = "receipts"
     table_empty = "No receipts yet."
@@ -69,20 +76,19 @@ class ReceiptListView(ListPageMixin, TemplateView):
     page_title = "Receipts"
     table_selectable = True
     table_columns = (
-        TableColumn(
+        Field(
             "Vendor",
-            "vendor",
-            cell=lambda row: Cell.of(entity_link("receipt", row["id"], label=row["label"])),
+            sort="vendor",
+            value=lambda row: Cell.of(entity_link("receipt", row["id"], label=row["label"])),
         ),
-        TableColumn("Date", "date", cell=lambda row: Cell(moment=stamp_day(row["date"]))),
-        TableColumn("Amount", "amount", css="key-col", kind="numeric", cell=lambda row: Cell(amount=row["amount"])),
-        TableColumn("For", cell=lambda row: Cell(lines=_paid_for(row))),
-        TableColumn("File", "original_filename", cell=lambda row: Cell(row["original_filename"] or "", muted=True)),
-        TableColumn(
+        *PAID,
+        Field("For", value=lambda row: Cell(lines=_paid_for(row))),
+        Field("File", sort="original_filename", value=lambda row: Cell(row["original_filename"] or "", muted=True)),
+        Field(
             "Uploaded",
-            "uploaded_at",
+            sort="uploaded_at",
             kind="status",
-            cell=lambda row: Cell(moment=moment(row["uploaded_at"]), muted=True),
+            value=lambda row: Cell(moment=moment(row["uploaded_at"]), muted=True),
         ),
     )
     table_search_placeholder = "Search vendors, filenames, and notes…"
@@ -136,18 +142,43 @@ class ReceiptDetailView(RecordPageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         record = self.record
         size = record["size_bytes"]
+        file_picture = record["file"] == "stored" and served_type(record["content_type"]) in PICTURE_CONTENT_TYPES
+        file_line = str(dotted(record["file_type_label"], human_bytes(size) if size else "")) or "Open"
+        expense, asset = record["related_expense"], record["related_asset"]
         return super().get_context_data(
             **kwargs,
-            file_picture=record["file"] == "stored" and served_type(record["content_type"]) in PICTURE_CONTENT_TYPES,
-            file_line=str(dotted(record["file_type_label"], human_bytes(size) if size else "")),
+            file_picture=file_picture,
+            file_line=file_line,
+            facts=(
+                *facts(record, *PAID),
+                Fact(
+                    "Expense",
+                    expense
+                    and Listed(
+                        entity_link("expense", expense, label=record["expense_label"]),
+                        Cell(moment=stamp_day(record["expense_date"]), form="day", muted=True),
+                        join="spaced",
+                    ),
+                ),
+                Fact("Asset", asset and entity_link("asset", asset, label=record["asset_name"])),
+                # Its name is the lede's, so a file that is no picture is its type and size, linked: the head's
+                # download can wait in its menu on a phone, behind the action that files the receipt.
+                Fact(
+                    "File",
+                    None
+                    if file_picture or record["file"] != "stored"
+                    else Cell(file_line, data={"receipt-file": "link"}),
+                    url=reverse("receipts:file", args=[record["id"]]),
+                ),
+            ),
         )
 
 
 _MATCH_COLUMNS = (
-    TableColumn("Date", kind="status"),
-    TableColumn("Vendor"),
-    TableColumn("Item"),
-    TableColumn("Cost", kind="numeric", drop=2),
+    Field("Date", kind="status"),
+    Field("Vendor"),
+    Field("Item"),
+    Field("Cost", kind="numeric", drop=2),
 )
 
 
@@ -182,6 +213,12 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         receipt = ctx["receipt"] = self.receipt
+        ctx["facts"] = (
+            Fact("Vendor", receipt.vendor),
+            Fact("Date", receipt.date),
+            Fact("Amount", receipt.amount),
+            Fact("Original file", receipt.original_filename),
+        )
 
         # Only suggest if it's currently unlinked.
         if receipt.related_expense or receipt.related_asset:

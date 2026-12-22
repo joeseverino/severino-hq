@@ -15,7 +15,7 @@ from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import DashboardConfiguration
 from hq.platform.application import action_items as queue_state, fragments, getting_started
 from hq.platform.application.asks import ASK, AskMixin
-from hq.platform.application.cadence import controller_standing
+from hq.platform.application.cadence import WorkerStanding, controller_standing
 from hq.platform.application.calendar import calendar_month, month_of
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
@@ -25,7 +25,7 @@ from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
 from hq.platform.application.entity_links import entity_link, page_url
-from hq.platform.application.glance import DASHBOARD_SETTINGS, glance_context
+from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
@@ -133,7 +133,8 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         snapshot = operating_snapshot(principal=principal)
         highlights = dashboard_highlights(principal)
         left = getting_started.remaining(principal)
-        glance = glance_context()
+        controller = controller_standing()
+        glance = _glance(self.request, controller)
         for project in snapshot["active_projects"]:
             project["last_push_at"] = moment(project["last_push_at"])
         for collection in (snapshot["draft_content"], snapshot["recent_published"]):
@@ -185,11 +186,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             **self._calendar(),
             **self._links(),
             greeting=greeting,
-            # The reading the connection panel opens on, so the header and the
-            # panel cannot disagree about a request. Rendered with the page: a
-            # line that arrives after it is a line that visibly changes.
-            request_connection=request_path(self.request).connection,
-            controller=controller_standing(),
+            controller=controller,
             # What the queue is drawn from, asked for again once the page is
             # showing, when any of it is due.
             page_visit=PageVisit("page", "dashboard") if worth_asking("page", "dashboard") else None,
@@ -242,15 +239,11 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         return ctx
 
 
-def _glance(request) -> dict[str, Any]:
-    """What the glance draws: how this browser reaches HQ, how the controller
-    stands, and the panels."""
+def _glance(request, controller: WorkerStanding) -> dict[str, Any]:
+    """What the glance draws: how this browser reaches HQ, by the reading its
+    panel opens on, how the controller stands, and the panels."""
 
-    return {
-        **glance_context(),
-        "request_connection": request_path(request).connection,
-        "controller": controller_standing(),
-    }
+    return glance_context(leading=(request_path(request).connection.glance_fact, controller_fact(controller)))
 
 
 class DashboardGlanceView(AskMixin, View):
@@ -265,13 +258,15 @@ class DashboardGlanceView(AskMixin, View):
     def get(self, request):
         """The strip as it stands; "unchanged" to a poll while nothing was written."""
 
-        return fragments.render(request, self.template_name, lambda: _glance(request), revision=every_revision())
+        return fragments.render(
+            request, self.template_name, lambda: _glance(request, controller_standing()), revision=every_revision()
+        )
 
     @override
     def answered(self, request):
         """A panel's Refresh is answered with the strip, drawn after the ask."""
 
-        return render(request, self.template_name, _glance(request))
+        return render(request, self.template_name, _glance(request, controller_standing()))
 
 
 class DashboardGlanceStaleView(CommandPress):

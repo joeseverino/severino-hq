@@ -130,7 +130,7 @@ def _checks() -> tables.DataTable:
         lines=(tables.Cell("2 example names differ", name=True),),
         below=(tables.Below("Example affected", affected),),
     )
-    columns = (tables.TableColumn("Check"), tables.TableColumn("Result"))
+    columns = (tables.Field("Check"), tables.Field("Result"))
     return tables.DataTable("Example checks", columns, (tables.Row((reading, result)),))
 
 

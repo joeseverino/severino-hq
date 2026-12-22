@@ -87,8 +87,9 @@ class AuditDetailPageTests(SignedInTestCase):
 
         extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
 
-        self.assertEqual(extra["Reason"], (capfirst(Code.DENIED_BY_POLICY.said), ""))
-        self.assertEqual(extra["Capability"], (capability_title(command), command_url(command)))
+        said = {str(fact.label): (str(fact.said.text), fact.said.url) for fact in extra}
+        self.assertEqual(said["Reason"], (capfirst(Code.DENIED_BY_POLICY.said), ""))
+        self.assertEqual(said["Capability"], (capability_title(command), command_url(command)))
 
     def test_an_agent_named_by_its_document_still_shows_the_client_it_was_verified_as(self):
         """The Who row reads the name the agent chose for itself, so the entry
@@ -107,4 +108,4 @@ class AuditDetailPageTests(SignedInTestCase):
                 with mock.patch("hq.platform.application.doors.client_names", return_value={document: "Example Agent"}):
                     extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
 
-                self.assertEqual(any(actor in value for value, _url in extra.values()), shown)
+                self.assertEqual(any(actor in str(fact.said.text) for fact in extra), shown)

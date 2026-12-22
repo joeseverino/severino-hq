@@ -10,15 +10,13 @@ from django.views.generic import TemplateView
 from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
-from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machine_context import (
-    band_counts,
-    machine_links,
     problem_parts,
     sections_for as machine_sections,
     serves_links,
 )
+from hq.platform.application.machine_facts import machine_band, peering_facts, tailnet_facts
 from hq.platform.application.machines import Machine, MachineState, in_states, machine, machine_catalog
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, RecordListMixin, RecordPageMixin
@@ -32,7 +30,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, quiet
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
@@ -41,6 +39,7 @@ lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.instances import moving
 lazy from hq.platform.application.page_relations import for_machine
+lazy from hq.platform.application.policy_links import names_said
 lazy from hq.platform.application.problems import beside, grouped, problems_by_part
 lazy from hq.platform.application.record_ways import way_here
 lazy from hq.platform.application.request.channel import forwarding_of
@@ -99,11 +98,11 @@ class MachineListView(RecordListMixin, TemplateView):
 
 
 MACHINE_COLUMNS = (
-    TableColumn("Machine", kind="identifier"),
-    TableColumn("Read through", kind="identifier", drop=3),
-    TableColumn("Containers", drop=2),
-    TableColumn("Serves", kind="identifier", drop=1),
-    TableColumn("State", kind="status", css="key-col"),
+    Field("Machine", kind="identifier"),
+    Field("Read through", kind="identifier", drop=3),
+    Field("Containers", drop=2),
+    Field("Serves", kind="identifier", drop=1),
+    Field("State", kind="status", css="key-col"),
 )
 
 
@@ -174,15 +173,15 @@ POLICY_TEST = PageDialog(
 
 # The rules that decided a policy test, each by its line, whom it admits and to what.
 MATCHING_RULES = (
-    TableColumn("Rule", kind="status", cell=lambda rule: Cell(f"line {rule['line']}" if rule.get("line") else "")),
-    TableColumn("Admits", kind="identifier", cell=lambda rule: codes(rule.get("who") or ())),
-    TableColumn("To", kind="identifier", cell=lambda rule: codes(rule.get("to") or ())),
+    Field("Rule", kind="status", value=lambda rule: Cell(f"line {rule['line']}" if rule.get("line") else "")),
+    Field("Admits", kind="identifier", value=lambda rule: codes(rule.get("who") or ())),
+    Field("To", kind="identifier", value=lambda rule: codes(rule.get("to") or ())),
 )
 # The grant that would allow what a policy test was refused.
 GRANT_NEEDED = (
-    TableColumn("From", kind="identifier", cell=lambda grant: codes(grant["src"])),
-    TableColumn("To", kind="identifier", cell=lambda grant: codes(grant["dst"])),
-    TableColumn("Ports", kind="identifier", cell=lambda grant: codes(grant["ip"])),
+    Field("From", kind="identifier", value=lambda grant: codes(grant["src"])),
+    Field("To", kind="identifier", value=lambda grant: codes(grant["dst"])),
+    Field("Ports", kind="identifier", value=lambda grant: codes(grant["ip"])),
 )
 
 
@@ -273,15 +272,18 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
     return {
         "grants": DataTable(
             "Grants",
-            (TableColumn("From"), TableColumn("To"), TableColumn("Ports", kind="identifier", drop=1)),
-            tuple(Row((_names(each.sources), _names(each.destinations), _ports(each.rule))) for each in found.grants),
+            (Field("From"), Field("To"), Field("Ports", kind="identifier", drop=1)),
+            tuple(
+                Row((names_said(each.sources), names_said(each.destinations), _ports(each.rule)))
+                for each in found.grants
+            ),
         ),
         "groups": DataTable(
             "Groups and tags",
             (
-                TableColumn("Name", kind="identifier"),
-                TableColumn("Members", kind="identifier"),
-                TableColumn("Devices", drop=1),
+                Field("Name", kind="identifier"),
+                Field("Members", kind="identifier"),
+                Field("Devices", drop=1),
             ),
             (
                 *(
@@ -311,32 +313,28 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
         "services": DataTable.of(
             "Tailnet services",
             (
-                TableColumn(
-                    "Service", kind="identifier", cell=lambda service: Cell(service.get("name", ""), readout=True)
+                Field("Service", kind="identifier", value=lambda service: Cell(service.get("name", ""), readout=True)),
+                Field("Answers at", kind="identifier", value=lambda service: codes(service.get("addresses") or ())),
+                Field(
+                    "Ports", kind="identifier", drop=2, value=lambda service: Cell(" ".join(service.get("ports") or ()))
                 ),
-                TableColumn(
-                    "Answers at", kind="identifier", cell=lambda service: codes(service.get("addresses") or ())
-                ),
-                TableColumn(
-                    "Ports", kind="identifier", drop=2, cell=lambda service: Cell(" ".join(service.get("ports") or ()))
-                ),
-                TableColumn("Note", drop=1, cell=lambda service: Cell(service.get("comment", ""), muted=True)),
+                Field("Note", drop=1, value=lambda service: Cell(service.get("comment", ""), muted=True)),
             ),
             policy.services,
         ),
         "ssh": DataTable(
             "Shell access",
             (
-                TableColumn("From"),
-                TableColumn("To"),
-                TableColumn("As", kind="identifier", drop=2),
-                TableColumn("Re-authenticate", kind="status", drop=1),
+                Field("From"),
+                Field("To"),
+                Field("As", kind="identifier", drop=2),
+                Field("Re-authenticate", kind="status", drop=1),
             ),
             tuple(
                 Row(
                     (
-                        _names(each.sources),
-                        _names(each.destinations),
+                        names_said(each.sources),
+                        names_said(each.destinations),
                         codes(each.rule.get("users") or ()),
                         _checks(each.rule),
                     )
@@ -347,16 +345,12 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
         "connectors": DataTable.of(
             "App connectors",
             (
-                TableColumn(
-                    "Name", kind="identifier", cell=lambda connector: Cell(connector.get("name", ""), readout=True)
-                ),
-                TableColumn(
-                    "Routed by", kind="identifier", cell=lambda connector: codes(connector.get("connectors") or ())
-                ),
-                TableColumn(
+                Field("Name", kind="identifier", value=lambda connector: Cell(connector.get("name", ""), readout=True)),
+                Field("Routed by", kind="identifier", value=lambda connector: codes(connector.get("connectors") or ())),
+                Field(
                     "For",
                     kind="identifier",
-                    cell=lambda connector: run(
+                    value=lambda connector: run(
                         replace(Cell.of(entity_link("service", domain)), readout=True)
                         for domain in connector.get("domains") or ()
                     ),
@@ -365,14 +359,6 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
             policy.app_connectors,
         ),
     }
-
-
-def _names(names) -> Cell:
-    """Names a tailnet policy writes, each that stands for a machine its link."""
-
-    return run(
-        replace(Cell.of(name.link), readout=True) if name.link else Cell(name.text, readout=True) for name in names
-    )
 
 
 def _ports(rule: dict) -> Cell:
@@ -468,14 +454,15 @@ class MachineDetailView(RecordPageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         record, found = self.record, self.found
-        context["approve_routes"] = _route_approval(self.declarations.get(record["tailnet_device"]))
+        context["tailnet_facts"] = tailnet_facts(
+            record, _route_approval(self.declarations.get(record["tailnet_device"]))
+        )
         # What else HQ can say about this machine, from a registry rather than
         # from this view. A band appears because a resolver produced one, so
         # what HQ learns next reaches the page without either being edited.
         principal = web_principal(self.request.user)
         sections = machine_sections(found, principal=principal)
         whole, context["relationships"] = for_machine(found, sections, principal=principal)
-        context["serves_links"] = serves_links(found, whole)
         # One Docker environment is a line under the containers heading. Its
         # table is left for a machine that has several.
         context["docker"] = docker_line(found) if found.containers else None
@@ -492,24 +479,24 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
             for here in self.playbooks_here
         )
-        # How many names the page's own table lists, which the band then counts.
-        context["names_listed"] = next(
-            (len(section.records) for section in context["sections"] if section.id == "names"), 0
-        )
-        context.update(machine_links(record))
-        context.update(band_counts(found, context["serves_links"], context["reached_links"]))
+        listed = next((len(section.records) for section in context["sections"] if section.id == "names"), 0)
+        held = on_machine(found)
+        context["band"] = machine_band(found, record, serves_links(found, whole), listed, held["container_counts"])
+        load, peering = record["load"], (record["presence"] or {}).get("peering")
+        context["load"] = [
+            Fact(each["label"], each["value"], each["detail"]) for each in (load["metrics"] if load else ())
+        ]
+        context["peering"] = peering_facts(peering) if peering else ()
         # Whether you are reading this on the machine it describes: HQ already
         # judged the caller's address for the network gate, and the record
         # carries every address the machine answers at.
         context["is_this_device"] = forwarding_of(self.request).reported in record["addresses"]
-        context["hq_label"] = HQ_LABEL
         context["state"] = MachineState(record["state"])
         context["page_aside"] = "control_plane/_machine_status.html"
         context["page_visit"] = page_visit("machine", record["name"])
 
         # Whether what each container runs is current and safe, as the
         # containers page says it, and what the machine keeps that nothing runs.
-        context.update(held := on_machine(found))
         context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], held["items"])
         context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], held["items"])
         # Each line under the part it is about, as HQ's own page draws them.

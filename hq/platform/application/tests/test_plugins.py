@@ -17,7 +17,6 @@ from django.utils import timezone
 from hq.platform.application.action_links import Press, read_link
 from hq.platform.core.testing import operator
 
-from ..card_items import Kpi
 from ..composed_providers import answered_by
 from ..domains import domain_navigation
 from ..findings.model import Finding, Notice
@@ -35,6 +34,7 @@ from ..plugins import (
     plugin_capabilities,
     plugin_health,
 )
+from ..tables import Fact
 
 # What the coupling scan walks past. Generated trees, virtualenvs and vendored
 # assets are not host source, and the runtime image has neither `.git` nor git
@@ -524,7 +524,7 @@ class AttentionContractTests(DatabaseTestCase):
         from ..plugin_testing import sibling
         from ..ui import DomainOverview
 
-        overview = DomainOverview("State.", "/alpha/", (Kpi("Open", "3"),))
+        overview = DomainOverview("State.", "/alpha/", (Fact("Open", "3"),))
         gathered = self._gather(
             sibling(findings=(raising("alpha-wrong", wrong("Still wrong", rule="alpha-wrong")),), overview=overview)
         )
@@ -588,7 +588,7 @@ class ComposedPluginTestKitTests(TestCase):
         from ..plugins import plugin_overviews
         from ..ui import DomainOverview
 
-        overview = DomainOverview("Current state.", "/alpha/", (Kpi("Open", "3"),))
+        overview = DomainOverview("Current state.", "/alpha/", (Fact("Open", "3"),))
         self.case(siblings=(sibling(overview=overview),))
 
         sections = {section["id"]: section for section in plugin_overviews()}

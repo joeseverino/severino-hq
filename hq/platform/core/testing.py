@@ -18,7 +18,7 @@ from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 
 from .test_runner import no_default_role
 
@@ -152,7 +152,7 @@ def render(source: str, **context: Any) -> str:
     return Engine.get_default().from_string(source).render(Context(context))
 
 
-def leaving(*columns: TableColumn) -> dict[str, int]:
+def leaving(*columns: Field[Any]) -> dict[str, int]:
     """The level each column leaves a narrow box at (`data-drop`), by its
     label, 0 for one it keeps, in a table of one row of values, sorted on
     the page since a server's sort is no part of it."""

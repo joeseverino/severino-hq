@@ -15,6 +15,7 @@ from typing import override
 
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.text import slugify
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
@@ -22,11 +23,12 @@ from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, Mai
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.entity_links import EntityLink, entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.infrastructure import suggest_key
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.labels import Listed
+from hq.platform.application.linked import Linked
 from hq.platform.application.mail_policy import mail_overview, parse_spf
 from hq.platform.application.moments import Span
 from hq.platform.application.pages import PageAction, RecordPageMixin, page_context
@@ -45,7 +47,7 @@ from hq.platform.application.resource_capabilities import (
 )
 from hq.platform.application.resources import every_item
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, ZoneRecord, find_zone, zone_catalog
@@ -101,20 +103,27 @@ def _page_relationships(domain, relationships):
     return replace(relationships, groups=tuple(kept), readouts=()), tuple(read_with)
 
 
-def _answered(domain, principal) -> list[dict]:
-    """Each insight with the open problems of its card leading its answer,
-    each in its tone, so a card never reads as calm over a problem it holds."""
+def _insight_facts(domain, principal) -> tuple[Fact, ...]:
+    """Each insight as a fact, the open problems of its card leading its
+    answer, each in its tone, so a card never reads as calm over a problem it holds."""
 
+    zone = entity_link("zone", domain["name"]).url
     shown = []
     for insight in domain["insights"]:
-        about = About(urls=(entity_link("zone", domain["name"]).url,), cards=(insight["card"],))
-        problems = problems_of(about, principal) if insight["card"] else ()
-        phrases = [Phrase(item["claim"], item["status"]) for item in problems]
-        # A value that is a run leads as its text and follows a problem as its parts.
-        run = Listed(*insight["value"]) if isinstance(insight["value"], list) else None
-        value = str(run) if run is not None else insight["value"]
-        shown.append({**insight, "value": value, "said": Answer.of(run or value, *phrases) if phrases else None})
-    return shown
+        problems = problems_of(About(urls=(zone,), cards=(insight["card"],)), principal) if insight["card"] else ()
+        value = Listed(*insight["value"]) if isinstance(insight["value"], list) else insight["value"]
+        said: Said = Cell(str(value))
+        if problems:
+            said = Answer.of(value, *(Phrase(item["claim"], item["status"]) for item in problems))
+        elif insight["rows"]:
+            said = replace(said, data={"modal-open": f"zone-{slugify(insight['label'])}"})
+        served = (
+            Listed(group["label"], Listed(*(EntityLink(**link) for link in group["links"])), join="spaced")
+            for group in insight["links"]
+        )
+        beneath = (insight["detail"], *served, Cell(insight["note"], title=insight["note_title"]))
+        shown.append(Fact(insight["label"], said, beneath, url=insight["url"]))
+    return tuple(shown)
 
 
 class ZoneIndexView(View):
@@ -138,7 +147,15 @@ class ZoneIndexView(View):
             request,
             "control_plane/zone_index.html",
             {
-                "zones": zones,
+                "facts": [
+                    Fact(
+                        zone.zone,
+                        Linked(counted(len(zone.records), "record"), zone.url),
+                        "Read only" if zone.observed_only and not zone.adopt else (),
+                        press=zone.adopt,
+                    )
+                    for zone in zones
+                ],
                 "inventory": inventory_state(),
                 **page_context("Domains", reads=self.page_reads),
             },
@@ -372,7 +389,7 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
                 ),
                 "relationships": relationships,
                 "read_with": read_with,
-                "insights": _answered(domain, web_principal(self.request.user)),
+                "insights": _insight_facts(domain, web_principal(self.request.user)),
             }
         )
         return context
@@ -399,11 +416,11 @@ def records_table(
 
     ttl_set = any(record["ttl"] != 1 for record, _actions in (*routing, *policy))
     columns = (
-        TableColumn("Name", kind="identifier"),
-        TableColumn("Type", kind="identifier", css="key-col"),
-        TableColumn("Value", kind="identifier", drop=4),
-        *((TableColumn("TTL", kind="status", drop=3),) if ttl_set else ()),
-        *((TableColumn("State", kind="status"),) if managed else ()),
+        Field("Name", kind="identifier"),
+        Field("Type", kind="identifier", css="key-col"),
+        Field("Value", kind="identifier", drop=4),
+        *((Field("TTL", kind="status", drop=3),) if ttl_set else ()),
+        *((Field("State", kind="status"),) if managed else ()),
     )
 
     def rows(found, folded=""):

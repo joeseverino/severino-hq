@@ -25,17 +25,7 @@ and the route's container step drops its reading (`HQContext.route`).
 {% if machine %}
 {% section "Runs on" id="hq-where" %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.where|not_urgent only %}
-  {% facts %}
-    {% if container %}{% with runtime=container.runtime %}
-    {% fact "Container" %}<a href="{{ container.url }}">{{ container.running.name }}</a>{% endfact %}
-    {% fact "Health" %}{{ runtime.health|default:container.running.check.said|default:container.running.status|capfirst }}{% if runtime %}{% dot %}{{ runtime.restart_count|default:0|counted:"restart" }}{% endif %}{% endfact %}
-    {% with posture=container.posture %}
-    {% fact "How it is run" %}{% list %}<li>{{ posture.passing }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
-    {% endwith %}
-    {% endwith %}{% else %}
-    {% fact "Container" %}{% include "partials/_empty_state.html" with message="Not found among the containers HQ reads." inline=True %}{% endfact %}
-    {% endif %}
-  {% endfacts %}
+  {% facts items=hq.where_facts %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.where|not_urgent only %}
 {% endsection %}
 {% endif %}
@@ -53,22 +43,7 @@ and the route's container step drops its reading (`HQContext.route`).
 {% endwith %}{% endif %}
 {% section "Release" id="hq-release" %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.release|not_urgent only %}
-  {% facts %}
-    {% if release.repository %}{% with repository=release.repository %}
-    {% fact repository.default_branch|default:"Branch"|capfirst %}
-        {% if release.behind %}Ahead of production{% elif release.behind is False %}In production{% else %}{% muted %}Not read{% endmuted %}{% endif %}
-      {% detail %}{% list kind="dots" %}{% if release.behind %}<li><code>{{ release.head|short_commit }}</code></li>{% endif %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
-    {% endwith %}{% endif %}
-    {% if release.image %}
-    {% fact "Image" %}
-        <code title="{{ release.image }}">{{ container.standing.image.short }}</code>{% if release.digest %} {% muted tip=release.digest %}pinned by digest{% endmuted %}{% endif %}
-    {% detail %}{% if release.built %}Built {{ release.built|when }}{% endif %}
-    {% endfact %}
-    {% fact "Verification" %}{% status release.verification %}{% endfact %}
-    {% fact "Vulnerabilities" %}{% if release.vulnerabilities_unread %}{% muted %}{% include "partials/_reading_age.html" with unread=release.vulnerabilities_unread only %}{% endmuted %}{% else %}{{ release.vulnerabilities|capfirst }}{% endif %}{% if release.repository %}{% with repository=release.repository %}{% if repository.url|web_url %}{% dot %}{% entity repository.alerts_url|outside label=repository.alerts_said %}{% endif %}{% endwith %}{% endif %}{% detail %}{% if release.vulnerabilities_note and not release.vulnerabilities_unread %}<small>{{ release.vulnerabilities_note }}</small>{% endif %}{% endfact %}
-    {% endif %}
-    {% fact "Extensions" %}{% if release.extensions %}{% list kind="dots" %}{% for name, version in release.extensions %}<li>{{ name }} {% muted %}{{ version }}{% endmuted %}</li>{% endfor %}{% endlist %}{% else %}{% include "partials/_empty_state.html" with message="None composed into this build" inline=True %}{% endif %}{% endfact %}
-  {% endfacts %}
+  {% facts items=hq.release_facts %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.release|not_urgent only %}
 {% endsection %}
 {% endlayout %}
@@ -85,19 +60,7 @@ in the flow.
   {% elif work.jobs %}
     {% data_table work.jobs_table %}
   {% endif %}
-  {% if work.off_site or work.renderers or work.renderers_unread %}
-  {% facts %}
-    {% for copy in work.off_site %}
-    {% fact "Off-site backup" %}{% if copy.uploaded_at %}{{ copy.uploaded_at|when }}{% else %}{% include "partials/_empty_state.html" with message="No copy yet" inline=True %}{% endif %}{% detail %}<small>{% if copy.copies %}{{ copy.copies|counted:"copy kept,copies kept" }} in {% endif %}<a href="{{ copy.url }}">{{ copy.connection_ref }}</a></small>{% endfact %}
-    {% endfor %}
-    {% if work.renderers_unread %}
-    {% fact "Credentials refresh" %}{% muted %}{{ work.renderers_unread }}{% endmuted %}{% endfact %}
-    {% endif %}
-    {% for renderer in work.renderers %}
-    {% fact "Credentials refresh" %}{% status renderer.result tone=renderer.tone pill=False %}{% detail %}{% list kind="dots" %}{% if work.renderers|length > 1 %}<li><code>{{ renderer.name }}</code></li>{% endif %}{% if renderer.attempted %}<li>Tried {{ renderer.attempted|when }}</li>{% endif %}{% if renderer.succeeded and renderer.succeeded != renderer.attempted %}<li>Confirmed current {{ renderer.succeeded|when }}</li>{% endif %}{% endlist %}{% endfact %}
-    {% endfor %}
-  {% endfacts %}
-  {% endif %}
+  {% facts items=work.facts %}
   {% if work.scheduled %}
     {% data_table work.scheduled_table %}
   {% endif %}

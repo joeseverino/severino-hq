@@ -14,7 +14,7 @@ from hq.platform.application.inbound_reads import subject_words
 from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
 from hq.platform.application.tone import words_and_tone
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
@@ -57,18 +57,18 @@ def _outcome(item: dict[str, Any]) -> Cell:
 
 
 EVENT_COLUMNS = (
-    TableColumn("Event", kind="identifier", cell=_event),
+    Field("Event", kind="identifier", value=_event),
     # Text HQ did not write: shown as the provider wrote it, and never a link.
-    TableColumn(
+    Field(
         "Subject",
         kind="identifier",
         drop=2,
-        cell=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
+        value=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
     ),
-    TableColumn("Made due", drop=3, cell=_made_due),
+    Field("Made due", drop=3, value=_made_due),
     # Only an event HQ does not take is worth a word; taking one is what HQ does.
-    TableColumn("Outcome", kind="status", css="key-col", cell=_outcome),
-    TableColumn("Received", sort="applied_at", cell=lambda item: Cell(moment=moment(item["applied_at"]))),
+    Field("Outcome", kind="status", css="key-col", value=_outcome),
+    Field("Received", sort="applied_at", value=lambda item: Cell(moment=moment(item["applied_at"]))),
 )
 
 
@@ -89,10 +89,10 @@ def _events(taken: Taken) -> Cell:
 
 
 TAKEN_COLUMNS = (
-    TableColumn("Events", cell=_events),
-    TableColumn("Makes due", cell=lambda taken: _kinds(taken.reads)),
-    TableColumn("Kept current", drop=2, cell=lambda taken: _kinds(taken.kept, muted=True)),
-    TableColumn("Channel", kind="status", drop=1, cell=_channel),
+    Field("Events", value=_events),
+    Field("Makes due", value=lambda taken: _kinds(taken.reads)),
+    Field("Kept current", drop=2, value=lambda taken: _kinds(taken.kept, muted=True)),
+    Field("Channel", kind="status", drop=1, value=_channel),
 )
 
 

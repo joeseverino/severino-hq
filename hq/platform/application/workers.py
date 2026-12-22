@@ -9,12 +9,12 @@ from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, Worker
 lazy from hq.domains.control_plane.observations import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
-from .card_items import Answer, Kpi
+from .card_items import Answer
 from .command_target import Target
-from .labels import Listed, dotted, say
+from .labels import dotted, say
 from .moments import when
 from .projection import projected
-from .tables import Cell
+from .tables import Cell, Fact
 from .tone import Phrase, Tone
 from .ui import counted, measured
 lazy from .facts import Subject, loaded, readings, stored_snapshots
@@ -61,20 +61,20 @@ def serving(worker: WorkerRecord) -> WorkerDeploymentRecord | None:
     return worker.deployments[0] if worker.deployments else None
 
 
-def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
+def facts(worker: WorkerRecord) -> tuple[Fact, ...]:
     """What a page says of ``worker``, in the order it says it."""
 
     deployment = serving(worker)
     return (
-        _fact(
+        Fact(
             "Version",
             str(dotted(*(version.number for version in deployment.versions))) if deployment else NoneHeld("deployment"),
             say(t"Deployed {when(deployment.created_on)}") if deployment and deployment.created_on else "",
         ),
-        _fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
-        _fact("Errors this month", REFUSED if worker.errors is None else f"{worker.errors:,}"),
-        _fact("CPU time this month", REFUSED if worker.cpu_time_us is None else _ms(worker.cpu_time_us)),
-        _fact(
+        Fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
+        Fact("Errors this month", REFUSED if worker.errors is None else f"{worker.errors:,}"),
+        Fact("CPU time this month", REFUSED if worker.cpu_time_us is None else _ms(worker.cpu_time_us)),
+        Fact(
             "CPU time, p50",
             REFUSED if worker.requests is None else _ms(worker.cpu_time_p50_us),
             f"p99 {_ms(worker.cpu_time_p99_us)}" if worker.cpu_time_p99_us is not None else "",
@@ -85,31 +85,25 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
             counted(len(worker.domains), "custom domain", "custom domains"),
             NoneHeld("custom domain"),
         ),
-        _fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
+        Fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
         _counting(
             "Bindings",
             tuple(f"{each.name} ({each.type})" for each in worker.bindings),
             counted(len(worker.bindings), "binding"),
             NoneHeld("bindings"),
         ),
-        _fact("Logs", _on(worker.logs)),
-        _fact("Traces", _on(worker.traces)),
+        Fact("Logs", _on(worker.logs)),
+        Fact("Traces", _on(worker.traces)),
     )
 
 
-def _fact(label: str, value: str | Absent, line: str | Listed[str] = "") -> Kpi:
-    """One fact, the line beneath its value its answer's reason."""
-
-    return Kpi(label, Answer(value, (line,)) if line and isinstance(value, str) else value)
-
-
-def _counting(label: str, each: Sequence[str], count: str, none: Absent) -> Kpi:
+def _counting(label: str, each: Sequence[str], count: str, none: Absent) -> Fact:
     """A fact of the things it counts: none, the one alone, or their count
     opening the list of them."""
 
     if len(each) < 2:
-        return Kpi(label, each[0] if each else none)
-    return Kpi(label, Answer(count, each=tuple(each)))
+        return Fact(label, each[0] if each else none)
+    return Fact(label, Answer(count, each=tuple(each)))
 
 
 def _ms(micros: float | None) -> str:

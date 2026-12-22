@@ -7,6 +7,7 @@ from django.views.generic import TemplateView
 from hq.platform.application.pages import PageMixin
 from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
+lazy from hq.platform.application.containers.facts import containers_band
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
@@ -172,9 +173,9 @@ class ContainerListView(PageMixin, TemplateView):
             containers=found,
             every=every_container(found),
             need_sections=need_sections,
-            machines=len({item.machine.name for item in found}),
-            tally=tally(found),
-            reading=oldest.reading if oldest is not None else None,
+            band=containers_band(
+                tally(found), len({item.machine.name for item in found}), oldest.reading if oldest is not None else None
+            ),
         )
         return context
 

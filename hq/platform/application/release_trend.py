@@ -10,7 +10,7 @@ from .labels import capfirst
 from .moments import moment
 from .release_measures import MEASURES, PAGES, Measure, Testbed
 from .release_snapshots import TIMED
-from .tables import Cell, DataTable, Group, Row, TableColumn
+from .tables import Cell, DataTable, Field, Group, Row
 from .ui import LineChart, line_chart
 
 # The charts a testbed draws, in the order its tabs list them.
@@ -94,10 +94,10 @@ def figures_table(release: Mapping[str, Any]) -> DataTable:
 
     previous = release["previous"]["short"] if release["previous"] else "Previous"
     columns = (
-        TableColumn("Measure", kind="prose", cell=lambda row: Cell(row["label"])),
-        TableColumn("This release", kind="numeric", css="key-col", cell=lambda row: Cell(row["written"])),
-        TableColumn(previous, kind="numeric", cell=lambda row: Cell(row["before"])),
-        TableColumn("Change", kind="numeric", cell=lambda row: Cell(row["change"])),
+        Field("Measure", kind="prose", value=lambda row: Cell(row["label"])),
+        Field("This release", kind="numeric", css="key-col", value=lambda row: Cell(row["written"])),
+        Field(previous, kind="numeric", value=lambda row: Cell(row["before"])),
+        Field("Change", kind="numeric", value=lambda row: Cell(row["change"])),
     )
     groups = []
     for testbed in Testbed:

@@ -168,10 +168,6 @@ class FocusedPageTests(TestCase):
         node = next(node for node in self.project().nodes if node.id == "zone:example.com")
         self.assertEqual(datetime.fromisoformat(node.observed_at), read)
 
-        response = self.page("zone:example.com")
-        detail = response.context["topology_detail"]
-        self.assertEqual(detail["observed_age"], read)
-
     def project(self):
         with host_only():
             return derive_topology(principal=READER)

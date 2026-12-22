@@ -3,7 +3,7 @@ and probes of what a press on a row's toggle or a sorting heading leaves."""
 
 from hq.platform.application.labels import Listed
 from hq.platform.application.pieces import Partial
-from hq.platform.application.tables import Cell, DataTable, Piece, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Piece, Row
 
 SORT_BY = """([scroll, column]) => {
   const table = document.querySelector('main ' + scroll + ' > table');
@@ -50,11 +50,11 @@ def row_toggle_values() -> dict[str, DataTable]:
 
     said = {"hit": True, "count": 1, "said": "One session in the week of Aug 10, said in full"}
     mark = Cell(piece=Piece(Partial.CADENCE_MARK, {"week": said}, words=""))
-    kept = TableColumn("Value", css="key-col")
+    kept = Field("Value", css="key-col")
     return {
         "dropping": DataTable(
             "Dropping",
-            (TableColumn("Name"), kept, TableColumn("Note", drop=1)),
+            (Field("Name"), kept, Field("Note", drop=1)),
             (
                 _probed("dropped", "Dropped", "Short", "Something too wide for a phone to keep"),
                 _probed("dropped-blank", "Blank", "Short", "–"),
@@ -64,7 +64,7 @@ def row_toggle_values() -> dict[str, DataTable]:
         ),
         "folding": DataTable(
             "Folding",
-            (TableColumn("Name"), kept),
+            (Field("Name"), kept),
             (
                 _probed("folded", "Folded", Cell("One", parts=Listed(Cell("Two", shows="more"), join="spaced"))),
                 _probed("cut-in-a-kept-gutter", "Name", _LONG),
@@ -72,7 +72,7 @@ def row_toggle_values() -> dict[str, DataTable]:
         ),
         "lining": DataTable(
             "Lining",
-            (TableColumn("Name"), TableColumn("Parts", css="key-col")),
+            (Field("Name"), Field("Parts", css="key-col")),
             (
                 _probed(
                     "line-fits", "Fits", Cell(fit=True, parts=Listed(*(Cell(part) for part in ("One", "Two", "Three"))))

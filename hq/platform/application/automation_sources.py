@@ -87,7 +87,7 @@ lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .run_evidence import stated
-lazy from .tables import Cell, DataTable, Row, TableColumn
+lazy from .tables import Cell, DataTable, Field as Column, Row
 lazy from .work_runs import run_url, standings
 
 if TYPE_CHECKING:
@@ -560,11 +560,11 @@ def playbook_table(
     )
     deciding = bool(changes)
     columns = (
-        TableColumn("Playbook"),
-        TableColumn("Effect", drop=3),
-        TableColumn("Runs on", drop=1),
-        TableColumn("Access", drop=2),
-        *((TableColumn("Status", kind="status"),) if deciding else ()),
+        Column("Playbook"),
+        Column("Effect", drop=3),
+        Column("Runs on", drop=1),
+        Column("Access", drop=2),
+        *((Column("Status", kind="status"),) if deciding else ()),
     )
     shown = sorted(rows, key=lambda row: row[0])
     return DataTable(

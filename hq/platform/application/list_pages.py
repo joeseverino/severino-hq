@@ -21,7 +21,7 @@ from .integration_specs import (
 from .moments import moment
 from .page_reads import Remedy
 from .pages import PageMixin
-from .tables import Cell, DataTable, Row, TableColumn, typed
+from .tables import Cell, DataTable, Field, Row, typed
 from .ui import ended
 lazy from .resources import InvalidResourceInput, list_resource, resource_registry
 lazy from .security import web_principal
@@ -62,7 +62,7 @@ class ListPageMixin(PageMixin):
     # The ``ResourceSpec`` whose list read draws the page, by its name.
     resource = ""
     # The headings, each that sorts naming one of the list's sorts.
-    table_columns: tuple[TableColumn, ...] = ()
+    table_columns: tuple[Field[Any], ...] = ()
     page_size = 25
     # A checkbox per row, for copying the selected rows' identifiers.
     table_selectable = False
@@ -154,7 +154,7 @@ class ListPageMixin(PageMixin):
         """The page's rows as its columns declare each cell, one page of the
         list's own order, each keyed for its tick-box where rows are selected."""
 
-        if undrawn := [column.label for column in table["columns"] if column.cell is None]:
+        if undrawn := [column.label for column in table["columns"] if column.value is None]:
             raise ImproperlyConfigured(f"{type(self).__name__}'s columns {undrawn} declare no cell.")
         key = self.spec.identifier
         return DataTable(

@@ -5,15 +5,30 @@ component catalog draws each as an entry of its own (`docs/Development.md`).
 An example's context is built only as the catalog draws it, so loading a
 part's examples builds nothing of HQ's records."""
 
-from typing import Any
+from typing import Any, override
 
+from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.drawings import Dot, Dots
-lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
 
-# A narrow section's body: a few facts, as the connection panel's identity draws them.
-NARROW = (
-    '{% facts %}{% fact "Example name" value="example-01" %}{% fact "Example state" value="Online" %}{% endfacts %}'
-)
+# A section's body of facts, which an example that is about its frame fills it
+# with: a narrow one's two, one naming a thing of its own, and a long one's.
+NARROW = "{% facts items=filled.narrow %}"
+NAMED = "{{% facts items=filled.named.{} %}}"
+NUMBERED = "{{% facts items=filled.numbered|slice:':{}' %}}"
+
+
+class Framed(Example):
+    """An example about a frame, its sections filled with short facts."""
+
+    @override
+    def given(self) -> dict[str, Any]:
+        filled = {
+            "narrow": (Fact("Example name", "example-01"), Fact("Example state", "Online")),
+            "named": [(Fact("Example name", f"example-{n + 10}"),) for n in range(8)],
+            "numbered": tuple(Fact(f"Example fact {n}", f"example-{n:02}") for n in range(1, 25)),
+        }
+        return {"filled": filled, **super().given()}
 
 
 def runs() -> Dots:
@@ -42,14 +57,14 @@ def hosts() -> Dots:
 
 
 def table(
-    label: str, columns: tuple[str | TableColumn, ...], *rows: tuple[str | Cell, ...], **options: Any
+    label: str, columns: tuple[str | Field[Any], ...], *rows: tuple[str | Cell, ...], **options: Any
 ) -> DataTable:
     """An example's table, declared: each column a heading's words or a
-    ``TableColumn``, each row its cells as words or ``Cell``s."""
+    ``Field``, each row its cells as words or ``Cell``s."""
 
     return DataTable(
         label,
-        tuple(column if isinstance(column, TableColumn) else TableColumn(column) for column in columns),
+        tuple(Field(column) if isinstance(column, str) else column for column in columns),
         tuple(Row(tuple(cell if isinstance(cell, Cell) else Cell(cell) for cell in row)) for row in rows),
         **options,
     )

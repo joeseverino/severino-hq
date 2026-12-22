@@ -103,7 +103,7 @@ const disallowedValues = (keys) => [
   {
     message: (property, value) =>
       matches(paletteTone, property) && new RegExp(paletteTone["/^.+$/"][0].slice(1, -1)).test(value)
-        ? `"${property}: ${value}" picks a tone's palette: give the element its state's tone class (\`tone_class\`) and read the role it sets (--tone-mark, --tone-ink, --tone-bg, --tone-tint, --tone-wash, --tone-line)`
+        ? `"${property}: ${value}" picks a tone's palette: give the element its state's tone class (\`tone_class\`) and read the role it sets (--tone-mark, --tone-bg, --tone-tint, --tone-wash, --tone-line)`
         : matches(oneAxisScroll, property) && /\b(auto|scroll)\b/.test(value)
         ? `"${property}: ${value}" scrolls one axis and leaves the other to compute to auto: say both in overflow (\`overflow: auto clip\`)`
         : matches(inWordBreak, property)
