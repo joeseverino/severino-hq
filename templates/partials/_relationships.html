@@ -16,11 +16,15 @@
     {% section label fold=True %}<pre tabindex="0">{{ text }}</pre>{% endsection %}
   {% endfor %}
 {% endpartialdef %}
+{% partialdef unread %}
+  {% comment %}What could not be read, by its `labels`, and what that means for what is drawn (`note`).{% endcomment %}
+  {% muted element="p" %}Could not be read: {% listed labels kind="words" mark="." counted="connection" %} {% if note %}{{ note }} {% endif %}{% url 'control_plane:connections' as connections_url %}{% button "Connections" connections_url look="quiet" arrow=True %}{% endmuted %}
+{% endpartialdef %}
 {% partialdef rest %}
   {% comment %}What the page was read with, when it names that, as the card's last line.{% endcomment %}
   {% if read_with %}{% muted element="p" css="relation-source" %}Read with {% listed read_with kind="words" counted="connection" %}{% endmuted %}{% endif %}
   {% if relationships.unreadable %}
-    {% muted element="p" %}Could not be read: {% listed relationships.unreadable kind="words" mark="." counted="connection" %} This list may be incomplete. {% url 'control_plane:connections' as connections_url %}{% button "Connections" connections_url look="quiet" arrow=True %}{% endmuted %}
+    {% with labels=relationships.unreadable note="This list may be incomplete." %}{% partial unread %}{% endwith %}
   {% endif %}
   {% if relationships.readouts %}
     {% section "Raw readings" fold=True %}{% with readouts=relationships.readouts %}{% partial readouts %}{% endwith %}{% endsection %}
@@ -36,7 +40,7 @@
   {% facts %}
     {% for group in relationships.groups %}
     {% with shared=group.shared %}
-    {% fact group.phrase %}{% list kind="dots" %}
+    {% fact group.phrase %}{% list kind=group.read_as %}
       {% for item in group.items %}
       <li>{% entity item.entity %}{% if item.entity.detail %} {% muted %}{{ item.entity.detail }}{% endmuted %}{% endif %}{% if not shared %}{% if item.source or item.observed_at %} {% muted %}({% if item.source %}through {% entity item.source %}{% endif %}{% if item.source and item.observed_at %}{% dot %}{% endif %}{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}){% endmuted %}{% endif %}{% endif %}{% if item.stale %} {% status "Out of date" tone="attention" %}{% endif %}</li>
       {% endfor %}

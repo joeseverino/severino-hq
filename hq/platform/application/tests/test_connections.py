@@ -21,6 +21,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import all_elements, hrefs, text
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import SignedInTestCase, declare, operator
 
 from ..connections.catalog import AUTHORITY_LABELS, CONTROLLER_CONNECTIONS, connection_catalog
@@ -220,7 +221,7 @@ class DerivationTests(TestCase):
         self.assertEqual(connection_standing(socket), Lifecycle.UNPROBED)
 
         issued = timezone.now() - timedelta(days=20)
-        declare("example-certificate", "tls.certificate", status={"not_before": issued.isoformat()})
+        declare("example-certificate", "tls.certificate", status=certificate_served(not_before=issued.isoformat()))
         channel_heard()
         self.assertEqual(connection_standing(authority), Lifecycle.REACHABLE)
         self.assertEqual(connection_standing(socket), Lifecycle.REACHABLE)

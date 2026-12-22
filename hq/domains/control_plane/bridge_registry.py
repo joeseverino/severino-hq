@@ -32,7 +32,7 @@ from .observations import OBSERVATIONS
 from .observations.contract import schema_nodes
 from .provider_adapters import ADMITTED, CONNECTIONS
 from .provider_spec import ConnectionShape, Setting, SharedValue
-from .providers import STORED_KINDS
+from .providers import PROVIDERS, STORED_KINDS, record_type, registry_label
 lazy from .models import InboundSource
 
 REFERENCE = "#/components/schemas/"
@@ -71,7 +71,7 @@ def go_name(value: str) -> str:
     it, and the controller then fails to build wherever it used the old one.
     """
 
-    return "".join(_CASING.get(word, capfirst(word)) for word in re.split(r"[._]", value.lower()) if word)
+    return "".join(_CASING.get(word, capfirst(word)) for word in re.split(r"[._:-]", value.lower()) if word)
 
 
 def _enum(description: str, values: list[str], constants: list[str]) -> dict[str, Any]:
@@ -111,6 +111,11 @@ def _enumerations() -> dict[str, dict[str, Any]]:
             kinds,
             "ResourceKind",
         ),
+        "ResourceAction": _enumeration(
+            "An action the controller may run on a kind, as the kind and the action.",
+            [f"{kind}:{action}" for kind, actions in _acts().items() for action in actions],
+            "Action",
+        ),
         "SweptKind": _enumeration(
             "A kind the controller reads in a sweep: exactly the kinds it registers a reader for.",
             swept_kinds(),
@@ -143,22 +148,28 @@ def _enumerations() -> dict[str, dict[str, Any]]:
     }
 
 
-def _nullable(members: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """``X | null`` as one schema with a type list, where X states one type.
-    The controller holds a nullable list behind a pointer, as oapi-codegen does
-    any nullable member by default, since the bridge sends a nil slice as ``[]``."""
+def _nullable(members: list[dict[str, Any]]) -> dict[str, Any]:
+    """``X | null``, as one schema with a type list where X states one type.
+    The controller holds it behind a pointer and leaves an unread one out, so
+    nothing is said of it: a zero, or the ``[]`` the bridge sends for a nil
+    slice, is what was read."""
 
+    pointer = {"x-go-type-skip-optional-pointer": False}
     others = [member for member in members if member != {"type": "null"}]
-    if len(others) != 1 or len(members) != 2 or not isinstance(kind := others[0].get("type"), str):
-        return None
-    pointer = {"x-go-type-skip-optional-pointer": False} if kind == "array" else {}
-    return {**others[0], "type": [kind, "null"], **pointer}
+    if len(others) == 1 and isinstance(kind := others[0].get("type"), str):
+        return {**others[0], "type": [kind, "null"], **pointer}
+    return {"anyOf": members, **pointer}
+
+
+def _types(schema: Mapping[str, Any]) -> list[str]:
+    said = schema.get("type")
+    return [said] if isinstance(said, str) else said if isinstance(said, list) else []
 
 
 def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | None = None) -> Any:
     """A pydantic schema as the contract carries it.
 
-    Titles are a form's, not the wire's. A nullable value states its type as a
+    A title and a text's media type are a form's, not the wire's. A nullable value states its type as a
     list, which the controller's generator reads as one type. A reference
     follows ``rename`` to where its target is filed, or is replaced by its
     target where ``inline`` holds it.
@@ -171,8 +182,11 @@ def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | Non
     found = {
         key: _clean(value, rename, inline)
         for key, value in node.items()
-        if key != "title" or not isinstance(value, str)
+        if key not in ("title", "contentMediaType") or not isinstance(value, str)
     }
+    if "properties" in found:
+        # What one member asks of another is HQ's to hold, before it is sent.
+        found.pop("anyOf", None)
     reference = found.get("$ref")
     if isinstance(reference, str):
         target = reference.removeprefix(REFERENCE)
@@ -181,11 +195,11 @@ def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | Non
             found = {**_clean(inline[target], rename), **found}
         else:
             found["$ref"] = REFERENCE + rename.get(target, target)
-    if "anyOf" in found:
-        nullable = _nullable(found["anyOf"])
-        if nullable is not None:
-            del found["anyOf"]
-            found = {**nullable, **found}
+    if {"type": "null"} in found.get("anyOf", ()):
+        found = {**_nullable(found.pop("anyOf")), **found}
+    if "number" in _types(found):
+        # Go's own float; the generator's default holds half the digits.
+        found.setdefault("format", "double")
     return found
 
 
@@ -196,34 +210,75 @@ def components(
     mode: JsonSchemaMode = "validation",
     description: str = "",
     owner: str | None = None,
-    refers: Collection[str] = (),
+    refers: Mapping[str, str] = frozendict(),
+    whole: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """One type as component schemas: itself under ``name``, and each type it
     is built from under the owner's name followed by its own.
 
     An owner of "" keeps each type's own name and its description on one
     line, and writes an enumeration where it is used, as the bridge's own
-    messages are filed. A type named in ``refers`` is another declaration's
-    component, which this one refers to.
+    messages are filed. A type in ``refers`` is another declaration's
+    component, by the name it is filed under. A model written out holds every
+    field unless ``whole`` says a default may be left out.
     """
 
     raw = json_schema(schema, mode=mode, ref_template=REFERENCE + "{model}")
     nested = {inner: definition for inner, definition in raw.pop("$defs", {}).items() if inner not in refers}
     prefix = name if owner is None else owner
-    inline = {} if prefix else {inner: nested.pop(inner) for inner in list(nested) if "enum" in nested[inner]}
-    rename = {inner: prefix + inner for inner in nested}
+    inline = (
+        {}
+        if prefix
+        else {
+            inner: nested.pop(inner)
+            for inner in list(nested)
+            if "enum" in nested[inner] and not _constants(nested[inner])
+        }
+    )
+    rename = {**refers, **{inner: inner if _constants(nested[inner]) else prefix + inner for inner in nested}}
     found = {name: _clean(raw, rename, inline)}
     if description:
         found[name]["description"] = description
     for inner, definition in nested.items():
         found[rename[inner]] = _clean(definition, rename, inline)
     for schema in found.values():
-        if mode == "serialization" and "properties" in schema:
-            # What HQ sends is a validated model written out: every field is there.
-            schema["required"] = list(schema["properties"])
+        if whole and mode == "serialization" and "properties" in schema:
+            # A model written out holds every field; one that may be null is
+            # left out instead, so unread is never a value.
+            schema["required"] = [
+                member
+                for member, said in schema["properties"].items()
+                if member in schema.get("required", ()) or "x-go-type-skip-optional-pointer" not in said
+            ]
         if not prefix and "description" in schema:
             schema["description"] = " ".join(schema["description"].split())
+    for union in [inner for inner, schema in found.items() if "discriminator" in schema]:
+        _flatten(union, found)
     return found
+
+
+def _constants(schema: Mapping[str, Any]) -> bool:
+    """Whether a type is an enumeration that names its own constants."""
+
+    return "x-enum-varnames" in schema
+
+
+def _flatten(union: str, found: dict[str, dict[str, Any]]) -> None:
+    """A union told apart by one member as one object holding every variant's
+    members, optional where a variant lacks it: HQ has held each value to its
+    variant, and the controller reads one type."""
+
+    tag = found[union]["discriminator"]["propertyName"]
+    variants = [found.pop(variant["$ref"].removeprefix(REFERENCE)) for variant in found[union]["oneOf"]]
+    members = {name: said for variant in variants for name, said in variant["properties"].items()}
+    kinds = sorted(variant["properties"][tag]["const"] for variant in variants)
+    found[union + go_name(tag)] = _enumeration(f"Which {union} it is.", kinds, union + go_name(tag))
+    found[union] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {**members, tag: {"$ref": REFERENCE + union + go_name(tag)}},
+        "required": [name for name in members if all(name in variant["required"] for variant in variants)],
+    }
 
 
 def _shared(value: SharedValue) -> dict[str, dict[str, Any]]:
@@ -231,10 +286,12 @@ def _shared(value: SharedValue) -> dict[str, dict[str, Any]]:
         if not value.varnames:
             return {value.name: _enumeration(value.description, value.schema, value.name)}
         return {value.name: _enum(value.description, list(value.schema), list(value.varnames))}
-    found = components(value.name, value.schema, mode=value.mode, description=value.description)
-    for field, target in value.refs:
-        found[value.name]["properties"][field] = {"$ref": REFERENCE + target}
-    return found
+    return components(value.name, value.schema, mode=value.mode, description=value.description)
+
+
+def _declared_values() -> Iterable[SharedValue]:
+    for module in (provider_spec, connection_shapes, *ADMITTED):
+        yield from getattr(module, "SHARED", ())
 
 
 def record_name(kind: str) -> str:
@@ -246,14 +303,43 @@ def record_name(kind: str) -> str:
 def _records() -> Iterable[dict[str, dict[str, Any]]]:
     """Every record a controller or the playbook worker reports, from the model HQ validates it with."""
 
-    for kind, spec in OBSERVATIONS.items():
-        if not swept(kind) and spec.read_by != "runner":
+    for kind in sorted(STORED_KINDS):
+        reading, record = OBSERVATIONS.get(kind), record_type(kind)
+        if record is None or not (swept(kind) or (reading and reading.read_by == "runner")):
             continue
         name = record_name(kind)
-        described = " ".join((spec.record.__doc__ or "").split())
-        found = components(name, spec.record, owner=name.removesuffix("Record"))
-        found[name]["description"] = described or ended(f"One {kind} record: {spec.label}")
+        described = " ".join((record.__doc__ or "").split())
+        found = components(name, record, mode="serialization", owner="")
+        found[name]["description"] = described or ended(f"One {kind} record: {registry_label(kind)}")
         yield found
+
+
+def _acts() -> dict[str, tuple[str, ...]]:
+    """Each kind the controller acts on, with every action it may run."""
+
+    acts = {kind: spec.applied for kind, spec in sorted(PROVIDERS.items())}
+    return {kind: actions for kind, actions in acts.items() if actions}
+
+
+def _payloads() -> Iterable[dict[str, dict[str, Any]]]:
+    """What the controller is handed of each record it acts on, and what each
+    action reports of it: the first action's type as the kind's status, any
+    other's under the action's name."""
+
+    refers = {value.name: value.name for value in _declared_values() if isinstance(value.schema, tuple)}
+    refers |= {record.__name__: record_name(kind) for kind in swept_kinds() if (record := record_type(kind))}
+    for kind, actions in _acts().items():
+        spec, name = PROVIDERS[kind], go_name(kind)
+        yield components(
+            f"{name}Spec", spec.resolved_type or spec.spec_type, mode="serialization", owner="", refers=refers
+        )
+        filed: set[type[BaseModel] | None] = {None, record_type(kind)}
+        for action in actions:
+            if (report := spec.reports[action]) in filed:
+                continue
+            part = "" if action == actions[0] else go_name(action)
+            filed.add(report)
+            yield components(f"{name}{part}Status", report, mode="serialization", owner="", refers=refers, whole=False)
 
 
 def _heartbeat() -> dict[str, dict[str, Any]]:
@@ -287,22 +373,23 @@ def _declared() -> Iterable[dict[str, dict[str, Any]]]:
     yield enumerations
     yield _heartbeat()
     yield _assertion()
-    for module in (provider_spec, connection_shapes, *ADMITTED):
-        for value in getattr(module, "SHARED", ()):
-            yield _shared(value)
+    for value in _declared_values():
+        yield _shared(value)
     yield from _records()
+    yield from _payloads()
 
 
 def schemas() -> dict[str, dict[str, Any]]:
     """Every component schema the registry owns, by name.
 
-    Two declarations under one name are an error, whichever came first.
+    A type two records are built from is one component. Two that differ
+    under one name are an error, whichever came first.
     """
 
     found: dict[str, dict[str, Any]] = {}
     for group in _declared():
         for name, schema in group.items():
-            if name in found:
+            if found.get(name, schema) != schema:
                 raise ValueError(f"Two declarations emit the bridge schema {name!r}.")
             found[name] = schema
     return dict(sorted(found.items()))

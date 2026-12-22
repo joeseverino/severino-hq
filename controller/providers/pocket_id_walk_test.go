@@ -273,7 +273,7 @@ func TestPocketIDWalk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an apply before the manager is registered: %v", err)
 	}
-	if status := before.Status.(PocketIDAPIStatus); status.Registered || status.KeyID == "" || len(before.Conditions) != 1 || before.Conditions[0].Type != runtime.ConditionReady {
+	if status := before.Status.(runtime.PocketIDAPIStatus); status.Registered || status.KeyID == "" || len(before.Conditions) != 1 || before.Conditions[0].Type != runtime.ConditionReady {
 		t.Fatalf("a manager never registered answered %+v", before)
 	}
 	step(t, started, "before registration, an apply reports the key and a setup step, no fault: %s", before.Conditions[0].Message)
@@ -311,16 +311,19 @@ func TestPocketIDWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"key_id": before.Status.(PocketIDAPIStatus).KeyID}, true)
+	applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"key_id": before.Status.(runtime.PocketIDAPIStatus).KeyID}, true)
 	if err != nil {
 		t.Fatalf("pocketIDReconcile: %v", err)
 	}
-	status := applied.Status.(PocketIDAPIStatus)
+	status := applied.Status.(runtime.PocketIDAPIStatus)
 	if !applied.Changed || !status.Registered || !strings.HasPrefix(status.HeldBy, "TPM 2.0") {
 		t.Fatalf("the apply answered %+v", applied)
 	}
 	if kept, _ := os.ReadDir(r.Env.ACMEDir); len(kept) != 0 {
 		t.Errorf("the controller kept a key of its own: %v", kept)
+	}
+	if !slices.Equal(status.Public, []string{walkPhone, walkPublic}) {
+		t.Errorf("the first apply reported the public clients %v", status.Public)
 	}
 	step(t, started, "pocketIDReconcile applied: %s (held by %s)", applied.Message, status.HeldBy)
 
@@ -375,7 +378,7 @@ func TestPocketIDWalk(t *testing.T) {
 	if err != nil || again.Changed {
 		t.Fatalf("a second apply answered %+v, %v", again, err)
 	}
-	if public := again.Status.(PocketIDAPIStatus).Public; !slices.Equal(public, []string{walkPhone, walkPublic}) {
+	if public := again.Status.(runtime.PocketIDAPIStatus).Public; !slices.Equal(public, []string{walkPhone, walkPublic}) {
 		t.Errorf("the public clients reported %v", public)
 	}
 	step(t, started, "pocketIDReconcile again, a public agent and the phone's standing beside it: %s", again.Message)
@@ -429,7 +432,7 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "a plan wrote nothing, and the apply took the phone's grant back to its own_device")
 
-	walkReadings(t, started, admin, r, changed, again.Status.(PocketIDAPIStatus), credential(manager), signIn)
+	walkReadings(t, started, admin, r, changed, again.Status.(runtime.PocketIDAPIStatus), credential(manager), signIn)
 
 	reserved := maps.Clone(spec)
 	reserved["permissions"] = map[string]any{"openid": map[string]any{"name": "Openid"}}
@@ -438,6 +441,15 @@ func TestPocketIDWalk(t *testing.T) {
 		t.Fatalf("a permission Pocket ID keeps: %v", err)
 	}
 	step(t, started, "a permission Pocket ID keeps for itself, refused in its words: %v", err)
+
+	unknown := maps.Clone(changed)
+	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
+	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"run_operation"}}
+	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held, true)
+	if err == nil || !strings.Contains(err.Error(), "example-unknown (404)") {
+		t.Fatalf("a grant to a client Pocket ID does not have: %v", err)
+	}
+	step(t, started, "a grant to a client Pocket ID does not have, refused in its words: %v", err)
 
 	minted := signer.Serve(sign.Manager, strings.NewReader(sign.Assertion+"\n")).Assertion
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {
@@ -472,7 +484,7 @@ func TestPocketIDWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := refused.Status.(PocketIDAPIStatus); !status.Refused || !status.Registered || len(refused.Conditions) != 1 || refused.Conditions[0].Type != runtime.ConditionDegraded {
+	if status := refused.Status.(runtime.PocketIDAPIStatus); !status.Refused || !status.Registered || len(refused.Conditions) != 1 || refused.Conditions[0].Type != runtime.ConditionDegraded {
 		t.Fatalf("a key Pocket ID took and refuses now answered %+v", refused)
 	}
 	step(t, started, "its credential removed, a key Pocket ID took before reads as a fault: %s", refused.Message)
@@ -578,7 +590,7 @@ func authorizationCode(t *testing.T, admin walkAdmin) (code, verifier string) {
 }
 
 // asHeld is a status as the next apply is handed it.
-func asHeld(t *testing.T, status PocketIDAPIStatus) Object {
+func asHeld(t *testing.T, status runtime.PocketIDAPIStatus) Object {
 	t.Helper()
 	encoded, _ := runtime.EncodePayload(status)
 	held := Object{}
@@ -591,7 +603,7 @@ func asHeld(t *testing.T, status PocketIDAPIStatus) Object {
 // judged is what HQ's Python makes of a status: each thing left to set in
 // Pocket ID, as a step never taken or a finding where it held before, judged
 // against the sign-in key HQ signs with.
-func judged(t *testing.T, issuer string, status PocketIDAPIStatus, signIn string) string {
+func judged(t *testing.T, issuer string, status runtime.PocketIDAPIStatus, signIn string) string {
 	t.Helper()
 	encoded, _ := runtime.EncodePayload(status)
 	return hq(t, issuer, judge, "WALK_STATUS="+string(encoded), "WALK_SIGN_IN_KEY="+signIn)
@@ -611,18 +623,18 @@ for item in pocket_id_left(status, Standing(held_by="", key_id=os.environ["WALK_
 // settings, then stages each drift an administrator could make, each first
 // as never set up and then as a change from what HQ read right, and reads
 // what HQ's code makes of it.
-func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read PocketIDAPIStatus, registered map[string]any, signIn sign.Answer) {
+func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read runtime.PocketIDAPIStatus, registered map[string]any, signIn sign.Answer) {
 	t.Helper()
 	ctx := t.Context()
 	var kid struct{ Kid string }
 	_ = json.Unmarshal(signIn.Key, &kid)
-	apply := func(held PocketIDAPIStatus) PocketIDAPIStatus {
+	apply := func(held runtime.PocketIDAPIStatus) runtime.PocketIDAPIStatus {
 		t.Helper()
 		applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, asHeld(t, held), true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return applied.Status.(PocketIDAPIStatus)
+		return applied.Status.(runtime.PocketIDAPIStatus)
 	}
 	if !read.Read || !slices.Equal(read.SignInClient.Keys, []string{kid.Kid}) || !slices.Equal(read.ManagerClient.Keys, []string{read.KeyID}) {
 		t.Fatalf("HQ's two clients read %+v and %+v, HQ signing with %s and %s", read.SignInClient, read.ManagerClient, kid.Kid, read.KeyID)
@@ -630,7 +642,7 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if !read.SignInClient.Replay || !read.ManagerClient.HeldReplay || len(read.SignInClient.Secrets) != 0 || !read.SignInClient.HeldAlone {
 		t.Errorf("HQ's sign-in client read %+v", read.SignInClient)
 	}
-	var reads runtime.PocketIDAPISpecPocketIDReads
+	var reads runtime.PocketIDReads
 	if err := json.Unmarshal(spec["reads"].(json.RawMessage), &reads); err != nil {
 		t.Fatal(err)
 	}

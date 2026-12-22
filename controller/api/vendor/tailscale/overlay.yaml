@@ -1,0 +1,40 @@
+overlay: 1.0.0
+info:
+  title: Tailscale API types the controller decodes
+  version: 1.0.0
+actions:
+  # The one server carries no description to name its generated constant from.
+  - target: $.servers[0]
+    update:
+      x-go-name: ServerURL
+  # A setting the credential may not see is withheld, null or absent, which a
+  # plain value could not say.
+  - target: $.components.schemas.TailnetSettings.properties.*
+    update:
+      x-go-type-skip-optional-pointer: false
+  # An attribute is a string, a number or a boolean, read as the one it is.
+  - target: $.components.schemas.DevicePostureAttributes.properties.attributes.additionalProperties.anyOf
+    remove: true
+  # A device's moment is empty where it has none, which no date-time is.
+  - target: $.components.schemas.Device.properties['expires','lastSeen'].format
+    remove: true
+  # The policy is the operator's own document, read as it was written.
+  - target: $.paths['/tailnet/{tailnet}/acl'].*.responses['200'].content
+    remove: true
+  # The description leaves open what a failed test holds: who it asked about
+  # and why it failed. A refused write answers the same verdict.
+  - target: $.paths['/tailnet/{tailnet}/acl/validate'].post.responses['200'].content['application/json'].schema
+    update:
+      x-go-type-name: PolicyVerdict
+  - target: $.paths['/tailnet/{tailnet}/acl/validate'].post.responses['200'].content['application/json'].schema.properties.data.items
+    update:
+      properties:
+        user:
+          type: string
+        errors:
+          type: array
+          items:
+            type: string
+  # oapi-codegen writes a schema's examples into the generated doc comments.
+  - target: $..example
+    remove: true

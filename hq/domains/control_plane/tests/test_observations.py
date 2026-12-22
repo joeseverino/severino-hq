@@ -8,9 +8,9 @@ from django.test import SimpleTestCase, TestCase
 from hq.domains.control_plane.observations import (
     OBSERVATIONS,
     ObservationRecord,
-    ObservationSpec,
     Stamp,
 )
+from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNREADABLE_WORD
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.tests.sentinel import SENTINEL
@@ -22,17 +22,13 @@ class Named(ObservationRecord):
 
 class ContractTests(SimpleTestCase):
     def test_fields_the_schema_does_not_name_are_dropped(self):
-        spec = ObservationSpec("example.thing", "example", "Thing", Named)
-
-        kept, refused = spec.clean([{"name": "a", "client_secret": "s3cret"}])
+        kept, refused = Named.clean([{"name": "a", "client_secret": "s3cret"}])
 
         self.assertEqual(kept, [{"name": "a"}])
         self.assertEqual(refused, 0)
 
     def test_a_record_that_does_not_fit_is_refused_and_counted(self):
-        spec = ObservationSpec("example.thing", "example", "Thing", Named)
-
-        kept, refused = spec.clean([{"other": 1}, "not a record", {"name": "b"}])
+        kept, refused = Named.clean([{"other": 1}, "not a record", {"name": "b"}])
 
         self.assertEqual(kept, [{"name": "b"}])
         self.assertEqual(refused, 2)
@@ -69,17 +65,13 @@ def _records(base: type[ObservationRecord]):
 
 class StampTests(SimpleTestCase):
     def test_a_stamp_is_stored_as_iso_in_utc_whatever_its_provider_wrote(self):
-        spec = ObservationSpec("example.thing", "example", "Thing", Stamped)
-
-        kept, refused = spec.clean([{"seen_at": "2026-10-22T09:36:47-04:00"}, {"seen_at": "2026-10-22 13:36:47"}])
+        kept, refused = Stamped.clean([{"seen_at": "2026-10-22T09:36:47-04:00"}, {"seen_at": "2026-10-22 13:36:47"}])
 
         self.assertEqual(kept, [{"seen_at": "2026-10-22T13:36:47+00:00"}] * 2)
         self.assertEqual(refused, 0)
 
     def test_what_names_no_instant_is_stored_as_none_of_one(self):
-        spec = ObservationSpec("example.thing", "example", "Thing", Stamped)
-
-        kept, _refused = spec.clean([{"seen_at": "soon"}, {"seen_at": "0001-01-01T00:00:00Z"}, {}])
+        kept, _refused = Stamped.clean([{"seen_at": "soon"}, {"seen_at": "0001-01-01T00:00:00Z"}, {}])
 
         self.assertEqual(kept, [{"seen_at": ""}, {"seen_at": ""}, {}])
 
@@ -93,6 +85,33 @@ class StampTests(SimpleTestCase):
                             field.annotation is str and not field.metadata,
                             f"{record.__qualname__}.{name} is a stamp: type it Stamp.",
                         )
+
+
+class RenderStatusTests(SimpleTestCase):
+    def test_a_string_that_is_not_one_short_word_is_never_stored_as_what_it_said(self):
+        status = {
+            "last_attempt": {"at": "2026-01-01T00:00:00.123456789Z", "failure": "the token was refused by Connect"},
+            "connect": {
+                "version": "1.8.1 (example build)",
+                "dependencies": [{"service": "sync", "status": "TOKEN NEEDED\nnow"}],
+            },
+        }
+
+        kept, _ = OBSERVATIONS[RENDER_STATUS_KIND].record.clean(
+            [{"renderer": "example", "state": "read", "status": status}]
+        )
+
+        self.assertEqual(
+            kept[0]["status"],
+            {
+                # A host's instant in nanoseconds is kept to the microsecond.
+                "last_attempt": {"at": "2026-01-01T00:00:00.123456+00:00", "failure": UNREADABLE_WORD},
+                "connect": {
+                    "version": UNREADABLE_WORD,
+                    "dependencies": [{"service": "sync", "status": UNREADABLE_WORD}],
+                },
+            },
+        )
 
 
 class IngestTests(TestCase):
@@ -131,7 +150,7 @@ class IngestTests(TestCase):
 
 class NotConnectedIngestTests(TestCase):
     def test_not_connected_is_stored(self):
-        record_inventory({"host.perimeter": {"ok": True, "records": [], "connected": False}})
+        record_inventory({"host.perimeter": {"ok": True, "records": [], "unconnected": True}})
 
         stored = ProviderInventory.objects.get(kind="host.perimeter")
         self.assertFalse(stored.connected)

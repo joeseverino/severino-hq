@@ -23,9 +23,11 @@ mise prints the tasks live, so this file does not list them:
 What the listing does not say:
 
 - `fast` checks only the files a change touched and runs the tests it
-  reaches through imports, names and the paths a module names. A gate or test
-  that reads the whole tree (the derived files, the structural bar, a test
-  tagged `tree`) are CI's and `check`'s, and the composed suite is the
+  reaches through imports, names and the paths and globs a module names, but
+  the walks (tests tagged `walk`, over every page, seed, rule or kind), which
+  are CI's unless the change edits what one is named for. A gate
+  that reads the whole tree whatever changed (the derived files, the
+  structural bar) is CI's and `check`'s, and the composed suite is the
   pull request's Composition job's. A check that reads files and can be
   handed the ones a change touched is an hk step with a glob and a `-whole`
   twin (`hk.pkl`), which fast hands those files; a change to what the
@@ -61,7 +63,7 @@ extension worktree instead.
 
 A test that reads the repository's files carries `@tag("source")`, since no
 image ships those files. It runs only in `lint:source` (`mise run lint:source
-<labels>` for some). One that walks a tree also carries `tree`. The
+<labels>` for some). The
 suite runs in parallel on WAL SQLite through
 `hq/platform/core/file_clones.py`: read it before changing the test database. Adding a host domain: [New Domain](docs/New-Domain.md). How agents
 build and operate HQ: [AI and HQ](docs/AI.md).

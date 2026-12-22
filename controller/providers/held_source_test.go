@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
+	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -32,15 +33,54 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 		want      bool
 	}{
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{}, nil, false},
-		{runtime.ResourceKindTailscaleDevice, runtime.Environment{TailnetStatus: "/run/status.json"}, nil, true},
+		{runtime.ResourceKindTailscaleDevice, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindTailscaleDevice, `{"records":[],"refused":""}`)}, nil, true},
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, true},
 		{runtime.ResourceKindHostFirewall, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, false},
-		{runtime.ResourceKindHostFirewall, runtime.Environment{HostFirewall: "/run/firewall.json"}, nil, true},
+		{runtime.ResourceKindHostFirewall, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindHostFirewall, `{"records":[],"refused":""}`)}, nil, true},
 	}
 	for _, c := range cases {
 		controller := NewController(New(c.env, supplied(), &fakeHTTP{}), declared)
 		if got := controller.hasSource(string(c.kind), c.connected); got != c.want {
 			t.Errorf("%s with %v and %v: source %v, want %v", c.kind, c.env, c.connected, got, c.want)
+		}
+	}
+}
+
+// heldDocument is a directory of root's with one reading in it.
+func heldDocument[N ~string](t *testing.T, kind N, document string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, string(kind)+".json"), []byte(document), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// Every reading root takes is its kind's whole report: what root read, or
+// why it could not, which keeps HQ's last one standing. One this host has
+// none of is not connected, never an empty reading.
+func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
+	for _, reading := range host.Readings {
+		kind := string(reading.Kind)
+		report := func(dir string) runtime.KindReport {
+			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), &fakeHTTP{}),
+				runtime.ControllerRegistry{Observations: map[string]string{kind: "host"}})
+			inventory, err := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{reading.Kind}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return inventory[kind]
+		}
+		if got := report(heldDocument(t, reading.Kind, `{"records":[{}],"refused":""}`)); !got.OK || got.Unconnected || len(got.Records) != 1 {
+			t.Errorf("%s as root read it: %+v", kind, got)
+		}
+		if got := report(heldDocument(t, reading.Kind, `{"records":[],"refused":"root could not"}`)); got.OK || got.Error != "root could not" {
+			t.Errorf("%s root could not take: %+v", kind, got)
+		}
+		for _, dir := range []string{t.TempDir(), ""} {
+			if got := report(dir); !got.OK || !got.Unconnected || len(got.Records) != 0 {
+				t.Errorf("%s this host has none of: %+v", kind, got)
+			}
 		}
 	}
 }
@@ -65,60 +105,7 @@ func TestAHeldSourceIsDeclaredOncePerKind(t *testing.T) {
 			t.Error("a second held source for one kind was accepted")
 		}
 	}()
-	r.readsHeld(runtime.ResourceKindHostFirewall, func() bool { return true })
-}
-
-// Every reading the launcher hands a run is the source of a kind of its own.
-// A run that was not handed it then reads that kind as unconnected or failed,
-// which leaves the last reading standing, instead of folding "not handed" into
-// another kind's record as an empty value that replaces the last good one.
-func TestEveryHostReadingIsAHeldSource(t *testing.T) {
-	handed := launcherReadings(t)
-	if len(handed) < 4 {
-		t.Fatalf("found only %v in the launcher's readings", handed)
-	}
-	for _, name := range handed {
-		env, err := runtime.ReadEnvironment([]string{name + "=/run/severino-hq/reading"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := New(env, supplied(), &fakeHTTP{})
-		held := false
-		for _, source := range r.held {
-			held = held || source.has()
-		}
-		if !held {
-			t.Errorf("the launcher hands %s, and no kind is read from what it names", name)
-		}
-	}
-}
-
-// launcherReadings is each SEVERINO_ variable the launcher's readings set, as
-// its source spells them.
-func launcherReadings(t *testing.T) []string {
-	t.Helper()
-	path := filepath.Join("..", "host", "controller.go")
-	parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	variable := regexp.MustCompile(`^"(SEVERINO_[A-Z_]+)=`)
-	var found []string
-	for _, declaration := range parsed.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Name.Name != "readings" {
-			continue
-		}
-		ast.Inspect(function, func(node ast.Node) bool {
-			if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
-				if match := variable.FindStringSubmatch(literal.Value); match != nil {
-					found = append(found, match[1])
-				}
-			}
-			return true
-		})
-	}
-	return found
+	r.readsHeld(runtime.ResourceKindHostFirewall)
 }
 
 // The dispatcher asks what each provider declared beside its reader; it names

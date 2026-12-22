@@ -18,7 +18,6 @@ from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFU
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,
-    certificate_expiry,
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -30,13 +29,13 @@ from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
 from .facts import Subject, inventory_about, inventory_records, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
-from .known_hosts import operator, registrable
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
+lazy from .certificates import certificate_expires
 lazy from .estate import edge_certificates
 lazy from .findings.registration import REGISTRATION_CARD
 lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
@@ -151,7 +150,7 @@ def certificates(zone) -> ZoneInsight | None:
         )
 
     resource, _names = covered[0]
-    expires = expiry_phrase(str((resource.status or {}).get("not_after", "")))
+    expires = certificate_expires(resource)
     extra = f" and {len(covered) - 1} more" if len(covered) > 1 else ""
 
     # Just the expiry. What it covers is on the certificate's own page.
@@ -159,7 +158,7 @@ def certificates(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Certificates",
         value=f"{link.label}{extra}",
-        detail=ended(expires) if expires else "",
+        detail=ended(expiry_phrase(expires)) if expires else "",
         url=link.url,
         note=_edge_certificates(edge).detail if edge else "",
     )
@@ -215,7 +214,7 @@ def security(zone) -> ZoneInsight | None:
     facts = list(_posture_facts(zone))
     dated = [
         *(item.expires for item in edge_certificates((zone.zone,))),
-        *(when for resource, _names in covered if (when := certificate_expiry(resource.status)) is not None),
+        *(when for resource, _names in covered if (when := certificate_expires(resource)) is not None),
     ]
     if dated:
         facts.append(f"{counted(len(dated), 'certificate')}, first {expiry_words(min(dated))}")
@@ -261,7 +260,8 @@ def email(zone) -> ZoneInsight | None:
     """
 
     overview = mail_overview(zone)
-    mail = overview.part("receiving").records
+    receiving = overview.part("receiving")
+    mail = receiving.records
     spf, dmarc = overview.part("sending").records, overview.part("enforcing")
 
     if not (mail or spf or dmarc.records):
@@ -297,25 +297,10 @@ def email(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Email",
         url=reverse("zones:mail", kwargs={"zone": zone.zone}),
-        value=_mail_host(mail) if mail else "Not received",
+        value=receiving.answer if mail else "Not received",
         detail=" ".join(sentences),
         card=MAIL_CARD,
     )
-
-
-def _mail_host(mail) -> str:
-    """Who actually receives mail for this domain, read off the MX records.
-
-    "2 mail servers" is a true and useless answer: the count of MX records is
-    a redundancy detail, and the question is who has the mailbox.
-    """
-
-    hosts = {registrable(record.content) for record in mail}
-    if len(hosts) != 1:
-        # Split across operators, unusual enough to state plainly rather than
-        # summarize into one name that would be half wrong.
-        return f"{len(mail)} mail servers"
-    return operator(hosts.pop())
 
 
 def caa_issuers(zone) -> set[str]:

@@ -82,14 +82,15 @@ class HandedFilesTests(SimpleTestCase):
             mock.patch.object(fast, "quick_tasks", return_value=listed),
             mock.patch.object(fast, "stage_tokens", return_value=0),
         ):
-            checked = fast.quick_command(gates, "auto", ["hq/example.py"])
+            checked = fast.quick_command(gates, "auto", ["hq/example.py"], "example-base")
             fixing = fast.handed("example:files", ["hq/example.py"])
-            heavy = fast.run_command(gates, [], [], "auto", ["static/example.css"], "example-base")
+            heavy = fast.run_command(gates, [], "auto", ["static/example.css"], "example-base")
 
         self.assertEqual(checked[-4:], ["example:files", "hq/example.py", ":::", "example:whole"])
         self.assertEqual(fixing, ["example:files", "hq/example.py"])
-        # A gate in the heavy turn is handed them too, and told the base they changed from.
-        self.assertIn(f"{fast.FAST_BASE}=example-base", heavy)
+        # Every gate is told the base they changed from, and one in the heavy turn is handed them too.
+        for command in (checked, heavy):
+            self.assertIn(f"{fast.FAST_BASE}=example-base", command)
         at = heavy.index("example:files")
         self.assertEqual(heavy[at : at + 4], ["example:files", "static/example.css", ":::", "example:whole"])
 
@@ -129,6 +130,14 @@ class SelectableTests(SimpleTestCase):
                     if not matched(PurePath(relative), task["sources"])
                 ]
                 self.assertFalse(missed, f"{name} runs {', '.join(missed)}, which its sources leave out: add each")
+
+    def test_a_module_the_sdk_exports_from_selects_the_gate_on_its_shape(self):
+        """hq_sdk.workflows offers what action_links defines; the runner is offered to no extension."""
+
+        exports, private = "hq/platform/application/action_links.py", "hq/platform/core/test_runner.py"
+        with mock.patch.object(fast, "mise_json", return_value={"tasks": []}):
+            self.assertEqual(fast.selected_tasks([exports, private], "HEAD"), (fast.SDK,))
+            self.assertEqual(fast.selected_tasks([private], "HEAD"), ())
 
     def test_only_a_file_a_page_draws_selects_the_look(self):
         """fast's browser look runs on a change to a sheet or a template, and

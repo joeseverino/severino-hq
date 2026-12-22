@@ -85,26 +85,6 @@ func (r *Registry) composition() Composition {
 }
 
 // GitHubDeliverySpec is a github.delivery declaration.
-type GitHubDeliverySpec = runtime.GitHubDeliverySpec
-
-// GitHubDeliveryRecord is the delivery record and a reconcile's status.
-type GitHubDeliveryRecord struct {
-	Repository string                    `json:"repository"`
-	Workflow   string                    `json:"workflow"`
-	Branch     string                    `json:"branch"`
-	Production string                    `json:"production"`
-	Extensions []GitHubDeliveryExtension `json:"extensions"`
-}
-
-type GitHubDeliveryExtension struct {
-	Plugin   string `json:"plugin"`
-	Running  string `json:"running"`
-	Admitted string `json:"admitted"`
-	Stage    string `json:"stage"`
-	// StageState is the stage as HQ reads it, for an extension behind production.
-	StageState string `json:"stage_state,omitempty"`
-	RunURL     string `json:"run_url"`
-}
 
 // extensionDelivery is how far one extension's latest admission is from production.
 type extensionDelivery struct {
@@ -235,7 +215,7 @@ func runAfter(runs []githubapi.WorkflowRun, since string) *githubapi.WorkflowRun
 }
 
 // delivery is every extension, with how far its latest admission is from production.
-func (r *Registry) delivery(ctx context.Context, c githubConnection, spec GitHubDeliverySpec) ([]extensionDelivery, error) {
+func (r *Registry) delivery(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]extensionDelivery, error) {
 	composed := r.composition()
 	if len(composed.Extensions) == 0 {
 		return []extensionDelivery{}, nil
@@ -282,7 +262,7 @@ func (r *Registry) delivery(ctx context.Context, c githubConnection, spec GitHub
 
 // pipelineRuns is Compose's and Deploy's recent runs on the branch: a
 // composition is one until it publishes, then the other until it is live.
-func (r *Registry) pipelineRuns(ctx context.Context, c githubConnection, spec GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
+func (r *Registry) pipelineRuns(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
 	found := []githubapi.WorkflowRun{}
 	for _, workflow := range []string{spec.Workflow, githubDeploy} {
 		runs, err := r.workflowRuns(ctx, c, spec.Repository, workflow,
@@ -310,8 +290,8 @@ func production(extensions []extensionDelivery) string {
 	return strings.Join(pending, " ")
 }
 
-func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) GitHubDeliveryRecord {
-	record := GitHubDeliveryRecord{Repository: spec.Repository, Workflow: spec.Workflow, Branch: spec.Branch, Production: production(extensions), Extensions: []GitHubDeliveryExtension{}}
+func deliveryRecord(spec runtime.GitHubDeliverySpec, extensions []extensionDelivery) runtime.GitHubDeliveryRecord {
+	record := runtime.GitHubDeliveryRecord{Repository: spec.Repository, Workflow: spec.Workflow, Branch: spec.Branch, Production: production(extensions), Extensions: []runtime.DeliveredExtension{}}
 	for _, extension := range extensions {
 		stage, state := "live", ""
 		if extension.behind() {
@@ -321,8 +301,8 @@ func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) Git
 		if extension.run != nil {
 			runURL = extension.run.HTMLURL
 		}
-		record.Extensions = append(record.Extensions, GitHubDeliveryExtension{
-			Plugin: extension.plugin, Running: extension.running, Admitted: extension.admitted, Stage: stage, StageState: state, RunURL: runURL,
+		record.Extensions = append(record.Extensions, runtime.DeliveredExtension{
+			Plugin: extension.plugin, Running: extension.running, Admitted: extension.admitted, Stage: stage, StageState: said(state), RunURL: runURL,
 		})
 	}
 	return record
@@ -330,21 +310,21 @@ func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) Git
 
 // githubDeliveryInventory is the host's delivery record, when the image says
 // which repository delivers it.
-func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]runtime.GitHubDeliveryRecord, error) {
 	repository := r.composition().Repository
 	if repository == "" {
-		return []any{}, nil
+		return []runtime.GitHubDeliveryRecord{}, nil
 	}
 	c, err := r.githubConnection("")
 	if err != nil {
 		return nil, err
 	}
-	spec := GitHubDeliverySpec{Repository: repository, Workflow: githubCompose, Branch: githubMainBranch, Production: runtime.GitHubDeliveryProductionCurrent}
+	spec := runtime.GitHubDeliverySpec{Repository: repository, Workflow: githubCompose, Branch: githubMainBranch, Production: runtime.GitHubDeliveryProductionCurrent}
 	extensions, err := r.delivery(ctx, c, spec)
 	if err != nil {
 		return nil, err
 	}
-	return []any{deliveryRecord(spec, extensions)}, nil
+	return []runtime.GitHubDeliveryRecord{deliveryRecord(spec, extensions)}, nil
 }
 
 // githubCheckReport is the check run for one extension's admitted or live commit.
@@ -352,7 +332,7 @@ type githubCheckReport struct {
 	Status, Conclusion, Title, Summary, DetailsURL, ExternalID string
 }
 
-func checkReport(extension extensionDelivery, spec GitHubDeliverySpec, image string) githubCheckReport {
+func checkReport(extension extensionDelivery, spec runtime.GitHubDeliverySpec, image string) githubCheckReport {
 	if !extension.behind() {
 		return githubCheckReport{Status: "completed", Conclusion: "success", Title: "Live in production",
 			Summary: "Production runs `" + short(extension.running, 12) + "` in `" + cmp.Or(image, githubComposedImage) + "`."}
@@ -456,7 +436,7 @@ func (r *Registry) announce(ctx context.Context, c githubConnection, extension e
 // githubDeliveryReconcile reports each pending extension's stage on its
 // commit, and announces a newly live one. A composition that ended without
 // deploying is degraded and never retried here.
-func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec GitHubDeliverySpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.GitHubDeliverySpec, _ Object, apply bool) (Result, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
 		return Result{}, err

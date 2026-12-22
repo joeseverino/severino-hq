@@ -78,7 +78,7 @@ class DeliveryAdapterArchitectureTests(SimpleTestCase):
             "public, max-age=31536000, immutable",
         )
 
-    @tag("source", "tree")
+    @tag("source")
     def test_no_page_paginates_a_list_of_its_own(self):
         """A list page draws its resource's list read (``ListPageMixin``), which pages it."""
         root = Path(__file__).resolve().parents[4]
@@ -133,7 +133,7 @@ class RequestNeverWaitsTests(SimpleTestCase):
             RequestContextMiddleware(view)(RequestFactory().get("/example/"))
 
 
-@tag("source", "tree")
+@tag("source")
 class TestPlacementTests(SimpleTestCase):
     """Every test lives in its package's tests/ directory (CLAUDE.md), so
     coverage, discovery and the fast gate's selection see the same tree."""
@@ -161,7 +161,7 @@ class TestPlacementTests(SimpleTestCase):
         )
 
 
-@tag("source", "tree")
+@tag("source")
 class RuntimeDependencyTests(SimpleTestCase):
     """lint:deptry holds every dependency to host code's imports, less the
     per-rule ignores in pyproject.toml. deptry says nothing of an ignore that

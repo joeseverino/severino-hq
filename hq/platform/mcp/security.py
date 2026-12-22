@@ -59,10 +59,8 @@ METHOD_HEADER = "mcp-method"
 LISTEN = "subscriptions/listen"
 
 
-# Not the SDK's TransportSecuritySettings: it matches the raw Host header, so
-# it refuses a case or port spelling HQ admits and its host:* admits a port
-# that is no number, and it runs after authentication, never in front of the
-# metadata route.
+# Not the SDK's TransportSecuritySettings: it runs after authentication, never
+# in front of the metadata route, and never judges the peer.
 class TailnetGate:
     """The network gates every MCP route stands behind: a tailnet peer, an allowed Host, no foreign Origin.
 
@@ -381,7 +379,7 @@ async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, locati
     """A verified token with no grant HQ can use: the spec's step-up challenge, naming the least scope."""
 
     # Not the SDK's scope check, which asks for every scope it is given where
-    # HQ asks for any grant, and whose challenge carries no scope.
+    # HQ asks for any grant.
 
     header = challenge(
         ("error", "insufficient_scope"),

@@ -940,7 +940,7 @@ PARTS = (
     _part(
         "visit_refresh",
         "Whether what a page shows is fresh, and the control that reads it again.",
-        *("ask-quiet", "strut", "visit-slot", "visit-status"),
+        *("ask-quiet", "visit-status"),
         purpose=Purpose.FRAME,
         draws=(ASK,),
         rules="""
@@ -949,12 +949,11 @@ PARTS = (
         only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
         whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
         ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-        its note ends the head's first line, in room of its own; a line whose longest word or date leaves
-        it none hides it. Nobody pressed the ask, so its note says nothing while the readings are under
-        way or once they land, which the page drawn again shows: it says only a failure, and the offer of
-        a newer reading it could not draw in place. An unseen strut of that offer, word for word, sizes
-        its slot (`asks.NEWER_READING` and `SHOW_NEWER`, which the script writes from the page), so the
-        trail beside it never moves whatever the note says. Only a failure's sentence is cut, whole in its
+        its note ends the head's first line, in the room the trail leaves. Nobody pressed the ask, so its
+        note says nothing while the readings are under way or once they land, which the page drawn again
+        shows: it says only a failure, and the offer of a newer reading it could not draw in place
+        (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
+        never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
         title. The dashboard names itself only when a reading its queue is drawn from is due
         (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
         readings it shows are due. The panel asks once its dialog is open, and names itself as the part

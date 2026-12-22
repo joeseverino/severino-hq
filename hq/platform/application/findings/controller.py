@@ -53,10 +53,12 @@ from .model import (
     reconcile_remedy,
 )
 from .steps import ByHand, Do, Does, Fix, Runs, Why, Yours, read_again
+lazy from ..certificates import served
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
 lazy from ..instances import spoken_for
+lazy from ..inventory import still_listed
 lazy from ..moments import moment
 lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
@@ -88,10 +90,14 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
     # A machine whose whole environment read empty is one claim about the
     # environment (``_environment_read_empty``), never one per container.
     emptied = {resource.key for part in emptied_through(CONTAINER_KIND, "") for resource in part.resources}
+    resources = {resource.key: resource for resource in enabled_resources()}
     records = tuple(estate.records())
     for held in records:
         node = held.record
-        if Kind.RESOURCE.identity_in(node.id) in emptied or not _left_behind(estate, node):
+        key = Kind.RESOURCE.identity_in(node.id)
+        if key in emptied or not _left_behind(estate, node):
+            continue
+        if (resource := resources.get(key)) is not None and still_listed(resource):
             continue
         newest = estate.latest_by_kind[node.kind_key]
         siblings = sum(
@@ -613,25 +619,24 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A fact the controller writes from a record onto another store (a
-    certificate's fingerprint and files onto a 1Password item) that its last
-    pass did not write, in the step's own words: any record's
-    ``published_facts`` entry that carries a ``detail``."""
+    """A fact the controller writes from a certificate onto a 1Password item
+    (its fingerprint and files) that its last pass did not write, in the
+    step's own words."""
 
     records = estate.by_key()
     return distinct(
         Finding(
             rule="fact-not-saved",
             **held.placed,
-            claim=f"Not saved to {fact['target']}",
+            claim=f"Not saved to {fact.target}",
             severity=Tone.SERIOUS,
-            gist=ended(str(fact["detail"])),
-            evidence=(("Item", str(fact["target"])),),
+            gist=ended(fact.detail),
+            evidence=(("Item", fact.target),),
         )
         for resource in enabled_resources()
-        if (held := records.get(resource.key)) is not None
-        for fact in (resource.status or {}).get("published_facts") or ()
-        if isinstance(fact, dict) and fact.get("detail")
+        if (held := records.get(resource.key)) is not None and (certificate := served(resource))
+        for fact in certificate.published_facts
+        if fact.detail
     )
 
 
@@ -1058,6 +1063,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.SERIOUS: "the last read found the others but not it"},
+        unattended=True,
     ),
     FindingRule(
         "kind-never-swept",
@@ -1142,6 +1148,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "a record in HQ was never found on its service"},
+        unattended=True,
     ),
     FindingRule(
         "resource-unchecked",

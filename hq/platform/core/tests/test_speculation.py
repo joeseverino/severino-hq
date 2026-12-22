@@ -4,12 +4,12 @@ import json
 
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, override_settings, tag
 from django.urls import path, reverse
 
 from hq.platform.core import revisions, speculation
 from hq.platform.core.bench import seed
-from hq.platform.core.management.commands.bench_pages import _pages
+from hq.platform.core.bench_requests import page_routes, pages
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
@@ -74,13 +74,15 @@ urlpatterns = [path("example/open/", _open), path("example/closed/", _closed)]
 class SpeculativeRequestTests(TestCase):
     """A speculative request has no effect, on any page there is."""
 
+    @tag("walk")
     def test_no_page_writes_when_it_is_only_prefetched(self):
         seeded = seed(0.05)
         self.client.force_login(seeded.user)
-        pages, _ = _pages(seeded)
-        self.assertGreater(len(pages), 50)
+        walked = pages(seeded)
+        bare = {name for name, route in page_routes().items() if not route.pattern.pattern.converters}
+        self.assertLessEqual(bare, walked.keys())
         refused = []
-        for name, url in pages:
+        for name, url in walked.items():
             if "?" in name:
                 continue  # the same view asked a narrower question
             # Once as a person, so what the page derives is already stored.

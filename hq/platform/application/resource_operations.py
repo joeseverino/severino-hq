@@ -33,7 +33,7 @@ from .adoption import (
 )
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
-from .approval_subjects import COMPARED, ApprovalSubject, measured_by
+from .approval_subjects import COMPARED, ApprovalSubject
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
@@ -42,12 +42,13 @@ from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
     delivery_targets,
+    managed,
     save_adopted,
     save_managed_resource,
     suggest_key,
 )
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
-from .records.saves import Created
+from .records.saves import Created, held
 from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
@@ -57,13 +58,15 @@ lazy from .approvals import baseline_of
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
+lazy from .instance_rows import close_ended
 lazy from .instances import file_in
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, follow_on
+lazy from .sequence_steps import Flow
+lazy from .sequences import after
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
@@ -242,18 +245,10 @@ def refuse_while_drifted(resource: ManagedResource) -> None:
         raise PolicyError("This record differs from what is live. Keep the live version or restore HQ's first.")
 
 
-def _resource_for_operation(key: str) -> ManagedResource:
-    try:
-        return ManagedResource.objects.select_for_update().get(key=key)
-    except ManagedResource.DoesNotExist as exc:
-        raise RecordNotFound("That record was not found.") from exc
-
-
 # The key of a reconcile's input holding the copy of a declaration an apply by
 # hand may only replace.
 REPLACES = "replaces"
-# The key of an operation's input holding the step HQ queues once it ends
-# (``follow``): HQ's own, never told to the worker that runs it.
+# The key of an operation's result saying what HQ queued after it, or why nothing (``follow``).
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
@@ -307,11 +302,12 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
-    flows: Iterable[Flow] | None = (),
+    flow: Flow | None = None,
+    filed: bool = True,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits that answers it (``answering``), and once for ``once``, filed as a step of each of
-    ``flows``, or nowhere for None: work the step that queued it says. Returns it and whether this call queued it.
+    while one waits that answers it (``answering``), and once for ``once``, a step of
+    ``flow`` unless not ``filed``: work the step that queued it says. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -328,8 +324,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
-    if created and flows is not None:
-        file_in(operation, flows)
+    if created and filed:
+        file_in(operation, flow)
     return operation, created
 
 
@@ -362,6 +358,7 @@ def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: 
     operation.completed_at = now
     operation.result = dict(result)
     _save_unclaimed(operation)
+    close_ended(operation)
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
@@ -417,18 +414,18 @@ def _queue_operation(
     action: str,
     carries: dict[str, Any] | None = None,
     once: str = "",
-    flows: Iterable[Flow] = (),
+    flow: Flow | None = None,
 ) -> OperationAsked:
     """Queue ``action`` on ``resource`` under the consent of the run asking,
     with what its worker reads beside the generation in ``carries``, a step
-    of each of ``flows``."""
+    of ``flow``, else of the instance the call is the press of."""
 
     given = consent(consented)
     operation, queued = enqueue(
         action,
         partial(_prepared, resource, given, action, reason=command.reason, carries=carries),
         once=once,
-        flows=(*flows, *given.filed),
+        flow=flow or given.filed,
     )
     said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
     if not queued:
@@ -464,7 +461,7 @@ def _prepared(
 
 
 def acting_for(asked: OperationRequest) -> Principal:
-    """Who the step ``asked`` carries acts as: its requester, and its
+    """Who the step after ``asked`` acts as: its requester, and its
     approval and approver, as the audit row that queued it says them."""
 
     who = asked_by(OperationRequest, (asked,)).get(str(asked.pk))
@@ -479,15 +476,6 @@ def acting_for(asked: OperationRequest) -> Principal:
     )
 
 
-def following(asked: OperationRequest, flow: Flow) -> tuple[Flow, ...]:
-    """What the work that follows ``asked`` as a step of ``flow`` is filed as:
-    of each instance ``asked`` is filed in too, since a step may rename what
-    it moved (an update no pin names is its commit) or be what a finding
-    started."""
-
-    return (flow, *(Flow(name, (key,)) for name, key in asked.filings.values_list("sequence", "key")))
-
-
 def queue_carried(
     resource: ManagedResource,
     action: str,
@@ -497,10 +485,11 @@ def queue_carried(
     carries: dict[str, Any] | None = None,
     flow: Flow | None = None,
 ) -> OperationRequest:
-    """Queue the ``action`` on ``resource`` that ``asked`` carries as its next
-    step, once for ``once``, as its requester and its approver, whose consent
-    is held as a capability's is (``Consent.require``). A key naming the step
-    that carries it means a replay of that step queues nothing."""
+    """Queue the ``action`` on ``resource`` that follows ``asked``, once for
+    ``once``, as its requester and its approver, whose consent is held as a
+    capability's is (``Consent.require``). A key naming the step it follows
+    means a replay of that step queues nothing. It is a step of ``flow``,
+    where it is one of its own."""
 
     acting = acting_for(asked)
     with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
@@ -508,7 +497,8 @@ def queue_carried(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=once,
-            flows=following(asked, flow) if flow is not None else None,
+            flow=flow,
+            filed=flow is not None,
         )
     if queued:
         ask()
@@ -547,9 +537,9 @@ def request_reconcile(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
 
     if PROVIDERS[resource.kind].public_effect and not public_dns_enabled():
         raise PolicyError("Public DNS changes are off on this server.")
@@ -583,10 +573,10 @@ def declare_applied(
     saved = save_managed_resource(
         ManagedResourceCommand(key=key, kind=kind, spec=spec),
         consented=consented,
-        current_key=key if current else None,
+        current=current,
     )
     if saved["applying"] is None:
-        return request_reconcile(command, consented=consented, current_key=key)
+        return request_reconcile(command, consented=consented, current=managed().record(key))
     return saved
 
 
@@ -657,7 +647,7 @@ def request_lifecycle(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
     action: str,
 ) -> OperationAsked:
     """Ask the controller for one of a declaration's lifecycle verbs.
@@ -667,7 +657,7 @@ def request_lifecycle(
     on one.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     gap = unit_gap(resource)
     if gap:
         raise PolicyError(gap)
@@ -746,12 +736,25 @@ FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE,
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
 
+def read_since_change(resource: ManagedResource) -> bool:
+    """Whether the kind's last read answered after HQ's own last change of the
+    record: one taken before it lists what that change replaced."""
+
+    changed = (
+        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
+        .order_by("-completed_at")
+        .values_list("completed_at", flat=True)
+        .first()
+    )
+    return changed is None or read_after(resource.kind, changed)
+
+
 @transaction.atomic
 def accept_observed(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> ObservedAccepted:
     """Make the declaration say what the provider holds.
 
@@ -762,22 +765,15 @@ def accept_observed(
     person is accepted only under one's consent.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     consent(consented).require(resource.kind)
     # Copied from the live record, the same way adopting does, so the next
     # sweep finds the two agreeing.
     found = found_live(resource.kind, resource.spec)
     if found is None:
         raise RecordNotFound("No live record was last seen for this one, so there is nothing to accept.")
-    # A read taken before HQ's own change to the record lists what that change
-    # replaced, and keeping it would declare the value HQ just undid.
-    changed = (
-        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
-        .order_by("-completed_at")
-        .values_list("completed_at", flat=True)
-        .first()
-    )
-    if changed is not None and not read_after(resource.kind, changed):
+    # Keeping an earlier read would declare the value HQ just undid.
+    if not read_since_change(resource):
         raise RecordNotFound("HQ changed this record after its last read. Keep it once the next read lists it.")
     # A field no sweep can observe (hidden, on demand) stays as it was declared.
     result = save_adopted(
@@ -785,7 +781,7 @@ def accept_observed(
         key=resource.key,
         enabled=resource.enabled,
         principal=consent(consented).principal,
-        current_key=resource.key,
+        current=resource,
     )
     return {**result, "reason": command.reason}
 
@@ -799,13 +795,10 @@ def _let_through(resource: ManagedResource) -> dict[str, Any]:
     return {field: uploads.proxy_body_mib()}
 
 
-def _uploads_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
+def uploads_measured(_command: OperationCommand, resource: ManagedResource) -> ApprovalSubject:
     """What a held change of the limit is measured against: the proxy's
     declaration, and the limit it holds beside the one it is given."""
 
-    resource = ManagedResource.objects.filter(key=str(target)).first()
-    if resource is None:
-        return None
     baseline = baseline_of(resource)
     try:
         after = _let_through(resource)
@@ -816,12 +809,11 @@ def _uploads_measured(_command: OperationCommand, target: object = None) -> Appr
     return ApprovalSubject(resource.kind, resource.key, {**baseline, COMPARED: limit})
 
 
-@measured_by(_uploads_measured)
 def allow_uploads(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> UploadsAllowed:
     """Set a proxy's body limit to the largest request HQ takes, and apply it.
 
@@ -829,12 +821,12 @@ def allow_uploads(
     an upload HQ accepts is never refused by the proxy in front of it.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     spec = {**resource.spec, **_let_through(resource)}
     saved = save_managed_resource(
         ManagedResourceCommand(key=resource.key, kind=resource.kind, spec=spec, enabled=resource.enabled),
         consented=consented,
-        current_key=resource.key,
+        current=resource,
         sent=frozenset({"spec"}),
     )
     return {**saved, "reason": command.reason}
@@ -844,7 +836,7 @@ def request_removal(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked | DeclarationForgotten:
     """Queue removal of the thing this declaration describes.
 
@@ -853,7 +845,7 @@ def request_removal(
     controller reports the provider is clear.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     # HQ deletes at the provider only through a connection that manages.
     if PROVIDERS[resource.kind].declaration_only or observes_only(resource.kind, resource.spec):
         return _forget_declaration(resource, command, principal=consent(consented).principal)
@@ -879,7 +871,7 @@ def request_route_approval(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
     """Approve the routes a tailnet device is already advertising.
 
@@ -890,7 +882,7 @@ def request_route_approval(
     to trust that machine with traffic for those addresses.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     return _queue_operation(
         resource,
         command,
@@ -899,34 +891,18 @@ def request_route_approval(
     )
 
 
-def request_proposal(
-    command: OperationCommand,
+def request_step(
+    resource: ManagedResource,
+    action: str,
     *,
     consented: Consented,
-    current_key: str,
-    carries: dict[str, Any],
-    flows: Iterable[Flow],
+    flow: Flow,
+    carries: dict[str, Any] | None = None,
 ) -> OperationAsked:
-    """Open the pull request a ``github.proposal`` record names, carrying what follows it, a step of ``flows``."""
-
-    resource = _resource_for_operation(current_key)
-    return _queue_operation(
-        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries, flows=flows
-    )
-
-
-def request_merge(
-    resource: ManagedResource, *, consented: Consented, carries: dict[str, Any], flow: Flow
-) -> OperationAsked:
-    """Merge the pull request ``resource`` is, carrying what follows it, a step of ``flow``."""
+    """Queue ``action`` on ``resource``, a record its own press just declared, as a step of ``flow``."""
 
     return _queue_operation(
-        resource,
-        OperationCommand(),
-        consented=consented,
-        action=OperationRequest.Action.MERGE,
-        carries=carries,
-        flows=(flow,),
+        resource, OperationCommand(), consented=consented, action=action, carries=carries, flow=flow
     )
 
 
@@ -934,28 +910,25 @@ def request_certificate_renewal(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     allowed, explanation = certificate_renewal_allowed(resource)
     if not allowed:
         raise PolicyError(explanation)
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def follow(operation: OperationRequest, *, started: bool = False) -> None:
-    """Queue the step the workflow ``operation`` carries follows it with now
-    that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
-    and say on it what was queued or why nothing was; where ``started``, what
-    it asks for as it starts (``starts``), which its end's result replaces."""
+def follow(operation: OperationRequest) -> None:
+    """Queue what the step ``operation`` is starts (``sequences.Then``), as it
+    begins and once it ended, however it ended, and say on it what was queued
+    or why nothing was, which its end's result replaces."""
 
-    then = (operation.input or {}).get(THEN)
-    step = follow_on(then, operation.action, started=started) if isinstance(then, dict) else None
-    if step is None:
+    if (then := after(operation)) is None:
         return
     try:
         with transaction.atomic():
-            said = step(operation, then)
+            said = then.starts(operation)
     except STEP_REFUSALS as refused:
         said = {REFUSED: str(refused)}
     if not said:

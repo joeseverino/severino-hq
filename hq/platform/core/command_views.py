@@ -32,7 +32,6 @@ from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
     answer_type,
     capability_schema,
-    kept_by,
     requested,
 )
 from hq.platform.application.integrations import held_graph
@@ -51,8 +50,8 @@ from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
-lazy from hq.platform.application.instances import opened, taken_by
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.instances import opened, started, taken_by
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 
 def _json_value(value):
@@ -133,9 +132,9 @@ _QUEUED_WORK = OperationAsked.__required_keys__ | OperationAsked.__optional_keys
 
 
 def _started(payload: dict) -> str:
-    """The page of the work a result says was queued, "" for any other result."""
+    """The page of the work a result says was queued (``instances.started``), "" for any other result."""
 
-    return payload["operation"].get("url", "") if "operation" in payload and set(payload) <= _QUEUED_WORK else ""
+    return started(payload) if set(payload) <= _QUEUED_WORK else ""
 
 
 def _is_flat_records(value: object) -> bool:
@@ -344,7 +343,7 @@ class CommandView(View):
         command whose every field is asked for, blanks nothing.
         """
 
-        if not self.spec.target_kind or self.spec.target_initial_fields or kept_by(self.spec):
+        if not self.spec.target or self.spec.target_initial_fields or self.spec.keeps:
             return False
         return bool(own_fields(schema) - set(schema.get("required", ())))
 
@@ -363,7 +362,7 @@ class CommandView(View):
         # from the command's own declaration of where it stands.
         held = form.initial.get(field)
         if held is None and self.spec.state is not None:
-            if not self.spec.target_kind:
+            if not self.spec.target:
                 held = self.spec.state()
             elif target := form["__target"].value():
                 held = self.spec.state(str(target))
@@ -388,7 +387,7 @@ class CommandView(View):
         so a link cannot name one the reader could not have picked.
         """
 
-        asked = self.request.GET.get("target", "") if self.spec.target_kind else ""
+        asked = self.request.GET.get("target", "") if self.spec.target else ""
         chosen = next((option for option in self.target_options or () if option.value == asked), None)
         if chosen is None or form["__target"].value() != asked:
             return None
@@ -404,7 +403,7 @@ class CommandView(View):
 
     def get(self, request, name: str):
         initial = {"next": safe_next(request)}
-        target = request.GET.get("target", "") if self.spec.target_kind else ""
+        target = request.GET.get("target", "") if self.spec.target else ""
         known_targets = {option.value for option in self.target_options or ()}
         if target and (self.target_options is None or target in known_targets):
             initial["__target"] = target

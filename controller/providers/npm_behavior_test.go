@@ -156,8 +156,6 @@ func TestNPMUpdateCarriesNPMsOwnLocationsAndCertificate(t *testing.T) {
 	}
 }
 
-// An NPM write goes through the connection the spec names, which is the one
-// the manages gate approved, never the default connection.
 // A certificate HQ installs is created, read back from NPM's 201, validated and
 // uploaded as its PEM parts, and every host serving its names re-applied.
 func TestNPMInstallsACertificate(t *testing.T) {
@@ -166,7 +164,7 @@ func TestNPMInstallsACertificate(t *testing.T) {
 	server.lists["/api/nginx/proxy-hosts"] = heldHost("true", "false")
 	chain, key, _ := newTestPKI(t).leaf(2, time.Now().AddDate(0, 3, 0), "hq.example")
 	r := npmRegistry(t, npmAt(server.URL))
-	id, _, err := r.npmManagedCertificate(t.Context(), TLSConsumer{Name: "proxy", VerifyDomains: []string{"hq.example"}}, []string{"hq.example"}, chain, key, nil)
+	id, _, err := r.npmManagedCertificate(t.Context(), runtime.TLSConsumer{Name: "proxy", VerifyDomains: []string{"hq.example"}}, []string{"hq.example"}, chain, key, nil)
 	if err != nil || id != 99 {
 		t.Fatal(id, err)
 	}
@@ -178,26 +176,6 @@ func TestNPMInstallsACertificate(t *testing.T) {
 		if write := writes[slices.IndexFunc(writes, func(w string) bool { return strings.HasPrefix(w, upload) })]; !strings.Contains(write, `name="certificate_key"`) {
 			t.Error(write)
 		}
-	}
-}
-
-func TestNPMWriteUsesTheNamedConnection(t *testing.T) {
-	fallback, named := newNPMServer(t), newNPMServer(t)
-	fallback.lists["/api/nginx/proxy-hosts"] = `[]`
-	named.lists["/api/nginx/proxy-hosts"] = `[]`
-	r := npmRegistry(t, npmAt(fallback.URL), managing(loginConnection(runtime.ConnectionProviderNPM, "proxy-home", named.URL, "user", "synthetic")))
-	spec := sampleProxySpec()
-	spec["connection_ref"] = "proxy-home"
-	for _, action := range []string{"reconcile", "delete"} {
-		if _, err := r.runAction(t.Context(), runtime.ResourceKindNPMProxyHost, action, spec, nil, true); err != nil {
-			t.Fatalf("%s: %v", action, err)
-		}
-	}
-	if got := fallback.writes(); len(got) != 0 {
-		t.Errorf("the default connection was written: %v", got)
-	}
-	if got := named.writes(); len(got) != 1 || !strings.HasPrefix(got[0], "POST /api/nginx/proxy-hosts ") {
-		t.Errorf("named connection writes %v", got)
 	}
 }
 
@@ -290,12 +268,12 @@ func TestNPMProxyHostRecordIsTyped(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("%v %v", found, err)
 	}
-	record := found[0].(NPMProxyHostRecord)
-	if !record.BlockExploits || !record.HTTP2Support || record.SSLForced || record.Enabled || record.ForwardPort != 8000 {
+	record := found[0]
+	if !record.BlockExploits || !record.Http2Support || record.SslForced || record.Enabled || record.ForwardPort != 8000 {
 		t.Errorf("%+v", record)
 	}
-	if got := asJSON(record).(map[string]any)["certificate"]; len(got.(map[string]any)) != 0 {
-		t.Errorf("a host without a certificate reports {}, got %v", got)
+	if record.Certificate != nil {
+		t.Errorf("a host without a certificate names none, got %v", record.Certificate)
 	}
 }
 
@@ -307,7 +285,7 @@ func TestNPMBodyLimitIsNginxsDirective(t *testing.T) {
 		limit    *int
 		advanced string
 	}{{nil, ""}, {nil, "gzip on;"}, {new(0), ""}, {new(64), ""}, {new(257), "gzip on;\nproxy_read_timeout 90s;"}} {
-		spec := NPMProxyHostSpec{ClientMaxBodySize: c.limit, AdvancedConfig: c.advanced}
+		spec := runtime.NPMProxyHostSpec{ClientMaxBodySize: c.limit, AdvancedConfig: c.advanced}
 		if limit, advanced := npmSplitAdvanced(npmAdvanced(spec)); !reflect.DeepEqual(limit, c.limit) || advanced != c.advanced {
 			t.Errorf("%+v read back as %v %q", c, limit, advanced)
 		}

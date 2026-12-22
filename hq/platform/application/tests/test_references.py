@@ -21,7 +21,7 @@ from hq.platform.core import testing
 from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
-from .. import references
+from .. import command_targets, references
 from ..findings import derived, rules
 from ..findings.model import Finding, FindingEstate, FindingRule
 from ..findings.steps import Do, Yours
@@ -334,6 +334,24 @@ class PickerTests(TestCase):
         self.assertIn(("asset:a-router", "A router"), offered.all)
         # A kind with a row per purchase is never a list to scroll.
         self.assertNotContains(response, 'value="expense:')
+
+    def test_choices_of_one_name_are_told_apart_by_the_note_their_model_says(self):
+        for slug, bought in (("one", date(2026, 1, 5)), ("two", date(2026, 3, 9))):
+            Asset.objects.create(item_name="A router", slug=slug, purchase_date=bought)
+        Asset.objects.create(item_name="A switch", slug="switch", purchase_date=date(2026, 1, 5))
+        assets = Asset.objects.in_bulk(field_name="slug")
+        principal = internal_principal("test")
+
+        picked = dict(references.choices(Entry._meta.get_field("about"), principal=principal)[1:])["Assets"]
+        listed = command_targets.resource_options("assets", principal=principal, key="slug")
+
+        for offered in (
+            {value.removeprefix("asset:"): label for value, label in picked},
+            {option.value: option.label for option in listed},
+        ):
+            self.assertEqual(offered["switch"], "A switch")
+            for slug in ("one", "two"):
+                self.assertIn(assets[slug].bought_note, offered[slug])
 
     def test_the_form_reads_every_record_it_offers_in_one_statement(self):
         Project.objects.create(name="An Example Project", slug="an-example")

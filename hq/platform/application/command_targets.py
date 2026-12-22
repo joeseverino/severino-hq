@@ -1,12 +1,11 @@
 """Authorized target choices derived from the canonical resource registry."""
 
-from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from typing import Any
 
 lazy from django.apps import apps
 
-from hq.platform.application.labels import dotted
 from hq.platform.core.errors import UpstreamUnavailable
 
 from .capabilities import CapabilitySpec
@@ -14,13 +13,13 @@ from .command_fields import among, named_records, referred
 from .contracts import route_url
 from .entity_links import kind_label, named_record
 from .field_masks import WHOLE_RECORD
-from .integration_specs import ON_ITS_PAGE
+from .integration_specs import ON_ITS_PAGE, ResourceSpec
 from .integrations import held_graph
 from .json_schemas import fields
 from .projection import MAX_PAGE_SIZE
 from .record_errors import RecordNotFound
 from .resources import ResourceError, get_resource, list_resource, resource_registry
-from .security import AuthorizationError, Principal
+from .security import AuthorizationError, Capability, Principal
 lazy from . import references
 lazy from .domains import domain_navigation
 
@@ -53,18 +52,16 @@ def _option(item: dict[str, Any], value: str, resource: str, key: str) -> Comman
     return CommandTargetOption(value, label, "" if group.casefold() in label.casefold() else group)
 
 
-def _told_apart(listed: list[tuple[CommandTargetOption, str]]) -> list[CommandTargetOption]:
-    """Each option called by its name, with what tells it apart beside only a
-    name another option of its type shares: what the record holds
-    (``summary``), else its value."""
+def _notes(resource: ResourceSpec, key: str, values: Collection[str]) -> dict[str, str]:
+    """What tells each record from another of its name, by its ``key``, where its
+    model says one (``Referable.note``)."""
 
-    shared = Counter((option.group, option.label) for option, _apart in listed)
-    return [
-        replace(option, label=str(dotted(option.label, apart)))
-        if shared[option.group, option.label] > 1 and apart not in (option.label, "")
-        else option
-        for option, apart in listed
-    ]
+    model = resource.search.model if resource.search else None
+    target = next((each for each in references.targets().values() if each.model is model), None)
+    if model is None or target is None or not target.declared.note:
+        return {}
+    rows = model._default_manager.filter(**{f"{key}__in": values})
+    return {str(getattr(row, key)): target.note_of(row) for row in rows}
 
 
 def capability_target_options(
@@ -74,12 +71,15 @@ def capability_target_options(
 ) -> tuple[CommandTargetOption, ...] | None:
     """List local authorized targets, or ``None`` when the spec is not listable."""
 
-    if not spec.target_kind or not spec.subject_resource:
+    if (kind := spec.target) is not None and kind.names is not None:
+        names = kind.names() if principal.permits(kind.reads or Capability.READ) else None
+        return None if names is None else tuple(CommandTargetOption(name, name) for name in sorted(names))
+    if kind is None or not spec.subject_resource:
         return None
     return resource_options(
         spec.subject_resource,
         principal=principal,
-        query=dict(spec.target_query),
+        query=dict(kind.query),
     )
 
 
@@ -178,16 +178,22 @@ def resource_options(
         # The source is down, not configured or not the caller's to read: the
         # value is typed instead of chosen, rather than the page failing.
         return None
-    options = []
-    for item in collection["items"]:
-        raw_value = item.get(key)
-        if raw_value is None:
-            continue
-        value = str(raw_value)
-        options.append(
-            (_option(item, value, resource.name, key), str(item.get("summary") or ("" if value.isdecimal() else value)))
-        )
-    return tuple(sorted(_told_apart(options), key=lambda option: option.label.casefold()))
+    items = {str(item[key]): item for item in collection["items"] if item.get(key) is not None}
+    options = [_option(item, value, resource.name, key) for value, item in items.items()]
+    notes = _notes(resource, key, items)
+    called = references.told_apart(
+        [
+            (
+                option.group,
+                option.label,
+                notes.get(value) or str(item.get("summary") or ("" if value.isdecimal() else value)),
+            )
+            for option, (value, item) in zip(options, items.items(), strict=True)
+        ]
+    )
+    # By name, and those of one name in the order their list holds them.
+    named = sorted(zip(options, called, strict=True), key=lambda pair: pair[0].label.casefold())
+    return tuple(replace(option, label=label) for option, label in named)
 
 
 def with_requested_target(
@@ -206,7 +212,7 @@ def with_requested_target(
 
     if not target or any(option.value == target for option in options):
         return options
-    if not spec.subject_resource:
+    if not spec.target or not spec.subject_resource:
         return options
     try:
         detail = get_resource(spec.subject_resource, target, principal=principal)
@@ -219,7 +225,7 @@ def with_requested_target(
     listing = held.listing
     # A filter the listing declares keeps any of its comma-separated values of its lookup.
     lookups = {each.name: each.lookup for each in listing.filters} if listing else {}
-    for field, value in spec.target_query:
+    for field, value in spec.target.query:
         if field in lookups and item.get(lookups[field]) not in str(value).split(","):
             return options
         if field not in lookups and item.get(field) != value:

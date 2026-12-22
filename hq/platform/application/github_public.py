@@ -13,7 +13,7 @@ from pydantic import Field
 
 from .http_read import UNREACHABLE, fetch
 from .reasons import Checked, Reason
-lazy from .entity_links import https_url
+lazy from .web_addresses import https_url
 
 API = "https://api.github.com"
 TIMEOUT_SECONDS = 10

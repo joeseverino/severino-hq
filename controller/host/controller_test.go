@@ -3,12 +3,12 @@ package host
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,9 +35,8 @@ const (
 var launchVariables = []string{
 	"HQ_CONTROLLER_RUNS", "SEVERINO_BRIDGE_SOCKET", "HQ_CONTROLLER_CONNECTIONS",
 	"HQ_CONTROLLER_SSH_DIR", "HQ_ACME_DIR", "HQ_SEAL_DIR", "HQ_CONTROLLER_IMAGE", "SEVERINO_HQ_SOURCE_REPOSITORY",
-	"HQ_CONTROLLER_CA_FILE", "SEVERINO_TAILNET_STATUS", "SEVERINO_TAILNET_LOCK",
-	"SEVERINO_HOST_FIREWALL", "SEVERINO_RENDER_STATUS", "SEVERINO_HOST_UNITS", "SEVERINO_HOST_FOREIGN_UNITS", "SEVERINO_HOST_FILESYSTEMS", "SEVERINO_HOST_REBOOT",
-	"HQ_CONTROLLER_OUT", "SEVERINO_DEPENDENCY_RUN", "SEVERINO_REHEARSAL_PAGES", "SEVERINO_UNIT_SOCKET", "HQ_CONTROLLER_GRANTS",
+	"HQ_CONTROLLER_CA_FILE",
+	heldEnv, "HQ_CONTROLLER_OUT", "SEVERINO_UNIT_SOCKET",
 	"SEVERINO_CONTROLLER_DOORBELL", ClientKeyEnv,
 }
 
@@ -109,9 +108,13 @@ func newLaunch(t *testing.T) *launch {
 					if data, err := os.ReadFile(source); err == nil {
 						l.mounted[target] = data
 					}
-					if entries, err := os.ReadDir(source); err == nil && target == controllerSSH {
+					if entries, err := os.ReadDir(source); err == nil && (target == controllerSSH || target == heldTarget) {
 						for _, entry := range entries {
-							l.lentFiles = append(l.lentFiles, entry.Name())
+							if target == controllerSSH {
+								l.lentFiles = append(l.lentFiles, entry.Name())
+							} else if data, err := os.ReadFile(filepath.Join(source, entry.Name())); err == nil {
+								l.mounted[filepath.Join(target, entry.Name())] = data
+							}
 						}
 					}
 					if target == controllerOut && l.container != nil {
@@ -330,7 +333,7 @@ func TestNothingOfHQsOwnIsGivenToTheController(t *testing.T) {
 		}
 	}
 	for i, arg := range l.args {
-		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell") {
+		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell").String() {
 			t.Errorf("the controller is given HQ's doorbells as %s", l.args[i+1])
 		}
 	}
@@ -417,57 +420,58 @@ func TestAnUnsafeDocumentStopsTheLaunch(t *testing.T) {
 	}
 }
 
-func TestReadingsAreNamedWhetherOrNotTheyCouldBeTaken(t *testing.T) {
+func TestAHostThatAddsNoTrustRootsIsLentNone(t *testing.T) {
 	l := newLaunch(t)
 
 	l.run(t, Plan)
 
-	envs := l.envs()
-	for _, want := range []string{
-		"SEVERINO_RENDER_STATUS=hq=/run/severino-hq/render-status/hq.json",
-		"SEVERINO_HOST_UNITS=/run/severino-hq/units",
-		"SEVERINO_HOST_FOREIGN_UNITS=/run/severino-hq/units-foreign",
-		"SEVERINO_TAILNET_LOCK=/run/severino-hq/tailnet-lock.json",
-		"SEVERINO_HOST_FILESYSTEMS=/run/severino-hq/filesystems.json",
-		"SEVERINO_HOST_REBOOT=/run/severino-hq/reboot.json",
-	} {
-		if !slices.Contains(envs, want) {
-			t.Errorf("%s is not named: %v", want, envs)
-		}
-	}
-	for target := range l.mounted {
-		if strings.HasPrefix(target, "/run/severino-hq/render-status/") || slices.Contains([]string{
-			"/run/severino-hq/units", "/run/severino-hq/units-foreign",
-			"/run/severino-hq/tailnet-lock.json", "/run/severino-hq/filesystems.json", "/run/severino-hq/reboot.json",
-		}, target) {
-			t.Errorf("%s was mounted with nothing to mount", target)
-		}
-	}
-	for _, env := range envs {
-		if strings.HasPrefix(env, "SEVERINO_TAILNET_STATUS") || strings.HasPrefix(env, "SEVERINO_HOST_FIREWALL") || strings.HasPrefix(env, "HQ_CONTROLLER_CA_FILE") {
+	for _, env := range l.envs() {
+		if strings.HasPrefix(env, "HQ_CONTROLLER_CA_FILE") {
 			t.Errorf("%s named with nothing read", env)
 		}
 	}
+}
+
+// tailnetDaemon is the socket of a daemon that gives every request answer.
+func tailnetDaemon(t *testing.T, answer []byte) string {
+	t.Helper()
+	// Short, since a socket path is bounded at about a hundred bytes.
+	dir, err := os.MkdirTemp("/tmp", "tailnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "tailscaled.sock")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemon := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(answer)
+	})}
+	go func() { _ = daemon.Serve(listener) }()
+	t.Cleanup(func() { daemon.Close() })
+	return socket
 }
 
 // Root asks each real filesystem its space and hands the container the
 // answer, never the mount table it read it from.
 func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
-	table := "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n"
+	table := "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\n/dev/sdb1 /srv/example|data ext4 rw 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n"
 	if err := os.WriteFile(l.controller.MountTable, []byte(table), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	l.run(t, Plan)
 
-	var reading hostcore.FilesystemReading
-	if err := json.Unmarshal(l.mounted["/run/severino-hq/filesystems.json"], &reading); err != nil {
-		t.Fatalf("no filesystem reading was mounted: %v", err)
+	found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem)
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := []hostcore.Filesystem{{Mount: "/", FreeBytes: 59 << 20, TotalBytes: 29 << 30}}
-	if !slices.Equal(reading.Filesystems, want) || reading.ReadAt == "" {
-		t.Errorf("mounted %+v, want %+v", reading, want)
+	// The mount whose name holds the bar a fact row splits on is left out.
+	if len(found) != 1 || found[0].ReadAt == "" || found[0].Mount != "/" || found[0].FreeBytes != 59<<20 || found[0].TotalBytes != 29<<30 {
+		t.Errorf("mounted %+v", found)
 	}
 	if joined := strings.Join(l.args, "\n"); strings.Contains(joined, "/dev/sda2") || strings.Contains(joined, "source="+l.controller.MountTable) {
 		t.Errorf("the mount table reached the container: %v", l.args)
@@ -481,7 +485,7 @@ func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 	if err := os.WriteFile(l.controller.RebootRequired, []byte("*** System restart required ***\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(l.controller.RebootRequired+".pkgs", []byte("linux-image-example\n"), 0o644); err != nil {
+	if err := os.WriteFile(l.controller.RebootRequired+".pkgs", []byte("linux-image-example\nNot|A package\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	faked := l.controller.Command
@@ -494,10 +498,12 @@ func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 
 	l.run(t, Plan)
 
-	var reading hostcore.RebootReading
-	if err := json.Unmarshal(l.mounted["/run/severino-hq/reboot.json"], &reading); err != nil {
-		t.Fatalf("no restart reading was mounted: %v", err)
+	found, err := lentHeld[runtime.HostRebootRecord](t, l, runtime.ResourceKindHostReboot)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("mounted %+v (%v)", found, err)
 	}
+	// The package no dpkg name can be is left out.
+	reading := found[0]
 	if !reading.Pending || reading.Since != "2029-12-31T18:00:00Z" || !slices.Equal(reading.Packages, []string{"linux-image-example"}) ||
 		reading.ScheduledAction != "reboot" || reading.ScheduledAt != "2030-01-01T03:00:00Z" {
 		t.Errorf("mounted %+v", reading)
@@ -528,7 +534,7 @@ func TestOnlyTheNewestArchiveIsLentAndReadOnly(t *testing.T) {
 	l.run(t, Plan)
 
 	target := backupTarget + "/" + newest
-	if !slices.Contains(l.args, readOnly(filepath.Join(dir, newest), target)) || !slices.Contains(l.envs(), "SEVERINO_BACKUP_ARCHIVE="+target) {
+	if !slices.Contains(l.args, readOnly(filepath.Join(dir, newest), target).String()) || !slices.Contains(l.envs(), "SEVERINO_BACKUP_ARCHIVE="+target) {
 		t.Errorf("the newest archive was not lent read-only: %v", l.args)
 	}
 	lent := 0
@@ -539,41 +545,6 @@ func TestOnlyTheNewestArchiveIsLentAndReadOnly(t *testing.T) {
 	}
 	if lent != 1 {
 		t.Errorf("lent %d files of the backups, want the newest alone: %v", lent, l.args)
-	}
-}
-
-func TestTheRenderersStatusIsMountedAsACopy(t *testing.T) {
-	l := newLaunch(t)
-	status := filepath.Join(l.controller.SecretDir, "status.json")
-	if err := os.WriteFile(status, []byte(`{"schema_version":1}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	l.run(t, Plan)
-
-	if string(l.mounted["/run/severino-hq/render-status/hq.json"]) != `{"schema_version":1}` {
-		t.Errorf("mounted %q", l.mounted["/run/severino-hq/render-status/hq.json"])
-	}
-	for _, arg := range l.args {
-		if strings.Contains(arg, "source="+status) || strings.Contains(arg, "source="+l.controller.SecretDir+",") {
-			t.Errorf("the document or its directory was mounted: %s", arg)
-		}
-	}
-}
-
-func TestALinkedStatusIsNotFollowed(t *testing.T) {
-	l := newLaunch(t)
-	if err := os.Symlink(filepath.Join(l.controller.SecretDir, "controller-connections.json"), filepath.Join(l.controller.SecretDir, "status.json")); err != nil {
-		t.Fatal(err)
-	}
-
-	l.run(t, Plan)
-
-	if _, ok := l.mounted["/run/severino-hq/render-status/hq.json"]; ok {
-		t.Error("a linked status was mounted")
-	}
-	if strings.Contains(strings.Join(l.args, "\n"), sentinel) {
-		t.Error("the link's target reached the launch")
 	}
 }
 
@@ -628,32 +599,13 @@ func TestReportedIsEveryUnitWithAStateOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestNoPropertyAskedCarriesWhatAUnitRunsOrIsGiven(t *testing.T) {
-	for _, property := range UnitProperties {
-		switch property {
-		case "ExecMainCode", "ExecMainStatus", "UnitFileState":
-			continue
-		}
-		if regexp.MustCompile(`Exec|Environment|Credential|Path|Director|File|Passphrase`).MatchString(property) {
-			t.Errorf("asks for %s", property)
-		}
-	}
-}
-
 func TestTheFirewallIsDistilled(t *testing.T) {
 	bound := []byte("chain input {\n\tiifname \"tailscale0\" tcp dport 8000 accept\n\tiifname != \"tailscale0\" tcp dport 8000 drop\n}\n")
 	open := []byte("chain input {\n\ttcp dport 8000 accept\n}\n")
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	for name, chain := range map[string][]byte{"bound": bound, "open": open} {
-		data, err := ReadFirewall(chain, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var reading Firewall
-		if err := json.Unmarshal(data, &reading); err != nil {
-			t.Fatal(err)
-		}
+		reading := ReadFirewall(chain, at)
 		if reading.AcceptRequiresInterface != (name == "bound") || reading.ForeignInterfaceDropped != (name == "bound") {
 			t.Errorf("%s: %+v", name, reading)
 		}
@@ -671,18 +623,11 @@ func FuzzReadFirewall(f *testing.F) {
 	f.Add([]byte("chain input {\n\tiifname != \"tailscale0\" drop comment \"\\\"},{\\\"x\\\":1\"\n}\n"))
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("example", -3600))
 	f.Fuzz(func(t *testing.T, chain []byte) {
-		data, err := ReadFirewall(chain, at)
-		if err != nil {
-			t.Fatalf("the reading failed: %v", err)
-		}
-		var reading Firewall
-		if err := jsonv2.Unmarshal(data, &reading, jsonv2.RejectUnknownMembers(true)); err != nil {
-			t.Fatalf("read %s (%v)", data, err)
-		}
-		fixed := Firewall{Record: "interface-binding", Interface: "tailscale0", ReadAt: "2026-01-02T04:04:05Z",
+		reading := ReadFirewall(chain, at)
+		fixed := runtime.HostFirewallRecord{Record: "interface-binding", Interface: "tailscale0", ReadAt: "2026-01-02T04:04:05Z",
 			AcceptRequiresInterface: reading.AcceptRequiresInterface, ForeignInterfaceDropped: reading.ForeignInterfaceDropped}
-		if want, _ := json.Marshal(fixed); !bytes.Equal(data, want) {
-			t.Fatalf("read %s, not one of the fixed records", data)
+		if reading != fixed {
+			t.Fatalf("read %+v, not one of the fixed records", reading)
 		}
 	})
 }

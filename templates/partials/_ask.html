@@ -38,4 +38,4 @@ reading.
 {% partialdef why %}<span class="ask-why row-below" data-label="{{ ask.label }}" data-ask-why="{{ ask.url }}">{% if ask %}{{ ask.said }}{% endif %}</span>{% endpartialdef %}
 {% partialdef frames %}{% refused as failed %}<template data-ask-refused><span class="{{ failed.tone|tone_class }}"><span class="ask-word">{{ failed.label }}</span><span class="ask-sentence"></span></span></template>
 <template data-ask-below>{% open_line %}{% partial why %}{% endopen_line %}</template>
-<template data-ask-newer><span class="ask-sentence">{% newer_reading %} </span><a href="">{% show_newer %}</a></template>{% endpartialdef %}
+<template data-ask-newer><a href="">{% show_newer %}</a></template>{% endpartialdef %}

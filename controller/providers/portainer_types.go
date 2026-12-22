@@ -196,7 +196,7 @@ type dockerStats struct {
 	CPUStats struct {
 		CPUUsage struct {
 			// Nanoseconds of CPU since the container started.
-			TotalUsage uint64 `json:"total_usage"`
+			TotalUsage int64 `json:"total_usage"`
 		} `json:"cpu_usage"`
 	} `json:"cpu_stats"`
 }

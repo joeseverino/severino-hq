@@ -47,7 +47,7 @@ const (
 const emptyPayload = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 func (r *Registry) admitR2() {
-	r.reader(runtime.ResourceKindR2Backup, r.r2Backups)
+	read(r, runtime.ResourceKindR2Backup, r.r2Backups)
 	r.probe(runtime.ConnectionProviderR2, r.r2Probe)
 }
 
@@ -113,9 +113,8 @@ func (r *Registry) r2Bucket(ref string) (r2Bucket, error) {
 // r2Backups uploads the archive root lent this pass to each bucket that lacks
 // it, through a connection that manages, and reports each bucket's newest
 // archive as its listing states it after.
-func (r *Registry) r2Backups(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.refs(runtime.ConnectionProviderR2) {
+func (r *Registry) r2Backups(ctx context.Context) ([]runtime.R2BackupRecord, error) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderR2), func(ref string) ([]runtime.R2BackupRecord, error) {
 		bucket, err := r.r2Bucket(ref)
 		if err != nil {
 			return nil, err
@@ -133,16 +132,15 @@ func (r *Registry) r2Backups(ctx context.Context) ([]any, error) {
 			}
 		}
 		if len(archives) == 0 {
-			continue
+			return nil, nil
 		}
 		// An archive's name carries when it was made, so the greatest is the newest.
 		newest := slices.MaxFunc(archives, func(a, b r2Object) int { return cmp.Compare(a.Key, b.Key) })
-		found = append(found, runtime.R2BackupRecord{
+		return []runtime.R2BackupRecord{{
 			ConnectionRef: bucket.ref, Bucket: bucket.bucket, Key: newest.Key, SizeBytes: int(newest.Size),
 			UploadedAt: newest.LastModified, Copies: len(archives),
-		})
-	}
-	return found, nil
+		}}, nil
+	})
 }
 
 // r2Probe lists one key, which the scoped pair may do and nothing outside its

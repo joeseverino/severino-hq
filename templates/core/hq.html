@@ -57,7 +57,7 @@ and the route's container step drops its reading (`HQContext.route`).
     {% if release.repository %}{% with repository=release.repository %}
     {% fact repository.default_branch|default:"Branch"|capfirst %}
         {% if release.behind %}Ahead of production{% elif release.behind is False %}In production{% else %}{% muted %}Not read{% endmuted %}{% endif %}
-      {% detail %}{% if release.behind %}<small><code>{{ release.head|short_commit }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
+      {% detail %}{% list kind="dots" %}{% if release.behind %}<li><code>{{ release.head|short_commit }}</code></li>{% endif %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
     {% endwith %}{% endif %}
     {% if release.image %}
     {% fact "Image" %}

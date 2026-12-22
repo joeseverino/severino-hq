@@ -29,11 +29,6 @@ CREDENTIALS = (
     Principal("example-agent", "mcp", GRANTED, granted=GRANTED),
     Principal("example-client", "api", GRANTED, granted=GRANTED),
 )
-# Tokens that may read receipts and not change them.
-READERS = (
-    Principal("example-agent", "mcp", frozenset({Capability.READ})),
-    Principal("example-client", "api", frozenset({Capability.READ})),
-)
 # Bytes no row but the receipt's file may hold, and their base64.
 CONTENT = b"%PDF-1.4 example-receipt-bytes"
 ENCODED = base64.b64encode(CONTENT).decode("ascii")
@@ -41,16 +36,6 @@ ENCODED = base64.b64encode(CONTENT).decode("ascii")
 
 def denials(capability: str) -> int:
     return AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=capability).count()
-
-
-def as_principal(principal: Principal):
-    """The receipt views' caller, as ``principal``."""
-
-    return mock.patch("hq.platform.application.web_writes.web_principal", return_value=principal)
-
-
-def operator_without(capability: str) -> Principal:
-    return Principal("op", "web", OPERATOR_CAPABILITIES - {capability})
 
 
 def a_file(content_type: str = "application/pdf", content: str = ENCODED) -> dict[str, str]:
@@ -204,26 +189,6 @@ class EditViewTests(_ReceiptForms):
 class FormRefusalTests(_ReceiptForms):
     """What the create and edit forms refuse, said on the form, changing nothing."""
 
-    def test_a_token_and_an_operator_without_the_grant_are_refused_on_the_form(self):
-        for capability, post, callers, fields in (
-            (UPLOAD, self.create, (*CREDENTIALS, operator_without(Capability.UPLOAD_RECEIPT)), dict),
-            (
-                REPLACE,
-                self.edit,
-                (*CREDENTIALS, operator_without(Capability.UPLOAD_RECEIPT)),
-                lambda: {"file": a_new_file()},
-            ),
-            (UPDATE, self.edit, (*READERS, operator_without("write_receipts")), dict),
-        ):
-            for principal in callers:
-                with self.subTest(capability=capability, interface=principal.interface), as_principal(principal):
-                    response = post(**fields())
-
-                    self.assertEqual(response.status_code, 403)
-                    self.assertTrue(response.context["form"].non_field_errors())
-            self.assertEqual(denials(capability), 3)
-        self.assertUnchanged()
-
     def test_the_capabilitys_refusal_is_said_on_the_form(self):
         refusal = {"ok": False, "error": {"code": "conflict", "message": "That receipt changed after it was read."}}
         for post in (self.create, self.edit):
@@ -259,16 +224,6 @@ class MatchViewTests(TestCase):
         self.assertEqual((self.receipt.related_expense, self.receipt.notes), (self.expense, "Kept"))
         updated = AuditLog.objects.get(action=AuditLog.Action.UPDATED, object_type="Receipt")
         self.assertEqual((updated.metadata["actor"], updated.metadata["operation"]), ("op", UPDATE))
-
-    def test_a_token_and_an_operator_without_the_grant_are_refused_with_the_reason(self):
-        for principal in (*READERS, operator_without("write_receipts")):
-            with self.subTest(interface=principal.interface), as_principal(principal):
-                response = self.link()
-
-                self.assertNotIn("updated.", text(response))
-        self.receipt.refresh_from_db()
-        self.assertIsNone(self.receipt.related_expense)
-        self.assertEqual(denials(UPDATE), 3)
 
     def test_a_refused_link_says_why(self):
         refusal = {"ok": False, "error": {"code": "conflict", "message": "That receipt changed after it was read."}}

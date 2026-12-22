@@ -11,8 +11,9 @@ import inspect
 import logging
 from annotationlib import Format
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from django.core.exceptions import ImproperlyConfigured
@@ -29,10 +30,11 @@ lazy from hq.platform.core import bindings
 lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
+from .command_target import Target
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
 from .freshness import READ_AGAIN
-from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, declared, refused_when, requested
+from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, declared, requested
 from .process_caches import kept
 from .projection import read_once
 from .record_errors import RecordConflict
@@ -68,7 +70,7 @@ class OutboundWork:
     """One piece of work a domain does outside the process.
 
     Every control and answer for the work reads its words from here. Work about
-    one record names it in ``subject_label``; work about none may declare
+    one record names its ``target``; work about none may declare
     ``every`` so HQ keeps its data current (``start_due``).
     """
 
@@ -81,10 +83,9 @@ class OutboundWork:
     # Called as run(progress), with each of RUN_KEYWORDS it names; returns what the job stores
     # as its result, or raises jobs.Failed with a sentence saying why it failed.
     run: Callable[..., dict[str, Any] | None]
-    # What the one record is called; set, the subject is required and is the
-    # capability's target.
-    subject_label: str = ""
-    subject_help: str = ""
+    # The kind of record it is about, for work about one; its run is handed the name.
+    target: Target[Any] | None = None
+    # The resource it writes to, where that is not its target's.
     subject_resource: str | None = None
     # Why the work cannot be asked for a subject now, from what HQ holds ("" when
     # it can): the control is drawn unusable with it, and an ask is refused with
@@ -119,7 +120,7 @@ class OutboundWork:
 
     @property
     def takes_subject(self) -> bool:
-        return bool(self.subject_label)
+        return self.target is not None
 
     @property
     def words(self) -> str:
@@ -254,26 +255,23 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
     if not work.offered:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered to nobody, so no capability asks for it.")
 
-    def about(_command: Any, *, principal: Principal, current_key: str = "") -> WorkRequested | RefusalEnvelope:
-        return request_work(work, current_key, principal=principal)
+    def about(_command: Any, *, principal: Principal, current: str) -> WorkRequested | RefusalEnvelope:
+        return request_work(work, current, principal=principal)
 
     def whole(_command: Any, *, principal: Principal) -> WorkRequested | RefusalEnvelope:
         return request_work(work, "", principal=principal)
 
-    handler = about if work.takes_subject else whole
-    if work.refuse is not None:
-        handler = refused_when(_refused(work))(handler)
     return CapabilitySpec(
         work.name,
         work.summary,
         work.effect,
         work.required_capability,
         _NoArguments,
-        handler,
-        "key" if work.takes_subject else None,
-        subject_resource=work.subject_resource,
-        target_label=work.subject_label,
-        target_help=work.subject_help,
+        about if work.target else whole,
+        # A job holds the name of what it is about, never the record.
+        work.target and replace(work.target, find=partial(_name_held, work.target)),
+        work.subject_resource,
+        refused_when=_refused(work) if work.refuse else None,
         execution_notes=(
             *work.execution_notes,
             "Runs in the background, one at a time.",
@@ -281,6 +279,10 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         label=work.label,
         verb=work.words,
     )
+
+
+def _name_held(target: Target[Any], name: str | int) -> str | None:
+    return None if target.find(name) is None else str(name)
 
 
 def _refusal(work: OutboundWork, subject: str) -> str:

@@ -20,11 +20,10 @@ import (
 var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsWrite, PullRequests: githubapi.AppPermissionsPullRequestsWrite}
 
 // GitHubPullRequestSpec is a github.pull_request declaration.
-type GitHubPullRequestSpec = runtime.GitHubPullRequestSpec
 
 // githubMerge merges the pull request at its approved head, once its head's
 // checks are read and every one has passed.
-func (r *Registry) githubMerge(ctx context.Context, spec GitHubPullRequestSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object, apply bool) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
 	if !apply {
 		return Result{Changed: true, Message: "Would merge " + which + "."}, nil
@@ -85,10 +84,10 @@ func (r *Registry) githubMerge(ctx context.Context, spec GitHubPullRequestSpec, 
 	if !merged.Merged || merged.Sha == "" {
 		return Result{}, &ProviderError{Message: "GitHub did not merge " + which + "."}
 	}
-	return Result{Changed: true, Status: runtime.GitHubMergeStatus{MergeSha: merged.Sha}, Message: "Merged " + which + " as " + short(merged.Sha, 7) + "."}, nil
+	return Result{Changed: true, Status: runtime.GitHubPullRequestStatus{MergeSha: merged.Sha}, Message: "Merged " + which + " as " + short(merged.Sha, 7) + "."}, nil
 }
 
 // mergeRefused is a refusal whose status names why.
 func mergeRefused(why runtime.GitHubMergeRefusal, message string) error {
-	return &ProviderError{Message: message, Status: runtime.GitHubMergeStatus{Refused: why}}
+	return &ProviderError{Message: message, Status: runtime.GitHubPullRequestStatus{Refused: &why}}
 }

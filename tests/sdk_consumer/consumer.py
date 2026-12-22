@@ -147,9 +147,47 @@ class _ThingCommand:
 
 
 def keeping(thing: models.Model) -> None:
-    capabilities.keeps(lambda key: {})  # type: ignore[arg-type]
-    capabilities.as_sent(thing, _ThingCommand)  # type: ignore[call-arg]
+    capabilities.as_sent(thing, "example")  # type: ignore[arg-type]
     capabilities.written(_ThingCommand(), ["name"])  # type: ignore[arg-type]
+
+
+def _thing(name: str) -> _ThingCommand | None:
+    return _ThingCommand(name) if name else None
+
+
+THING = capabilities.Target(noun="thing", named_by="name", find=_thing)
+
+
+def _refuses(named: object, asker: object) -> capabilities.Refused | None:
+    return capabilities.Refused("The thing is in use.", settles=True) if named else None
+
+
+def _measures(command: _ThingCommand, current: _ThingCommand) -> capabilities.ApprovalSubject:
+    return capabilities.ApprovalSubject("example.thing", current.name, {"name": current.name})
+
+
+def _renames(command: _ThingCommand, *, current: _ThingCommand) -> dict[str, Any]:
+    return {"ok": True, "name": current.name}
+
+
+def everything_a_command_says() -> None:
+    """A command's target, refusal and hold, each a field of its one declaration."""
+
+    capabilities.CapabilitySpec(
+        "example.thing.rename",
+        "Rename a thing.",
+        capabilities.Effect.REMOTE_WRITE,
+        "example.write",
+        _ThingCommand,
+        _renames,
+        THING,
+        keeps=capabilities.Kept(lambda thing: {"name": thing.name}),
+        refused_when=_refuses,
+        waits=capabilities.every_call,
+        measured=_measures,
+    )
+    capabilities.Target(noun="thing")  # type: ignore[call-arg]
+    capabilities.Refused("The thing is in use.")  # type: ignore[call-arg]
 
 
 def from_a_form(request: HttpRequest) -> None:

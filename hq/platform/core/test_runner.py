@@ -22,7 +22,7 @@ lazy import pdb
 from django.conf import settings
 from django.db import connections
 from django.db.models.signals import post_save
-from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker
+from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker, filter_tests_by_tags
 lazy from django.apps import apps
 lazy from django.contrib.auth import get_user_model
 lazy from django.core.exceptions import ImproperlyConfigured
@@ -53,7 +53,7 @@ from hq.platform.core.stalls import stall_watch
 lazy from hq.platform.application import plugins, roles
 lazy from hq.platform.core import append_only, doorway
 lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
-lazy from hq.platform.core.tests import shards
+lazy from hq.platform.core.tests import composed, shards
 
 
 def performance_cores() -> int | None:
@@ -414,6 +414,9 @@ def require_tests_from(suite: unittest.TestSuite, modules: list[str]) -> None:
 # which ships none of what they read.
 SOURCE = "source"
 
+# The label of a whole-suite run's host tests: the checkout.
+HOST_TESTS = "."
+
 
 def excluded_tags(labels: list[str] | None, tags: set[str], exclude: set[str]) -> set[str]:
     """The tags a run leaves out: a whole-suite run leaves out the source
@@ -480,21 +483,28 @@ class SeverinoTestRunner(DiscoverRunner):
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
             return self.test_suite(test for test in tests_in(tests) if in_this_share(test))
-        return self.test_suite(test for test in tests_in(tests) if not drives_a_browser(test))
+        found = [test for test in tests_in(tests) if not drives_a_browser(test)]
+        if self.composed and label == HOST_TESTS:
+            # Tagged as the run is first, so the line counts what would run.
+            tagged = filter_tests_by_tags(self.test_suite(found), self.tags, self.exclude_tags)
+            found = composed.beside_extensions(tests_in(tagged))
+        return self.test_suite(found)
 
     def build_suite(self, test_labels=None, **kwargs):
         # A run with no labels is the whole suite: the host's and every
-        # installed plugin's, so a composed run tests what it composes. Named
-        # labels run what they name.
+        # installed plugin's, so a composed run tests what it composes, less
+        # the host tests no extension reaches (``composed``). Named labels
+        # run what they name.
         self.named = bool(test_labels)
         self.exclude_tags = excluded_tags(test_labels, self.tags, self.exclude_tags)
         if test_labels:
             suite = super().build_suite(test_labels, **kwargs)
         else:
             modules = plugin_test_modules()
+            self.composed = bool(modules)
             if self.installed_plugins and not modules:
                 raise RuntimeError("--installed-plugins: no plugin is installed.")
-            suite = super().build_suite([*modules] if self.installed_plugins else [".", *modules], **kwargs)
+            suite = super().build_suite([*modules] if self.installed_plugins else [HOST_TESTS, *modules], **kwargs)
             require_tests_from(suite, modules)
         if any(drives_a_browser(test) for test in tests_in(suite)):
             # Here, in the process that starts the run and before any worker

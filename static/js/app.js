@@ -552,7 +552,7 @@ document.addEventListener("input", (event) => {
 // nearest box around it that holds one, which is plain selectable text too;
 // one that names a box (`data-copy="<id>"`, a queue row's Copy command)
 // copies that box's, so the row and the box copy the one text.
-// A no-break space `|breakable` holds two words with is copied as the space
+// A no-break space between two words is copied as the space
 // it stands for, as a selection copies it: a shell or a parser reads only that.
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-copy]");

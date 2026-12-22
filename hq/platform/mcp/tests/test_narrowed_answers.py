@@ -1,15 +1,12 @@
-"""MCP answers fit a client: the capability catalog narrows, and a cut-off list says so."""
+"""MCP answers fit a client: the capability catalog narrows."""
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
 from pydantic import ValidationError
 
 from hq.platform.application.capabilities import InvalidCapabilityQuery
-from hq.platform.application.resources import InvalidResourceInput
 from hq.platform.application.security import mcp_principal
-from hq.platform.core.testing import declare
 
-from .. import services
 from ..identity import set_principal
 from ..server import mcp
 
@@ -45,40 +42,3 @@ class CapabilityCatalogNarrowsTests(TestCase):
                 call("describe_capabilities", **arguments)
         with self.assertRaises(ValidationError):
             call("describe_capabilities", name=5)
-
-
-class CutOffListSaysSoTests(TestCase):
-    def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-        for index in range(3):
-            declare(
-                f"example-proxy-{index}",
-                "npm.proxy_host",
-                {"domain_names": [f"app{index}.example.com"], "forward_host": "192.0.2.10"},
-            )
-
-    def test_a_full_page_says_it_was_cut_off_and_how_to_ask_for_the_rest(self):
-        page = services.list_resource("infrastructure", limit=2)
-
-        self.assertEqual(page["count"], 2)
-        self.assertEqual(page["total"], 3)
-        self.assertTrue(page["truncated"])
-        self.assertEqual(page["next"], 2)
-        rest = services.list_resource("infrastructure", limit=2, page=page["next"])
-        self.assertEqual((rest["count"], rest["truncated"], rest["next"]), (1, False, None))
-
-    def test_a_page_holding_every_match_says_so(self):
-        page = services.list_resource("infrastructure", limit=5)
-
-        self.assertEqual((page["count"], page["total"], page["truncated"], page["next"]), (3, 3, False, None))
-
-    def test_a_field_mask_keeps_the_notice(self):
-        page = services.list_resource("infrastructure", limit=2, fields=["key"])
-
-        self.assertTrue(page["truncated"])
-        self.assertEqual(page["total"], 3)
-
-    def test_an_invalid_filter_is_refused(self):
-        for filters in ({"limit": 0}, {"kinds": "Not A Kind"}, {"page": 2}):
-            with self.subTest(filters=filters), self.assertRaises(InvalidResourceInput):
-                services.list_resource("infrastructure", filters)

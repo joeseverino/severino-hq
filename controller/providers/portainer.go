@@ -60,54 +60,17 @@ type PortainerEnvironment struct {
 	SnapshotAt    string `json:"snapshot_at"`
 }
 
-// PortainerContainerRecord is what Portainer knows about one container.
-type PortainerContainerRecord struct {
-	PortainerManaged bool   `json:"portainer_managed"`
-	Name             string `json:"name"`
-	ID               string `json:"id"`
-	Stack            string `json:"stack"`
-	WorkingDir       string `json:"working_dir"`
-	Image            string `json:"image"`
-	Source           string `json:"source"`
-	Revision         string `json:"revision"`
-	NetworkMode      string `json:"network_mode"`
-	State            string `json:"state"`
-	Status           string `json:"status"`
-	Ports            []int  `json:"ports"`
-	Port             *int   `json:"port"`
-	Reachable        bool   `json:"reachable"`
-	Host             string `json:"host"`
-	HostAddress      string `json:"host_address"`
-	ConnectionRef    string `json:"connection_ref"`
-	// Unit is the systemd unit its label names (unit.Label), when that is a
-	// plain service name: the unit that starts it and would undo a stop.
-	Unit string `json:"unit,omitempty"`
-}
-
-type PortainerContainerSpec struct {
-	ConnectionRef string `json:"connection_ref"`
-	Host          string `json:"host"`
-	Name          string `json:"name"`
-}
-
-type PortainerContainerStatus struct {
-	Host       string                     `json:"host"`
-	Container  string                     `json:"container"`
-	State      string                     `json:"state"`
-	Containers []PortainerContainerRecord `json:"containers"`
-}
-
 func (r *Registry) admitPortainer() {
-	act(r, runtime.ResourceKindPortainerContainer, "restart", r.portainerCycler("restart"))
-	act(r, runtime.ResourceKindPortainerContainer, "start", r.portainerCycler("start"))
-	act(r, runtime.ResourceKindPortainerContainer, "stop", r.portainerCycler("stop"))
-	r.reader(runtime.ResourceKindPortainerContainer, r.portainerInventory)
-	r.reader(runtime.ResourceKindPortainerEnvironment, r.portainerEnvironmentReading)
-	r.reader(runtime.ResourceKindPortainerNetwork, r.portainerEach("network list", r.portainerNetworks))
-	r.reader(runtime.ResourceKindPortainerVolume, r.portainerEach("volume list", r.portainerVolumes))
-	r.reader(runtime.ResourceKindPortainerImage, r.portainerEach("image list", r.portainerImages))
-	r.reader(runtime.ResourceKindPortainerRuntime, r.portainerEach("container inspect", r.portainerRuntime))
-	r.reader(runtime.ResourceKindPortainerComposeProject, r.portainerEach("stack list", r.portainerStacksReading))
+	act(r, runtime.ActionPortainerContainerRestart, r.portainerCycler("restart"))
+	act(r, runtime.ActionPortainerContainerStart, r.portainerCycler("start"))
+	act(r, runtime.ActionPortainerContainerStop, r.portainerCycler("stop"))
+	read(r, runtime.ResourceKindPortainerContainer, r.portainerContainerRecords)
+	read(r, runtime.ResourceKindPortainerEnvironment, r.portainerEnvironmentReading)
+	read(r, runtime.ResourceKindPortainerNetwork, portainerEach(r, "network list", r.portainerNetworks))
+	read(r, runtime.ResourceKindPortainerVolume, portainerEach(r, "volume list", r.portainerVolumes))
+	read(r, runtime.ResourceKindPortainerImage, portainerEach(r, "image list", r.portainerImages))
+	read(r, runtime.ResourceKindPortainerRuntime, portainerEach(r, "container inspect", r.portainerRuntime))
+	read(r, runtime.ResourceKindPortainerComposeProject, portainerEach(r, "stack list", r.portainerStacksReading))
 	r.probe(runtime.ConnectionProviderPortainer, r.portainerProbe)
 	r.Portainer, r.PublishedContainers = registryPortainer{r}, r.portainerPublished
 }
@@ -440,14 +403,14 @@ func (c dockerContainer) published() ([]int, *int, bool) {
 	return listed, single, reachable
 }
 
-func containerRecord(container dockerContainer, host, ref string, createdHere map[string]bool, hostAddress string) PortainerContainerRecord {
+func containerRecord(container dockerContainer, host, ref string, createdHere map[string]bool, hostAddress string) runtime.PortainerContainerRecord {
 	ports, port, reachable := container.published()
 	stack := container.Labels[composeProject]
 	id := container.ID
 	if len(id) > dockerIDLength {
 		id = id[:dockerIDLength]
 	}
-	return PortainerContainerRecord{
+	return runtime.PortainerContainerRecord{
 		PortainerManaged: stack != "" && createdHere[stack],
 		Name:             container.name(),
 		ID:               id,
@@ -465,7 +428,7 @@ func containerRecord(container dockerContainer, host, ref string, createdHere ma
 		Host:             host,
 		HostAddress:      hostAddress,
 		ConnectionRef:    ref,
-		Unit:             supervisor(container),
+		Unit:             said(supervisor(container)),
 	}
 }
 
@@ -481,10 +444,10 @@ func supervisor(container dockerContainer) string {
 // portainerContainerRecords is every container Portainer can see, on every
 // machine it reaches. Containers, not stacks: Portainer lists only the stacks it
 // created, and Docker will cycle any container.
-func (r *Registry) portainerContainerRecords(ctx context.Context) ([]PortainerContainerRecord, error) {
+func (r *Registry) portainerContainerRecords(ctx context.Context) ([]runtime.PortainerContainerRecord, error) {
 	local := r.controllerID()
-	records := []PortainerContainerRecord{}
-	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
+	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), func(ref string) ([]runtime.PortainerContainerRecord, error) {
+		records := []runtime.PortainerContainerRecord{}
 		environments, err := r.portainerEnvironments(ctx, ref)
 		if err != nil {
 			return nil, err
@@ -512,26 +475,14 @@ func (r *Registry) portainerContainerRecords(ctx context.Context) ([]PortainerCo
 				records = append(records, containerRecord(container, host, ref, createdHere, environment.Address))
 			}
 		}
-	}
-	return records, nil
-}
-
-func (r *Registry) portainerInventory(ctx context.Context) ([]any, error) {
-	records, err := r.portainerContainerRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	found := make([]any, len(records))
-	for i, record := range records {
-		found[i] = record
-	}
-	return found, nil
+		return records, nil
+	})
 }
 
 // portainerContainer is a declared container as Docker lists it, looked up by
 // name on each pass: a recreated container gets a new id, and its labels are
 // read as they are now.
-func (r *Registry) portainerContainer(ctx context.Context, spec PortainerContainerSpec) (dockerContainer, PortainerEnvironment, error) {
+func (r *Registry) portainerContainer(ctx context.Context, spec runtime.PortainerContainerSpec) (dockerContainer, PortainerEnvironment, error) {
 	environment, err := r.portainerEnvironmentFor(ctx, spec.Host, spec.ConnectionRef)
 	if err != nil {
 		return dockerContainer{}, PortainerEnvironment{}, err
@@ -560,7 +511,7 @@ type UnitControl interface {
 // starts the container again when Docker alone stops it, and brings what the
 // container needs when it starts it. Where no unit can be reached, nothing is
 // asked of Docker either, in a plan as in a run.
-func (r *Registry) cycleUnit(ctx context.Context, spec PortainerContainerSpec, verb, named string, apply bool) error {
+func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContainerSpec, verb, named string, apply bool) error {
 	if !unit.Name.MatchString(named) {
 		return &ProviderError{Message: fmt.Sprintf("%s names %q in %s, which is not a unit HQ can act on", spec.Name, named, unit.Label)}
 	}
@@ -578,8 +529,8 @@ func (r *Registry) cycleUnit(ctx context.Context, spec PortainerContainerSpec, v
 
 // portainerCycler starts, stops or restarts one container and reports what it
 // did. Docker answers 304 for a container already in the state asked for.
-func (r *Registry) portainerCycler(verb string) func(context.Context, PortainerContainerSpec, struct{}, bool) (Result, error) {
-	return func(ctx context.Context, spec PortainerContainerSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) portainerCycler(verb string) func(context.Context, runtime.PortainerContainerSpec, struct{}, bool) (Result, error) {
+	return func(ctx context.Context, spec runtime.PortainerContainerSpec, _ struct{}, apply bool) (Result, error) {
 		container, environment, err := r.portainerContainer(ctx, spec)
 		if err != nil {
 			return Result{}, err
@@ -600,7 +551,7 @@ func (r *Registry) portainerCycler(verb string) func(context.Context, PortainerC
 		if err != nil {
 			return Result{}, err
 		}
-		observed := []PortainerContainerRecord{}
+		observed := []runtime.PortainerContainerRecord{}
 		for _, container := range containers {
 			if container.named(spec.Name) {
 				observed = append(observed, containerRecord(container, spec.Host, spec.ConnectionRef, nil, ""))
@@ -623,7 +574,7 @@ func (r *Registry) portainerCycler(verb string) func(context.Context, PortainerC
 			shown = "in an unknown state"
 		}
 		said := spec.Name + " is " + shown + "."
-		status := PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: state, Containers: observed}
+		status := runtime.PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: state, Containers: observed}
 		return Result{Changed: apply, Status: status, Conditions: []Condition{condition(kind, strings.ToUpper(verb[:1])+verb[1:]+"ed", said)}, Message: said}, nil
 	}
 }

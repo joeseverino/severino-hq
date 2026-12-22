@@ -61,24 +61,9 @@ type Environment struct {
 	// repository that delivers it.
 	Image            string `env:"HQ_CONTROLLER_IMAGE"`
 	SourceRepository string `env:"SEVERINO_HQ_SOURCE_REPOSITORY"`
-	// Files the launcher writes for the readings taken of this machine.
-	TailnetStatus string `env:"SEVERINO_TAILNET_STATUS"`
-	TailnetLock   string `env:"SEVERINO_TAILNET_LOCK"`
-	HostFirewall  string `env:"SEVERINO_HOST_FIREWALL"`
-	// RenderStatus names the secret renderers' status documents, as name=path
-	// pairs separated by commas. The names are the launcher's own.
-	RenderStatus string `env:"SEVERINO_RENDER_STATUS"`
-	// HostUnits is what `systemctl show` printed for the shipped units.
-	HostUnits string `env:"SEVERINO_HOST_UNITS"`
-	// HostForeignUnits is what it printed for the services outside that set
-	// that systemd has restarted on its own or holds as failed.
-	HostForeignUnits string `env:"SEVERINO_HOST_FOREIGN_UNITS"`
-	// HostFilesystems is root's statfs of each real filesystem on the
-	// machine (hostcore.FilesystemReading).
-	HostFilesystems string `env:"SEVERINO_HOST_FILESYSTEMS"`
-	// HostReboot is root's reading of whether the machine waits on a
-	// restart, and the shutdown logind has scheduled (hostcore.RebootReading).
-	HostReboot string `env:"SEVERINO_HOST_REBOOT"`
+	// Held is the directory of what root read on the machine for this run
+	// (host.Readings) and the grants due it, given read-only.
+	Held string `env:"HQ_CONTROLLER_HELD"`
 	// UnitSocket is where root's `hq-host unit --serve` answers on the
 	// machine the controller runs on: the one way a run asks a container's
 	// systemd unit to stop, start or restart.
@@ -87,21 +72,12 @@ type Environment struct {
 	// configuration chose it (host.ClientKey): `file`, or `tpm:` and the
 	// socket of root's `hq-host sign --serve controller`.
 	ClientKey string `env:"SEVERINO_CLIENT_KEY"`
-	// DependencyRun is root's result of the last dependency update run, given
-	// read-only.
-	DependencyRun string `env:"SEVERINO_DEPENDENCY_RUN"`
-	// RehearsalPages is root's walk of every page in the last release's
-	// rehearsal (host.WalkedPages), given read-only.
-	RehearsalPages string `env:"SEVERINO_REHEARSAL_PAGES"`
 	// Backup is the host's newest backup archive, its ciphertext alone, given
 	// read-only to an applying pass for the off-site copy.
 	Backup string `env:"SEVERINO_BACKUP_ARCHIVE"`
 	// Out is the directory this run may hand files to root through; root
 	// reads it after the run exits.
 	Out string `env:"HQ_CONTROLLER_OUT"`
-	// Grants is root's list of the grants due this pass (host.GrantRequests),
-	// given read-only.
-	Grants string `env:"HQ_CONTROLLER_GRANTS"`
 	// PortainerInspectConcurrency bounds container inspections in flight.
 	PortainerInspectConcurrency string `env:"HQ_PORTAINER_INSPECT_CONCURRENCY"`
 	// inherited is what a child process may inherit (childEnvironment).

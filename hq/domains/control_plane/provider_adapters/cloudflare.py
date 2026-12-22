@@ -84,7 +84,7 @@ class DNSRecordType:
 
 # One expression, used both to validate a CAA value and to take it apart, so a
 # value the form accepts is one the canonicalizer can parse.
-_CAA_VALUE_PARTS = r'^\s*(\d{1,3})\s+(issue|issuewild|iodef)\s+"([^"]*)"\s*$'
+_CAA_VALUE_PARTS = r'^\s*([0-9]{1,3})\s+(issue|issuewild|iodef)\s+"([^"]*)"\s*$'
 
 
 DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
@@ -567,6 +567,14 @@ def _dns_record_seed(context: NameContext) -> dict[str, Any]:
     return {"name": context.hostname, "zone": zone}
 
 
+class CloudflareDNSRecordRemoval(ProviderModel):
+    """The record Cloudflare no longer holds."""
+
+    zone: str
+    name: str
+    removed: bool
+
+
 DNS_RECORD = ProviderSpec(
     DNS_RECORD_KIND,
     "A DNS record anyone on the internet can look up.",
@@ -575,6 +583,7 @@ DNS_RECORD = ProviderSpec(
         "reconcile": applies(automatic=True),
         "delete": applies(),
     },
+    reports={"reconcile": readings.DnsRecordRecord, "delete": CloudflareDNSRecordRemoval},
     label="Public DNS record",
     applies=_public_dns_applies,
     connection_providers=("cloudflare_api",),
@@ -590,15 +599,7 @@ DNS_RECORD = ProviderSpec(
     provider_id="record_id",
     fronts=lambda spec: bool(spec.get("proxied")),
     slot=lambda spec: str(spec.get("record_type", "")).upper(),
-    sample_record={
-        "zone": "example.com",
-        "name": "www.example.com",
-        "record_type": "A",
-        "content": "203.0.113.10",
-        "ttl": 300,
-        "proxied": False,
-        "priority": None,
-    },
+    record=readings.DnsRecordRecord,
     choices="hq.platform.application.provider_choices:dns_record",
     identity=_dns_record_identity,
     key_hint=_dns_record_key_hint,
@@ -626,7 +627,7 @@ ZONE = ProviderSpec(
     readout=_zone_readout,
     _from_record=_zone_from_record,
     observed_fields=("connection_ref",),
-    sample_record={"zone": "example.com", "connection_ref": "example-api"},
+    record=readings.ZoneRecord,
     choices="hq.platform.application.provider_choices:zone",
     identity=_zone_identity,
     key_hint=_zone_key_hint,
@@ -688,6 +689,13 @@ class ContactInboxSpec(ProviderModel):
     )
 
 
+class ContactInboxStatus(ProviderModel):
+    """What the last apply did: how many changes it was given, and how many messages they changed."""
+
+    given: int
+    changed: int
+
+
 def _contact_inbox_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     del status
     return (
@@ -701,6 +709,7 @@ CONTACT_INBOX = ProviderSpec(
     "Changes you make to contact form messages, applied through the Cloudflare API connection.",
     ContactInboxSpec,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": ContactInboxStatus},
     label="Contact inbox",
     home=lambda _resource: reverse("contacts:list"),
     connection_providers=("cloudflare_api",),
@@ -729,11 +738,19 @@ class CloudflareZoneTLSSpec(ProviderModel):
     )
 
 
+class CloudflareZoneTLSStatus(ProviderModel):
+    """Each declared TLS setting as the domain's apply left it."""
+
+    ssl: str = ""
+    min_tls_version: str = ""
+
+
 ZONE_TLS = ProviderSpec(
     ZONE_TLS_KIND,
     "The TLS settings HQ holds a domain to.",
     CloudflareZoneTLSSpec,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": CloudflareZoneTLSStatus},
     label="Domain TLS settings",
     connection_providers=("cloudflare_api",),
     public_effect=True,
@@ -773,6 +790,7 @@ WORKERS_DEV = ProviderSpec(
     "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": CloudflareWorkersDevStatus},
     label="Worker held to its domains",
     connection_providers=("cloudflare_api",),
     public_effect=True,
@@ -785,7 +803,6 @@ WORKERS_DEV = ProviderSpec(
     # Forgetting it leaves the Worker as it is; nothing reopens it.
     declaration_only=True,
     unobserved_reason="Its apply reads the Worker's workers.dev address and Preview URLs.",
-    status_type=CloudflareWorkersDevStatus,
 )
 
 ACCESS_NAMES_KIND = "cloudflare.access_names"
@@ -819,6 +836,7 @@ ACCESS_NAMES = ProviderSpec(
     # Applied once, when asked: a name routed again later is behind its gate
     # again, and nothing standing takes it off a second time.
     actions={"reconcile": applies()},
+    reports={"reconcile": CloudflareAccessNamesStatus},
     label="Access application names",
     connection_providers=("cloudflare_api",),
     # Its application is what stands in front of a name.
@@ -830,40 +848,12 @@ ACCESS_NAMES = ProviderSpec(
     declaration_only=True,
     ends_with="reconcile",
     unobserved_reason="Its apply reads the application's destinations.",
-    status_type=CloudflareAccessNamesStatus,
 )
 
 DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, ZONE_TLS, WORKERS_DEV, ACCESS_NAMES)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
-    SharedValue(
-        "CloudflareWorkersDevSpec",
-        CloudflareWorkersDevSpec,
-        "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
-    ),
-    SharedValue(
-        "CloudflareWorkersDevStatus",
-        CloudflareWorkersDevStatus,
-        "What a cloudflare.workers_dev apply leaves.",
-        mode="validation",
-    ),
-    SharedValue(
-        "CloudflareAccessNamesSpec",
-        CloudflareAccessNamesSpec,
-        "A cloudflare.access_names declaration: the names taken off an Access application.",
-    ),
-    SharedValue(
-        "CloudflareAccessNamesStatus",
-        CloudflareAccessNamesStatus,
-        "What a cloudflare.access_names apply leaves.",
-        mode="validation",
-    ),
-    SharedValue(
-        "CloudflareZoneTLSSpec",
-        CloudflareZoneTLSSpec,
-        "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
-    ),
     SharedValue(
         "CloudflareCAAValue",
         Annotated[str, Field(pattern=_CAA_VALUE_PARTS)],

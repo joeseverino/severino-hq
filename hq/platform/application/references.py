@@ -7,7 +7,7 @@ extension's records refer to the host's, and the host's to an extension's,
 with neither naming the other.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -33,7 +33,7 @@ lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
 lazy from .findings.steps import Do, Yours
-lazy from .labels import capfirst, lower_first, plural
+lazy from .labels import capfirst, dotted, lower_first, plural
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology
 
@@ -126,6 +126,9 @@ class Referable:
     shows: tuple[str, ...] = ()
     # The attribute that says the name; ``str(row)`` when blank.
     name: str = ""
+    # The attribute that tells it from another row of its name (when it was
+    # paid, when it was bought), said beside a repeated name in a form's list.
+    note: str = ""
     noun: str = ""
     plural: str = ""
     # What a field asks for, rather than a kind, when any model may fill it.
@@ -162,6 +165,9 @@ class Target:
 
     def name_of(self, row: models.Model) -> str:
         return str(getattr(row, self.declared.name) if self.declared.name else row)
+
+    def note_of(self, row: models.Model) -> str:
+        return str(getattr(row, self.declared.note) or "") if self.declared.note else ""
 
 
 class ReferenceField(models.CharField):
@@ -644,11 +650,26 @@ def _record_groups(field: ReferenceField, principal: Principal) -> list[_Group]:
         (
             capfirst(target.plural),
             _by_name(
-                (str(Reference(target.kind, str(getattr(row, target.declared.key)))), target.name_of(row))
-                for row in found
+                zip(
+                    (str(Reference(target.kind, str(getattr(row, target.declared.key)))) for row in found),
+                    told_apart([("", target.name_of(row), target.note_of(row)) for row in found]),
+                    strict=True,
+                )
             ),
         )
         for target, found in zip(picked, rows, strict=True)
+    ]
+
+
+def told_apart(named: Sequence[tuple[str, str, str]]) -> list[str]:
+    """What each ``(heading, name, apart)`` is called in a form's list: its
+    name, with what tells it apart beside only a name another under its
+    heading shares."""
+
+    shared = Counter((heading, name) for heading, name, _apart in named)
+    return [
+        str(dotted(name, apart)) if shared[heading, name] > 1 and apart not in (name, "") else name
+        for heading, name, apart in named
     ]
 
 

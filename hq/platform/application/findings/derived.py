@@ -33,7 +33,7 @@ from ..action_links import (
     read_now_link,
     topology_investigation_links,
 )
-from ..answer_fields import Pinned, SchemaVersion
+from ..answer_fields import SchemaVersion
 from ..contracts import Effect
 from ..derivations import derivation
 from ..derived_inputs import FINDINGS_READS, estate_variant
@@ -65,6 +65,7 @@ from .model import (
     FindingEstate,
     FindingEvidence,
     Gathered,
+    RowOf,
     parse_stamp,
     records_by_part,
     written_fact,
@@ -74,6 +75,7 @@ lazy from .. import automation_runs, cadence, capabilities, instances, playbook_
 lazy from ..domains import composition, resources_of
 lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
+lazy from ..sequence_steps import INSTANCE
 lazy from .gathered import gather_findings
 
 _CLAIM_NAMESPACE = "infrastructure.finding"
@@ -180,14 +182,10 @@ def _playbooks(
     machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
-    owner, key = next(
-        (
-            (spec, key)
-            for spec in sequences.declared()
-            if spec is not FINDING_RUN and spec.offering is not None and (key := spec.row_key(finding))
-        ),
-        (FINDING_RUN, finding_key(finding)),
-    )
+    name, _, key = finding.instance.partition(":")
+    owner = sequences.named(name)
+    if owner is None or owner.offering is None:
+        owner, key = FINDING_RUN, finding_key(finding)
     # A finding's own way offers its press only while no work or ask of it moves
     # (``Sequence.at_work``), as a step's press is offered only while it is the person's.
     if owner is FINDING_RUN and finding_at_work(finding):
@@ -281,7 +279,8 @@ def _steps(
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
     ``offered``, its remedy's command first where no fix names it, and what
-    is done otherwise where no press would run now; for a playbook's remedy,
+    is done otherwise where no press would run now and the finding says no
+    step of its own for a person; for a playbook's remedy,
     its press, refused where none is adopted, with the command to run by
     hand only while no press is offered; else, where nothing is left, its
     remedy's step in words."""
@@ -296,7 +295,7 @@ def _steps(
         ):
             fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
         steps = offered((*fixes, *adopted), principal, subject, reads)
-        if remedy.otherwise is None or any(isinstance(step, Press) and not step.link.refusal for step in steps):
+        if remedy.otherwise is None or not all(isinstance(step, Press) and step.link.refusal for step in steps):
             return steps
         return (*steps, remedy.otherwise.step)
     steps = offered((*fixes, *adopted), principal, subject, reads)
@@ -326,7 +325,7 @@ def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
     def unfiled(link: ActionLink) -> bool:
         return (
             link.effect not in (Effect.READ, Effect.READ_REQUEST)
-            and sequences.INSTANCE not in parse_qs(urlsplit(link.url).query)
+            and INSTANCE not in parse_qs(urlsplit(link.url).query)
             and instances.taken_by(link.capability) is None
         )
 
@@ -627,13 +626,7 @@ class FindingFacts(TypedDict):
         str | None,
         Describe("When it was first seen open, an ISO 8601 instant; null where no read has recorded it."),
     ]
-    instance: Annotated[
-        str | None,
-        Describe(
-            "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
-            "where it stands and whether its next press is offered. Null for none."
-        ),
-    ]
+    instance: RowOf
 
 
 class SerializedFinding(FindingFacts):
@@ -649,7 +642,7 @@ class SerializedFinding(FindingFacts):
 
 
 def _computed(finding: Finding) -> dict[str, Any]:
-    return {"id": finding_id(finding), "title": finding.said, "instance": next(iter(instances.names_of(finding)), None)}
+    return {"id": finding_id(finding), "title": finding.said, "instance": instances.stands(finding).instance or None}
 
 
 def finding_facts(finding: Finding) -> FindingFacts:
@@ -713,7 +706,7 @@ class FindingsSummary(TypedDict):
 class Findings(TypedDict):
     """What ``findings`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(FINDINGS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     rule: Annotated[str | None, Describe("The rule the read was narrowed to; null for every rule's.")]
     summary: FindingsSummary
     findings: Annotated[
@@ -795,8 +788,6 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
 # so the only actions considered here are the ones it already declares
 # automatic, and withdrawing one there withdraws it here.
 
-_AUTO_RULES = ("skipped-by-a-sweep", "never-observed")
-
 
 @dataclass(frozen=True, slots=True)
 class Repair:
@@ -835,7 +826,7 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
 
     repairs = []
     for finding in raised:
-        if finding.rule not in _AUTO_RULES or not finding.presses:
+        if not rules.rule_for(finding.rule).unattended or not finding.presses:
             continue
         node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:

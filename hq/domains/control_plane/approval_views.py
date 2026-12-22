@@ -2,7 +2,7 @@
 
 from functools import cached_property
 from typing import Any, override
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
@@ -10,10 +10,11 @@ from django.views.generic import TemplateView
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application import approval_review, approvals
-from hq.platform.application.history import ENTRIES, HistoryGroup, chain_made, chain_url
+from hq.platform.application.history import ENTRIES, HistoryGroup, chain_url, chains_made
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import Capability, safe_next, web_principal
+from hq.platform.application.run_pages import workflow_for
+from hq.platform.application.security import Capability, web_principal
 from hq.platform.core.action_item_views import ActionItemsView
 from hq.platform.core.writes import CommandPress
 
@@ -52,8 +53,13 @@ class HeldRequestView(PageMixin, TemplateView):
         return approval_review.title(self.held)
 
     @override
+    def get_page_trail(self):
+        leads = workflow_for(self.held, user=self.request.user)
+        return (*self.page_trail, *(((leads.label, leads.url),) if leads else ()))
+
+    @override
     def get_context_data(self, **kwargs):
-        steps = chain_made(ApprovalRequest, self.held.pk)
+        steps = chains_made(self.held)
         return {
             **super().get_context_data(**kwargs),
             "approval": self.review,
@@ -76,14 +82,8 @@ class ApprovalDecisionView(CommandPress):
     @override
     def went_to(self, answer: dict[str, Any]) -> str:
         back = self.get_success_url()
-        page = urlsplit(back)
-        if page.path != reverse("approvals:request", kwargs=self.kwargs):
+        decided = answer.get("approved") or answer.get("rejected")
+        if not decided or urlsplit(back).path != reverse("approvals:request", kwargs=self.kwargs):
             return back
-        # On the request's own page: approved, to the workflow it moves;
-        # rejected, back where the request was opened from.
-        if answer.get("approved"):
-            return approvals.leads(answer["approved"]) or back
-        if answer.get("rejected"):
-            opened_from = parse_qs(page.query).get("next", [""])[0]
-            return safe_next(self.request, fallback=str(NEEDS_YOU[1]), given=opened_from)
-        return back
+        # On the request's own page, to the workflow it is a step of.
+        return approvals.leads(decided) or back

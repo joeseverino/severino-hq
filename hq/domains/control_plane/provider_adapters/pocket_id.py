@@ -22,11 +22,11 @@ audit-log stream sends of a change to a client or a group (``INBOUND``).
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import timedelta
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from hq.platform.application.command_fields import REGISTERED_CLIENT_ID, Describe, RequiredText
 from hq.platform.application.labels import capfirst
@@ -245,7 +245,14 @@ class PocketIDAPISpec(ProviderModel):
         return self
 
 
-class PocketIDPolicy(ProviderModel):
+class _Reported(ProviderModel):
+    """What an apply reports whole, each field at its default too, so what the
+    audit log says a later apply changed did."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class PocketIDPolicy(_Reported):
     """A claim-mapping policy as an apply read it: which of an agent's role
     claims it keeps out of access tokens, and whether HQ has read it keeping
     none out before."""
@@ -258,7 +265,7 @@ class PocketIDPolicy(ProviderModel):
     held: Annotated[bool, Describe(api="Whether an apply has read it putting every role claim there.")] = False
 
 
-class PocketIDSecret(ProviderModel):
+class PocketIDSecret(_Reported):
     """One of a client's secrets as Pocket ID's Client secrets list tells it
     apart: its first characters, and when it was made."""
 
@@ -268,7 +275,7 @@ class PocketIDSecret(ProviderModel):
     created: Annotated[str, Describe(api="When Pocket ID made it, as its API gives it.")] = ""
 
 
-class PocketIDClient(ProviderModel):
+class PocketIDClient(_Reported):
     """One client in Pocket ID as an apply read it: how it proves itself, who
     may sign in through it and what it holds, and, for HQ's own two, what HQ
     has read right on it before."""
@@ -299,7 +306,7 @@ class PocketIDClient(ProviderModel):
     held_alone: Annotated[bool, Describe(api="Whether an apply has read it holding no secret before.")] = False
 
 
-class PocketIDSetting(ProviderModel):
+class PocketIDSetting(_Reported):
     """One of Pocket ID's settings HQ shows, as an apply read it."""
 
     key: Annotated[str, Describe(api="The setting, by the name Pocket ID's API gives it.")] = ""
@@ -309,7 +316,7 @@ class PocketIDSetting(ProviderModel):
     ] = False
 
 
-class PocketIDAPIStatus(ProviderModel):
+class PocketIDAPIStatus(_Reported):
     """What the last apply left in Pocket ID, the key HQ's manager client signs
     with, and what it read of Pocket ID's own settings.
 
@@ -418,19 +425,22 @@ def listed(scopes: Sequence[str], commands: Mapping[str, Sequence[str]]) -> dict
     }
 
 
-def _count(held: dict[str, Any], name: str) -> str:
-    return str(len(held.get(name) or ()))
+def _count(held: Collection[Any] | None) -> str:
+    return str(len(held or ()))
 
 
-def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+def _readout(spec: dict[str, Any], status: PocketIDAPIStatus | None) -> tuple[ReadoutRow, ...]:
     return (
         # The device's standing is listed beside the rest, as Pocket ID accepts it.
         ReadoutRow(
-            "Permissions", str(len(spec.get("permissions") or ()) + 1), _count(status, "accepted"), ("permissions",)
+            "Permissions",
+            str(len(spec.get("permissions") or ()) + 1),
+            _count(status.accepted if status else ()),
+            ("permissions",),
         ),
-        ReadoutRow("Agents granted", _count(spec, "grants"), _count(status, "granted"), ("grants",)),
-        ReadoutRow("Metadata documents", "", _count(status, "allowlisted")),
-        ReadoutRow("Key", "", str(status.get("key_id") or "")),
+        ReadoutRow("Agents granted", _count(spec.get("grants")), _count(status.granted if status else ()), ("grants",)),
+        ReadoutRow("Metadata documents", "", _count(status.allowlisted if status else ())),
+        ReadoutRow("Key", "", status.key_id if status else ""),
     )
 
 
@@ -439,6 +449,7 @@ API = ProviderSpec(
     "HQ's API in Pocket ID: a permission for each command an agent's token may carry, and what each agent may ask for.",
     PocketIDAPISpec,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": PocketIDAPIStatus},
     label="Pocket ID API",
     home=lambda _resource: reverse("agent_policy"),
     enrolled=True,
@@ -450,7 +461,6 @@ API = ProviderSpec(
     # HQ writes it from its catalog and the Agents page's grants.
     sourced=lambda _resource: True,
     unobserved_reason="Each apply reports the permissions Pocket ID accepted and the agents it granted.",
-    status_type=PocketIDAPIStatus,
     removal_gap="HQ keeps its API in Pocket ID while it signs in through Pocket ID.",
     rechecked_every=RECHECKED_EVERY,
 )
@@ -469,14 +479,6 @@ SHARED = (
         (DEVICE_SCOPE,),
         "The key of the permission that marks a client as its owner's own device.",
         varnames=("PocketIDDeviceKey",),
-    ),
-    SharedValue(
-        "PocketIDAPISpec", PocketIDAPISpec, "A pocket_id.api declaration: HQ's API, its permissions and grants."
-    ),
-    SharedValue(
-        "PocketIDAPIStatus",
-        PocketIDAPIStatus,
-        "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
     ),
 )
 

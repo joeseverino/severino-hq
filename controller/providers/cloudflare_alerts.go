@@ -18,26 +18,14 @@ const alertsPerPage = 1000
 // cloudflareAlerts is each notification Cloudflare sent for the account in
 // the window, by its type, policy and time; never its body or the address
 // it went to.
-func (r *Registry) cloudflareAlerts(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareAlerts(ctx context.Context) ([]runtime.CloudflareAlertRecord, error) {
 	since := r.Now().UTC().Add(-alertsWindow).Format(time.RFC3339)
-	for _, ref := range r.cloudflareAPIRefs() {
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, accountList[cfapi.AaaHistory]("alert", alertsPerPage, func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error) {
+		return at.client.NotificationHistoryListHistoryWithResponse(ctx, at.account, &cfapi.NotificationHistoryListHistoryParams{Page: new(float32(page)), PerPage: new(float32(alertsPerPage)), Since: &since})
+	}), func(at cloudflareAt, alert cfapi.AaaHistory) runtime.CloudflareAlertRecord {
+		return runtime.CloudflareAlertRecord{
+			ConnectionRef: at.ref, AccountID: at.account, ID: alert.ID, AlertType: alert.AlertType, Name: alert.Name,
+			PolicyID: alert.PolicyID, Description: alert.Description, MechanismType: string(alert.MechanismType), Sent: alert.Sent,
 		}
-		alerts, err := cloudflareAccountItems[cfapi.AaaHistory](ctx, r, ref, "alert", alertsPerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-			return client.NotificationHistoryListHistoryWithResponse(ctx, account, &cfapi.NotificationHistoryListHistoryParams{Page: new(float32(page)), PerPage: new(float32(alertsPerPage)), Since: &since})
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, alert := range alerts {
-			found = append(found, runtime.CloudflareAlertRecord{
-				ConnectionRef: ref, AccountID: account, ID: alert.ID, AlertType: alert.AlertType, Name: alert.Name,
-				PolicyID: alert.PolicyID, Description: alert.Description, MechanismType: string(alert.MechanismType), Sent: alert.Sent,
-			})
-		}
-	}
-	return found, nil
+	}))
 }

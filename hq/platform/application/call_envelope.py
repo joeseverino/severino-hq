@@ -22,8 +22,9 @@ from pydantic import (
 )
 
 from .command_fields import Checked, Reason, RequiredText
+from .command_target import INTEGER_TARGET, TARGET_KINDS
 from .describe import Describe
-from .integration_specs import TARGET_KINDS, CapabilitySpec
+from .integration_specs import CapabilitySpec
 from .json_schemas import json_schema
 from .moments import moment
 from .reasons import declared_only
@@ -37,7 +38,7 @@ def _as_its_kind(value: str | int, info: ValidationInfo) -> str | int:
     kind = TARGET_KINDS.get((info.context or {}).get("target_kind") or "")
     if kind is None or not kind.pattern or not isinstance(value, str) or re.fullmatch(kind.pattern, value):
         return value
-    raise (_NOT_AN_ID if kind.coerce is int else _NOT_ITS_FORM).refused()
+    raise (_NOT_AN_ID if kind.pattern == INTEGER_TARGET else _NOT_ITS_FORM).refused()
 
 
 _NOT_AN_ID = Reason("target_id", "must be the id of the record it acts on")
@@ -186,6 +187,6 @@ def read_call(spec: CapabilitySpec, sent: Mapping[str, Any]) -> CallEnvelope | R
     """``sent`` as a call of ``spec``, or the refusal of what it carries."""
 
     try:
-        return ENVELOPE.validate_python(sent, context={"target_kind": spec.target_kind})
+        return ENVELOPE.validate_python(sent, context={"target_kind": spec.target and spec.target.sent_as})
     except PydanticValidationError as exc:
         return refusal_of(exc, name=spec.name)

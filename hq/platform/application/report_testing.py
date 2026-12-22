@@ -8,6 +8,7 @@ request of its own, whatever surrounds the call, served by the bridge's own
 path (``Action.serve``), so a test cannot pass where the bridge fails.
 """
 
+from collections.abc import Iterable
 from typing import Any
 
 from hq.domains.control_plane.bridge_actions import DECLARED
@@ -42,6 +43,22 @@ def report_connections(connections: list[dict[str, Any]], *, controller_id: str 
     return bridged(
         "connections", [connection_record(**connection) for connection in connections], controller_id=controller_id
     )
+
+
+def certificate_served(
+    *, consumers: Iterable[dict[str, Any]] = (), unreachable: Iterable[dict[str, str]] = (), **members: Any
+) -> dict[str, Any]:
+    """What an apply reports of a certificate HQ issues, with ``members`` set
+    and each consumer it read of ``consumers`` and could not of ``unreachable``."""
+
+    read = dict.fromkeys(("domain", "not_after", "fingerprint_sha256", "issuer", "consumer", "consumer_kind"), "")
+    missed = {"consumer": "", "endpoint": "", "port": "", "reason": ""}
+    quiet: dict[str, Any] = {
+        **dict.fromkeys(("issuer", "not_after", "artifact_not_after", "certificate_pem"), ""),
+        "verified_domains": [],
+        "consumers": [{**read, "sans": [], **each} for each in consumers],
+    }
+    return {**quiet, "unreachable_consumers": [missed | each for each in unreachable], **members}
 
 
 def refused_part(part: str, **members: Any) -> dict[str, Any]:

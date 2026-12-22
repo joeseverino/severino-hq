@@ -198,14 +198,15 @@ def matching_commit(top: Path, manifests: list[str], api: int, before: int | Non
     return None
 
 
-def snapshot(top: Path, commit: str, packages: list[str]) -> Path:
-    """``packages`` of ``top`` as they stand at ``commit``, unpacked under SNAPSHOTS once."""
+def snapshot(top: Path, commit: str) -> Path:
+    """``top`` as it stands at ``commit``, unpacked under SNAPSHOTS once: whole, since its
+    packages' checks read its own settings (_typos.toml) above them."""
 
     folder = SNAPSHOTS / f"{top.name}-{commit[:12]}"
     if folder.is_dir():
         return folder
     archive = subprocess.run(
-        ["git", "-C", str(top), "archive", "--format=tar", commit, "--", *packages], capture_output=True, check=True
+        ["git", "-C", str(top), "archive", "--format=tar", commit], capture_output=True, check=True
     ).stdout
     SNAPSHOTS.mkdir(parents=True, exist_ok=True)
     # Unpacked beside its name and moved there whole, so a step started at the same time never reads half
@@ -304,7 +305,7 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
     named = f"branch {branch} of {repository(top)}"
     if (tree := known[branch]) is None:
         commit = (git(top, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}") or "").strip()
-        base = snapshot(top, commit, relative)
+        base = snapshot(top, commit)
         composed = f"{repository(top)} at {commit[:12]}"
         whence = f"{named} at {commit[:12]}"
     else:
@@ -399,7 +400,7 @@ def pick(
                 f"No extension composed: HQ at {where} supports plugin API {api}, and no commit of {top}{made}"
                 f" declares it{stands}; HQ_LOCAL_PYTHONPATH naming a tree at API {api} composes one.",
             )
-        unpacked = snapshot(top, commit, relative)
+        unpacked = snapshot(top, commit)
         for package, path in zip(mine, relative, strict=True):
             moved[package.source] = str(unpacked / path / Path(package.source).name)
         commits[top] = f"{repository(top)} at {commit[:12]}"

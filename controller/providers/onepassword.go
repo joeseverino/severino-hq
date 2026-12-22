@@ -48,13 +48,13 @@ func publishedKind(label string) (string, bool) {
 
 // certificateFingerprint is the one fingerprint HQ can say a certificate is,
 // or none when consumers disagree.
-func certificateFingerprint(status *TLSCertificateStatus) string {
-	if status.ExpectedFingerprint != "" {
-		return status.ExpectedFingerprint
+func certificateFingerprint(status *runtime.TLSCertificateStatus) string {
+	if status.ExpectedFingerprintSha256 != "" {
+		return status.ExpectedFingerprintSha256
 	}
 	seen := map[string]bool{}
 	for _, item := range status.Consumers {
-		seen[item.FingerprintSHA256] = true
+		seen[item.FingerprintSha256] = true
 	}
 	if len(seen) == 1 {
 		for fingerprint := range seen {
@@ -65,7 +65,7 @@ func certificateFingerprint(status *TLSCertificateStatus) string {
 }
 
 // certificateFacts are the fields to write, all derived from HQ's own reading.
-func certificateFacts(spec TLSCertificateSpec, status *TLSCertificateStatus) map[string]string {
+func certificateFacts(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateStatus) map[string]string {
 	fingerprint := certificateFingerprint(status)
 	if fingerprint == "" {
 		return nil
@@ -130,7 +130,7 @@ func (r *Registry) onePasswordToken(ref string) (secret.Value, error) {
 	return account.APIToken, err
 }
 
-func (r *Registry) onePasswordCurrent(ctx context.Context, publication OnePasswordPublication, token secret.Value) (map[string]writtenField, []string, map[string]bool, error) {
+func (r *Registry) onePasswordCurrent(ctx context.Context, publication runtime.OnePasswordPublication, token secret.Value) (map[string]writtenField, []string, map[string]bool, error) {
 	raw, err := r.Commands.Run(ctx,
 		[]string{"op", "item", "get", publication.Item, "--vault", publication.Vault, "--format", "json"},
 		nil, "1Password read for "+publication.Name, "", opEnvironment(token))
@@ -164,18 +164,18 @@ func (r *Registry) onePasswordCurrent(ctx context.Context, publication OnePasswo
 
 // publishFacts writes HQ's facts onto one item, and only when they changed.
 // It never deletes a field, the item, or a file, and never touches the note.
-func (r *Registry) publishFacts(ctx context.Context, publication OnePasswordPublication, desired map[string]string, material func() ([]byte, []byte, error)) (PublishedFact, error) {
+func (r *Registry) publishFacts(ctx context.Context, publication runtime.OnePasswordPublication, desired map[string]string, material func() ([]byte, []byte, error)) (runtime.PublishedFact, error) {
 	// Both reach op's argv, where a leading dash is an option, not a name.
 	if strings.HasPrefix(publication.Item, "-") || strings.HasPrefix(publication.Vault, "-") {
-		return PublishedFact{}, &ProviderError{Message: "a 1Password item or vault name cannot start with a dash"}
+		return runtime.PublishedFact{}, &ProviderError{Message: "a 1Password item or vault name cannot start with a dash"}
 	}
 	token, err := r.onePasswordToken(publication.ConnectionRef)
 	if err != nil {
-		return PublishedFact{}, err
+		return runtime.PublishedFact{}, err
 	}
 	current, tags, files, err := r.onePasswordCurrent(ctx, publication, token)
 	if err != nil {
-		return PublishedFact{}, err
+		return runtime.PublishedFact{}, err
 	}
 	changed := []string{}
 	for _, field := range publishedFields {
@@ -205,7 +205,7 @@ func (r *Registry) publishFacts(ctx context.Context, publication OnePasswordPubl
 	sendMaterial := material != nil && (fingerprintMoved || missing)
 	yes := true
 	if len(changed) == 0 && tagged && !sendMaterial {
-		return PublishedFact{Target: publication.Name, Written: false, Fields: &[]string{}, Tagged: &yes, Material: "current"}, nil
+		return runtime.PublishedFact{Target: publication.Name, Written: false, Fields: &[]string{}, Tagged: &yes, Material: "current"}, nil
 	}
 	assignments := []string{}
 	for _, label := range changed {
@@ -215,28 +215,28 @@ func (r *Registry) publishFacts(ctx context.Context, publication OnePasswordPubl
 	if sendMaterial {
 		staged, err := os.MkdirTemp("", "hq-tls-")
 		if err != nil {
-			return PublishedFact{}, err
+			return runtime.PublishedFact{}, err
 		}
 		defer os.RemoveAll(staged)
 		if err := os.Chmod(staged, 0o700); err != nil {
-			return PublishedFact{}, err
+			return runtime.PublishedFact{}, err
 		}
 		fullchain, privateKey, err := material()
 		if err != nil {
-			return PublishedFact{}, err
+			return runtime.PublishedFact{}, err
 		}
 		for i, content := range [][]byte{fullchain, privateKey} {
 			path := filepath.Join(staged, attachmentLabels[i])
 			file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
-				return PublishedFact{}, err
+				return runtime.PublishedFact{}, err
 			}
 			_, writeErr := file.Write(content)
 			if closeErr := file.Close(); writeErr == nil {
 				writeErr = closeErr
 			}
 			if writeErr != nil {
-				return PublishedFact{}, writeErr
+				return runtime.PublishedFact{}, writeErr
 			}
 			assignments = append(assignments, attachmentLabels[i]+"[file]="+path)
 		}
@@ -247,13 +247,13 @@ func (r *Registry) publishFacts(ctx context.Context, publication OnePasswordPubl
 	}
 	argv := append([]string{"op", "item", "edit", publication.Item, "--vault", publication.Vault, "--tags", strings.Join(sortedKeys(union), ",")}, assignments...)
 	if _, err := r.Commands.Run(ctx, argv, nil, "1Password write for "+publication.Name, "", opEnvironment(token)); err != nil {
-		return PublishedFact{}, err
+		return runtime.PublishedFact{}, err
 	}
 	written := "current"
 	if sendMaterial {
 		written = "written"
 	}
-	return PublishedFact{Target: publication.Name, Written: true, Fields: &changed, Tagged: &yes, Material: written}, nil
+	return runtime.PublishedFact{Target: publication.Name, Written: true, Fields: &changed, Tagged: &yes, Material: written}, nil
 }
 
 // probeOnePassword proves the service account token is accepted, counting the vaults it reaches.

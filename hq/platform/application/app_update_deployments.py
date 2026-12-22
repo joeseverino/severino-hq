@@ -14,12 +14,12 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
-    DeploymentState,
     GitHubDeploymentSpec,
+    GitHubDeploymentState,
     deployments_page,
 )
 lazy from hq.platform.core.audit import made_under
@@ -28,13 +28,14 @@ lazy from hq.platform.core.models import AuditLog
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .record_errors import PolicyError
-from .sequences import Step
+from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .derivations import written_with
 lazy from .github_estate import repositories
-lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
+lazy from .infrastructure import declare, save_carried
+lazy from .instance_rows import named_by
 lazy from .projection import read_once
-lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
+lazy from .resource_operations import acting_for, queue_carried, refusal
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -50,20 +51,11 @@ def _applied(run: OperationRequest) -> tuple[str, str, tuple[str, ...]]:
     repository is "" for an apply of no app update."""
 
     asked = run.input or {}
-    then = asked.get(THEN) or {}
-    if not isinstance(then, dict):
-        return "", "", ()
     sha = str((asked.get("parameters") or {}).get(REVISION) or "")
-    return str(then.get("repository") or ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
+    return named_by(run).get("repository", ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
 
 
-def run_started(run: OperationRequest, _then: dict[str, Any]) -> dict[str, Any]:
-    """Ask for each machine's deployment of an apply, under way, as its run starts."""
-
-    return asked(run, "in_progress")
-
-
-def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
+def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]:
     """Write each machine's deployment of the apply ``run`` at ``state`` and
     queue its reconcile as the run's own next step, once per change: what was
     asked, by each declaration's key."""
@@ -80,25 +72,15 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
             spec = GitHubDeploymentSpec.model_validate({**spec, "state": state, "log_url": log}).model_dump()
         except ValidationError as refused:
             raise PolicyError(UNNAMED) from refused
-        current = (
-            ManagedResource.objects.select_for_update()
-            .filter(kind=DEPLOYMENT_KIND, spec__repository=repository, spec__environment=host)
-            .first()
-        )
-        key = current.key if current else suggest_key(DEPLOYMENT_KIND, spec)
-        save_carried(
-            ManagedResourceCommand(key=key, kind=DEPLOYMENT_KIND, spec=spec),
-            principal=acting,
-            current_key=key if current else None,
-        )
-        resource = ManagedResource.objects.get(key=key)
+        save = partial(save_carried, principal=acting)
+        resource = declare(DEPLOYMENT_KIND, spec, "repository", "environment", save=save)
         queue_carried(
             resource,
             OperationRequest.Action.RECONCILE,
             asked=run,
             once=f"deployment:{resource.pk}:g{resource.generation}",
         )
-        keys.append(key)
+        keys.append(resource.key)
     return {"deployments": keys}
 
 
@@ -120,7 +102,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
             (item for item in held.deployments if (item.environment, item.sha, item.run) == (host, sha, str(run.pk))),
             None,
         )
-        state, told_it = (found.state, found.told) if found is not None else ("", False)
+        state = found.state if found is not None else ""
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
@@ -131,7 +113,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         # GitHub catching up on a run that ended holds no step open.
         if standing.live and run.state not in UNENDED:
             standing = Standing(word=standing.label, url=standing.url)
-        parts.append(Step(host, standing, by=GITHUB, told=told_it))
+        parts.append(Step(host, standing, by=GITHUB))
     return tuple(parts)
 
 

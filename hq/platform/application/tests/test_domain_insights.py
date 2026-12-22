@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.reading_parts import clean_refused_parts
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import declare
 
 from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
@@ -35,7 +36,7 @@ class ZoneInsightTests(TestCase):
             key,
             kind,
             {"certificate_name": key, "domains": list(domains), "install_on": ["edge"]},
-            status={"not_after": not_after},
+            status=certificate_served(not_after=not_after),
             enabled=True,
         )
 
@@ -113,7 +114,7 @@ class ZoneInsightTests(TestCase):
 
         self.assertEqual(self._insight("example.com", "Email").value, "iCloud")
 
-    def test_mail_split_across_providers_is_not_summarized_into_one(self):
+    def test_mail_split_across_providers_names_each(self):
         sweep(
             records=[
                 record("example.com", "MX", "mx01.mail.icloud.com", rid="m1", priority=10),
@@ -121,7 +122,7 @@ class ZoneInsightTests(TestCase):
             ]
         )
 
-        self.assertEqual(self._insight("example.com", "Email").value, "2 mail servers")
+        self.assertEqual(self._insight("example.com", "Email").value, "iCloud and other.example")
 
     def test_a_domain_with_no_mail_records_says_it_is_forgeable(self):
         sweep(records=[record("example.com", "A", "203.0.113.1", rid="a1")])

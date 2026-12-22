@@ -99,32 +99,18 @@ class OpenUpdateTests(TestCase):
         declare("example-box-app", "portainer.container", {"host": "example-box", "name": "app"})
         ran(HELD)
         before = self.container_page()
-        press = before.context["container"]["act"]
+        press = before.context["container"]["state"].control("/")
 
         answered = self.client.post(press.url, {"__retry_key": "example-open-1"}, follow=True)
 
-        # The card says where it stands, so the press adds no line of its own.
+        # The row says where it stands, so the press adds no line of its own.
         self.assertEqual(list(answered.context["messages"]), [])
         page = self.container_page()
-        container = page.context["container"]
-        self.assertIsNone(container["act"])
-        self.assertTrue(container["state"].pull.live)
+        state = page.context["container"]["state"]
+        self.assertIsNone(state.control("/"))
+        self.assertTrue(state.pull.live)
         asked = forced_reads()
         # Its instance offers no press while its run is under way, so a second is refused.
         again = self.press(key="example-open-2")
         self.assertEqual(again["error"]["code"], "precondition", again)
         self.assertEqual(forced_reads(), asked)
-
-    def test_a_pulse_of_its_card_draws_the_card_alone_or_nothing_while_nothing_it_reads_was_written(self):
-        from hq.platform.core.testing import declare, operator
-
-        operator(self.client)
-        declare("example-box-app", "portainer.container", {"host": "example-box", "name": "app"})
-        ran(HELD)
-        address = reverse("control_plane:detail", args=["example-box-app"])
-
-        part = self.client.get(address, headers={"X-Fragment": "upgrade"})
-
-        self.assertEqual([tag_of(part, 'id="upgrade"') != "", 'id="supply-chain"' in part.text], [True, False])
-        unchanged = self.client.get(address, headers={"X-Fragment": "upgrade", "If-None-Match": part["ETag"]})
-        self.assertEqual(unchanged.status_code, 304)

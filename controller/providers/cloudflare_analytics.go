@@ -196,10 +196,9 @@ func (r *Registry) cloudflareAnalyticsAccount(ctx context.Context, ref string) (
 
 // cloudflareAccountSites are Web Analytics sites that still describe something:
 // a site whose ruleset names no hostname measures nothing.
-func (r *Registry) cloudflareAccountSites(ctx context.Context, account, ref string) ([]CloudflareAnalyticsSite, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
+func cloudflareAccountSites(ctx context.Context, at cloudflareAt) ([]CloudflareAnalyticsSite, error) {
 	listed, err := cloudflarePages[cfapi.RumSite]("analytics site", cloudflarePerPage, func(page int) (vendorReply, error) {
-		return client.WebAnalyticsListSitesWithResponse(ctx, account, &cfapi.WebAnalyticsListSitesParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
+		return at.client.WebAnalyticsListSitesWithResponse(ctx, at.account, &cfapi.WebAnalyticsListSitesParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
 	})
 	if err != nil {
 		return nil, err
@@ -344,22 +343,10 @@ func (r *Registry) analyticsSiteReading(ctx context.Context, site CloudflareAnal
 // cloudflareAnalyticsSites discovers measured sites once so HQ can plan their
 // missing windows. Unlike the account readings, no declared connection reads nothing.
 func (r *Registry) cloudflareAnalyticsSites(ctx context.Context) ([]CloudflareAnalyticsSite, error) {
-	found := []CloudflareAnalyticsSite{}
-	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderCloudflareAPI) {
-		account, err := r.cloudflareAnalyticsAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		sites, err := r.cloudflareAccountSites(ctx, account, ref)
-		if err != nil {
-			return nil, err
-		}
-		for _, site := range sites {
-			site.Account, site.ConnectionRef = account, ref
-			found = append(found, site)
-		}
-	}
-	return found, nil
+	return eachAccount(ctx, r, r.Supplied.Refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, cloudflareAccountSites, func(at cloudflareAt, site CloudflareAnalyticsSite) CloudflareAnalyticsSite {
+		site.Account, site.ConnectionRef = at.account, at.ref
+		return site
+	}))
 }
 
 // AnalyticsSites returns the measured sites as the identities HQ plans with,

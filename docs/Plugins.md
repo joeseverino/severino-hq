@@ -788,7 +788,7 @@ held request's decision is refused when its source is read
 reads as unreadable.
 
 **Capabilities.** HQ validates every `CapabilitySpec` before describing or
-invoking the registry: name, required permissions, target kind and label,
+invoking the registry: name, required permissions, target,
 command JSON Schema, duplicates and the handler's signature. MCP grants
 must be a subset of the extension's operator grants. A typo fails the composition's
 checks instead of becoming a production-only failure or an authority gap.
@@ -799,9 +799,24 @@ What running a command does is a `hq_sdk.capabilities.Effect` member
 spec given the value's string holds the member, and a value no member has is
 refused where the spec is written.
 
-A handler is called as `handler(command, *, <target keyword>)`, the keyword
-being the one its `target_kind` binds (`current_slug`, `current_id`, ...). It
-is handed `principal` only where it declares it, and a handler that checks for
+What a command acts on is its `target`, a `Target` declared once beside the
+kind of record and shared by every command on it:
+
+```python
+NOTE = Target(noun="note", find=stored(Note, "slug"), sent_as="slug", resource="notes")
+```
+
+`find` answers the record a caller's name names, or None, which HQ refuses as
+not found; `stored(Model, "field")` finds a row. `sent_as` is how a call names
+one, a key of `TARGET_KINDS`, and `named_by` its words where the key's own do
+not fit. HQ derives the form's label and help from it. `resource` is the
+`ResourceSpec` that lists those records, narrowed by `query`, which HQ checks
+against that resource's strict query and offers as a choice; `names` lists
+them where no resource does.
+
+A handler is called as `handler(command, *, current)`, `current` being that
+record, read inside the call's transaction; one shared with a create takes
+`current=None`. It is handed `principal` only where it declares it, and a handler that checks for
 a stale write declares `expected_updated_at` to receive the caller's token. An
 outbound work's `run` likewise receives `subject` and `principal` only where
 it names them.
@@ -814,11 +829,8 @@ reference lists on each operation (`Code` in
 Fields that shape the Command Center form:
 
 - `subject_resource` names the `ResourceSpec` the operation acts on, which
-  joins it to its domain in machine discovery and the operator UI.
-- `target_label` and `target_help` explain the identifier in operator language
-  (`Record slug`); `target_kind` stays its machine type.
-- `target_query` lists eligible targets from the subject resource; HQ checks
-  the filter against that resource's strict query and renders a choice control.
+  joins it to its domain in machine discovery and the operator UI. It is the
+  target's `resource` unless said.
 - `target_initial_fields` names command fields HQ fills from the selected
   record's detail, with one authorized local read that also carries
   `updated_at` into the concurrency check; it never contacts the provider.
@@ -915,10 +927,9 @@ handler keeps the key itself.
 
 A command that changes the record it targets, with the command a create also
 takes, keeps every field it is not sent. Its handler takes `sent` and is
-declared `@keeps(Kept(read))`, where `read` answers the stored record by its
-target as a caller sends it (`as_sent(record, Command, {})`), and its spec
-names the `subject_resource` that lists those targets, without which the
-spec does not construct; HQ lays what was
+its spec says `keeps=Kept(partial(as_sent, command=Command))`, which reads the
+record as a caller sends it, and its target names the `resource` that lists
+those records, without which the spec does not construct; HQ lays what was
 sent over that before it builds the command. The handler sets only
 `written(command, sent)` on the record, locked, so a field changed since the
 caller's read and not sent stands. Its input schema says a field left out
@@ -953,7 +964,7 @@ declarations, each a query field the API document says.
 | Field | Set it |
 | --- | --- |
 | `listing` | to its `ListRead` |
-| `detail` | to its `DetailRead`: the handler that reads one record and the TypedDict it answers |
+| `detail` | to its `DetailRead`: the handler that reads one record, the TypedDict it answers and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
 | `web_route` | to the resource's list route, which must reverse without arguments, to link it from the Command Center |
 
@@ -1248,6 +1259,9 @@ raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`.
 Neither sentence names what the caller sent. Any
 other exception's text stays in the log, and the person reads that the
 capability could not be executed.
+A form that posts beside another on its page takes its fields from its
+command, `hq_sdk.forms.command_fields(Command, *names)`, so each label, help
+and limit is said once, on the command.
 A test that posts a form without opening its page first sends
 `hq_sdk.testing.form_keyed(data)`.
 
@@ -1386,7 +1400,7 @@ def outbound_work():
             "Ask the registry what it lists for one note.",
             "notes.write",
             look_up,
-            subject_label="Note",
+            target=NOTE,
             verb="Look up",
         ),
     )
@@ -1610,7 +1624,9 @@ class Note(models.Model):
   `get_absolute_url` is a kind of its own, named by its model label. `requires`
   is the capability a viewer needs before a row is named to them: without it
   the picker does not offer the kind and a page shows nothing for the
-  reference. `role` lets a host field take the model without naming it.
+  reference. `role` lets a host field take the model without naming it. `note`
+  names an attribute that tells two rows of one name apart, said beside the
+  name in a form's choices only where another row shares it.
 - **Showing one.** `{% reference note "about" as thing %}` then
   `{% entity thing %}`. A reference that names nothing is its stored name as
   plain text, never an error.

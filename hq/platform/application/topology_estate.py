@@ -14,7 +14,6 @@ from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.observations.adguard import QUERY_KIND
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
 lazy from hq.domains.control_plane.observations.contract import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -39,12 +38,11 @@ from .topology_model import (
     gate_covers,
     newest_stamp,
 )
-lazy from . import certificate_expiry, reading_facts, tailnet_device_findings
+lazy from . import certificate_expiry, reading_facts, restart_flow, tailnet_device_findings
 lazy from .findings import (
     contradiction as contradiction_findings,
     filesystem as filesystem_findings,
     health as health_findings,
-    reboot as reboot_findings,
     render_status as render_status_findings,
     unit as unit_findings,
 )
@@ -531,8 +529,8 @@ def _derived_from_readings(nodes, estate: _Estate) -> None:
             render_status_findings.Rendering,
             unit_findings.UnitState,
             filesystem_findings.FilesystemSpace,
-            reboot_findings.RebootState,
-            reboot_findings.EdgeRebootState,
+            restart_flow.RebootState,
+            restart_flow.EdgeRebootState,
             health_findings.HostHealth,
         ),
     )
@@ -600,17 +598,13 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
         edges[relation.id] = relation
 
 
-# Readings whose title counts something about a name without saying the name.
-_TITLED_BY_A_COUNT = frozenset({QUERY_KIND})
-
-
 def _named(joined: Joined, about: str) -> str:
     """A reading's title led by the name it is about, where that is not the
     thing whose page it is read on: a domain's page lists the lookups of many
     names, and a title that is only a count says nothing there. "" for a
     reading whose title is already a name."""
 
-    if joined.kind not in _TITLED_BY_A_COUNT:
+    if not joined.spec.counts:
         return ""
     title = joined.title
     name = next((name for name in joined.hostnames if name != about), "")

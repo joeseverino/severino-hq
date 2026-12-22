@@ -20,6 +20,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import all_elements, elements, text, texts
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import connection, declare, operator
 
 from ..capabilities import capability_registry, capability_words
@@ -52,7 +53,7 @@ def an_operator():
 def _kind_for(spec) -> str:
     """A resource kind the command acts on: its own, or any declared kind."""
 
-    query = dict(spec.target_query)
+    query = dict(spec.target.query if spec.target else ())
     wanted = query.get("kind") or str(query.get("kinds", "")).split(",")[0]
     return str(wanted) if wanted else "adguard.rewrite"
 
@@ -74,9 +75,7 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             )
             for index in range(MAX_PAGE_SIZE + 1)
         )
-        commands = [
-            spec for spec in capability_registry() if spec.subject_resource == "infrastructure" and spec.target_kind
-        ]
+        commands = [spec for spec in capability_registry() if spec.subject_resource == "infrastructure" and spec.target]
         self.assertTrue(commands)
         for spec in commands:
             kind = _kind_for(spec)
@@ -88,7 +87,7 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             if way is not None:
                 # A workflow's press is offered while its step is the person's:
                 # a certificate's renewal, once it is inside its window.
-                due = {"not_after": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                due = certificate_served(not_after=(timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 ManagedResource.objects.filter(key=key).update(status=due)
             with self.subTest(command=spec.name):
                 # A workflow's press opens from the link its step builds.

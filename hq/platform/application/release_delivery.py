@@ -42,8 +42,11 @@ class Delivery:
 
 
 def _clean(deployment: Deployment) -> bool:
-    declared = deploy_outcomes.outcome(deployment)
-    return declared is not None and declared["production"] == "release" and not declared["check_failed"]
+    return (
+        deploy_outcomes.outcome(deployment) is not None
+        and deploy_outcomes.went_live(deployment)
+        and not deployment.check_failed
+    )
 
 
 def delivery(now: datetime) -> Delivery:
@@ -62,9 +65,7 @@ def delivery(now: datetime) -> Delivery:
         for at, deployment in ended
         if deploy_outcomes.outcome(deployment) is not None and deployment.outcome != UNTRIED
     ]
-    failed = [
-        (at, deployment) for at, deployment in tried if (deploy_outcomes.outcome(deployment) or {}).get("check_failed")
-    ]
+    failed = [(at, deployment) for at, deployment in tried if deployment.check_failed]
     recoveries = tuple(
         next(later - at for later, deployment in tried if later > at and _clean(deployment))
         for at, _ in failed

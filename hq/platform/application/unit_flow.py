@@ -60,7 +60,8 @@ def _schedule(way: UnitWay) -> Read | None:
     due = moment(timer.next_elapse_at)
     if timer.sub == "waiting" and due is not None:
         return Read(Standing(QUEUED, since=due, word="Due"), until=due, as_of=moment(timer.read_at))
-    return Read(Standing(DONE, since=moment(timer.last_trigger_at), word="On schedule"))
+    last = moment(timer.last_trigger_at)
+    return Read(Standing(DONE, since=last, word="On schedule", ended=last))
 
 
 def _run(way: UnitWay) -> Read | None:
@@ -78,9 +79,10 @@ def _run(way: UnitWay) -> Read | None:
     if unit.active == "activating":
         return Read(Standing(RUNNING, since=moment(unit.started_at), word="Starting"), as_of=moment(unit.read_at))
     if unit.active == "active":
-        return Read(Standing(DONE, since=moment(unit.active_at or unit.started_at), word="Active"))
-    if unit.ended_at:
-        return Read(Standing(DONE, since=moment(unit.ended_at), word="Ran"))
+        since = moment(unit.active_at or unit.started_at)
+        return Read(Standing(DONE, since=since, word="Active", ended=since))
+    if at := moment(unit.ended_at):
+        return Read(Standing(DONE, since=at, word="Ran", ended=at))
     return Read(Standing(IDLE, word="Not run"))
 
 

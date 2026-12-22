@@ -183,6 +183,20 @@ class ResolvedNPMProxyHostSpec(NPMProxyHostSpec):
     certificate_id: int | None = Field(default=None, ge=1)
 
 
+class NPMProxyHostStatus(ProviderModel):
+    """A proxy host as its reconcile left it: its names, and where it forwards them."""
+
+    domain_names: list[str]
+    forward: str
+
+
+class NPMProxyHostRemoval(ProviderModel):
+    """The names Nginx Proxy Manager no longer serves."""
+
+    domain_names: list[str]
+    removed: bool
+
+
 def _resolve(authored: dict[str, Any], context: ProviderResolutionContext) -> dict[str, Any]:
     resource_key = authored.get("certificate_resource")
     status = (
@@ -192,7 +206,7 @@ def _resolve(authored: dict[str, Any], context: ProviderResolutionContext) -> di
     )
     return {
         **authored,
-        "certificate_id": status.get("npm_certificate_id") if status else None,
+        "certificate_id": status.npm_certificate_id if status else None,
     }
 
 
@@ -240,7 +254,9 @@ DEFINITION = ProviderSpec(
     NPMProxyHostSpec,
     ResolvedNPMProxyHostSpec,
     _resolve,
+    record=readings.ProxyHostRecord,
     actions={"reconcile": applies(automatic=True), "delete": applies()},
+    reports={"reconcile": NPMProxyHostStatus, "delete": NPMProxyHostRemoval},
     label="Proxy host",
     connection_providers=("npm",),
     removal_note=lambda spec: ended("These names stop being served: " + ", ".join(spec.get("domain_names", ()))),
@@ -270,24 +286,6 @@ DEFINITION = ProviderSpec(
     origin=lambda spec: f"{spec['forward_host']}:{spec['forward_port']}",
     seed=_seed,
     _from_record=_from_record,
-    sample_record={
-        "domain_names": ["shop.example.com"],
-        "forward_scheme": "http",
-        "forward_host": "10.0.0.20",
-        "forward_port": 3000,
-        "ssl_forced": True,
-        "http2_support": True,
-        "allow_websocket_upgrade": False,
-        "caching_enabled": False,
-        "block_exploits": True,
-        "access_list_id": 0,
-        "advanced_config": "",
-        "client_max_body_size": 64,
-        "hsts_enabled": False,
-        "hsts_subdomains": False,
-        "trust_forwarded_proto": False,
-        "enabled": True,
-    },
     readout=lambda spec, status: (
         ReadoutRow(
             "Forwards to",

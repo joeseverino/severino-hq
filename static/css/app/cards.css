@@ -92,8 +92,6 @@
    the reading drops onto a line of its own under the label, so a word is
    never broken to keep it beside. It stands at the line's end either way. */
 .insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
-/* A reading longer than its line wraps only at the seams `breakable` marks,
-   as a list of mail servers is: a figure fits whole. */
 .insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
@@ -111,10 +109,6 @@
    stays here is the queue's alone: the urgency's word, what a row holds
    beneath, and a row dismissed in place. */
 
-/* How old the reading behind it is: quiet while current, in the attention
-   tone once out of date. */
-/* The reason it cannot be done from here, in a row's opened line. */
-[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
@@ -163,32 +157,23 @@
 .step-list.is-numbered > li:is(.tone-good, .tone-attention, .tone-serious)::before { color: var(--tone-ink); }
 /* One step stands alone, with no number. */
 .step-list.is-numbered > li:only-child::before { content: none; }
-/* Steps that pair a label with its command (partials/_operator_step.html) are
-   one grid the steps share: the labels one column, as wide as the longest up
-   to two fifths of the row, the commands the next, each note and any step in
-   words across both. They sit close, as a command's chip has its own room. In
-   a narrow box each command goes under its label, and so does one whose label
-   names an identifier (`breakable`'s token), which needs the row's whole width
-   to read whole. */
-.step-list.is-numbered:has(> li > div > strong + .command) {
-  display: grid; grid-template-columns: [number] auto [label] fit-content(40%) [command] minmax(0, 1fr) [end];
-  gap: var(--space-2) var(--space-3); container: steps / inline-size;
-}
-.step-list.is-numbered:has(> li > div > strong + .command) > li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; row-gap: var(--space-1); padding-bottom: 0; }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div { display: contents; }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div > * { grid-column: label / end; min-inline-size: 0; }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div > strong:has(+ .command) { grid-column: label; }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div > strong + .command { grid-column: command; margin: 0 0 0 var(--space-3); }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div > :is(strong:has(+ .command):has(.token), strong:has(.token) + .command) { grid-column: label / end; margin-inline-start: 0; }
-@container steps (width < 28rem) {
-  .step-list.is-numbered:has(> li > div > strong + .command) > li > div > :is(strong:has(+ .command), strong + .command) { grid-column: label / end; margin-inline-start: 0; }
-}
-.step-list.is-numbered:has(> li > div > strong + .command):has(> li:only-child) { grid-template-columns: [label] fit-content(40%) [command] minmax(0, 1fr) [end]; }
+/* Steps that pair a label with its command (partials/_operator_step.html) sit
+   close, as a command's chip has its own room. Each command follows its own
+   label, or goes under it where the line does not hold both; a step's notes
+   take lines of their own. */
+.step-list.is-numbered:has(> li > div > strong + .command) { row-gap: var(--space-2); }
+.step-list.is-numbered > li > div:has(> strong + .command) { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-6); }
+.step-list.is-numbered > li > div:has(> strong + .command) > :not(strong, .command) { flex: 1 0 100%; }
+.step-list.is-numbered > li > div > strong + .command { margin-top: 0; }
 .step-list .command { margin-top: var(--space-2); }
 /* A workflow's step leads with its mark in place of a number, the order
    being the list's own; a step not reached yet is its title alone, quiet. */
 .step-list.is-sequence > li::before { content: none; }
-.step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; }
+.step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+/* Every step's line is a target tall, one whose parts fold or not, so the
+   steps stand evenly; its sentence and its open parts each take a line under it. */
+.step-list.is-sequence .step-head { min-block-size: var(--target-min); line-height: var(--target-min); }
+.step-list.is-sequence > li > div > .muted { flex: 1 0 100%; order: 1; margin-top: 0; }
 /* Its title, what it says beyond its mark and its press share a line, and
    wrap whole where the room ends. */
 .step-list .step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }

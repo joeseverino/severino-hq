@@ -1,7 +1,8 @@
 """The machine, every name it serves, the certificate in front of them, and
 the connections HQ reads them through."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from django.db.models import Q
@@ -31,7 +32,7 @@ from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.references import Kind
-from hq.platform.application.report_testing import report_connections
+from hq.platform.application.report_testing import certificate_served, report_connections
 from hq.platform.core.models import UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.connections.credential_sight import sight_by_connection
@@ -43,7 +44,7 @@ lazy from hq.platform.application.controller import (
 )
 lazy from hq.platform.application.findings.derived import estate_findings
 lazy from hq.platform.application.security import web_principal
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 from . import doors, network, work
 from .names import (
@@ -144,34 +145,33 @@ def _route(hostname, port):
 def observe(declared):
     """One sweep read each of ``declared`` just now, and found it as declared.
 
-    The certificate also carries what its last issue reported, and the domain
-    the connection its read came through."""
+    The certificate holds what its last apply reported, and the domain also
+    carries the connection its read came through."""
 
-    issued = {
-        CERTIFICATE: {
-            "issuer": "Let's Encrypt",
-            "not_after": (now() + CERTIFICATE_EXPIRES).isoformat(),
-            "not_before": (now() + CERTIFICATE_EXPIRES - timedelta(days=90)).isoformat(),
-        },
-        network.ZONE_KEY: {"connection_ref": CLOUDFLARE},
-    }
     for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
             generation=1,
             observed_generation=1,
-            status={**record.spec, **issued.get(record.key, {})},
+            status=_certificate_until(now() + CERTIFICATE_EXPIRES)
+            if record.key == CERTIFICATE
+            else record.spec | ({"connection_ref": CLOUDFLARE} if record.key == network.ZONE_KEY else {}),
             conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
         )
+
+
+def _certificate_until(expires: datetime) -> dict[str, Any]:
+    """What an apply reports of a 90-day certificate served until ``expires``."""
+
+    issued = expires - timedelta(days=90)
+    return certificate_served(issuer="Let's Encrypt", not_after=expires.isoformat(), not_before=issued.isoformat())
 
 
 def certificate_expires_in(days: int) -> None:
     """The certificate HQ issues, as its last issue reported it, ``days`` from expiring."""
 
-    expires = now() + timedelta(days=days)
-    issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
-    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
-    certificate.update(status={**certificate.get().status, **issued})
+    status = _certificate_until(now() + timedelta(days=days))
+    ManagedResource.objects.filter(key=CERTIFICATE).update(status=status)
 
 
 def connection_aged() -> None:
@@ -191,10 +191,7 @@ def connections_unused() -> None:
     """The ACME account and the events socket before HQ used either: the
     certificate it issues not issued yet, and the event listener never heard."""
 
-    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
-    issued = ("issuer", "not_after", "not_before")
-    unissued = {key: value for key, value in certificate.get().status.items() if key not in issued}
-    certificate.update(status=unissued)
+    ManagedResource.objects.filter(key=CERTIFICATE).update(status={})
     UpstreamReading.objects.filter(key=readings.heartbeat(channel(InboundSource.WORKER))).delete()
 
 
@@ -219,8 +216,7 @@ def certificate_renewal(ended: str) -> None:
         return
     record = ManagedResource.objects.get(key=CERTIFICATE)
     if ended == "renewed":
-        expires = now() + timedelta(days=90)
-        status = {**record.status, "not_after": expires.isoformat(), "not_before": now().isoformat()}
+        status = _certificate_until(now() + timedelta(days=90))
         ready = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
         report = ControllerReport(success=True, observed_generation=record.generation, status=status, conditions=ready)
     else:
@@ -384,6 +380,8 @@ def edge():
             "os": "linux",
             "online": True,
             "tags": ["tag:server"],
+            "authorized": True,
+            "lock_key": network.lock_key(EDGE),
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
             # Updated already, so Tailscale offers it nothing.
@@ -520,10 +518,7 @@ def retired():
     )
     amend(
         "npm.proxy_host",
-        *(
-            {**_route(hostname, port), "connection_ref": PROXY_REF, "access_list_id": 1}
-            for hostname, port, _state in ON_DEMAND.values()
-        ),
+        *({**_route(hostname, port), "access_list_id": 1} for hostname, port, _state in ON_DEMAND.values()),
     )
     amend(
         "adguard.rewrite",
@@ -537,10 +532,7 @@ def proxy():
     hosts = [hostname for hostname, *_rest in SERVICES]
     store(
         "npm.proxy_host",
-        *(
-            {**_route(h, p), "connection_ref": PROXY_REF, "access_list_id": 1, "access_policy": network.TAILNET_ONLY}
-            for h, _c, p, _i in SERVICES
-        ),
+        *({**_route(h, p), "access_list_id": 1, "access_policy": network.TAILNET_ONLY} for h, _c, p, _i in SERVICES),
     )
     store(
         "npm.certificate",

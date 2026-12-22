@@ -103,6 +103,15 @@ class PortainerContainerSpec(ProviderModel):
         return {check: reason.strip() for check, reason in value.items()}
 
 
+class PortainerContainerStatus(ProviderModel):
+    """A container as an action left it, and each container it then answered as."""
+
+    host: str
+    container: str
+    state: str
+    containers: list[readings.ContainerRecord]
+
+
 def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # No "Runs on" row: the card carries the machine as a link, and printing it
     # here as text would say it twice in the same box.
@@ -146,6 +155,7 @@ CONTAINER = ProviderSpec(
     readings.CONTAINER_KIND,
     "A container HQ watches and can start, stop or restart. Its compose file still defines it.",
     PortainerContainerSpec,
+    record=readings.ContainerRecord,
     actions={
         "reconcile": locked("Saved in HQ. Its compose file does not change."),
         # Any container, even one Portainer did not create: these are
@@ -154,6 +164,7 @@ CONTAINER = ProviderSpec(
         "start": applies(),
         "stop": applies(),
     },
+    reports=dict.fromkeys(("restart", "start", "stop"), PortainerContainerStatus),
     label="Container",
     connection_providers=("portainer",),
     # No facet, no hostnames and no seed, so it is never offered as a way
@@ -167,12 +178,6 @@ CONTAINER = ProviderSpec(
     adopts=_container_adopts,
     # One marked on demand is declared precisely because it comes and goes.
     listed_whole=lambda spec: None if spec.get("on_demand") else spec.get("host", ""),
-    sample_record={
-        "name": "example-web",
-        "host": "example-host",
-        "connection_ref": "example-portainer",
-        "stack": "example-stack",
-    },
     identity=_container_identity,
     key_hint=_container_key_hint,
     removal_note=_container_removal_note,

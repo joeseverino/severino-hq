@@ -19,6 +19,7 @@ from hq.platform.application.findings.rules import finding_rules
 from hq.platform.application.glance import DASHBOARD_MACHINE
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.markup_testing import actions, hrefs, select, text
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
 from hq.platform.application.security import cli_principal, web_principal
@@ -61,10 +62,10 @@ class InfrastructureWebTests(TestCase):
 
     def test_a_certificate_is_offered_as_a_download_never_printed(self):
         managing_everything()
-        self.resource.status = {
-            "not_after": (timezone.now() + timedelta(days=89, hours=23)).isoformat(),
-            "certificate_pem": "-----BEGIN CERTIFICATE-----\npublic\n",
-            "consumers": [
+        self.resource.status = certificate_served(
+            not_after=(timezone.now() + timedelta(days=89, hours=23)).isoformat(),
+            certificate_pem="-----BEGIN CERTIFICATE-----\npublic\n",
+            consumers=[
                 {
                     "consumer": "example-wildcard",
                     "domain": "hq.example.com",
@@ -74,7 +75,7 @@ class InfrastructureWebTests(TestCase):
                     "domain": "sso.example.com",
                 },
             ],
-        }
+        )
         self.resource.save(update_fields=("status",))
         response = self.client.get(reverse("control_plane:detail", kwargs={"key": self.resource.key}))
 
@@ -108,7 +109,7 @@ class InfrastructureWebTests(TestCase):
             self.assertEqual(read[edge], {"name": name, "url": reverse("control_plane:machine", kwargs={"name": name})})
 
     def test_public_certificate_download_never_serves_private_key(self):
-        self.resource.status = {"certificate_pem": "-----BEGIN PRIVATE KEY-----\nunsafe\n"}
+        self.resource.status = certificate_served(certificate_pem="-----BEGIN PRIVATE KEY-----\nunsafe\n")
         self.resource.save(update_fields=("status",))
         response = self.client.get(
             reverse(
@@ -118,7 +119,7 @@ class InfrastructureWebTests(TestCase):
         )
         self.assertEqual(response.status_code, 500)
 
-        self.resource.status = {"certificate_pem": "-----BEGIN CERTIFICATE-----\npublic\n"}
+        self.resource.status = certificate_served(certificate_pem="-----BEGIN CERTIFICATE-----\npublic\n")
         self.resource.save(update_fields=("status",))
         response = self.client.get(
             reverse(
@@ -138,7 +139,7 @@ class InfrastructureViewsTests(TestCase):
             "example-wildcard",
             "tls.certificate",
             certificate_spec(),
-            status={"certificate_pem": "PUBLIC CERTIFICATE ONLY"},
+            status=certificate_served(certificate_pem="PUBLIC CERTIFICATE ONLY"),
         )
         self.client.force_login(self.user)
 

@@ -33,26 +33,27 @@ var ScheduledShutdown = []string{
 	"org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ScheduledShutdown",
 }
 
-// RebootReading is what root hands on: whether the machine waits on a
-// restart, since when and for which packages, and the shutdown logind has
-// scheduled, if any.
+// RebootReading is whether the machine waits on a restart, since when and for
+// which packages, and the shutdown logind has scheduled, if any. Its fields
+// are the contract's HostRebootRecord's, in order, so one converts to the
+// other; an edge, which does not carry the bridge's types, answers this.
 type RebootReading struct {
-	ReadAt          string   `json:"read_at"`
-	Pending         bool     `json:"pending"`
-	Since           string   `json:"since"`
 	Packages        []string `json:"packages"`
+	Pending         bool     `json:"pending"`
+	ReadAt          string   `json:"read_at"`
 	ScheduledAction string   `json:"scheduled_action"`
 	ScheduledAt     string   `json:"scheduled_at"`
+	Since           string   `json:"since"`
 }
 
-// ReadReboot is the document root hands on, from the flag at flag, when born
+// ReadReboot is the machine's reading, from the flag at flag, when born
 // says it was written, and busctl's answer for ScheduledShutdown. A flag it
 // cannot tell is there or not, or an answer logind did not give, is an error,
 // so nothing stands in for a reading that was not taken.
-func ReadReboot(flag string, born func(path string) (time.Time, error), scheduled []byte, now time.Time) ([]byte, error) {
+func ReadReboot(flag string, born func(path string) (time.Time, error), scheduled []byte, now time.Time) (RebootReading, error) {
 	action, at, err := ParseScheduledShutdown(scheduled)
 	if err != nil {
-		return nil, err
+		return RebootReading{}, err
 	}
 	reading := RebootReading{ReadAt: now.UTC().Format(time.RFC3339), Packages: []string{}, ScheduledAction: action}
 	if !at.IsZero() {
@@ -60,20 +61,20 @@ func ReadReboot(flag string, born func(path string) (time.Time, error), schedule
 	}
 	info, err := os.Lstat(flag)
 	if errors.Is(err, fs.ErrNotExist) {
-		return json.Marshal(reading)
+		return reading, nil
 	}
 	if err != nil {
-		return nil, err
+		return RebootReading{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a file", flag)
+		return RebootReading{}, fmt.Errorf("%s is not a file", flag)
 	}
 	reading.Pending = true
 	if since, err := born(flag); err == nil {
 		reading.Since = since.UTC().Format(time.RFC3339)
 	}
 	reading.Packages = rebootPackages(flag + ".pkgs")
-	return json.Marshal(reading)
+	return reading, nil
 }
 
 // rebootPackages is each package the list names, once, in the order they

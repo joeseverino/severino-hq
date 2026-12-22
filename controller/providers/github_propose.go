@@ -26,11 +26,10 @@ import (
 //     its own.
 
 // GitHubProposalSpec is a github.proposal declaration.
-type GitHubProposalSpec = runtime.GitHubProposalSpec
 
 // githubPropose opens the pull request a proposal names, or answers the one
 // already open from its branch.
-func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposalSpec, _ Object, apply bool) (Result, error) {
 	prefix := string(runtime.GitHubPullBranchProposal)
 	if !strings.HasPrefix(spec.Branch, prefix) || len(spec.Branch) == len(prefix) || strings.Contains(spec.Branch, "..") {
 		return Result{}, &ProviderError{Message: "a proposed change's branch is one of HQ's own, under " + prefix}
@@ -128,5 +127,5 @@ func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _
 
 // proposalRefused is a refusal whose status names why.
 func proposalRefused(why runtime.GitHubProposalRefusal, message string) error {
-	return &ProviderError{Message: message, Status: runtime.GitHubProposalStatus{Refused: why}}
+	return &ProviderError{Message: message, Status: runtime.GitHubProposalStatus{Refused: &why}}
 }

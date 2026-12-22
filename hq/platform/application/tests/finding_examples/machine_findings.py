@@ -13,15 +13,15 @@ def serving() -> None:
     declare("app-record", "cloudflare.dns_record", RECORD, conditions=[{"type": "Ready", "status": True}])
 
 
-def away(*, tags: tuple[str, ...] = ("tag:server",), raises: tuple[Raised, ...] = (), **age: float) -> Example:
+def away(*, tags: tuple[str, ...] | None = ("tag:server",), raises: tuple[Raised, ...] = (), **age: float) -> Example:
     """example-host, which serves app.example.com, last seen by Tailscale ``age`` ago."""
 
     host = {
         "name": "example-host",
         "online": False,
         "addresses": [ADDRESS],
-        "tags": list(tags),
         "last_seen": ago(**age),
+        **({} if tags is None else {"tags": list(tags)}),
     }
     return Example(readings={"tailscale.device": (host,)}, given=serving, raises=raises)
 
@@ -29,8 +29,12 @@ def away(*, tags: tuple[str, ...] = ("tag:server",), raises: tuple[Raised, ...] 
 EXAMPLES = (
     Examples(
         "machine-offline",
-        # Serving a name, it is serious.
-        fires=(away(hours=5, raises=(Raised(on("example-host", "Offline"), severity=Tone.SERIOUS),)),),
+        # Serving a name, it is serious, and so is one whose tags went unread,
+        # which nothing says is a person's.
+        fires=tuple(
+            away(tags=tags, hours=5, raises=(Raised(on("example-host", "Offline"), severity=Tone.SERIOUS),))
+            for tags in (("tag:server",), None)
+        ),
         # A restart, and a person's own device asleep, which is no outage.
         quiet=(away(minutes=5), away(tags=(), hours=48)),
     ),

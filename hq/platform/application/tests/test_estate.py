@@ -13,6 +13,7 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
 )
 from hq.platform.application.markup_testing import text
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.security import cli_principal
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
@@ -34,7 +35,7 @@ PUBLIC_RANGE = mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_net
 
 
 def device(name, **fields):
-    return {"name": name, "online": True, **fields}
+    return {"name": name, "online": True, "tags": [], **fields}
 
 
 def devices(*records, nameservers=()):
@@ -119,13 +120,13 @@ class CertificateListTests(TestCase):
             "example-cert",
             "tls.certificate",
             {"certificate_name": "example-cert", "domains": ["app.example.com"]},
-            status={"not_after": in_days(50)},
+            status=certificate_served(not_after=in_days(50)),
         )
         declared(
             "api-cert",
             "tls.certificate",
             {"certificate_name": "api-cert", "domains": ["api.example.com"]},
-            status={"not_after": in_days(20)},
+            status=certificate_served(not_after=in_days(20)),
         )
         declared("pending-cert", "tls.certificate", {"certificate_name": "pending", "domains": ["new.example.com"]})
         declare_record("app-record", "app.example.com", "100.64.0.5")

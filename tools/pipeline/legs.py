@@ -18,7 +18,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 # Each leg's CI output name, and the task whose sources select it.
-LEGS = {"lint": "lint", "test": "test", "controller": "test:controller", "browser": "browser"}
+LEGS = {
+    "lint": "lint",
+    "audit": "lint:audit",
+    "test": "test",
+    "controller": "test:controller",
+    "browser": "browser",
+}
 
 
 @dataclass(frozen=True)
@@ -29,18 +35,18 @@ class Selection:
     unread: tuple[str, ...]
 
 
-def changed(base: str, head: str, root: Path = ROOT) -> list[str]:
+def changed(base: str, head: str) -> list[str]:
     """The paths the change touches, as mise's ``--affected`` diffs them: from the merge base."""
 
     listed = subprocess.run(
-        ["git", "-C", str(root), "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--"],
+        ["git", "-C", str(ROOT), "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--"],
         check=True,
         capture_output=True,
     ).stdout
     return [path for path in listed.decode().split("\0") if path]
 
 
-def reasons(base: str, head: str, root: Path = ROOT) -> dict[str, list[dict[str, str]]]:
+def reasons(base: str, head: str) -> dict[str, list[dict[str, str]]]:
     """Each leg's task mise finds affected, with its reasons; a leg it leaves out is absent."""
 
     tasks: list[str] = []
@@ -59,7 +65,7 @@ def reasons(base: str, head: str, root: Path = ROOT) -> dict[str, list[dict[str,
             "--affected-json",
             *tasks,
         ],
-        cwd=root,
+        cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
@@ -67,9 +73,9 @@ def reasons(base: str, head: str, root: Path = ROOT) -> dict[str, list[dict[str,
     return {task["name"]: task["reasons"] for task in json.loads(answer)["tasks"]}
 
 
-def select(base: str, head: str, root: Path = ROOT) -> Selection:
-    paths = changed(base, head, root)
-    found = reasons(base, head, root)
+def select(base: str, head: str) -> Selection:
+    paths = changed(base, head)
+    found = reasons(base, head)
     read = {reason["path"] for each in found.values() for reason in each if "path" in reason}
     unread = tuple(path for path in paths if path not in read)
     return Selection({output: bool(unread) or task in found for output, task in LEGS.items()}, unread)

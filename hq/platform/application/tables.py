@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
@@ -40,7 +39,7 @@ if TYPE_CHECKING:
 
 
 # What a column holds, which says how its cells set: prose wraps at words, an
-# identifier is capped and breaks only at its seams, a number and a status keep
+# identifier is one line cut at its end, a number and a status keep
 # their line (a number right-aligned in tabular figures), and a control column
 # holds a tick-box or a row's actions and is never sorted or dropped.
 COLUMN_KINDS = ("prose", "identifier", "numeric", "status", "control")
@@ -159,7 +158,7 @@ class Look(TypedDict, total=False):
     data: Mapping[str, str]
 
 
-def _mark(*parts: Any, data: Mapping[str, str] = MappingProxyType({}), **options: Any) -> StatusMark:
+def _mark(*parts: Any, data: Mapping[str, str] = frozendict(), **options: Any) -> StatusMark:
     return StatusMark(*parts, **options, **{f"data_{name}": value for name, value in data.items()})
 
 
@@ -265,7 +264,7 @@ class Cell:
     # Each ``data-`` attribute a script or a test finds its value by, by its
     # name after ``data-``: on its line's item, else around the value alone.
     # Read-only, since ``field`` here names its field of the page's form.
-    data: Mapping[str, str] = MappingProxyType({})
+    data: Mapping[str, str] = frozendict()
 
     def __post_init__(self) -> None:
         held_data(self.data, "A cell")

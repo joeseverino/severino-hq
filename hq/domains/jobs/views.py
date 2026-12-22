@@ -19,18 +19,20 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone
+lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
     operation_registry,
 )
-lazy from hq.platform.application.labels import lower_first, short_run
+lazy from hq.platform.application.labels import Listed, lower_first, short_run
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
-lazy from hq.platform.application.run_pages import run_context
+lazy from hq.platform.application.run_pages import run_context, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
 lazy from hq.platform.application.work_runs import RUN, cancel_action, run_word
+lazy from hq.platform.application.workflow_pages import instance_of, workflow_context
 
 from .models import LIVE, Job, JobState
 
@@ -47,12 +49,12 @@ NOTICE_TONES = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 def _title(row: dict) -> Cell:
     """What the work is, linked to its page; one with no page names the record
-    it acts on beneath, and a run its short name, as its page and a step held
-    by it name it."""
+    it acts on beneath. In a narrow box, which has no room for its column, when
+    it started follows, telling runs of one name apart."""
 
+    began = Cell(moment=moment(row["created_at"]), muted=True, shows="narrow")
     record = (Cell.of(entity_link(Kind.RESOURCE, row["resource"])),) if row["resource"] and not row["url"] else ()
-    named = (Cell(short_run(row["id"]), muted=True),) if row["source"] == RUN else ()
-    return Cell(row["title"], row["url"], role="data", lines=(*record, *named))
+    return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"), lines=record)
 
 
 class JobListView(ListPageMixin, TemplateView):
@@ -157,13 +159,55 @@ class RunView(RecordPageMixin, TemplateView):
         again = PageAction.command(run["kind"], variant=AGAIN, query={AGAIN: str(run["id"])}) if adopted else None
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
+    @cached_property
+    def workflow(self):
+        """The workflow the run is a step of, as a link to its page."""
+
+        work = OperationRequest.objects.select_related("instance").get(pk=self.record["id"])
+        return workflow_for(work, user=self.request.user)
+
+    @override
+    def get_page_trail(self):
+        return (*self.page_trail, *(((self.workflow.label, self.workflow.url),) if self.workflow else ()))
+
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
         context["page_facts"] = short_run(self.record["id"])
         context["following_run"] = self.following_run
-        context.update(run_context(self.record, user=self.request.user))
+        context.update(run_context(self.record, user=self.request.user), workflow=self.workflow)
+        return context
+
+
+class WorkflowView(RecordPageMixin, TemplateView):
+    """One workflow instance, from the press that started it to its end and
+    after: its way and its audit entries (``application.workflow_pages``)."""
+
+    resource = "sequences"
+    context_object_name = "instance"
+    template_name = "jobs/workflow_detail.html"
+    page_trail = ((JobListView.page_title, reverse_lazy("jobs:list")),)
+
+    @cached_property
+    def shown(self):
+        row = instance_of(self.kwargs["key"])
+        return workflow_context(row, self.record["instance"], self.record["url"], user=self.request.user)
+
+    @override
+    def get_page_title(self):
+        return self.record["about"]
+
+    @override
+    def get_page_actions(self):
+        return self.shown.get("actions", ())
+
+    @override
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(self.shown)
+        if state := context.get("state"):
+            context["page_badges"] = (PageBadge(state),)
         return context
 
 

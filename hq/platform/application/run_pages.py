@@ -6,7 +6,7 @@ from typing import Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import Filing, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
 
 from .automation_findings import worker_problems
@@ -14,8 +14,9 @@ from .automation_runs import operation_registry
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
-from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
-from .instances import way
+from .entity_links import EntityLink
+from .history import ENTRIES, HistoryGroup, asked_by, chain_url, chains_made
+from .instance_rows import may_read
 from .moments import moment
 from .pages import offered
 from .playbook_about import reading_words
@@ -36,7 +37,7 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
 
     capability = record["kind"]
     operation = record["id"]
-    steps = chain_made(OperationRequest, operation) if offered(user, reverse("core:audit_list")) else ()
+    steps = chains_made(OperationRequest(pk=operation)) if offered(user, reverse("core:audit_list")) else ()
     return {
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         "asked_by": asked_by(OperationRequest, (OperationRequest(pk=operation),)).get(str(operation), NOBODY),
@@ -50,16 +51,19 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # Each workflow it is filed in as a step, its step opening the run
-        # that replaced it; not a held request's own (``SequenceSpec.asks``),
-        # whose steps are its approval and this run, which the page states.
-        "sequences": tuple(
-            found
-            for name, key in Filing.objects.filter(operation=operation).values_list("sequence", "key")
-            if (spec := named(name)) is not None and not spec.asks
-            if (found := way(f"{name}:{key}", web_principal(user))) is not None
-        ),
     }
+
+
+def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> EntityLink | None:
+    """The workflow ``work`` is a step of, as ``user`` may read it, linked to
+    its page (``SequenceSpec.url``), whether or not it ended: what its own
+    page's trail leads back to."""
+
+    row = work.instance
+    spec = named(row.workflow) if row is not None else None
+    if row is None or spec is None or not may_read(row, web_principal(user)):
+        return None
+    return EntityLink(row.title, spec.url(row))
 
 
 def _declared_reading(record: dict[str, Any]) -> dict[str, Any] | None:

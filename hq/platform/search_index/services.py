@@ -7,15 +7,12 @@ from typing import Any
 
 from hq.platform.application.resources import resource_search_definitions
 from hq.platform.application.search_contracts import SearchDefinition
-from hq.platform.core.database import serialized
+from hq.platform.core.database import ROWS, delete_by_rows, serialized
 
 from .models import SearchDocument
 
 # The columns a definition draws (``SearchDefinition.columns``).
 COLUMNS = ("title", "identifiers", "body")
-# Records drawn in one transaction, which holds the write lock only from its
-# first write: a request that writes waits for at most one batch.
-BATCH = 500
 
 
 def index_instance(definition: SearchDefinition, instance) -> None:
@@ -84,7 +81,8 @@ def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
             if progress is not None:
                 progress(percent=counts["seen"] * 100 // max(total, 1))
         counts["deleted"] += _remove_gone(definition, held)
-    counts["deleted"] += SearchDocument.objects.exclude(scope__in=[each.scope for each in definitions]).delete()[0]
+    retired = SearchDocument.objects.exclude(scope__in=[each.scope for each in definitions])
+    counts["deleted"] += delete_by_rows(retired).total()
     return counts
 
 
@@ -93,7 +91,7 @@ def _draw(definition: SearchDefinition, after: Any) -> tuple[dict[str, int], tup
     written, their object ids and the last key; None past the last."""
 
     records = definition.model._default_manager.order_by("pk")
-    instances = list((records.filter(pk__gt=after) if after is not None else records)[:BATCH])
+    instances = list((records.filter(pk__gt=after) if after is not None else records)[:ROWS])
     if not instances:
         return None
     return *_store(definition, instances), instances[-1].pk
@@ -117,4 +115,4 @@ def _remove_gone(definition: SearchDefinition, held: set[str]) -> int:
         kept = {str(each) for each in present.values_list(definition.identifier_field, flat=True)}
         return SearchDocument.objects.filter(scope=definition.scope, object_id__in=set(chunk) - kept).delete()[0]
 
-    return sum(serialized(partial(delete, chunk)) for chunk in batched(unheld, BATCH, strict=False))
+    return sum(serialized(partial(delete, chunk)) for chunk in batched(unheld, ROWS, strict=False))

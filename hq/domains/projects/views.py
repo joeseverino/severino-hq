@@ -34,9 +34,10 @@ from hq.platform.application.dependency_updates import (
     updated_by,
 )
 from hq.platform.application.domains import by_repository
-from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
+from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
+from hq.platform.application.instances import rows_of
 from hq.platform.application.labels import Listed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
@@ -49,6 +50,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
+from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application.connections.setup import docs_url
@@ -370,7 +372,7 @@ _STARRED_COLUMNS = (
     TableColumn("Repository", cell=_starred),
     TableColumn("Latest release", kind="identifier", drop=2, cell=_release),
     TableColumn("Advisories", drop=1, cell=_advisories),
-    TableColumn("Starred", kind="status", cell=lambda repo: Cell(moment=repo["starred"])),
+    TableColumn("Starred", kind="status", cell=lambda repo: Cell(moment=repo["starred"], form="day")),
 )
 
 
@@ -555,9 +557,9 @@ class PostureView(PageMixin, TemplateView):
             if held and all(result.passes for result in held):
                 everywhere.append(check)
         principal = web_principal(self.request.user)
-        raised = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
+        raised = [resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured())]
         context["unmet"] = finding_rows(
-            "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank)
+            "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank), rows_of(raised)
         )
         context["everywhere"] = everywhere
         return context

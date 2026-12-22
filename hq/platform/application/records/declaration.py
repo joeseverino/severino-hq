@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from ..labels import capfirst
+from ..record_errors import Sentence, worded
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,7 +16,7 @@ class Records:
     """
 
     # Names the commands: "expense" gives expense.create, expense.delete.
-    noun: str
+    noun: Sentence
     # The readable resource the commands act on. Also names the permissions:
     # "expenses" gives write_expenses and delete_expenses.
     resource: str
@@ -28,7 +29,7 @@ class Records:
     save: str
     create: bool = True
     # What a person calls one record, where the noun reads wrong.
-    title: str = ""
+    title: Sentence = worded("")
     # Given the record about to go, returns what to run once the delete commits.
     on_delete: str = ""
     # The records any reader may count; every row when empty.

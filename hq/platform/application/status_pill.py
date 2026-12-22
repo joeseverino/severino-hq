@@ -9,10 +9,9 @@ from typing import Literal, get_args
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.core.held_values import format_html
+from hq.platform.application.printable import format_html, printed
 
 from .labels import capfirst
-from .line_breaks import boxed_words, breakable, led
 from .page_parts import html_attributes
 from .tone import Phrase, Tone, Toned, tone_of
 
@@ -115,22 +114,20 @@ def status_pill(
         words[0] = capfirst(words[0])
     if isinstance(lead, Phrase) and not tone and not (href or dot or icon or tip or title or css or data):
         # Words that carry no tone are words.
-        return breakable(" ".join(map(str, words)))
+        return printed(" ".join(map(str, words)))
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     pill = pilled(parts, pill=pill, chip=chip, dot=dot, icon=icon)
-    if chip:
-        label = boxed_words(" ".join(map(str, words)))
-    else:
-        label = mark_safe(" ".join(str(breakable(word)) for word in words))  # noqa: S308 - each word is escaped by breakable
-    if pill:
-        # The words a box of their own inside the pill, the one a clamped
-        # cell cuts (cuts.css), so the pill keeps its baseline on the line.
+    label = mark_safe(" ".join(map(printed, words)))  # noqa: S308 - each word is escaped by printed
+    if pill or chip:
+        # The words a box of their own inside the pill or chip, the one its
+        # line cuts (cuts.css), so it keeps its baseline on the line.
         label = format_html('<span class="status-words">{}</span>', label)
     if not shown:
         label = format_html('<span class="visually-hidden">{}</span>', label)
     if icon:
-        mark = render_to_string("partials/_icon.html", {"name": icon}).strip()
-        label = led(mark, label)
+        # Stripping the part's markup makes it a plain string again.
+        mark = mark_safe(render_to_string("partials/_icon.html", {"name": icon}).strip())  # noqa: S308 - the icon part's own markup
+        label = format_html("{} {}", mark, label)
     classes = _form(tone_of(tone), pill=pill, chip=chip, dot=dot, ink=ink)
     if not shown:
         classes = f"{classes} toned-alone"

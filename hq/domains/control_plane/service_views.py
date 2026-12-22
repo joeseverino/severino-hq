@@ -1,7 +1,6 @@
 """Services: the catalog, one service's page, publishing a new one, and the favorites order."""
 
 from functools import cached_property
-from types import MappingProxyType
 from typing import override
 
 from django.shortcuts import redirect, render
@@ -305,7 +304,7 @@ class ServicePinView(CommandPress):
     """
 
     submits = PIN
-    fixed = MappingProxyType({"kind": SERVICE})
+    fixed = frozendict({"kind": SERVICE})
     success_url_name = "control_plane:services"
 
     # A pin of a service, the mode of the command its route runs: a domain's

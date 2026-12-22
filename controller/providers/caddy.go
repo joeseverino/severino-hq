@@ -84,45 +84,9 @@ type caddyLoadedFile struct {
 	Certificate string `json:"certificate"`
 }
 
-// CaddyRouteRecord is one hostname an edge answers for.
-type CaddyRouteRecord struct {
-	ConnectionRef string `json:"connection_ref"`
-	Domain        string `json:"domain"`
-	// Upstream is the one address the route forwards to, a placeholder kept as
-	// Caddy holds it; empty when Caddy answers itself or balances several.
-	Upstream          string            `json:"upstream"`
-	ToRequestedHost   bool              `json:"to_requested_host"`
-	Certificate       *CaddyCertificate `json:"certificate,omitempty"`
-	CertificateUnread string            `json:"certificate_unread,omitempty"`
-}
-
-// CaddyCertificate is a loaded certificate's public facts.
-type CaddyCertificate struct {
-	Name      string   `json:"name"`
-	Provider  string   `json:"provider"`
-	ExpiresOn string   `json:"expires_on"`
-	Domains   []string `json:"domains"`
-}
-
-// CaddyRouteSpec is a resolved caddy.route: the complete set of routes HQ
-// declares for one edge.
-type CaddyRouteSpec struct {
-	ConnectionRef        string             `json:"connection_ref"`
-	CertificateDirectory string             `json:"certificate_directory"`
-	Routes               []CaddyRouteInFile `json:"routes"`
-}
-
-// CaddyRouteInFile is one route of that set.
-type CaddyRouteInFile = runtime.CaddyRouteInFile
-
-// CaddyRouteStatus is what a reconcile reports.
-type CaddyRouteStatus struct {
-	Routes int `json:"routes"`
-}
-
 func (r *Registry) admitCaddy() {
-	r.reader(runtime.ResourceKindCaddyRoute, r.caddyRoutes)
-	act(r, runtime.ResourceKindCaddyRoute, "reconcile", r.caddyReconcile)
+	read(r, runtime.ResourceKindCaddyRoute, r.caddyRoutes)
+	act(r, runtime.ActionCaddyRouteReconcile, r.caddyReconcile)
 }
 
 // caddyRoutes reads the SSH connections declared as Caddy hosts. Only while no
@@ -130,39 +94,40 @@ func (r *Registry) admitCaddy() {
 // never declared one still discovers its edges; a declared fleet never logs in
 // to a machine to find out it is not an edge. A host that does not answer is
 // skipped, its failure recorded as a step, so one down edge is not a blackout.
-func (r *Registry) caddyRoutes(ctx context.Context) ([]any, error) {
+func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord, error) {
 	refs := r.Supplied.RoleRefs(caddyRole)
-	if len(refs) == 0 {
+	declared := len(refs) > 0
+	if !declared {
 		refs = r.Supplied.SSHRefs()
 	}
-	found := []any{}
-	for _, ref := range refs {
+	return eachConnection(ctx, refs, func(ref string) ([]runtime.CaddyRouteRecord, error) {
 		payload, err := r.Commands.SSH(ctx, ref, edge.OperationRoutes, nil)
 		if err != nil {
-			continue
+			if !declared {
+				err = nil
+			}
+			return nil, err
 		}
 		var config caddyConfig
 		if err := json.Unmarshal(payload, &config); err != nil {
 			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
-			continue
+			return nil, &ProviderError{Message: "Caddy's config did not decode", Err: err}
 		}
 		certificates, unread := r.caddyServed(ctx, ref, config)
-		for _, route := range caddyRouteRecords(config, ref) {
-			if certificate := coveringCertificate(route.Domain, certificates); certificate != nil {
-				route.Certificate = certificate
-			} else {
-				route.CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
+		routes := caddyRouteRecords(config, ref)
+		for i := range routes {
+			if routes[i].Certificate = coveringCertificate(routes[i].Domain, certificates); routes[i].Certificate == nil {
+				routes[i].CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
 			}
-			found = append(found, route)
 		}
-	}
-	return found, nil
+		return routes, nil
+	})
 }
 
 // caddyRouteRecords is one record per hostname, the first route naming a host
 // deciding it. Servers are read in name order so the result is stable.
-func caddyRouteRecords(config caddyConfig, ref string) []CaddyRouteRecord {
-	records := []CaddyRouteRecord{}
+func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecord {
+	records := []runtime.CaddyRouteRecord{}
 	seen := map[string]bool{}
 	for _, name := range sortedKeys(config.Apps.HTTP.Servers) {
 		for _, route := range config.Apps.HTTP.Servers[name].Routes {
@@ -187,7 +152,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []CaddyRouteRecord {
 					continue
 				}
 				seen[host] = true
-				records = append(records, CaddyRouteRecord{
+				records = append(records, runtime.CaddyRouteRecord{
 					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream),
 				})
 			}
@@ -229,7 +194,7 @@ func toRequestedHost(upstream string) bool {
 
 // caddyServed is every certificate this edge loads from a file, and why a
 // route none of them covers names no certificate.
-func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]CaddyCertificate, string) {
+func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.LoadedCertificate, string) {
 	loaded := map[string]bool{}
 	for _, file := range config.Apps.TLS.Certificates.LoadFiles {
 		loaded[file.Certificate] = true
@@ -239,9 +204,11 @@ func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConf
 	}
 	leaves, err := r.Commands.SSH(ctx, ref, edge.OperationCertificates, nil)
 	if err != nil {
-		if leaves, err = r.Commands.SSH(ctx, ref, edge.OperationCertificate, nil); err != nil {
-			return nil, caddyNoCertificateOperation
+		older, unanswered := r.Commands.SSH(ctx, ref, edge.OperationCertificate, nil)
+		if unanswered != nil {
+			return nil, "its certificates were not read: " + err.Error()
 		}
+		leaves = older
 	}
 	certificates, err := pemCertificates(leaves)
 	if err != nil {
@@ -258,8 +225,8 @@ func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConf
 
 // pemCertificates is every certificate in a PEM bundle, in the order given.
 // Only public facts are kept; any other block is skipped, never recorded.
-func pemCertificates(data []byte) ([]CaddyCertificate, error) {
-	found := []CaddyCertificate{}
+func pemCertificates(data []byte) ([]runtime.LoadedCertificate, error) {
+	found := []runtime.LoadedCertificate{}
 	for {
 		var block *pem.Block
 		block, data = pem.Decode(data)
@@ -277,7 +244,7 @@ func pemCertificates(data []byte) ([]CaddyCertificate, error) {
 	}
 }
 
-func caddyCertificateFacts(leaf *x509.Certificate) CaddyCertificate {
+func caddyCertificateFacts(leaf *x509.Certificate) runtime.LoadedCertificate {
 	domains := []string{}
 	for _, name := range leaf.DNSNames {
 		if name = hostname(name); name != "" && !slices.Contains(domains, name) {
@@ -288,15 +255,15 @@ func caddyCertificateFacts(leaf *x509.Certificate) CaddyCertificate {
 	if name == "" && len(domains) > 0 {
 		name = domains[0]
 	}
-	return CaddyCertificate{Name: name, Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}
+	return runtime.LoadedCertificate{Name: name, Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}
 }
 
 // coveringCertificate is the loaded certificate a name is served with: one
 // naming the host over one covering it by wildcard, then the one valid
 // longest, which is how Caddy chooses among the certificates it holds.
-func coveringCertificate(domain string, certificates []CaddyCertificate) *CaddyCertificate {
+func coveringCertificate(domain string, certificates []runtime.LoadedCertificate) *runtime.LoadedCertificate {
 	name := hostname(domain)
-	var best *CaddyCertificate
+	var best *runtime.LoadedCertificate
 	bestExact := false
 	for i := range certificates {
 		certificate := &certificates[i]
@@ -335,19 +302,19 @@ func caddyToken(value string, pattern *regexp.Regexp, what string) error {
 
 // renderCaddyRoutes is the complete HQ-owned file for one edge: every declared
 // route with somewhere to forward, by hostname.
-func renderCaddyRoutes(routes []CaddyRouteInFile, certificateDirectory string) (string, error) {
+func renderCaddyRoutes(routes []runtime.CaddyRouteInFile, certificateDirectory string) (string, error) {
 	if certificateDirectory != "" {
 		if err := caddyToken(certificateDirectory, caddyDirectoryPattern, "certificate directory"); err != nil {
 			return "", err
 		}
 	}
-	kept := []CaddyRouteInFile{}
+	kept := []runtime.CaddyRouteInFile{}
 	for _, route := range routes {
 		if route.Domain != "" && route.Upstream != "" {
 			kept = append(kept, route)
 		}
 	}
-	slices.SortStableFunc(kept, func(a, b CaddyRouteInFile) int { return cmp.Compare(a.Domain, b.Domain) })
+	slices.SortStableFunc(kept, func(a, b runtime.CaddyRouteInFile) int { return cmp.Compare(a.Domain, b.Domain) })
 	blocks := make([]string, 0, len(kept))
 	for _, route := range kept {
 		if err := caddyToken(route.Domain, caddyDomainPattern, "hostname"); err != nil {
@@ -369,12 +336,12 @@ func renderCaddyRoutes(routes []CaddyRouteInFile, certificateDirectory string) (
 
 // caddyReconcile converges the complete route file one resolved resource
 // stands for. The file is rendered, and so checked, in a plan as well.
-func (r *Registry) caddyReconcile(ctx context.Context, spec CaddyRouteSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object, apply bool) (Result, error) {
 	rendered, err := renderCaddyRoutes(spec.Routes, spec.CertificateDirectory)
 	if err != nil {
 		return Result{}, err
 	}
-	status := CaddyRouteStatus{Routes: len(spec.Routes)}
+	status := runtime.CaddyRouteStatus{Routes: len(spec.Routes)}
 	if !apply {
 		return Result{Status: status, Conditions: []Condition{}, Message: "Would write the routes this edge serves."}, nil
 	}

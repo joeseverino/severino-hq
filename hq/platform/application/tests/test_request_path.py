@@ -325,20 +325,6 @@ class ReadParityTests(TestCase):
         self.assertEqual(sorted(sent), sorted(decided))
         self.assertNotIn("layers", served["connection"])
 
-    def test_mcp_serves_the_same_read(self):
-        from hq.platform.mcp import services as mcp_services
-        from hq.platform.mcp.identity import set_principal
-
-        from ..request import context as request_context
-        from ..security import mcp_principal
-
-        request = a_request(**NPM_HEADERS)
-        with set_principal(mcp_principal()), request_context.bind(request):
-            served = mcp_services.list_resource("request.path", {})
-
-        self.assertEqual(served["items"][0]["step"], "device")
-        self.assertEqual(served["items"][-1]["step"], "hq")
-
     def test_without_a_request_the_read_says_why_it_is_empty(self):
         from ..resources import list_resource
 

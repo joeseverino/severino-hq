@@ -15,25 +15,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-type AdGuardQueryClient struct {
-	Address string `json:"address"`
-	Name    string `json:"name"`
-	Queries int    `json:"queries"`
-}
-
-// AdGuardQuerySummary is one name's last day of queries. Clients is absent
-// when AdGuard anonymizes client addresses.
-type AdGuardQuerySummary struct {
-	ConnectionRef string                `json:"connection_ref"`
-	Domain        string                `json:"domain"`
-	Queries       int                   `json:"queries"`
-	Blocked       int                   `json:"blocked"`
-	ClientCount   int                   `json:"client_count"`
-	LastSeen      string                `json:"last_seen"`
-	WindowHours   float64               `json:"window_hours"`
-	Clients       *[]AdGuardQueryClient `json:"clients,omitempty"`
-}
-
 type queryClient struct {
 	name  string
 	count int
@@ -74,21 +55,21 @@ func (t *queryTally) add(entry adguardapi.QueryLogItem, when time.Time) {
 	}
 }
 
-func (t *queryTally) record(domain, ref string, hours float64, anonymized bool) AdGuardQuerySummary {
+func (t *queryTally) record(domain, ref string, hours float64, anonymized bool) runtime.AdGuardQuerySummaryRecord {
 	last := ""
 	if !t.last.IsZero() {
 		last = t.last.Format(time.RFC3339Nano)
 	}
-	record := AdGuardQuerySummary{ConnectionRef: ref, Domain: domain, Queries: t.queries, Blocked: t.blocked, ClientCount: len(t.clients), LastSeen: last, WindowHours: roundTo(hours, 1)}
+	record := runtime.AdGuardQuerySummaryRecord{ConnectionRef: ref, Domain: domain, Queries: t.queries, Blocked: t.blocked, ClientCount: len(t.clients), LastSeen: last, WindowHours: roundTo(hours, 1)}
 	if !anonymized {
 		keys := slices.AppendSeq([]string{}, maps.Keys(t.clients))
 		slices.SortFunc(keys, func(a, b string) int {
 			return cmp.Or(cmp.Compare(t.clients[b].count, t.clients[a].count), cmp.Compare(a, b))
 		})
-		clients := []AdGuardQueryClient{}
+		clients := []runtime.QueryClientRecord{}
 		for _, key := range keys[:min(10, len(keys))] {
 			client := t.clients[key]
-			clients = append(clients, AdGuardQueryClient{Address: key, Name: client.name, Queries: client.count})
+			clients = append(clients, runtime.QueryClientRecord{Address: key, Name: client.name, Queries: client.count})
 		}
 		record.Clients = &clients
 	}
@@ -106,7 +87,7 @@ func (n queryNames) covers(name string) bool {
 	})
 }
 
-func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), domains []string, ref string, now time.Time, anonymized bool) ([]any, error) {
+func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), domains []string, ref string, now time.Time, anonymized bool) ([]runtime.AdGuardQuerySummaryRecord, error) {
 	names := queryNames{exact: map[string]bool{}}
 	tallies := map[string]*queryTally{}
 	for _, domain := range domains {
@@ -164,17 +145,16 @@ func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), 
 		keys = append(keys, name)
 	}
 	slices.Sort(keys)
-	records := []any{}
+	records := []runtime.AdGuardQuerySummaryRecord{}
 	for _, name := range keys {
 		records = append(records, tallies[name].record(name, ref, hours, anonymized))
 	}
 	return records, nil
 }
 
-func (r *Registry) adguardQueries(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySummaryRecord, error) {
 	now := r.Now().UTC()
-	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardQuerySummaryRecord, error) {
 		client := r.adguard(ref)
 		page := func(olderThan string) (adguardapi.QueryLog, error) {
 			params := adguardapi.QueryLogParams{Limit: new(adguardQueryPage)}
@@ -205,13 +185,8 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]any, error) {
 			// The operator's privacy setting leaves the addresses out, so AdGuard does not offer them.
 			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "adguard anonymizes client addresses", Failure: runtime.FailureClassUnoffered})
 		}
-		records, err := summarizeQueries(page, domains, ref, now, anonymized)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, records...)
-	}
-	return found, nil
+		return summarizeQueries(page, domains, ref, now, anonymized)
+	})
 }
 
 // roundTo rounds x to places decimal places, halves away from zero.

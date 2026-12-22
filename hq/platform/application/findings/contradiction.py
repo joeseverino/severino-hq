@@ -35,6 +35,7 @@ from .model import (
 )
 from .steps import Advice, ByHand, Do, Does, Runs, Why, Yours
 lazy from .. import exposure, zones
+lazy from ..certificates import served
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
 lazy from ..infrastructure import enabled_resources
@@ -367,11 +368,11 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     records = estate.by_key()
     for resource in enabled_resources():
-        consumers = (resource.status or {}).get("consumers") or []
-        wrong = [item for item in consumers if isinstance(item, dict) and item.get("matches_expected") is False]
+        certificate = served(resource)
+        wrong = [item for item in certificate.consumers if item.matches_expected is False] if certificate else []
         if not wrong or (held := records.get(resource.key)) is None:
             continue
-        names = ", ".join(str(item.get("domain") or item.get("consumer") or "") for item in wrong)
+        names = ", ".join(item.domain or item.consumer for item in wrong)
         found.append(
             Finding(
                 rule="served-certificate-not-held",
@@ -380,8 +381,8 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS,
                 evidence=tuple(
                     (
-                        str(item.get("consumer") or item.get("domain") or ""),
-                        f"serves {Truncator(item.get('fingerprint_sha256', '')).chars(13)}",
+                        item.consumer or item.domain,
+                        f"serves {Truncator(item.fingerprint_sha256).chars(13)}",
                     )
                     for item in wrong
                 ),

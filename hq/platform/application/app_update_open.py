@@ -59,37 +59,37 @@ Its security properties:
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Any
 
 from django.db import transaction
 from pydantic import Field
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, PROPOSAL_KIND
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
 from .app_update_approval import App, Holder
+from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from .app_update_approval import applies_on, held_back, merge_fix, updates_of
-lazy from .app_update_flow import UPDATE as SEQUENCE
+lazy from .app_update_approval import applies_on, held_back, merge_fix
+lazy from .app_update_flow import UPDATE as SEQUENCE, acted_on
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
-lazy from .approval_subjects import every_call, waits_for_a_person
-lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
+lazy from .approval_subjects import every_call
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, request_open
-lazy from .finding_flow import FINDING_RUN
 lazy from .findings.model import matter_key
 lazy from .findings.steps import Does
-lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .instances import file_in
+lazy from .infrastructure import declare, save_managed_resource
+lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .refusal_status import RefusalEnvelope
@@ -98,9 +98,8 @@ lazy from .resource_operations import (
     STEP_REFUSALS,
     THEN,
     OperationAsked,
-    OperationCommand,
     refusal,
-    request_proposal,
+    request_step,
 )
 lazy from .standards import Standing as Met
 lazy from .topology_estate import machine_nodes
@@ -236,43 +235,31 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
 @transaction.atomic
 def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> OperationAsked:
     """Declare the proposal that meets the check and ask the controller to
-    open it, carrying the playbook and machines its apply runs."""
+    open it, handing its merge the file it proposes and the playbook and machines its apply runs."""
 
     item = next((each for each in containers() if each.address == command.address), None)
     if item is None:
         raise RecordNotFound("HQ reads no container at that address.")
     spec = proposal_of(item, command.check)
     applies = applies_on((item,), consented=consented)
-    current = (
-        ManagedResource.objects.select_for_update()
-        .filter(kind=PROPOSAL_KIND, spec__repository=spec["repository"], spec__branch=spec["branch"])
-        .first()
-    )
-    key = current.key if current else suggest_key(PROPOSAL_KIND, spec)
-    save_managed_resource(
-        ManagedResourceCommand(key=key, kind=PROPOSAL_KIND, spec=spec),
-        consented=consented,
-        current_key=key if current else None,
-    )
-    repository, branch, targets = spec["repository"], spec["branch"], [[managed_by(item).app, ""]]
-    then = {THEN: SEQUENCE.then(repository=repository, branch=branch, path=spec["path"], targets=targets, **applies)}
-    # The update its pull request will be, named by its branch until the commit HQ makes there names it
-    # (``proposed``), and the finding its check raises, whichever page it was pressed on.
-    flows = [updates_of(repository, targets, branch)]
-    if rule := next(each.raised_by for each in STANDARD if each.id == command.check):
-        flows.append(FINDING_RUN.flow(matter_key(rule, machine_nodes()(item.machine.name), item.running.name)))
-    return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then, flows=flows)
+    save = partial(save_managed_resource, consented=consented)
+    proposal = declare(PROPOSAL_KIND, spec, "repository", "branch", save=save)
+    repository, branch, app = spec["repository"], spec["branch"], managed_by(item).app
+    # The update its pull request will be, found again by its branch, and the finding
+    # its check raises, whichever page it was pressed on.
+    names = {"repository": repository, "branch": branch}
+    carries = Carried(names=names, moves=(Move(what=app),), on=acted_on((item,)))
+    rule = next(each.raised_by for each in STANDARD if each.id == command.check)
+    finding = matter_key(rule, machine_nodes()(item.machine.name), item.running.name) if rule else ""
+    flow = SEQUENCE.flow(f"{repository}@{branch}", carries, finding, {**applies, "path": spec["path"]})
+    return request_step(proposal, OperationRequest.Action.PROPOSE, consented=consented, flow=flow)
 
 
-def proposed(operation: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
-    """Once a proposal ended, file it in the update its pull request is, by
-    the commit at its head, and read its repository again, so that pull
-    request and its checks are read."""
+def proposed(operation: OperationRequest) -> dict[str, Any]:
+    """Once a proposal ended, read its repository again, so its pull request and its checks are read."""
 
-    repository = str(then.get("repository", ""))
-    if head := ((operation.result or {}).get("status") or {}).get("head_sha"):
-        file_in(operation, (updates_of(repository, then["targets"], str(head)),))
-    ask(reads=REPOSITORY_KINDS, subject=repository)
+    if operation.completed_at is not None:
+        ask(reads=REPOSITORY_KINDS, subject=named_by(operation).get("repository", ""))
     return {}
 
 
@@ -286,10 +273,6 @@ class Fix:
     head: str
     refused: Standing | None
 
-    @property
-    def carried(self) -> dict[str, Any]:
-        return (self.asked.input or {}).get(THEN) or {}
-
 
 def fix_of(repository: str, branch: str) -> Fix | None:
     """The newest press of Fix of the pull request from ``branch``, once its
@@ -299,17 +282,17 @@ def fix_of(repository: str, branch: str) -> Fix | None:
 
 
 def _fixes() -> dict[tuple[str, str], Fix]:
-    """Each fix by its repository and branch, as the presses carry them,
+    """Each fix by its repository and branch, as its instance names them,
     since a proposal's record is gone once it opened its pull request."""
 
     found: dict[tuple[str, str], Fix] = {}
     pressed: dict[tuple[str, str], OperationRequest] = {}
     proposals = OperationRequest.objects.filter(
-        action=OperationRequest.Action.PROPOSE, input__then__sequence=SEQUENCE.name
-    ).order_by("-created_at")
-    for each in proposals:
-        then = (each.input or {}).get(THEN) or {}
-        named = (str(then.get("repository") or ""), str(then.get("branch") or ""))
+        action=OperationRequest.Action.PROPOSE, instance__workflow=SEQUENCE.name
+    ).select_related("instance")
+    for each in proposals.order_by("-created_at"):
+        names = named_by(each)
+        named = (names.get("repository", ""), names.get("branch", ""))
         newest = pressed.setdefault(named, each)
         status = (each.result or {}).get("status") or {}
         number = ((newest.result or {}).get("status") or {}).get("number")
@@ -331,7 +314,7 @@ def fixes_due() -> None:
             continue
         try:
             with transaction.atomic():
-                merge_fix(fix.asked, fix.head, fix.carried)
+                merge_fix(fix.asked, fix.head)
         except STEP_REFUSALS as refused:
             said = {THEN: {REFUSED: str(refused)}}
             OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
@@ -362,7 +345,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
-            refused_when(_fix_refused)(waits_for_a_person(every_call)(propose_fix)),
+            propose_fix,
+            refused_when=_fix_refused,
+            waits=every_call,
             execution_notes=(
                 "Refuse a met check, one HQ writes no change for, or a Compose file no repository holds.",
                 (

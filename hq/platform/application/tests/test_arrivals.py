@@ -102,7 +102,7 @@ class ArrivalTests(TestCase):
         self.assertLessEqual(set(stored()[0]), fields)
 
     def test_the_schema_admits_nothing_else(self):
-        kept, _refused = OBSERVATIONS[ARRIVAL_KIND].clean(
+        kept, _refused = OBSERVATIONS[ARRIVAL_KIND].record.clean(
             [{"address": LAPTOP, "path": "/x", "user_agent": "y", "headers": {"a": "b"}}]
         )
 

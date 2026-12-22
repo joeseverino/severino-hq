@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class Pinned:
-    """A use of an alias that holds one value of it: ``Annotated[SchemaVersion,
-    Pinned(2)]`` is the alias's reference with ``const`` beside it, so the
+    """A use of an alias that holds one value of it: ``Annotated[Outcome,
+    Pinned(value=True)]`` is the alias's reference with ``const`` beside it, so the
     alias says what the field is and the use says which value it always has."""
 
     value: Any
@@ -46,6 +46,8 @@ type AddedAt = Annotated[str, DateTime(), Describe("When it was added to HQ, an 
 # The one sentence a write says of what it did: every door carries it, and a
 # page shows it once the write runs (``web_writes.said``).
 type CallMessage = Annotated[str, Describe("What the call did, in a sentence.")]
+# Never pinned to today's number: a client that read the schema before a release
+# checks the answers it gets after it against that schema.
 type SchemaVersion = Annotated[
     int,
     Describe("Which version of this answer's shape it is; it moves when a client must read the shape differently."),

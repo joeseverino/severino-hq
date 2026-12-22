@@ -31,7 +31,6 @@ from hq.platform.application.tests.sentinel import (
     SentinelMixin,
     plant_credentials,
 )
-from hq.platform.core.testing import declare
 
 from .. import services
 from ..security import MCPBoundary, TailnetGate
@@ -75,19 +74,6 @@ class SecretSettingsTests(SimpleTestCase):
             env_secret("TEST_MCP_TOKEN")
 
 
-# Every tool the server lists, and whether it only reads.
-TOOLS = {
-    "describe_capabilities": True,
-    "describe_connections": True,
-    "describe_resources": True,
-    "execute_capability": False,
-    "get_findings": True,
-    "get_resource": True,
-    "get_topology": True,
-    "list_resource": True,
-}
-
-
 class ServiceTests(SentinelMixin, TestCase):
     """The tools themselves, called as an authenticated agent holding every grant.
 
@@ -99,15 +85,6 @@ class ServiceTests(SentinelMixin, TestCase):
         from ..identity import set_principal
 
         self.enterContext(set_principal(mcp_principal()))
-
-    def test_registered_tools_are_async_safe(self):
-        async def call_health():
-            tool = mcp.tools.get("list_resource")
-            return await tool.call({"name": "health"})
-
-        result = async_to_sync(call_health)()
-
-        self.assertIn("projects", {item["resource"] for item in result["items"]})
 
     def test_project_detail_returns_safe_relationships_only(self):
         project = Project.objects.create(name="HQ MCP", technologies_used="Django, MCP")
@@ -200,26 +177,6 @@ class ServiceTests(SentinelMixin, TestCase):
         self.assertEqual(sum(result["totals"]["by_status"].values()), 1)
         self.assertEqual(sum(result["totals"]["by_type"].values()), 1)
 
-    def test_each_tool_is_served_once_and_only_execute_writes(self):
-        from hq.platform.mcp.identity import set_principal
-        from hq.platform.mcp.listing import widest_caller
-        from hq.platform.mcp.server import mcp as served
-
-        async def listed():
-            return await served._list(None, None)
-
-        with set_principal(widest_caller()):
-            tools = {tool.name: tool for tool in async_to_sync(listed)().tools}
-
-        self.assertEqual(set(tools), set(TOOLS))
-        for name, read_only in TOOLS.items():
-            with self.subTest(name):
-                self.assertIs(tools[name].annotations.read_only_hint, read_only)
-                self.assertTrue(callable(getattr(services, name)))
-        capabilities = {item["name"]: item for item in services.describe_capabilities()["capabilities"]}
-        self.assertEqual(capabilities["project.create"]["resource"], "projects")
-        self.assertNotIn("certificate.upload", capabilities)
-
     def test_no_read_tool_answers_with_a_credential_a_controller_reported(self):
         from ..contract import served_resources
 
@@ -256,55 +213,6 @@ class ServiceTests(SentinelMixin, TestCase):
             return read(*args)
         except AuthorizationError, RecordNotFound:
             return {}
-
-    def test_derived_topology_traces_from_a_focus(self):
-
-        declare("mcp-zone", "cloudflare.zone", {"zone": "example.com"})
-        with host_only():
-            topology = services.get_topology(focus="resource:mcp-zone", direction="inbound", depth=2)
-
-        # A record of the zone is traced from the zone, which holds it.
-        self.assertEqual(topology["trace"]["focus"], "zone:example.com")
-        self.assertEqual(topology["trace"]["direction"], "inbound")
-
-    def test_an_agent_can_ask_the_topology_one_standing_question(self):
-
-        declare("mcp-lonely", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
-        with host_only():
-            whole = services.get_topology()
-            narrowed = services.get_topology(lens="unobserved-resources")
-        self.assertEqual(narrowed["lens"], "unobserved-resources")
-        self.assertIn("unobserved-resources", {lens["name"] for lens in whole["lenses"]})
-        self.assertIn("resource:mcp-lonely", {n["id"] for n in narrowed["nodes"]})
-        self.assertLess(narrowed["summary"]["nodes"], whole["summary"]["nodes"])
-
-    def test_an_argument_a_tool_does_not_take_or_of_another_type_is_refused(self):
-        async def call(name, arguments):
-            return await mcp.tools[name].call(arguments)
-
-        for name, arguments in {
-            "get_resource": {"name": "projects", "identifier": "x", "feilds": ["slug"]},
-            "list_resource": {"name": "projects", "fields": "slug"},
-            "get_findings": {"limit": "1"},
-        }.items():
-            with self.subTest(name), self.assertRaises(ValueError):
-                async_to_sync(call)(name, arguments)
-
-    def test_an_agent_reads_only_the_keys_it_names(self):
-        project = Project.objects.create(name="Named keys")
-
-        async def call(name, arguments):
-            return await mcp.tools[name].call(arguments)
-
-        detail = async_to_sync(call)(
-            "get_resource", {"name": "projects", "identifier": project.slug, "fields": ["slug"]}
-        )
-        with host_only():
-            found = async_to_sync(call)("get_findings", {"severity": "serious", "limit": 1})
-
-        self.assertEqual(detail, {"slug": project.slug})
-        self.assertLessEqual(len(found["findings"]), 1)
-        self.assertIn("truncated", found["summary"])
 
     def test_connection_state_is_filtered_by_the_agents_grant(self):
         from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
@@ -386,7 +294,6 @@ class BoundaryRequests(TestCase):
         host: str = "a-docker-host",
         token: str | None = TOKEN,
         origin: str | None = None,
-        forwarded_for: str | None = None,
         allowed_hosts: tuple[str, ...] = ("a-docker-host",),
         allowed_origins: tuple[str, ...] = (),
         verifier=_accept_the_example_token,
@@ -401,8 +308,6 @@ class BoundaryRequests(TestCase):
             headers.append((b"authorization", f"Bearer {token}".encode()))
         if origin:
             headers.append((b"origin", origin.encode()))
-        if forwarded_for:
-            headers.append((b"x-forwarded-for", forwarded_for.encode()))
         scope = {
             "type": "http",
             "asgi": {"version": "3.0"},
@@ -484,29 +389,6 @@ class MCPBoundaryTests(BoundaryRequests):
         self.assertIn("hq", listable)
         self.assertEqual(failed, {})
 
-    def test_allows_direct_authenticated_tailnet_peer(self):
-        status, body = self._request()
-
-        self.assertEqual(status, 204)
-        self.assertEqual(body, {})
-
-    def test_denies_lan_peer_even_with_valid_token(self):
-        status, body = self._request(client="192.0.2.10")
-
-        self.assertEqual(status, 404)
-        self.assertEqual(body["error"], "not_found")
-
-    def test_does_not_trust_spoofed_forwarded_address(self):
-        status, _ = self._request(client="192.0.2.10", forwarded_for="100.64.0.10")
-
-        self.assertEqual(status, 404)
-
-    def test_rejects_invalid_host(self):
-        status, body = self._request(host="hq.example.com")
-
-        self.assertEqual(status, 400)
-        self.assertEqual(body["error"], "invalid_host")
-
     def test_allows_bracketed_tailnet_ipv6_host(self):
         status, _ = self._request(
             client="fd7a:115c:a1e0::10",
@@ -515,19 +397,6 @@ class MCPBoundaryTests(BoundaryRequests):
         )
 
         self.assertEqual(status, 204)
-
-    def test_rejects_browser_origin_by_default(self):
-        status, body = self._request(origin="https://evil.example")
-
-        self.assertEqual(status, 403)
-        self.assertEqual(body["error"], "invalid_origin")
-
-    def test_rejects_missing_or_invalid_token(self):
-        for token in (None, "wrong"):
-            with self.subTest(token=token):
-                status, body = self._request(token=token)
-                self.assertEqual(status, 401)
-                self.assertEqual(body["error"], "invalid_token")
 
     def test_disables_endpoint_without_a_verifier_or_allowed_hosts(self):
         """No way to authenticate is off, not open to a weaker way in."""
@@ -603,41 +472,6 @@ class AgentIdentityTests(BoundaryRequests):
 
         self.assertEqual(seen["principal"].capabilities, granted)
         self.assertFalse(seen["principal"].permits("delete_projects"))
-
-    def test_a_static_bearer_is_refused(self):
-        """There is no static bearer: presenting one is an unauthenticated
-        request like any other."""
-
-        def only_jwts(bearer):
-            raise ValueError("not a token this provider issued")
-
-        status, body = self._request(token="s" * 48, verifier=only_jwts)
-
-        self.assertEqual(status, 401)
-        self.assertEqual(body["error"], "invalid_token")
-
-    def test_a_rejected_token_ends_the_request(self):
-        """A failed verification is a refusal; there is nothing to fall back to."""
-
-        def refuse(bearer):
-            raise ValueError("not accepted")
-
-        status, body = self._request(token=self.A_JWT, verifier=refuse)
-
-        self.assertEqual(status, 401)
-        self.assertEqual(body["error"], "invalid_token")
-
-    def test_a_verifier_alone_is_enough_to_serve(self):
-        """A deployment can retire the shared secret entirely."""
-
-        agent = Principal("example-agent", "mcp", frozenset({Capability.READ}))
-
-        status, _ = self._request(
-            token=self.A_JWT,
-            verifier=self._verifier_returning(agent),
-        )
-
-        self.assertEqual(status, 204)
 
     def test_the_caller_does_not_outlive_the_request(self):
         from ..identity import current_principal

@@ -178,6 +178,17 @@ def clean_refused_parts(kind: str, reported: Iterable[Mapping[str, Any]] | None)
     return found
 
 
+def refused_connections(stored: Iterable[StoredPart]) -> frozenset[str]:
+    """Each connection the whole kind was refused to, while another answered:
+    what HQ last read through it still stands."""
+
+    return frozenset(
+        part["connection_ref"]
+        for part in stored
+        if part["part"] == WHOLE and not part["scope"] and part["connection_ref"]
+    )
+
+
 def _address(value: Any) -> str:
     """An IP address as stored, or "" for anything else."""
 

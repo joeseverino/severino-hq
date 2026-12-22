@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from enum import Enum
 from functools import cache
-from types import MappingProxyType, NoneType, UnionType
+from types import NoneType, UnionType
 from typing import Annotated, Any, Literal, TypedDict, Union, get_args, get_origin
 
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, create_model
@@ -150,7 +150,7 @@ def record_filter(kind: str) -> RecordFilter:
         if name in fields and not field.is_required()
     }
     model = create_model(f"{record.__name__}Filter", __base__=Closed, **fields)
-    return RecordFilter(model, frozenset(listed), MappingProxyType(defaults))
+    return RecordFilter(model, frozenset(listed), frozendict(defaults))
 
 
 def _filtered(where: Any, info: ValidationInfo) -> dict[str, Any] | None:

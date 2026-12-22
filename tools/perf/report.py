@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -114,10 +114,6 @@ class Unservable(Exception):
     """A page or data set asked for that perf cannot serve."""
 
 
-class NothingServed(Exception):
-    """Every page asked was left out as one perf cannot serve: a run that measures nothing."""
-
-
 class SetRefused(Exception):
     """A tree whose HQ serves the host alone cannot load the extension set."""
 
@@ -160,29 +156,15 @@ def landed(seed: str, every: list[str], chosen: list[str]) -> tuple[list[str], l
     return [*dict.fromkeys(lands[page] for page in every)], [*dict.fromkeys(lands[page] for page in chosen)]
 
 
-def served(
-    names: tuple[str, ...], every: list[str], *, leave_out: bool, say: Callable[[str], None] = print
-) -> list[str]:
-    """The addresses of the pages ``names`` asks that perf serves. A name it cannot serve refuses
-    the run, or with ``leave_out`` is named through ``say`` and left out, so a caller asking pages
-    of every kind (dev:look's) measures those it can."""
+def served(names: tuple[str, ...], every: list[str]) -> list[str]:
+    """The addresses of the pages ``names`` asks; a name perf cannot serve refuses the run."""
 
     # A bare word dev:look takes as a gate page by name (connections) ends an
     # estate page's path too, and perf knows no gate page, so it takes no word.
     try:
         return task.pages(names, every, by_word=False)
     except PageRefused as refused:
-        if not leave_out:
-            raise Unservable(f"{refused} perf serves the {ESTATE}'s pages alone.") from None
-    chosen = []
-    for name in names:
-        try:
-            chosen += task.pages([name], every, by_word=False)
-        except PageRefused:
-            say(f"perf leaves out {name}: it serves the {ESTATE}'s pages by path or route name alone")
-    if not chosen:
-        raise NothingServed("perf: no page asked is one it serves, so nothing is measured")
-    return list(dict.fromkeys(chosen))
+        raise Unservable(f"{refused} perf serves the {ESTATE}'s pages alone.") from None
 
 
 def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
@@ -209,10 +191,6 @@ def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
     return alone, base_set, base_at
 
 
-def _unsaid(_said: str) -> None:
-    """What the early check leaves to the run to say."""
-
-
 def tokens(*, base: bool, image: bool) -> int:
     """The share of the machine's tokens a run takes (tools/gate/turn.py): this tree's server with the
     Chromium that draws its pages, a base's server running beside it, and every token for an image, whose
@@ -230,15 +208,13 @@ def refuse_early() -> None:
 
     set_up()
     asked = usage()
-    # Nothing served is the run's to say: --skip-unservable is dev:look's, which runs perf inside its own share.
-    with suppress(NothingServed):
-        try:
-            seed = seed_of(asked.text("seed"))
-            with override_settings(**seeds.get(seed).settings):
-                served(asked.repeated("pages"), navigation(), leave_out=asked.switch("skip_unservable"), say=_unsaid)
-        except Unservable as error:
-            print(f"perf: {error}", file=sys.stderr)
-            sys.exit(2)
+    try:
+        seed = seed_of(asked.text("seed"))
+        with override_settings(**seeds.get(seed).settings):
+            served(asked.repeated("pages"), navigation())
+    except Unservable as error:
+        print(f"perf: {error}", file=sys.stderr)
+        sys.exit(2)
     print(tokens(base=bool(asked.text("base")), image=asked.switch("image")), flush=True)
 
 
@@ -253,7 +229,7 @@ def plan(base: str | None = None) -> Plan:
     # The pages the set's navigation reaches, and those asked, under the settings it is shown with.
     with override_settings(**seeds.get(seed).settings):
         every = navigation()
-        chosen = served(asked.repeated("pages"), every, leave_out=asked.switch("skip_unservable"))
+        chosen = served(asked.repeated("pages"), every)
         # Seeded in this process rather than through manage.py, so its door binds here.
         with from_the_shell("perf.report.plan"):
             every, chosen = landed(seed, every, chosen)
@@ -642,9 +618,8 @@ def measure_run(base_commit: str | None, here_commit: str, asked: Plan, kept: ru
 
 
 def main() -> int:
-    """0 when every measurement finished, or --skip-unservable left out every page asked; 1 when
-    one failed or a page answered anything but 200; 2 for a ref that names no commit, or a page or
-    set it cannot serve."""
+    """0 when every measurement finished; 1 when one failed or a page answered anything but 200;
+    2 for a ref that names no commit, or a page or set it cannot serve."""
 
     signal.signal(signal.SIGTERM, stop)
     ref = usage().text("base")
@@ -658,9 +633,6 @@ def main() -> int:
     except Unservable as error:
         print(f"perf: {error}", file=sys.stderr)
         return 2
-    except NothingServed as said:
-        print(said, flush=True)
-        return 0
     here_commit = commit_of(ROOT)
     stem = runs.name(here_commit, base_commit and base_commit[:12], asked.target, datetime.now(UTC))
     kept = runs.Run.start(OUT, stem, target=asked.target, plan=asked.key(), alone=asked.alone or None)

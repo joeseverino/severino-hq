@@ -52,6 +52,8 @@
 .field:has(> input[type=checkbox]) > :not(label, input) { grid-column: 1 / -1; }
 /* A group of boxes reads across, not one per line. */
 .field > div:not(.choice-cards):has(> div input[type=checkbox], > div input[type=radio]) { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
+/* A choice's words wrap beside its box, never under it. */
+.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--space-2); }
 .field { margin-bottom: var(--space-7); }
 /* A control inside a table cell or a row, where the gap that separates stacked
    form fields is just a taller row. `.field` has to stay the wrapper: the
@@ -297,7 +299,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   gap: var(--space-2);
   min-width: 0;
 }
-.command-center-destination { color: var(--muted); font-size: var(--text-3xs); white-space: nowrap; }
+.command-center-destination { color: var(--muted); font-size: var(--text-3xs); }
 .command-center-arrow { color: var(--muted-2); opacity: 0; transform: translateX(-3px); transition: 100ms ease; }
 .command-center-option[aria-selected="true"] .command-center-arrow { opacity: 1; transform: none; }
 .command-center-empty {
@@ -319,7 +321,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   color: var(--muted);
   font-size: var(--text-3xs);
 }
-.command-center-footer span { white-space: nowrap; }
 .command-center-footer kbd { margin-right: var(--space-1); }
 .command-center-palette:has([aria-selected="true"]) .command-center-enter-hint { display: none; }
 
@@ -335,9 +336,8 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 
 .list-rows .row-empty { color: var(--muted); }
 
-/* A chip is a record's name, any length, its words boxed words (`.words`,
-   status_pill). Wrapped, it sits on its first line, a flex box's baseline. */
-.tag { display: inline-flex; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
+/* A chip is a record's name, any length: one box, which wraps its words past its line, or cuts them in a held value (cuts.css). */
+.tag { padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
 /* The margin parts a chip from the next; the last has none to part, so it takes the whole of its line, and a value in it is cut only past its cell's edge. */
 .tag:last-child { margin-inline-end: 0; }
 
@@ -355,17 +355,16 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    notes under it. The copy button sits in the code's corner rather than on a
    line of its own; the code leaves room for it. */
 .command { display: grid; gap: var(--space-4); width: fit-content; max-width: 100%; min-width: 0; }
+.command > * { min-inline-size: 0; }
 .command > p { margin: 0; font-size: var(--text-sm); }
 .command > .stack-list { margin: 0; gap: var(--space-3); font-size: var(--text-sm); }
-.command > .stack-list > li { min-width: 0; }
-.command-code { position: relative; justify-self: start; max-width: 100%; min-width: 0; }
+.command-code { position: relative; justify-self: start; max-width: 100%; }
 /* It is a ghost, and stands on the code's dark ground in either palette, so
    its colors are the code's in every state: a ghost's own hover fill is a
    light one. */
 .command-code > [data-copy] { position: absolute; inset-block: 0; margin-block: auto; height: fit-content; inset-inline-end: var(--space-2); color: var(--code-muted); }
 .command-code > [data-copy]:is(:hover, :focus-visible, :active) { color: var(--code-ink); background: color-mix(in srgb, var(--code-ink) 16%, transparent); }
-/* The code wraps rather than scrolling: selecting it copies it whole. It
-   breaks where `|breakable` lets it, a word only when nothing else fits. */
+/* The code wraps rather than scrolling: selecting it copies it whole. */
 .operator-command {
   width: fit-content;
   max-width: 100%;
@@ -452,7 +451,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6);
   min-width: 0; max-width: 100%; margin: 0; padding: 0;
 }
-.toggle-set label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); white-space: nowrap; }
+.toggle-set label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); white-space: nowrap; /* one control */ }
 .toggle-set input { accent-color: var(--accent); }
 /* What the filter bar currently shows, at its far end. */
 .filter-bar-summary { margin: 0 0 0 auto; align-self: center; color: var(--muted); font-size: var(--text-sm); }
@@ -472,9 +471,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   min-block-size: var(--head-room);
 }
 .ask.ask-quiet[hidden] { display: none; }
-/* The dot's size, which a page's note keeps room for beside its words (cuts.css). */
-.visit-status, .visit-slot { --mark-size: 6px; }
-.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
+.visit-status { --mark-size: 6px; margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 /* A dot before what it says, in the tone its note carries (ask.js): moving
    while it is read, the way a live reading does (connection.css). A page's
    note stands apart from its ask, so it reads whether the read is under way
@@ -564,13 +561,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* A note that says the work went wrong is in its tone; one that went well
    stays quiet. Its button says so too, in its own box, so a reader sees it
    with no title to hover and no row opened, and nothing moves: edged in the
-   tone, with a dot at its corner, as a badge marks what needs looking at. */
+   tone, with a dot on its corner, as a badge marks what needs looking at, clear
+   of its words at every size. */
 .ask-note:is(.tone-attention, .tone-serious) { color: var(--tone-mark); }
 .ask:is(.tone-attention, .tone-serious) > [data-ask-button] {
   position: relative; border-color: var(--tone-mark);
 }
 .ask:is(.tone-attention, .tone-serious) > [data-ask-button]::after {
-  content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+  content: "" / ""; position: absolute; inset-block-start: calc(-1 * var(--space-2)); inset-inline-end: calc(-1 * var(--space-2));
   inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
 }
 /* Busy keeps the button focusable, so it is marked rather than disabled. */

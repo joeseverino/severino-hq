@@ -336,18 +336,12 @@ string that is not a short word.
 
 ### How HQ reads it
 
-The directory is root-only, so the document takes the path the tailnet and
-firewall readings take. `hq-host controller` copies it into the run's private
-directory and gives the copy to the controller's account with mode 0400. It
-bind-mounts it read-only at `/run/severino-hq/render-status/<name>.json`, and
-passes `SEVERINO_RENDER_STATUS`, a comma-separated list of `<name>=<path>`
-pairs.
-
-The name is a fixed word the launcher chooses per renderer (`hq` for this
-one), and is all HQ is told of where a document came from. A name is passed
-whether or not its document exists.
-
-The controller reports each as one record of the `host.render_status` reading:
+The directory is root-only, so root reads the document for the controller, as
+it does the firewall's rules ([Derived Facts](Derived-Facts.md)), and never
+follows a link where it should be. Each renderer is one record of the
+`host.render_status` reading, whether or not its document exists. Its name is a
+fixed word (`hq` for this one), and is all HQ is told of where a document came
+from.
 
 | Record | Holds |
 |---|---|

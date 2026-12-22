@@ -76,7 +76,7 @@ func TestContactSubmissionsReadOnlyTheDatabaseHoldingTheTable(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("records: %+v", records)
 	}
-	record := records[0].(runtime.CloudflareContactSubmissionRecord)
+	record := records[0]
 	want := runtime.CloudflareContactSubmissionRecord{
 		ConnectionRef: "example-api", AccountID: "acct", DatabaseID: "db-contacts", Database: "contacts",
 		ID: 7, Name: "Example Person", Email: "person@example.com", Message: "Hello", Status: "unread", Turnstile: "1",
@@ -127,7 +127,7 @@ func TestContactInboxReconcileAppliesEachChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Changed || result.Status.(CloudflareContactInboxStatus) != (CloudflareContactInboxStatus{Given: 2, Changed: 2}) {
+	if !result.Changed || result.Status.(runtime.CloudflareContactInboxStatus) != (runtime.CloudflareContactInboxStatus{Given: 2, Changed: 2}) {
 		t.Errorf("result %+v", result)
 	}
 	if len(fake.statements) != 2 {

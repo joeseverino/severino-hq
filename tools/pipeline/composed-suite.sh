@@ -25,18 +25,28 @@ docker run --rm --entrypoint python \
   --env SEVERINO_LOG_LEVEL=CRITICAL \
   "$image" manage.py test --verbosity 1 --parallel auto >"$output" 2>&1 || status=$?
 
-grep -E '^(Ran [0-9]+ tests? in|OK|FAILED)' "$output" | sed 's/^/composed suite: /' || true
+grep -E '^(Composed with extensions:|Ran [0-9]+ tests? in|OK|FAILED)' "$output" | sed 's/^/composed suite: /' || true
 [ "$status" -eq 0 ] && exit 0
 
+# Each failed test once, by the label that reruns it: a test, the class of a
+# class fixture, or a module that did not import. What follows the id on the
+# line (a subtest's subject) can name an extension, so it stays in the log.
 extension=0
-while read -r kind id; do
-  if [ -d "${id%%.*}" ]; then
-    echo "::error title=Composed suite::${kind}: ${id}"
+labels=()
+while read -r label; do
+  if [ -d "${label%%.*}" ]; then
+    labels+=("$label")
   else
     extension=$((extension + 1))
   fi
-done < <(sed -nE 's/^(FAIL|ERROR): [^ ]+ \(([^ )]+)\)$/\1 \2/p' "$output")
+done < <(sed -nE 's/^(FAIL|ERROR): [^ ]+ \((unittest\.loader\._FailedTest\.)?([^ )]+)\)( .*)?$/\3/p' "$output" | awk '!seen[$0]++')
 
+# Worded as a gate's annotation is (tools/gate/verdict.py).
+if [ "${#labels[@]}" -gt 0 ]; then
+  named="$(printf '%%0A%s' "${labels[@]:0:10}")"
+  [ "${#labels[@]}" -le 10 ] || named="$named%0Aand $((${#labels[@]} - 10)) more"
+  echo "::error title=Composed suite::Rerun: mise run test --composed ${labels[*]:0:10}$named"
+fi
 if [ "$extension" -gt 0 ]; then
   echo "::error title=Composed suite::${extension} extension test(s) failed; ${full}."
 fi

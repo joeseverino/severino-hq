@@ -15,7 +15,7 @@ from uuid import UUID
 from django.db.models import OuterRef, Subquery
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND, certificate_expiry
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import RENEW, SERIOUS_DAYS
@@ -24,9 +24,10 @@ from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Does, Yours
 from .labels import capfirst, dotted, lower_first
-from .moments import expiry_words, moment, when_day
+from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
+lazy from .certificates import certificate_expires, served
 lazy from .work_runs import run_url, standings
 
 # The authority HQ issues each certificate through, which renews it.
@@ -49,7 +50,7 @@ class Certificate:
 
     @cached_property
     def expires(self) -> datetime | None:
-        return certificate_expiry(self.record.status)
+        return certificate_expires(self.record)
 
     @property
     def window(self) -> int:
@@ -80,7 +81,8 @@ class Certificate:
         succeeded and ended after the certificate's first valid moment, which
         an authority sets no later than its issue."""
 
-        renewal, issued = self.renewal, moment(str((self.record.status or {}).get("not_before") or ""))
+        held = served(self.record)
+        renewal, issued = self.renewal, moment(held.not_before) if held else None
         return (
             renewal is not None
             and renewal.state == OperationRequest.State.SUCCEEDED
@@ -104,15 +106,14 @@ def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
 
 
 def _issued(certificate: Certificate) -> Read:
-    if certificate.expires is None:
+    held = served(certificate.record)
+    if held is None or certificate.expires is None:
         return Read(Standing(IDLE, word="Not read yet"))
-    status = certificate.record.status or {}
-    issued, issuer = moment(str(status.get("not_before") or "")), str(status.get("issuer") or "")
-    by = f"By {issuer}" if issuer else ""
+    by = f"By {held.issuer}" if held.issuer else ""
     renewal = certificate.renewal if certificate.renewed else None
     said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
     url = run_url(str(renewal.pk)) if renewal else ""
-    return Read(Standing(DONE, said, word=when_day(issued) if issued else "Done", url=url))
+    return Read(Standing(DONE, said, word="Issued", url=url, ended=moment(held.not_before)))
 
 
 def _renewal(certificate: Certificate) -> Read | None:

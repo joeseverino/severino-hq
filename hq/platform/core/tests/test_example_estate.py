@@ -5,7 +5,7 @@ time by the people and machines that made it."""
 from datetime import timedelta
 from urllib.parse import urljoin, urlsplit
 
-from django.test import Client, TestCase
+from django.test import Client, TestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 
@@ -44,6 +44,7 @@ from hq.platform.core.tests.browser.estate_pages import (
 )
 
 
+@tag("walk")
 class ExampleEstateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -291,6 +292,7 @@ class ExampleEstateTests(TestCase):
         self.assertNotIn(container, containers("container-image-behind"))
 
 
+@tag("walk")
 class WalkedStatesTests(TestCase):
     """Each state the estate keeps for the browser gate to read shows on a page its walk visits."""
 

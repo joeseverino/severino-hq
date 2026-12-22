@@ -4,6 +4,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.core.testing import declare
 
 from ...decisions import Doing
+from ...report_testing import certificate_served
 from ...tone import Tone
 from . import AT, Example, Examples, Raised, managed, on
 
@@ -23,7 +24,9 @@ def expiring(days: float, *faults: tuple[str, str]) -> Example:
 
     def given() -> None:
         managed(CERTIFICATE_KIND)
-        declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}, conditions=conditions)
+        declare(
+            CERTIFICATE, CERTIFICATE_KIND, spec, status=certificate_served(not_after=expires), conditions=conditions
+        )
 
     return Example(given=given)
 

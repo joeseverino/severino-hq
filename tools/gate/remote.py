@@ -60,14 +60,14 @@ CARRIED = (
 LEFT = {
     "a gate sets it for what it runs, there as here": (
         "HQ_TEST_WEIGHED",
-        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_FAST_SOURCE", "HQ_GATE_DETAIL", "HQ_GATE_SAID"),
+        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_GATE_DETAIL", "HQ_GATE_SAID"),
         *("HQ_GATE_RERUN", "HQ_GATE_TREE", "HQ_GATE_VERDICTS", "HQ_LOOK_SHARE", "HQ_LOOK_SHARES", "HQ_MEASURED"),
         *("HQ_MEASURED_PEAK", "HQ_TEST_MARKS", "HQ_TEST_REPORTS", "HQ_TURN_SHARE", "MCP_PROBE_DEFER_BUILD"),
         *("MEMORY_AFTER", "MEMORY_PAGES", "MEMORY_SEED", "MEMORY_SESSION", "MEMORY_TIMED", "PERF_HOST_ALONE_BECAUSE"),
         *("PYTHONPATH", "SANDBOX_WRITES", "SEVERINO_DATABASE_PATH"),
         *("SEVERINO_HQ_PLUGINS", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"),
     ),
-    "the sender chooses the CI record from its branches": (ran.SENT_RECORD,),
+    "the sender reads it from its branches": (ran.SENT_RECORD, chain.SENT_RELEASED),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
     "it picks the machine, so only a run here reads it": (KEEP, THERE),
     "a run sent there is handed it, and one here reserves its own": (runs.RUN,),
@@ -209,7 +209,8 @@ class Sent(NamedTuple):
     """A tree sent there: its commit and this checkout's HEAD, which HEAD there names too, the arguments that
     ask for the task again, the run's id there (what it staged and what it keeps for back), and the
     extension checkout there, the commit a composed run composes and the extension checkout's HEAD here, with its
-    packages' paths in it, or none, and the files fast's fixes rewrote here first."""
+    packages' paths in it, or none, the files fast's fixes rewrote here first, the CI record fast selects by, and
+    the commit of the released branch HEAD left."""
 
     tree: str
     commit: str
@@ -220,6 +221,7 @@ class Sent(NamedTuple):
     packages: str
     fixed: list[str]
     record: str = ""
+    released: str = ""
 
 
 class Where(NamedTuple):
@@ -242,11 +244,9 @@ def sender() -> str:
 
 def composes(task: str, values: dict[str, str]) -> bool:
     """Whether the run may compose the extension set: the composed suite, a composed look, fast, which runs the
-    suite when a change reaches the extensions, perf, and a look that runs perf after it (--perf, or --base
-    unless --no-perf)."""
+    suite when a change reaches the extensions, and perf."""
 
-    measures = values.get("perf") == "true" or (bool(values.get("base")) and values.get("perf") != "false")
-    return task in COMPOSING or values.get("composed") == "true" or (task == "dev:look" and measures)
+    return task in COMPOSING or values.get("composed") == "true"
 
 
 def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
@@ -315,14 +315,17 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
                 f"{remote}/.git/severino/",
             ]
         )
-    return Sent(tree, commit, git("rev-parse", "HEAD", root=ROOT)[0], argv, run, extension, packages, fixed, record)
+    # Handed over by value: an ancestor of the commit pushed, so it needs no ref there.
+    _, released = chain.released_fork() or ("", "")
+    head = git("rev-parse", "HEAD", root=ROOT)[0]
+    return Sent(tree, commit, head, argv, run, extension, packages, fixed, record, released)
 
 
 def run_there(task: str, host: str, checkout: str, values: dict[str, str], took: Callable[[str], None]) -> int:
     sent = send(task, host, checkout, values)
     print(f"[{task}] runs on {host}, tree {sent.tree[:9]}", file=sys.stderr, flush=True)
     # The run there writes to no terminal, so it is told how this run shows a gate's output.
-    carried = {OUTPUT: "all" if shows_all(sys.stdout) else "short"} | {
+    carried = {OUTPUT: "all" if shows_all(sys.stdout) else "short", chain.SENT_RELEASED: sent.released} | {
         name: value for name, value in os.environ.items() if name in CARRIED
     }
     if task == "fast":

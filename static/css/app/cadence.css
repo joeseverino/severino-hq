@@ -59,7 +59,7 @@
 .cadence { display: flex; flex-direction: column; gap: var(--space-4); }
 .cadence-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-5); }
 .cadence-title { font-size: var(--text-sm); font-weight: 650; color: var(--ink); }
-.cadence-count { font-size: var(--text-xs); color: var(--muted); font-feature-settings: "tnum"; white-space: nowrap; }
+.cadence-count { font-size: var(--text-xs); color: var(--muted); font-feature-settings: "tnum"; }
 .cadence-strip { display: flex; flex-wrap: wrap; gap: var(--space-5); }
 .cadence-week { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); min-width: 34px; }
 .cadence-mark {
@@ -75,6 +75,7 @@
    by shape as well as by color. */
 .cadence-mark.is-no-data { background: transparent; color: var(--muted-2); }
 .cadence-mark.is-no-data::before { content: "\2013" / ""; }
+/* A tick's label is wider than its tick's column, and centers over it on one line. */
 .cadence-label { font-size: var(--text-3xs); color: var(--muted-2); white-space: nowrap; }
 .cadence-note { margin: 0; font-size: var(--text-xs); color: var(--muted); line-height: 1.5; }
 /* Anchored at the top-left of its containing block. At its static position, a
@@ -100,8 +101,8 @@
    row of five dots fits a narrow screen comfortably. */
 .data-table[data-marks] > tbody > tr > th .stack-list { font-weight: 400; font-size: var(--text-2xs); }
 .data-table[data-marks] > tbody > tr > td:not(:last-child) { text-align: center; }
-.cadence-period { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; white-space: nowrap; }
-.cadence-total { font-feature-settings: "tnum"; color: var(--muted); white-space: nowrap; }
+.cadence-period { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; }
+.cadence-total { font-feature-settings: "tnum"; color: var(--muted); }
 .data-table[data-marks] > tbody > tr > td:last-child { font-feature-settings: "tnum"; color: var(--muted); }
 /* Compact: for a matrix sharing a row with a chart, where the default cell
    padding and type would push eight columns past a half-width card. */
@@ -148,14 +149,12 @@
 /* A standing state (`dot=True`): a dot in the state's tone leads its words,
    which take that tone too, or with `ink="context"` the ink around them, as a
    heading's or a menu's own words do. It never moves, since a moving dot says
-   a thing is live. */
+   a thing is live. Its words keep the one line the dot stands on. */
 .toned-dot { display: inline-flex; align-items: center; gap: var(--space-3); white-space: nowrap; }
 .toned-dot::before { content: "" / ""; background: var(--tone-mark); }
 /* A state led by its mark (`icon=`) in place of the dot: inline, so a cell
    still cuts its words beside it, set on the words' baseline, and in the
-   state's tone even where the words take the ink around them. Before a name
-   it stands inside the name's box (line_breaks.led), so the name never
-   drops to the next line and leaves it alone. */
+   state's tone even where the words take the ink around them. */
 .toned .icon { vertical-align: -0.15em; color: var(--tone-mark); }
 /* Its words are a state or a name, never a figure in a column of figures, so
    they keep the face's own digits and the cell no wider than they need. */

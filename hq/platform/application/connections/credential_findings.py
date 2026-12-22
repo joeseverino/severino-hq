@@ -21,12 +21,12 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..answer_clock import reached
-from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
 from ..moments import moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
+from ..web_addresses import web_url
 from ..workflow_contracts import ActionLink
 from .lifecycle import UNREPORTED_FACT
 lazy from ..moments import expiry_words

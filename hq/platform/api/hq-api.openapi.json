@@ -85,6 +85,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "instance",
               "notice",
               "observed_at",
               "facts",
@@ -115,6 +116,7 @@
       },
       "AddressIdentifier": {
         "description": "The record's `address`, as each item of the list carries it.",
+        "example": "docker-host-01:jellyfin",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -209,6 +211,26 @@
         },
         "style": "form"
       },
+      "AppUpdatesKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "example:homelab:58:home-automation",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ApprovalsIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "example": "dd98d8b4-f6a2-5938-b0ce-4dd21534a343",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "AssetRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -282,6 +304,16 @@
         },
         "style": "form"
       },
+      "AssetsSlugIdentifier": {
+        "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "usb-microphone",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "AuditItemFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -353,6 +385,7 @@
       },
       "CommitIdentifier": {
         "description": "The record's `commit`, as each item of the list carries it.",
+        "example": "95ff09e85485d91b7604d6a7286151f907d01ede",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -362,6 +395,7 @@
       },
       "ConnectionRefIdentifier": {
         "description": "The record's `connection_ref`, as each item of the list carries it.",
+        "example": "adguard",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -757,6 +791,16 @@
         },
         "style": "form"
       },
+      "ContentSlugIdentifier": {
+        "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "restored-backups",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "CredentialRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -810,6 +854,7 @@
       },
       "DocIdIdentifier": {
         "description": "The record's `doc_id`, as each item of the list carries it.",
+        "example": "rb-upgrade-containers",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1029,6 +1074,7 @@
       },
       "ErrorIdIdentifier": {
         "description": "The record's `error_id`, as each item of the list carries it.",
+        "example": "c53d1f241bb09d9fa8cd94b824d6b58c",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1112,7 +1158,7 @@
         "required": false,
         "schema": {
           "items": {
-            "pattern": "^(?:\\*|[^.,*\\s]+(?:\\.[^.,*\\s]+)*)$",
+            "pattern": "^(?:\\*|[^.,*\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(?:\\.[^.,*\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+)*)$",
             "type": "string"
           },
           "minItems": 1,
@@ -1295,6 +1341,7 @@
       },
       "HostnameIdentifier": {
         "description": "The record's `hostname`, as each item of the list carries it.",
+        "example": "docs.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1304,6 +1351,7 @@
       },
       "HostnameLookup": {
         "description": "The `hostname` to read it for.",
+        "example": "docs.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1313,6 +1361,7 @@
       },
       "IdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
+        "example": 1,
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1324,6 +1373,7 @@
       },
       "IdLookup": {
         "description": "The `id` to read it for.",
+        "example": "ce95e75a-c9b7-502f-9d9c-244f9f733b66",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1369,6 +1419,16 @@
         },
         "style": "form"
       },
+      "InfrastructureKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "hq-dns",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "InstanceAnswerFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -1397,8 +1457,8 @@
               "steps.standing.seconds",
               "steps.standing.percent",
               "steps.standing.url",
+              "steps.ended",
               "steps.by",
-              "steps.told",
               "steps.parts",
               "steps.parts.title",
               "steps.parts.standing",
@@ -1411,9 +1471,10 @@
               "steps.parts.standing.seconds",
               "steps.parts.standing.percent",
               "steps.parts.standing.url",
+              "steps.parts.ended",
               "steps.parts.by",
-              "steps.parts.told",
               "audit",
+              "url",
               "instance",
               "row",
               "press",
@@ -1436,6 +1497,7 @@
       },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
+        "example": "example.photo-library.42",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1445,6 +1507,7 @@
       },
       "KindIdentifier": {
         "description": "The record's `kind`, as each item of the list carries it.",
+        "example": "npm.certificate",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1556,6 +1619,16 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "MachinesNameIdentifier": {
+        "description": "The record's `name`, as each item of the list carries it.",
+        "example": "docker-host-01",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       },
       "ManagedResourceListedPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -1771,6 +1844,7 @@
       },
       "NameIdentifier": {
         "description": "The record's `name`, as each item of the list carries it.",
+        "example": "example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1780,6 +1854,7 @@
       },
       "NodeLookup": {
         "description": "The `node` to read it for.",
+        "example": "zone:example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1994,6 +2069,18 @@
         },
         "style": "form"
       },
+      "PlaybookScansIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "example": 3,
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
       "ProblemPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2121,6 +2208,7 @@
       },
       "ProviderIdentifier": {
         "description": "The record's `provider`, as each item of the list carries it.",
+        "example": "adguard",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -2693,6 +2781,16 @@
         },
         "style": "form"
       },
+      "SequencesKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "certificate_renewal:wildcard-example-com",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "ServerErrorItemPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2984,6 +3082,7 @@
       },
       "SlugIdentifier": {
         "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "media-server",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -3195,6 +3294,7 @@
       },
       "UidIdentifier": {
         "description": "The record's `uid`, as each item of the list carries it.",
+        "example": "56dc5110-ad23-5065-99b5-333a5badeb5b",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -3273,6 +3373,7 @@
       },
       "WorkIdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
+        "example": "ce95e75a-c9b7-502f-9d9c-244f9f733b66",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -5130,6 +5231,9 @@
             },
             "type": "array"
           },
+          "instance": {
+            "$ref": "#/components/schemas/RowOf"
+          },
           "key": {
             "description": "The item's key, which setting it aside names it by.",
             "type": "string"
@@ -5204,6 +5308,7 @@
           "no_help_reason",
           "actions",
           "subject",
+          "instance",
           "notice",
           "observed_at",
           "facts",
@@ -5273,6 +5378,9 @@
               "$ref": "#/components/schemas/FindingEvidencePartial"
             },
             "type": "array"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/RowOf"
           },
           "key": {
             "$ref": "#/components/schemas/ActionItem/properties/key"
@@ -7004,12 +7112,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The asset to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/AssetUpdateTarget"
           }
         },
         "required": [
@@ -7592,18 +7695,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The asset to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/AssetUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "AssetUpdateTarget": {
+        "description": "The asset, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "AssetVendor": {
         "description": "Who it was bought from. Empty when not recorded.",
@@ -8428,12 +8534,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The event to delete: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarEntryUpdateTarget"
           }
         },
         "required": [
@@ -8602,18 +8703,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The event to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarEntryUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "CalendarEntryUpdateTarget": {
+        "description": "The event, by its UID.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "CalendarEntryWeekdays": {
         "description": "For one that repeats weekly, the days of the week it falls on. Monday as 0. Empty otherwise.",
@@ -8739,12 +8843,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The subscribed calendar to remove: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8770,12 +8869,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The subscribed calendar to read again: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8807,12 +8901,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The subscribed calendar to rename: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8820,6 +8909,14 @@
           "target"
         ],
         "type": "object"
+      },
+      "CalendarSubscriptionUpdateTarget": {
+        "description": "The subscribed calendar, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "CallMessage": {
         "description": "What the call did, in a sentence.",
@@ -9035,8 +9132,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -9309,31 +9405,7 @@
         "type": "object"
       },
       "CertificateRenewRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The certificate to renew: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/TailnetReachAllowRequest"
       },
       "ChallengesCleared": {
         "additionalProperties": false,
@@ -9865,7 +9937,7 @@
             ],
             "properties": {
               "content": {
-                "pattern": "^\\s*(\\d{1,3})\\s+(issue|issuewild|iodef)\\s+\"([^\"]*)\"\\s*$"
+                "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*([0-9]{1,3})[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(issue|issuewild|iodef)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+\"([^\"]*)\"[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
               },
               "priority": {
                 "type": "null"
@@ -10179,8 +10251,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 1
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -11093,21 +11164,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The message to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ContactSubmissionReviewTarget"
           }
         },
         "required": [
@@ -11143,27 +11200,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The message to review: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ContactSubmissionReviewTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ContactSubmissionReviewTarget": {
+        "description": "The message, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "ContactSubmissionRow": {
         "additionalProperties": false,
@@ -11420,7 +11481,7 @@
               "address": {
                 "description": "The container, as `machine:container`.",
                 "maxLength": 200,
-                "pattern": "^[^:\\s]+:[^:\\s]+$",
+                "pattern": "^[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+:[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$",
                 "type": "string"
               },
               "check": {
@@ -11954,12 +12015,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The content item to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ContentUpdateTarget"
           }
         },
         "required": [
@@ -12474,18 +12530,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The content item to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ContentUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ContentUpdateTarget": {
+        "description": "The content item, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "ControllerSweepRequested": {
         "additionalProperties": false,
@@ -12889,7 +12948,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The machine whose telemetry to show: its key.",
+            "description": "The machine, by its key.",
             "examples": [
               "example-key"
             ],
@@ -13019,7 +13078,7 @@
               "weather_point": {
                 "description": "Where the weather is read for, as latitude, longitude; blank hides it.",
                 "maxLength": 64,
-                "pattern": "^\\s*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)\\s*,\\s*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)\\s*)?$",
+                "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*,[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)?$",
                 "title": "Weather location",
                 "type": "string"
               }
@@ -13903,12 +13962,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The document to delete: its doc id.",
-            "examples": [
-              "example-doc-id"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/DocumentationUpdateTarget"
           }
         },
         "required": [
@@ -14313,9 +14367,11 @@
                 "type": "array"
               },
               "prune_orphans": {
-                "$ref": "#/components/schemas/PruneOrphans",
                 "default": false,
-                "title": "Delete unlisted docs"
+                "description": "Delete records the manifest no longer lists. Takes the `prune_documentation` permission too.",
+                "title": "Delete unlisted docs",
+                "type": "boolean",
+                "x-hq-takes": "prune_documentation"
               },
               "report_orphans": {
                 "default": false,
@@ -14574,18 +14630,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The document to update: its doc id.",
-            "examples": [
-              "example-doc-id"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/DocumentationUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "DocumentationUpdateTarget": {
+        "description": "The document, by its doc ID.",
+        "examples": [
+          "example-doc-id"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "Doing": {
         "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
@@ -15589,21 +15648,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The expense to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ExpenseUpdateTarget"
           }
         },
         "required": [
@@ -16224,27 +16269,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The expense to update: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ExpenseUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ExpenseUpdateTarget": {
+        "description": "The expense, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "ExpenseVendor": {
         "description": "Who was paid.",
@@ -16666,15 +16715,7 @@
             "type": "string"
           },
           "instance": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none."
+            "$ref": "#/components/schemas/RowOf"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
@@ -16754,7 +16795,7 @@
             "$ref": "#/components/schemas/FindingFacts/properties/id"
           },
           "instance": {
-            "$ref": "#/components/schemas/FindingFacts/properties/instance"
+            "$ref": "#/components/schemas/RowOf"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
@@ -16803,8 +16844,7 @@
             "description": "The rule the read was narrowed to; null for every rule's."
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -16927,6 +16967,10 @@
         ],
         "type": "object"
       },
+      "GitHubDeliveryProduction": {
+        "const": "Every extension's latest admission, confirmed on GitHub",
+        "type": "string"
+      },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
         "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
@@ -16939,11 +16983,10 @@
             "type": "string"
           },
           "production": {
-            "const": "Every extension's latest admission, confirmed on GitHub",
+            "$ref": "#/components/schemas/GitHubDeliveryProduction",
             "default": "Every extension's latest admission, confirmed on GitHub",
             "description": "What production must match.",
-            "title": "Production",
-            "type": "string"
+            "title": "Production"
           },
           "repository": {
             "description": "The repository whose deploy workflow deploys HQ.",
@@ -16998,14 +17041,9 @@
             "type": "string"
           },
           "state": {
+            "$ref": "#/components/schemas/GitHubDeploymentState",
             "description": "The state its newest status is to say.",
-            "enum": [
-              "in_progress",
-              "success",
-              "failure"
-            ],
-            "title": "State",
-            "type": "string"
+            "title": "State"
           }
         },
         "required": [
@@ -17017,6 +17055,14 @@
           "log_url"
         ],
         "type": "object"
+      },
+      "GitHubDeploymentState": {
+        "enum": [
+          "in_progress",
+          "success",
+          "failure"
+        ],
+        "type": "string"
       },
       "GitHubProposalSpec": {
         "additionalProperties": false,
@@ -18769,7 +18815,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The hostname to take off its Access applications: its slug.",
+            "description": "The Access name, by its hostname.",
             "examples": [
               "example-slug"
             ],
@@ -18865,12 +18911,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The record whose live version to keep: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureResourceUpdateTarget"
           }
         },
         "required": [
@@ -19073,58 +19114,10 @@
         "$ref": "#/components/schemas/InfrastructureResourceResetFailedRequest"
       },
       "InfrastructureResourceReconcileRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The record to apply: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureResourceRemoveRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The record to remove: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureResourceResetFailedRequest": {
         "additionalProperties": false,
@@ -19149,7 +19142,7 @@
         "type": "object"
       },
       "InfrastructureResourceResetFailedTarget": {
-        "description": "The HQ unit to act on: its key.",
+        "description": "The HQ unit, by its key.",
         "examples": [
           "example-key"
         ],
@@ -19179,7 +19172,7 @@
         "type": "object"
       },
       "InfrastructureResourceRestartTarget": {
-        "description": "The container or HQ unit to act on: its key.",
+        "description": "The container or HQ unit, by its key.",
         "examples": [
           "example-key"
         ],
@@ -19203,7 +19196,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The container to act on: its key.",
+            "description": "The container, by its key.",
             "examples": [
               "example-key"
             ],
@@ -19346,12 +19339,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The record to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureResourceUpdateTarget"
           }
         },
         "required": [
@@ -19359,32 +19347,16 @@
         ],
         "type": "object"
       },
-      "InfrastructureResourceUploadsAllowRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The proxy record to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
+      "InfrastructureResourceUpdateTarget": {
+        "description": "The record, by its key.",
+        "examples": [
+          "example-key"
         ],
-        "type": "object"
+        "minLength": 1,
+        "type": "string"
+      },
+      "InfrastructureResourceUploadsAllowRequest": {
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureServiceAdoptRequest": {
         "additionalProperties": false,
@@ -19433,7 +19405,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Worker, by its script name: its slug.",
+            "description": "The Worker, by its script name.",
             "examples": [
               "example-slug"
             ],
@@ -19482,31 +19454,7 @@
         "type": "object"
       },
       "InfrastructureZoneChallengesDeleteRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The domain whose left-over challenge records to delete: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateRequest"
       },
       "InfrastructureZoneTlsUpdateRequest": {
         "additionalProperties": false,
@@ -19522,18 +19470,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The domain whose TLS settings to raise: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "InfrastructureZoneTlsUpdateTarget": {
+        "description": "The domain, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "InputProblem": {
         "additionalProperties": false,
@@ -19782,6 +19733,9 @@
           },
           "steps": {
             "$ref": "#/components/schemas/SequenceAnswer/properties/steps"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/url"
           }
         },
         "required": [
@@ -19794,6 +19748,7 @@
           "live",
           "steps",
           "audit",
+          "url",
           "instance",
           "row",
           "press"
@@ -19878,6 +19833,9 @@
           },
           "steps": {
             "$ref": "#/components/schemas/SequenceAnswerPartial/properties/steps"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/url"
           }
         },
         "type": "object"
@@ -20446,7 +20404,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A name to ask a public resolver about.",
+            "description": "A name to ask a public resolver about, refused here unless it is one,\nso the provider never sees whatever else was typed.",
             "properties": {
               "name": {
                 "description": "The hostname to resolve.",
@@ -22423,7 +22381,7 @@
       },
       "ManifestSiteDocId": {
         "description": "The doc's ID in the vault.",
-        "pattern": "\\S",
+        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
         "type": "string"
       },
       "ManifestSiteSlug": {
@@ -22458,7 +22416,7 @@
       },
       "ManifestVaultDocId": {
         "description": "The doc's ID in the vault.",
-        "pattern": "^\\s*(?:rb-|infra-|report-|project-|note-|task-|queue-)",
+        "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:rb-|infra-|report-|project-|note-|task-|queue-)",
         "type": "string"
       },
       "Match": {
@@ -23286,7 +23244,7 @@
         "properties": {
           "openapi": {
             "description": "The OpenAPI version the document is written in.",
-            "pattern": "^3\\.2\\.\\d+$",
+            "pattern": "^3\\.2\\.[0-9]+$",
             "type": "string"
           }
         },
@@ -24087,23 +24045,23 @@
             "description": "Who moves it on: `person`, or the key of the provider HQ admits.",
             "type": "string"
           },
+          "ended": {
+            "description": "When it finished, as ISO 8601; empty while it has not, or where nothing says.",
+            "type": "string"
+          },
           "standing": {
             "$ref": "#/components/schemas/StandingAnswer"
           },
           "title": {
             "description": "What it is, in the words its page shows.",
             "type": "string"
-          },
-          "told": {
-            "description": "Whether an event told HQ how it stands since its record was last read.",
-            "type": "boolean"
           }
         },
         "required": [
           "title",
           "standing",
-          "by",
-          "told"
+          "ended",
+          "by"
         ],
         "type": "object"
       },
@@ -24113,14 +24071,14 @@
           "by": {
             "$ref": "#/components/schemas/PartAnswer/properties/by"
           },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswer/properties/ended"
+          },
           "standing": {
             "$ref": "#/components/schemas/StandingAnswerPartial"
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswer/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswer/properties/told"
           }
         },
         "type": "object"
@@ -24397,7 +24355,7 @@
               "key": {
                 "description": "Which pin.",
                 "maxLength": 255,
-                "pattern": "\\S",
+                "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                 "type": "string"
               },
               "kind": {
@@ -24511,7 +24469,7 @@
               "key": {
                 "description": "The one to pin or unpin.",
                 "maxLength": 255,
-                "pattern": "\\S",
+                "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                 "type": "string"
               },
               "kind": {
@@ -25131,7 +25089,7 @@
         "properties": {
           "by_design": {
             "additionalProperties": {
-              "pattern": "\\S",
+              "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
               "type": "string"
             },
             "description": "Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.",
@@ -25227,15 +25185,29 @@
         "additionalProperties": false,
         "properties": {
           "advertised_routes": {
-            "description": "The routes it offers the tailnet.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The routes it offers the tailnet; null where Tailscale did not say."
           },
           "authorized": {
-            "description": "Whether the tailnet has authorized it; one it has not reaches nothing.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the tailnet has authorized it; one it has not reaches nothing. Null where Tailscale did not say."
           },
           "auto_update": {
             "anyOf": [
@@ -25249,8 +25221,15 @@
             "description": "Whether its client updates itself; null where Tailscale did not say."
           },
           "blocks_incoming": {
-            "description": "Whether it accepts no inbound connection at all.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it accepts no inbound connection at all; null where Tailscale did not say."
           },
           "client_version": {
             "description": "The version of the tailnet client it runs.",
@@ -25261,19 +25240,33 @@
             "type": "string"
           },
           "enabled_routes": {
-            "description": "Those of its routes the tailnet has approved, which alone work.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those of its routes the tailnet has approved, which alone work; null where Tailscale did not say."
           },
           "exit_node_approved": {
             "description": "Whether the tailnet has approved it as an exit node.",
             "type": "boolean"
           },
           "external": {
-            "description": "Whether it belongs to another tailnet, shared into this one.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it belongs to another tailnet, shared into this one; null where Tailscale did not say."
           },
           "key_expires": {
             "anyOf": [
@@ -25302,8 +25295,15 @@
             "description": "When the tailnet last saw it, as reported; null when not said."
           },
           "lock_error": {
-            "description": "Why tailnet lock has not signed it; empty when signed or lock is off.",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why tailnet lock has not signed it; empty when signed or lock is off, null where Tailscale did not say."
           },
           "observed_at": {
             "anyOf": [
@@ -25320,8 +25320,15 @@
             "type": "boolean"
           },
           "offers_exit_node": {
-            "description": "Whether it offers to be an exit node.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it offers to be an exit node; null where Tailscale did not say."
           },
           "online": {
             "description": "Whether the tailnet says it is online now.",
@@ -25367,15 +25374,29 @@
             "type": "boolean"
           },
           "ssh_enabled": {
-            "description": "Whether Tailscale SSH is on for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether Tailscale SSH is on for it; null where Tailscale did not say."
           },
           "tags": {
-            "description": "The tags it carries.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tags it carries; null where Tailscale did not say."
           },
           "tailnet_address": {
             "description": "Its address on the tailnet.",
@@ -25393,8 +25414,15 @@
             "type": "array"
           },
           "update_available": {
-            "description": "Whether a newer client is published for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a newer client is published for it; null where Tailscale did not say."
           }
         },
         "required": [
@@ -25976,12 +26004,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The project to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26034,12 +26057,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project whose repository to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26309,12 +26327,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project to refresh: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26649,12 +26662,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26662,9 +26670,13 @@
         ],
         "type": "object"
       },
-      "PruneOrphans": {
-        "description": "Delete records the manifest no longer lists.",
-        "type": "boolean"
+      "ProjectUpdateTarget": {
+        "description": "The project, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "PublishedAt": {
         "anyOf": [
@@ -28041,21 +28053,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The receipt to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ReceiptUpdateTarget"
           }
         },
         "required": [
@@ -28543,27 +28541,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The receipt to update: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ReceiptUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ReceiptUpdateTarget": {
+        "description": "The receipt, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "RecordCount": {
         "additionalProperties": false,
@@ -30093,8 +30095,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -30543,26 +30544,32 @@
         "description": "The path of each of the API's reads on this host.",
         "properties": {
           "capabilities": {
+            "const": "/api/v2/capabilities/",
             "description": "Every capability, each flagged by whether your token may run it.",
             "type": "string"
           },
           "connections": {
+            "const": "/api/v2/connections/",
             "description": "The connection contracts, and whether your token may use each.",
             "type": "string"
           },
           "findings": {
+            "const": "/api/v2/findings/",
             "description": "The open problems HQ found that your token can read, each with its evidence and a remedy.",
             "type": "string"
           },
           "openapi": {
+            "const": "/api/v2/openapi.json",
             "description": "This API as an OpenAPI 3.2 document, derived from its routes and registries.",
             "type": "string"
           },
           "resources": {
+            "const": "/api/v2/resources/",
             "description": "Every readable resource, with the operations your token may use.",
             "type": "string"
           },
           "topology": {
+            "const": "/api/v2/topology/",
             "description": "The live infrastructure graph your token may read, with each node's safe actions.",
             "type": "string"
           }
@@ -30642,6 +30649,18 @@
         "maxLength": 200,
         "minLength": 1,
         "type": "string"
+      },
+      "RowOf": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none.",
+        "title": "Row of"
       },
       "RowRevision": {
         "description": "The row's revision when the queue showed it.",
@@ -31542,6 +31561,10 @@
               "$ref": "#/components/schemas/StepAnswer"
             },
             "type": "array"
+          },
+          "url": {
+            "description": "Its one page in HQ, the same before it moves, while it does and once it ended.",
+            "type": "string"
           }
         },
         "required": [
@@ -31553,7 +31576,8 @@
           "next",
           "live",
           "steps",
-          "audit"
+          "audit",
+          "url"
         ],
         "type": "object"
       },
@@ -31591,6 +31615,9 @@
               "$ref": "#/components/schemas/StepAnswerPartial"
             },
             "type": "array"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/url"
           }
         },
         "type": "object"
@@ -33103,6 +33130,9 @@
           "by": {
             "$ref": "#/components/schemas/PartAnswer/properties/by"
           },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswer/properties/ended"
+          },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
             "items": {
@@ -33115,16 +33145,13 @@
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswer/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswer/properties/told"
           }
         },
         "required": [
           "title",
           "standing",
+          "ended",
           "by",
-          "told",
           "parts"
         ],
         "type": "object"
@@ -33134,6 +33161,9 @@
         "properties": {
           "by": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/by"
+          },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswerPartial/properties/ended"
           },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
@@ -33147,9 +33177,6 @@
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswerPartial/properties/told"
           }
         },
         "type": "object"
@@ -34137,7 +34164,7 @@
         "type": "object"
       },
       "TailnetPolicyRemoveEmptyGroupsTarget": {
-        "description": "The Tailscale policy to change: its key.",
+        "description": "The tailnet policy, by its key.",
         "examples": [
           "example-key"
         ],
@@ -34183,18 +34210,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The certificate used by a machine HQ could not reach: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/TailnetReachAllowTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "TailnetReachAllowTarget": {
+        "description": "The TLS certificate, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "TailnetRoutesApproveRequest": {
         "additionalProperties": false,
@@ -34210,7 +34240,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The tailnet device whose routes to approve: its key.",
+            "description": "The tailnet device, by its key.",
             "examples": [
               "example-key"
             ],
@@ -34409,8 +34439,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/TopologySummary"
@@ -39621,6 +39650,12 @@
             "bearer": [
               "sync_documentation"
             ]
+          },
+          {
+            "bearer": [
+              "sync_documentation",
+              "prune_documentation"
+            ]
           }
         ],
         "summary": "Update docs from an export",
@@ -43499,9 +43534,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43587,9 +43619,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43673,9 +43702,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43709,7 +43735,7 @@
         "operationId": "getAppUpdatesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/AppUpdatesKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/AppUpdateRecordFields"
@@ -43729,7 +43755,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -43815,9 +43841,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43851,7 +43874,7 @@
         "operationId": "getApprovalsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/WorkIdIdentifier"
+            "$ref": "#/components/parameters/ApprovalsIdIdentifier"
           },
           {
             "$ref": "#/components/parameters/HeldRequestRecordFields"
@@ -43891,7 +43914,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -43931,29 +43954,55 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:active|retired|sold|returned|replaced)(?:,(?:active|retired|sold|returned|replaced))*$",
+              "items": {
+                "enum": [
+                  "active",
+                  "retired",
+                  "sold",
+                  "returned",
+                  "replaced"
+                ],
+                "type": "string"
+              },
+              "maxItems": 5,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:networking|server_hardware|software|subscription|domain|hosting|camera_audio|office|tools|training|other)(?:,(?:networking|server_hardware|software|subscription|domain|hosting|camera_audio|office|tools|training|other))*$",
+              "items": {
+                "enum": [
+                  "networking",
+                  "server_hardware",
+                  "software",
+                  "subscription",
+                  "domain",
+                  "hosting",
+                  "camera_audio",
+                  "office",
+                  "tools",
+                  "training",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 11,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -44083,9 +44132,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44119,7 +44165,7 @@
         "operationId": "getAssetsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SlugIdentifier"
+            "$ref": "#/components/parameters/AssetsSlugIdentifier"
           },
           {
             "$ref": "#/components/parameters/AssetRecordFields"
@@ -44167,7 +44213,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44244,29 +44290,58 @@
           },
           {
             "description": "Only the records whose where is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "source",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:hq|outside|deploy|container)(?:,(?:hq|outside|deploy|container))*$",
+              "items": {
+                "enum": [
+                  "hq",
+                  "outside",
+                  "deploy",
+                  "container"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Where",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose action is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "action",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:created|updated|deleted|login|logout|login_failed|uploaded|exported|imported|done|failed|settings_changed|viewed|denied|observed)(?:,(?:created|updated|deleted|login|logout|login_failed|uploaded|exported|imported|done|failed|settings_changed|viewed|denied|observed))*$",
+              "items": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted",
+                  "login",
+                  "logout",
+                  "login_failed",
+                  "uploaded",
+                  "exported",
+                  "imported",
+                  "done",
+                  "failed",
+                  "settings_changed",
+                  "viewed",
+                  "denied",
+                  "observed"
+                ],
+                "type": "string"
+              },
+              "maxItems": 15,
+              "minItems": 1,
               "title": "Action",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -44278,7 +44353,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^[\\w.:-]{0,128}$",
+              "pattern": "^[A-Za-z0-9_.:-]{0,128}$",
               "title": "Chain",
               "type": "string"
             },
@@ -44422,9 +44497,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44478,7 +44550,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44599,9 +44671,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44703,7 +44772,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44789,9 +44858,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44845,7 +44911,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44975,9 +45041,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45057,7 +45120,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45143,9 +45206,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45199,7 +45259,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45239,29 +45299,51 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:draft|published|archived)(?:,(?:draft|published|archived))*$",
+              "items": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "content_type",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:article|video|lab_writeup|guide|review|portfolio_page|service_page|case_study|page)(?:,(?:article|video|lab_writeup|guide|review|portfolio_page|service_page|case_study|page))*$",
+              "items": {
+                "enum": [
+                  "article",
+                  "video",
+                  "lab_writeup",
+                  "guide",
+                  "review",
+                  "portfolio_page",
+                  "service_page",
+                  "case_study",
+                  "page"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -45369,9 +45451,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45405,7 +45484,7 @@
         "operationId": "getContentV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SlugIdentifier"
+            "$ref": "#/components/parameters/ContentSlugIdentifier"
           },
           {
             "$ref": "#/components/parameters/ContentRecordFields"
@@ -45453,7 +45532,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45539,9 +45618,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45595,7 +45671,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45675,9 +45751,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45715,57 +45788,103 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:draft|active|deprecated|archived)(?:,(?:draft|active|deprecated|archived))*$",
+              "items": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "deprecated",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose environment is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "environment",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:homelab|vps|wordpress|cloudflare|tailscale|adguard|unifi|local_mac|other)(?:,(?:homelab|vps|wordpress|cloudflare|tailscale|adguard|unifi|local_mac|other))*$",
+              "items": {
+                "enum": [
+                  "homelab",
+                  "vps",
+                  "wordpress",
+                  "cloudflare",
+                  "tailscale",
+                  "adguard",
+                  "unifi",
+                  "local_mac",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Environment",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "doc_type",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:runbook|architecture_note|deployment_guide|troubleshooting_guide|recovery_procedure|public_article_draft|decision_record|report|queue)(?:,(?:runbook|architecture_note|deployment_guide|troubleshooting_guide|recovery_procedure|public_article_draft|decision_record|report|queue))*$",
+              "items": {
+                "enum": [
+                  "runbook",
+                  "architecture_note",
+                  "deployment_guide",
+                  "troubleshooting_guide",
+                  "recovery_procedure",
+                  "public_article_draft",
+                  "decision_record",
+                  "report",
+                  "queue"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose sensitivity is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "sensitivity",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:public|internal|sensitive|restricted)(?:,(?:public|internal|sensitive|restricted))*$",
+              "items": {
+                "enum": [
+                  "public",
+                  "internal",
+                  "sensitive",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Sensitivity",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -45867,9 +45986,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45951,7 +46067,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46037,9 +46153,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46093,7 +46206,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46173,9 +46286,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46213,15 +46323,32 @@
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:hosting|domains|software|hardware|networking|office|education|subscriptions|content_production|consulting_tools|professional_services|miscellaneous)(?:,(?:hosting|domains|software|hardware|networking|office|education|subscriptions|content_production|consulting_tools|professional_services|miscellaneous))*$",
+              "items": {
+                "enum": [
+                  "hosting",
+                  "domains",
+                  "software",
+                  "hardware",
+                  "networking",
+                  "office",
+                  "education",
+                  "subscriptions",
+                  "content_production",
+                  "consulting_tools",
+                  "professional_services",
+                  "miscellaneous"
+                ],
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -46233,7 +46360,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^\\d{1,4}(?:,\\d{1,4})*$",
+              "pattern": "^[0-9]{1,4}(?:,[0-9]{1,4})*$",
               "title": "Year",
               "type": "string"
             },
@@ -46349,9 +46476,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46433,7 +46557,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46513,9 +46637,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46593,9 +46714,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46672,29 +46790,44 @@
           },
           {
             "description": "Only the records whose source is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "source",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:worker|local|host)(?:,(?:worker|local|host))*$",
+              "items": {
+                "enum": [
+                  "worker",
+                  "local",
+                  "host"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
               "title": "Source",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose outcome is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "outcome",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:applied|ignored)(?:,(?:applied|ignored))*$",
+              "items": {
+                "enum": [
+                  "applied",
+                  "ignored"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 1,
               "title": "Outcome",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -46813,9 +46946,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46869,7 +46999,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46946,15 +47076,47 @@
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "kinds",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "items": {
+                "enum": [
+                  "tls.certificate",
+                  "tls.uploaded_certificate",
+                  "npm.proxy_host",
+                  "github.delivery",
+                  "github.pull_request",
+                  "github.proposal",
+                  "github.deployment",
+                  "portainer.container",
+                  "tailscale.device",
+                  "tailscale.policy",
+                  "network",
+                  "pki.authority",
+                  "machine",
+                  "tls.delivery_target",
+                  "caddy.route",
+                  "adguard.rewrite",
+                  "cloudflare.dns_record",
+                  "cloudflare.zone",
+                  "cloudflare.contact_inbox",
+                  "cloudflare.zone_tls",
+                  "cloudflare.workers_dev",
+                  "cloudflare.access_names",
+                  "automation.operation",
+                  "automation.source",
+                  "calendar.subscription",
+                  "pocket_id.api",
+                  "host.unit"
+                ],
+                "type": "string"
+              },
+              "maxItems": 27,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -47011,7 +47173,7 @@
                 }
               },
               "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceEnableV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47030,7 +47192,7 @@
                 }
               },
               "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceResetFailedV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47051,7 +47213,7 @@
                 }
               },
               "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container`.",
+                "description": "Only for a record whose `kind` is `portainer.container`.",
                 "operationId": "infrastructureResourceStopV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47132,9 +47294,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47168,7 +47327,7 @@
         "operationId": "getInfrastructureV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/InfrastructureKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/ManagedResourceRecordFields"
@@ -47211,7 +47370,7 @@
                 }
               },
               "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceEnableV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
@@ -47230,7 +47389,7 @@
                 }
               },
               "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceResetFailedV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
@@ -47251,7 +47410,7 @@
                 }
               },
               "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container`.",
+                "description": "Only for a record whose `kind` is `portainer.container`.",
                 "operationId": "infrastructureResourceStopV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
@@ -47329,7 +47488,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47415,9 +47574,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47451,7 +47607,7 @@
         "operationId": "getMachinesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/NameIdentifier"
+            "$ref": "#/components/parameters/MachinesNameIdentifier"
           },
           {
             "$ref": "#/components/parameters/MachineRecordFields"
@@ -47471,7 +47627,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47557,9 +47713,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47593,7 +47746,7 @@
         "operationId": "getPlaybookScansV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/IdIdentifier"
+            "$ref": "#/components/parameters/PlaybookScansIdIdentifier"
           },
           {
             "$ref": "#/components/parameters/ScanResultFields"
@@ -47613,7 +47766,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47699,9 +47852,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47755,7 +47905,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47795,29 +47945,57 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:idea|active|paused|completed|published|archived)(?:,(?:idea|active|paused|completed|published|archived))*$",
+              "items": {
+                "enum": [
+                  "idea",
+                  "active",
+                  "paused",
+                  "completed",
+                  "published",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:wordpress_security|cloudflare|dns_email_security|homelab|vps|tailscale|adguard|networking|tls_certificates|automation|cybersecurity_labs|other)(?:,(?:wordpress_security|cloudflare|dns_email_security|homelab|vps|tailscale|adguard|networking|tls_certificates|automation|cybersecurity_labs|other))*$",
+              "items": {
+                "enum": [
+                  "wordpress_security",
+                  "cloudflare",
+                  "dns_email_security",
+                  "homelab",
+                  "vps",
+                  "tailscale",
+                  "adguard",
+                  "networking",
+                  "tls_certificates",
+                  "automation",
+                  "cybersecurity_labs",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -47980,9 +48158,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48077,7 +48252,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -48163,9 +48338,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48219,7 +48391,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -48393,7 +48565,6 @@
                   "conclusion",
                   "condition",
                   "condition_at",
-                  "config_files",
                   "config_source",
                   "connection_ref",
                   "container",
@@ -48684,9 +48855,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48802,9 +48970,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48858,7 +49023,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49000,9 +49165,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49084,7 +49246,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49140,7 +49302,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49226,9 +49388,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49282,7 +49441,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49362,9 +49521,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49438,7 +49594,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49505,9 +49661,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49592,9 +49745,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49628,7 +49778,7 @@
         "operationId": "getSequencesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/SequencesKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/InstanceAnswerFields"
@@ -49648,7 +49798,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49754,9 +49904,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49810,7 +49957,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49866,7 +50013,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49952,9 +50099,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50008,7 +50152,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50087,9 +50231,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50174,9 +50315,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50230,7 +50368,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50270,15 +50408,26 @@
           },
           {
             "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "state",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:queued|running|succeeded|failed|lost|cancelled)(?:,(?:queued|running|succeeded|failed|lost|cancelled))*$",
+              "items": {
+                "enum": [
+                  "queued",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "lost",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
               "title": "State",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -50414,9 +50563,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50470,7 +50616,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50572,7 +50718,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/UnknownResource"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"

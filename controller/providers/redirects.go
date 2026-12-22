@@ -2,7 +2,6 @@ package providers
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -87,15 +86,15 @@ func targetHost(target string) string {
 }
 
 // ruleRecord is a Single Redirect rule as a record; false for any other action.
-func ruleRecord(rule cfRulesetRule, zone string) (CloudflareRedirectRecord, bool, error) {
+func ruleRecord(rule cfRulesetRule, zone string) (runtime.CloudflareRedirectRecord, bool, error) {
 	if rule.Action != redirectAction {
-		return CloudflareRedirectRecord{}, false, nil
+		return runtime.CloudflareRedirectRecord{}, false, nil
 	}
 	parameters, err := cloudflareOptional[struct {
 		FromValue *cfapi.RulesetsRedirectFromValue `json:"from_value"`
 	}](rule.ActionParameters, nil)
 	if err != nil {
-		return CloudflareRedirectRecord{}, false, err
+		return runtime.CloudflareRedirectRecord{}, false, err
 	}
 	var from cfapi.RulesetsRedirectFromValue
 	var status *int
@@ -111,7 +110,7 @@ func ruleRecord(rule cfRulesetRule, zone string) (CloudflareRedirectRecord, bool
 		target = from.TargetURL.Expression
 	}
 	description, preserve, enabled := rule.Description, from.PreserveQueryString, rule.Enabled == nil || *rule.Enabled
-	return CloudflareRedirectRecord{
+	return runtime.CloudflareRedirectRecord{
 		Zone: zone, Source: redirectSourceRule, ID: rule.ID, Description: &description,
 		Hostnames: expressionHosts(rule.Expression), Target: target, TargetHost: targetHost(target),
 		StatusCode: status, PreserveQueryString: &preserve, Enabled: enabled,
@@ -119,14 +118,14 @@ func ruleRecord(rule cfRulesetRule, zone string) (CloudflareRedirectRecord, bool
 }
 
 // pageRuleRecord is a forwarding page rule as a record; false for any other.
-func pageRuleRecord(rule cfPageRule, zone string) (CloudflareRedirectRecord, bool, error) {
+func pageRuleRecord(rule cfPageRule, zone string) (runtime.CloudflareRedirectRecord, bool, error) {
 	index := slices.IndexFunc(rule.Actions, func(action cfPageRuleAction) bool { return action.ID == pageRuleForwarding })
 	if index < 0 {
-		return CloudflareRedirectRecord{}, false, nil
+		return runtime.CloudflareRedirectRecord{}, false, nil
 	}
 	forwarding, err := cloudflareOptional[cfForwardingURL](rule.Actions[index].Value, nil)
 	if err != nil {
-		return CloudflareRedirectRecord{}, false, err
+		return runtime.CloudflareRedirectRecord{}, false, err
 	}
 	hosts := []string{}
 	for _, target := range rule.Targets {
@@ -138,7 +137,7 @@ func pageRuleRecord(rule cfPageRule, zone string) (CloudflareRedirectRecord, boo
 	if status == "" {
 		status = pageRuleActive
 	}
-	return CloudflareRedirectRecord{
+	return runtime.CloudflareRedirectRecord{
 		Zone: zone, Source: redirectSourcePageRule, ID: rule.ID, Hostnames: distinctNames(hosts, redirectHost),
 		Target: forwarding.URL, TargetHost: targetHost(forwarding.URL), StatusCode: forwarding.StatusCode,
 		Enabled: status == pageRuleActive,
@@ -146,7 +145,7 @@ func pageRuleRecord(rule cfPageRule, zone string) (CloudflareRedirectRecord, boo
 }
 
 // cloudflareRedirectRules is the redirect rules in the zone's dynamic redirect rulesets.
-func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, ref string) ([]CloudflareRedirectRecord, error) {
+func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, ref string) ([]runtime.CloudflareRedirectRecord, error) {
 	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	rulesets, err := cloudflareCursorPages[cfRuleset]("ruleset", func(cursor *string) (vendorReply, error) {
 		return client.ListZoneRulesetsWithResponse(ctx, zoneID, &cfapi.ListZoneRulesetsParams{Cursor: cursor, PerPage: new(cloudflareAccountPerPage)})
@@ -154,7 +153,7 @@ func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, re
 	if err != nil {
 		return nil, err
 	}
-	found := []CloudflareRedirectRecord{}
+	found := []runtime.CloudflareRedirectRecord{}
 	for _, listed := range rulesets {
 		if listed.Phase != redirectPhase {
 			continue
@@ -177,12 +176,12 @@ func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, re
 }
 
 // cloudflarePageRedirects is the zone's forwarding page rules.
-func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, ref string) ([]CloudflareRedirectRecord, error) {
+func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, ref string) ([]runtime.CloudflareRedirectRecord, error) {
 	rules, err := cloudflareOptional[[]cfPageRule](cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).PageRulesListPageRulesWithResponse(ctx, zoneID)))
 	if err != nil {
 		return nil, err
 	}
-	found := []CloudflareRedirectRecord{}
+	found := []runtime.CloudflareRedirectRecord{}
 	for _, rule := range rules {
 		record, ok, err := pageRuleRecord(rule, zone)
 		if err != nil {
@@ -197,38 +196,27 @@ func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, re
 
 // cloudflareRedirects is every redirect on every zone each credential sees. A
 // part refused on one zone is a refused part on that zone; every part refused
-// on every zone is a refused read.
-func (r *Registry) cloudflareRedirects(ctx context.Context) ([]any, error) {
-	parts := []struct {
-		name runtime.ReadingPartName
-		read func(context.Context, string, string, string) ([]CloudflareRedirectRecord, error)
-	}{{runtime.PartRules, r.cloudflareRedirectRules}, {runtime.PartPageRules, r.cloudflarePageRedirects}}
-	found := []any{}
-	for _, ref := range r.cloudflareAPIRefs() {
+// on every zone is that connection refused.
+func (r *Registry) cloudflareRedirects(ctx context.Context) ([]runtime.CloudflareRedirectRecord, error) {
+	type source struct {
+		part runtime.ReadingPartName
+		read func(context.Context, string, string, string) ([]runtime.CloudflareRedirectRecord, error)
+		zone cfapi.ZonesZone
+	}
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareRedirectRecord, error) {
 		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
-		named := namedZones(zones)
-		var refused []error
-		for _, zone := range named {
-			name := hostname(zone.Name)
-			for _, part := range parts {
-				records, err := part.read(ctx, zone.ID, name, ref)
-				if err != nil {
-					refuse(ctx, part.name, ref, name, err)
-					refused = append(refused, err)
-					continue
-				}
-				for _, record := range records {
-					record.ConnectionRef, record.AccountID = ref, zone.Account.ID
-					found = append(found, record)
-				}
-			}
+		sources := []source{}
+		for _, zone := range namedZones(zones) {
+			sources = append(sources, source{runtime.PartRules, r.cloudflareRedirectRules, zone}, source{runtime.PartPageRules, r.cloudflarePageRedirects, zone})
 		}
-		if len(named) > 0 && len(refused) == len(parts)*len(named) {
-			return nil, fmt.Errorf("every zone refused its redirects: %w", refused[0])
-		}
-	}
-	return found, nil
+		return gather(sources, "every zone refused its redirects", eachItem(ctx, func(ctx context.Context, from source) ([]runtime.CloudflareRedirectRecord, error) {
+			return from.read(ctx, from.zone.ID, hostname(from.zone.Name), ref)
+		}, func(from source, record runtime.CloudflareRedirectRecord) runtime.CloudflareRedirectRecord {
+			record.ConnectionRef, record.AccountID = ref, from.zone.Account.ID
+			return record
+		}), func(from source, err error) { refuse(ctx, from.part, ref, hostname(from.zone.Name), err) })
+	})
 }
