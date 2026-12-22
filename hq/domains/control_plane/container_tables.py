@@ -96,9 +96,14 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
         )
         stack = container.stack if container.stack and container.stack != container.name else ""
         image = (
-            Cell(standing.label, readout=True, tip=Code(container.image))
+            Cell(
+                Code(standing.image.short),
+                readout=True,
+                tip=Code(container.image),
+                parts=Listed(*quiet(standing.tag), join="spaced"),
+            )
             if standing
-            else Cell(container.image_label, readout=True)
+            else Cell(Code(container.image_label), readout=True)
         )
         return (
             replace(name, lines=quiet(stack)),
@@ -164,7 +169,7 @@ def _image(standing: Any) -> Cell:
         pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.")
     built = Cell(f"built {when(standing.built)}") if standing.built else None
     return Cell(
-        standing.image.short,
+        Code(standing.image.short),
         readout=True,
         lines=(Cell(standing.tag or "no version tag", muted=True, parts=Listed(pinned, built)),),
     )

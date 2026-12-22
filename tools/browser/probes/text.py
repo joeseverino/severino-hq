@@ -8,12 +8,11 @@ from tools.browser.probes.describe import CUTS, DESCRIBE, LINES, PAINTED_PART, T
 
 # A plain word split across lines inside a table cell: its column was given
 # less than the word, because another column's content took the width. A word
-# inside a run with no space in it (a link, a digest, an identifier however its
-# seams split it) that is itself wider than its line breaks somewhere wherever
+# inside a run with no space in it (a link, a digest) that is itself wider than its line breaks somewhere wherever
 # a closed row's column is, so it is not counted there; in an open row only a
 # word wider than the room the row owes it may break.
 BROKEN_WORDS = (
-    "(identifier) => {"
+    "() => {"
     + DESCRIBE
     + TEXT_SHOWN
     + f"const anywhere = '{written(SELECTORS['breaks_anywhere'])}';"
@@ -37,14 +36,6 @@ BROKEN_WORDS = (
     return box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   };
   const widthOf = (node, start, end) => across(node, start, end).reduce((sum, r) => sum + r.width, 0);
-  // An identifier (`breakable`'s token, one word) is one run, though its
-  // seams split it into several text nodes.
-  const tokenWidth = (token) => {
-    const walker = document.createTreeWalker(token, NodeFilter.SHOW_TEXT);
-    let sum = 0;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) sum += widthOf(node, 0, node.length);
-    return sum;
-  };
   for (const cell of document.querySelectorAll('main td')) {
     const open = cell.closest('tr:has(> * > [aria-expanded="true"]), tr:has(> * > [aria-expanded="true"]) + tr[data-row-detail]');
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
@@ -55,24 +46,21 @@ BROKEN_WORDS = (
       // beside its label the value is left less of it than the label takes.
       const beneath = open && node.parentElement.closest('tr[data-row-detail] > td > *');
       const room = beneath && 2 * line < inside(beneath) ? inside(beneath) : line;
-      const token = node.parentElement.closest(identifier);
       const loose = !!node.parentElement.closest(anywhere);
       for (const run of node.textContent.matchAll(/\\S+/g)) {
-        const [wide, length] = token
-          ? [tokenWidth(token) > line, token.textContent.trim().length]
-          : [widthOf(node, run.index, run.index + run[0].length) > line, run[0].length];
+        const wide = widthOf(node, run.index, run.index + run[0].length) > line;
         for (const match of run[0].matchAll(/[A-Za-z]{4,}/g)) {
           const at = run.index + match.index;
           const rects = across(node, at, at + match[0].length);
           if (new Set(rects.map((r) => Math.round(r.top))).size < 2) continue;
           // A closed row's run wider than its line breaks wherever its column
-          // is, and a name's lone word too, as an identifier's. An open row shows a value whole, breaking it at its seams,
+          // is, and a name's lone word too. An open row shows a value whole, breaking it at its
           // spaces and hyphens: a word breaks there only when what it stands
           // in between two of them is wider than all the room the row has.
           const part = [...run[0].matchAll(/[^-]*-?/g)].find((p) => p.index <= match.index && match.index < p.index + p[0].length);
           const must = open
             ? widthOf(node, run.index + part.index, run.index + part.index + part[0].length) > room
-            : wide && (loose || match[0].length < length);
+            : wide && (loose || match[0].length < run[0].length);
           if (!must) found.push(`${describe(cell)} breaks "${match[0]}"`);
         }
       }
@@ -315,24 +303,15 @@ PAST_THE_CLAMP = (
     if (sliver) found.push(`${describe(el)} "${el.textContent.trim().slice(0, 40)}" cuts a line through its glyphs at its foot`);
     // A cut the clamp marks takes no second mark: a part cut at its own end
     // (`text-overflow`) on the clamp's last line draws a second ellipsis
-    // beside the clamp's, and one whose value runs on past it (the rest of
-    // its token, drawn after the mark) cuts that value twice. The clamp marks
-    // a cut only once it holds all its lines and more follow.
+    // beside the clamp's. The clamp marks a cut only once it holds all its
+    // lines and more follow.
     if (lines < clamp || el.scrollHeight <= el.clientHeight + 1) continue;
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
-    const rest = document.createRange();
-    const runsOn = (part) => {
-      const token = part.parentElement?.closest('.token');
-      if (!token || !el.contains(token)) return false;
-      rest.setStartAfter(part);
-      rest.setEnd(token, token.childNodes.length);
-      return Boolean(rest.toString().trim()) && [...rest.getClientRects()].some((r) => r.width > 0 && r.top < foot);
-    };
     const twice = [...el.querySelectorAll('*')].find((part) => {
       const s = getComputedStyle(part);
       if (s.textOverflow !== 'ellipsis' || part.scrollWidth <= part.clientWidth + 1 || !part.checkVisibility()) return false;
       const r = part.getBoundingClientRect();
-      return r.top < foot && (r.bottom > foot - line || runsOn(part));
+      return r.top < foot && r.bottom > foot - line;
     });
     if (twice) found.push(`${describe(el)} "${el.textContent.trim().slice(0, 40)}" marks one cut twice: ${describe(twice)} and the clamp`);
   }
@@ -361,61 +340,9 @@ CUT_DECISIONS = (
 )
 
 
-# An identifier (`|breakable`'s token) drawn on more than one line in a table
-# that still has a column to let go: the table should have let it go
-# (tables.css) rather than break the name. A table in a narrow box has none
-# left, a line past a clamp is not drawn, and what wraps by design (`wraps`,
-# figures.css: a row's own name, free text, a context line) and an opened row
-# are not counted. A name is held to its line where its table says so: by
-# `nowrap`, or up to its column's share (`--share`, tables.css), which it
-# breaks at its seams only once it is wider than (base.css). Its width whole
-# is its letters' on one line; its share is read off a ruler of that width
-# set in its cell.
-BROKEN_TOKENS = (
-    "([tokens, wraps]) => {"
-    + DESCRIBE
-    + PAINTED_PART
-    + r"""
-  const found = [];
-  const range = document.createRange();
-  for (const token of document.querySelectorAll(tokens)) {
-    const table = token.closest('table');
-    const narrow = narrowBox(table);
-    if (narrow || token.closest(wraps) || token.closest('tr:has(> * > [aria-expanded="true"])')) continue;
-    const style = getComputedStyle(token);
-    const lines = [];
-    let whole = 0;
-    const walker = document.createTreeWalker(token, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const part = drawable(node.parentElement);
-      for (let at = 0; at < node.length; at++) {
-        if (!node.data[at].trim()) continue;
-        range.setStart(node, at);
-        range.setEnd(node, at + 1);
-        const rect = [...range.getClientRects()].find((r) => r.width);
-        whole += rect ? rect.width : 0;
-        if (rect && meets(rect, part) && !lines.some((top) => Math.abs(top - rect.top) < rect.height / 2)) lines.push(rect.top);
-      }
-    }
-    if (lines.length < 2) continue;
-    const ruler = document.createElement('span');
-    ruler.setAttribute('aria-hidden', 'true');
-    ruler.style.cssText = 'display: block; position: absolute; visibility: hidden; inline-size: var(--share)';
-    token.closest('td').append(ruler);
-    const share = ruler.getBoundingClientRect().width;
-    ruler.remove();
-    const held = whole <= share - 1;
-    if (!held && !style.whiteSpace.startsWith('nowrap') && style.textWrapMode !== 'nowrap') continue;
-    found.push(`${describe(token.closest('td'))} breaks "${token.textContent.trim().slice(0, 40)}"`);
-  }
-  return [...new Set(found)];
-}"""
-)
-
-
 # What is an identifier rather than a word, which the broken-word rule leaves
 # to break where it must.
-IDENTIFIER = "code, kbd, samp, time, .token, [data-entity]"
+IDENTIFIER = "code, kbd, samp, time, [data-entity]"
 
 
 # A row's words fill each line the row gives them: a line of a row's title or
@@ -618,13 +545,11 @@ BROKEN_PARAGRAPHS = (
 # than its whole line. Found: one broken across lines while its line holds it whole, and one
 # exactly as wide as its words while its line has room, which WebKit can lay
 # out a fraction of a pixel wider than it measured them and break the last
-# word off: such a phrase is held to its line (`nowrap`), takes the room it
-# is given, or sets its words as boxes (`.words`, which holds blocks). An
-# aside's link has the line of the nearest box around it wider than it is,
-# since a phone's aside is sized by what it holds and gives it no room. An
-# identifier (a name, code) breaks at its seams, its spaces among them, one
-# holding a block lays itself out, and a table's cells share their room by
-# their columns (tables.css).
+# word off: such a phrase is held to its line (`nowrap`), or takes the room it
+# is given. An aside's link has its section head's line, since a phone's
+# aside is sized by what it holds and gives it no room. An identifier (a
+# name, code) breaks where it must, one holding a block lays itself out, and
+# a table's cells share their room by their columns (tables.css).
 PHRASES_BROKEN_WITH_ROOM = (
     "([unseen, identifier]) => {"
     + DESCRIBE
@@ -635,16 +560,15 @@ PHRASES_BROKEN_WITH_ROOM = (
   const flowing = ['inline', 'contents', 'none'];
   const range = document.createRange();
   // The line it lays out in: its nearest box that is not inline, inside its
-  // padding and border, and for an aside's link the nearest not sized to it.
+  // padding and border, and for an aside's link its section's head.
   const inside = (home) => {
     const css = getComputedStyle(home);
     return home.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
       - parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth);
   };
   const lineOf = (el, onward) => {
-    const own = el.getBoundingClientRect().width;
-    let home = el.parentElement;
-    while (home.parentElement && (flowing.includes(getComputedStyle(home).display) || (onward && inside(home) < own + 0.5))) home = home.parentElement;
+    let home = (onward && el.closest('.section-head')) || el.parentElement;
+    while (home.parentElement && flowing.includes(getComputedStyle(home).display)) home = home.parentElement;
     return inside(home);
   };
   const lines = (el) => {
@@ -659,6 +583,7 @@ PHRASES_BROKEN_WITH_ROOM = (
   const widest = (el) => {
     const held = el.getAttribute('style');
     for (const property of ['inline-size', 'min-inline-size', 'max-inline-size']) el.style.removeProperty(property);
+    el.style.setProperty('flex', 'none', 'important');
     el.style.setProperty('inline-size', 'max-content', 'important');
     el.style.setProperty('min-inline-size', '0', 'important');
     el.style.setProperty('max-inline-size', 'none', 'important');
@@ -744,7 +669,7 @@ CHECKS = {
         reader_sees="a line of text split off its paragraph",
     ),
     "broken words": Check(
-        (BROKEN_WORDS, SELECTORS["identifier"]),
+        BROKEN_WORDS,
         table=True,
         role=Role.REPORT,
         reader_sees="a word split across the lines of a cell",
@@ -760,17 +685,6 @@ CHECKS = {
                 'inline-size: 10ch">an exampleword</span></td></tr></table>',
                 setup=_FIT_THE_CHIP,
                 finds=("example",),
-            ),
-            # An identifier wider than its line breaks at its seam and then
-            # wherever it must, though the seam leaves its last part a text
-            # node of its own: the run is the identifier. A plain word broken
-            # in the same line is found.
-            Plant(
-                '<table style="table-layout: fixed; inline-size: 6ch">'
-                '<tr><td style="padding: 0; overflow-wrap: anywhere"><span class="token">plant:<span class="seam">'
-                "</span>somewhere</span></td></tr>"
-                '<tr><td style="padding: 0; overflow-wrap: anywhere">everywhere</td></tr></table>',
-                finds=('"everywhere"',),
             ),
             # In the line beneath an open row a value left less of the line
             # than its label takes breaks a word the whole line holds, which
@@ -854,36 +768,9 @@ CHECKS = {
                 "".join(
                     f'<span{name} style="display: block; inline-size: 1ch; {_MONO}; overflow-wrap: anywhere; '
                     f'white-space: normal">{words}</span>'
-                    for words, name in (("c-d", ""), ("a-b", ' class="token"'))
+                    for words, name in (("c-d", ""), ("a-b", ' data-entity="example"'))
                 ),
                 finds=('holds "-"',),
-            ),
-        ),
-    ),
-    "broken identifiers": Check(
-        (BROKEN_TOKENS, [SELECTORS["cell_token"], SELECTORS["wraps_in_a_cell"]]),
-        table=True,
-        role=Role.REPORT,
-        reader_sees="a name broken across lines while its table had a column to let go",
-        # A name its table holds on its line (`nowrap`) and something inside
-        # breaks anyway is found, and so is one no wider than its share drawn
-        # without its hold; one longer than its share, breaking at its seams
-        # in a column too narrow to hold it, is not.
-        plants=(
-            Plant(
-                '<div class="table-scroll" style="inline-size: 60rem"><table class="data-table"'
-                ' style="--columns: 9; grid-template-columns: repeat(3, 4ch)"><tbody><tr>'
-                + "".join(
-                    f'<td style="padding: 0; overflow-wrap: anywhere"><span class="token" style="{hold}">'
-                    f'<span style="white-space: normal">{name}</span></span></td>'
-                    for name, hold in (
-                        ("example-held-name", "white-space: nowrap"),
-                        ("ex-am", "display: inline"),
-                        ("example-free-name-longer-than-its-share", ""),
-                    )
-                )
-                + "</tr></tbody></table></div>",
-                finds=('"example-held-name"', '"ex-am"'),
             ),
         ),
     ),

@@ -386,7 +386,7 @@ def _clamp_values() -> dict[str, DataTable]:
 # long for the cell, which the panel has the room to show whole.
 _POPOVER_IN_A_CELL = """{% load value_tags %}{% data_table origins %}
 <div class="modal origin-panel" id="example-origin" popover><div class="modal-panel">{% facts %}
-{% fact "From" value=source %}{% fact "Key" %}<code>{{ key|breakable }}</code>{% endfact %}{% endfacts %}</div></div>"""
+{% fact "From" value=source %}{% fact "Key" %}<code>{{ key }}</code>{% endfact %}{% endfacts %}</div></div>"""
 
 
 def _popover_values() -> dict[str, object]:

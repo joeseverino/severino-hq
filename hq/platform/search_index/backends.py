@@ -9,8 +9,6 @@ from django.db import connection
 from django.db.models import Func, IntegerField, QuerySet
 from django.db.models.expressions import Expression
 
-from hq.platform.application.labels import DOT
-
 SnippetParts = list[tuple[str, bool]]
 # The object ids each scope leaves out of a match, for a reader not told of every record.
 type Untold = Mapping[str, QuerySet]
@@ -154,7 +152,7 @@ def snippet_parts(raw: str) -> SnippetParts:
     """Split marker-delimited snippet text into (text, is_match) parts, each
     of the body's lines it crosses parted from the next as one line's parts are."""
     parts: SnippetParts = []
-    for chunk in raw.replace("\n", DOT).split(_MATCH_START):
+    for chunk in raw.replace("\n", " · ").split(_MATCH_START):
         if _MATCH_END in chunk:
             match, rest = chunk.split(_MATCH_END, 1)
             if match:

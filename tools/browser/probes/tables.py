@@ -413,7 +413,7 @@ CUT_BESIDE_ROOM = (
 # line are read from the table laid out again at its max-content, unseen,
 # beside it, and a column needs the most its cells do; a cell drawn across
 # the row or stacked beneath it asks no column for anything. A short value
-# (`cell-short`) and a heading need their line whole, past any share: a
+# (of 32 characters at most) and a heading need their line whole, past any share: a
 # column of longer values or words gives way first.
 # A band (`data-band`) is held to the same: its cells stacked one to a row
 # while as many of them as its count puts on a row, each as wide as its
@@ -458,8 +458,6 @@ ROOM_UNSHARED = (
     const ruler = table.cloneNode(true);
     ruler.setAttribute('aria-hidden', 'true');
     ruler.style.cssText += '; position: absolute; visibility: hidden; inset: 0 auto auto 0; inline-size: max-content; max-inline-size: none';
-    // A short value whole is the value past any cap on its box.
-    ruler.querySelectorAll('.cell-short, :scope > thead th > *').forEach((box) => { box.style.maxInlineSize = 'none'; });
     table.after(ruler);
     // A cell is as tall as its row, so its words' own box says how many lines they take.
     const range = document.createRange();
@@ -470,7 +468,7 @@ ROOM_UNSHARED = (
     };
     const whole = new Map(placed(ruler).map((cell, at) => [cells[at], said(cell)]));
     ruler.remove();
-    const held = (cell) => cell.querySelector(':scope > .cell-short') || cell.closest('thead');
+    const held = (cell) => cell.innerText.trim().length <= 32 || cell.closest('thead');
     const lines = linesOf(cells.filter((cell) => whole.has(cell) && !held(cell)), share);
     const columns = new Map();
     const squeezed = [];
@@ -728,7 +726,7 @@ PAST_THE_GUTTER = (
   // element drawn in its place with its style, the mark itself left out
   // while it stands there. Every stand-in goes in at once and is read in
   // one layout, which draws the page as its marks did. Words with no glyph
-  // (spaces, a seam's zero-width space) draw nothing that could reach past it.
+  // (spaces, a zero-width space) draw nothing that could reach past it.
   const quoted = /^"((?:[^"\\\\]|\\\\.)*)"/;
   const drawsAGlyph = /[^\\s\\p{Cf}]/u;
   const marks = [];

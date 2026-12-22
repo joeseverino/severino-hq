@@ -17,8 +17,8 @@ from django.utils.safestring import SafeString
 from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.printable import format_html
 from hq.platform.application.url_query import with_query
-from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, answers, slotted
 from hq.platform.core.templatetags.part_tags import drawn_ids

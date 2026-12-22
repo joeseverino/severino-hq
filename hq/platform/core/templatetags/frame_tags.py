@@ -69,7 +69,7 @@ MUTED = Part(
     rules="""
     Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
     are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
-    `css` adds the classes of where it stands (`narrow-more`, `row-more`, `cell-part`). What names a
+    `css` adds the classes of where it stands (`narrow-more`, `row-more`). What names a
     value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
     """,
     classes=("muted",),
@@ -82,7 +82,7 @@ MUTED = Part(
         "element": Option(
             default="span", choices=("span", "p", "div"), about="A line among other words, a paragraph or a block."
         ),
-        "css": Option(about="The classes of where it stands (`narrow-more`, `row-more`, `cell-part`)."),
+        "css": Option(about="The classes of where it stands (`narrow-more`, `row-more`)."),
         "id": Option(about="Its `id`."),
         "title": Option(about="Its `title`."),
         "tip": Option(about="What a press or a hover shows, as a status's tip is."),

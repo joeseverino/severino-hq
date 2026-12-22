@@ -8,7 +8,7 @@ The header is a dozen tab stops wide, and better than thirty with the
 sections menu open, so the skip link is visible only while focused, which
 costs a pointer nothing.
 {% endcomment %}
-<a class="skip-link" href="#content">{{ "Skip to content"|boxed_words }}</a>
+<a class="skip-link" href="#content">Skip to content</a>
 <header class="site-header">
   <a class="brand" href="{% url 'dashboard' %}">{{ SITE_NAME }}</a>
   {% if user.is_authenticated %}
