@@ -53,9 +53,6 @@ LOCKED = "database is locked"
 # holds the lock (SQLITE_BUSY), or committed after this one's snapshot
 # (SQLITE_BUSY_SNAPSHOT).
 BUSY, BUSY_SNAPSHOT = 5, 517
-# How often a queued writer looks whether it is first, in seconds. It sets how
-# long the lock may lie idle between two waiting writers, never their order.
-LOOKS_EVERY = 0.005
 
 
 def writes(sql: str) -> bool:
@@ -187,17 +184,19 @@ class DatabaseWrapper(base.DatabaseWrapper):
         """Run the block, which takes the write lock, once no writer that asked earlier still waits for it.
 
         The wait for a turn and SQLite's own for the lock share the one busy
-        timeout. A read transaction's first write never waits, as in SQLite.
+        timeout. The kernel's, for the turn, has none: a ``BEGIN`` ahead asked
+        earlier, so it ends sooner. Only a statement that writes for longer, or
+        a stopped process, outlasts it, and the write is then refused. A read transaction's first write never waits, as in SQLite.
         """
 
         with write_queue.queued(self.settings_dict["NAME"]) as first:
-            if first():
+            if first(False):
                 yield
                 return
             allowed = self.busy_timeout
             asked = time.monotonic()
-            while (left := allowed - int((time.monotonic() - asked) * 1000)) > 0 and waits and not first():
-                time.sleep(LOOKS_EVERY)
+            waits = waits and allowed > 0 and first(True)
+            left = allowed - int((time.monotonic() - asked) * 1000)
             if left <= 0 or not waits:
                 refused = sqlite3.OperationalError(LOCKED)
                 refused.sqlite_errorcode = BUSY
