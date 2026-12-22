@@ -268,7 +268,7 @@ func TestADeployThatFailsKeepsTheStandingReleasesImages(t *testing.T) {
 		"in the rehearsal": func(f *fakeHost) { f.rehearses(&rehearsal{notReady: true}) },
 		"in a rollback": func(f *fakeHost) {
 			f.on = map[string]func(){"systemctl restart " + hostcore.WebUnit: func() {
-				f.fail = []string{"docker run --rm --pull never --name severino-hq-setup-"}
+				f.fail = []string{"docker run --pull never --rm --name severino-hq-setup-"}
 			}}
 		},
 	} {
@@ -557,7 +557,7 @@ func TestAFailedSetupRollsBackAndRetiresWhatItAdded(t *testing.T) {
 	}
 	// The whole setup installs a unit and a drop-in of the release's, then
 	// fails, once HQ is healthy on it; the kept release's setup passes.
-	setup := "docker run --rm --pull never --name severino-hq-setup-"
+	setup := "docker run --pull never --rm --name severino-hq-setup-"
 	added, addedDropin := filepath.Join(f.machine.Systemd, "severino-hq-added.service"), filepath.Join(f.machine.Systemd, "severino-hq-web.service.d", "added.conf")
 	restarts, retirable := 0, false
 	f.on = map[string]func(){

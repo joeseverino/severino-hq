@@ -196,7 +196,7 @@ func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 	if err := os.WriteFile(unit, []byte("the host's\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	setup := "docker run --rm --pull never --name severino-hq-setup-"
+	setup := "docker run --pull never --rm --name severino-hq-setup-"
 	f.on = map[string]func(){setup: func() {
 		_ = os.WriteFile(unit, []byte("the release's\n"), 0o644)
 		_ = os.WriteFile(filepath.Join(f.machine.Systemd, "severino-hq-new.timer"), nil, 0o644)

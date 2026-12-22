@@ -18,7 +18,7 @@ func TestTheContainerIsTheUnitsToRestart(t *testing.T) {
 	args := Web{Image: "ghcr.io/example/hq@" + digest}.Args()
 	joined := strings.Join(args, " ")
 
-	if want := "run --rm --name " + hostcore.Container + " "; !strings.HasPrefix(joined, want) {
+	if want := "run --pull never --rm --name " + hostcore.Container + " "; !strings.HasPrefix(joined, want) {
 		t.Errorf("args lack %q: %s", want, joined)
 	}
 	// The image carries its collected assets; nothing may cover them.

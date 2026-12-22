@@ -194,8 +194,6 @@ func (w Web) container() container {
 	if w.Copy != nil {
 		box.label, box.background = w.Copy.Label, true
 		runDir, appEnvSource = w.Copy.RunDir, w.Copy.AppEnv
-	} else {
-		box.fetched = true
 	}
 	for _, declared := range Volumes {
 		source := declared.Name

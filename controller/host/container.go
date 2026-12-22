@@ -56,8 +56,6 @@ type container struct {
 	capabilities []string
 	// scratchRuns lets it run what it writes to /tmp.
 	scratchRuns bool
-	// fetched has docker pull an image the host does not hold.
-	fetched bool
 	// imageUser runs it as the account the image names, in place of user.
 	imageUser bool
 	// checked runs the image's health check, every 2s for healthStart where
@@ -130,7 +128,8 @@ func (c container) arguments() []string {
 	if c.limits.memory == "" || c.limits.processes <= 0 {
 		panic("no limits are declared for the container of " + c.image)
 	}
-	args := []string{"run"}
+	// What runs is an image the host was given by its digest, or nothing.
+	args := []string{"run", "--pull", "never"}
 	if c.inert {
 		args[0] = "create"
 	}
@@ -141,7 +140,6 @@ func (c container) arguments() []string {
 	}
 	add(!c.kept, "--rm")
 	add(c.detached, "-d")
-	add(!c.fetched, "--pull", "never")
 	add(c.name != "", "--name", c.name)
 	add(c.role != "", "--label", "severino-hq.role="+c.role)
 	add(c.label != "", c.label)

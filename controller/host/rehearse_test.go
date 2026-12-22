@@ -20,12 +20,12 @@ import (
 const (
 	rehearsed       = "severino-hq-rehearsal"
 	rehearsedVolume = "severino-hq-rehearsal-data"
-	planCall        = "docker run --rm --pull never --name severino-hq-rehearsal-plan"
+	planCall        = "docker run --pull never --rm --name severino-hq-rehearsal-plan"
 	storedCall      = "docker exec " + rehearsed + " timeout 120 python manage.py stored_json"
 	// storedRefusal is one line stored_json prints for a value its column's shape refuses.
 	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
 	walkCall      = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
-	migrateCall   = "docker run --rm --pull never --name severino-hq-rehearsal-release"
+	migrateCall   = "docker run --pull never --rm --name severino-hq-rehearsal-release"
 	// rehearsedRevision is the commit the rehearsed image's label names.
 	rehearsedRevision = "0123456789abcdef0123456789abcdef01234567"
 	// walked is a walk in which every page answered.
@@ -178,7 +178,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
 		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
 			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
-		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --name severino-hq-rehearsal-copy --cpu-shares 2 --user 10001:10001"},
+		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --pull never --rm --name severino-hq-rehearsal-copy --cpu-shares 2 --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
@@ -273,7 +273,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 					t.Errorf("the deploy's log does not give the command that sets the variable:\n%s", f.out.String())
 				}
 			}
-			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run -d") {
+			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run --pull never -d") {
 				t.Error("a web started on a copy its release phase did not migrate")
 			}
 			if tc.host.stalls && !f.called("docker exec severino-hq-rehearsal-release sh -c kill -s ABRT 1 -1") {
@@ -392,7 +392,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %q", data)
 	}
 	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
-	f.before(t, migrateCall, "docker run -d")
+	f.before(t, migrateCall, "docker run --pull never -d")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, "systemctl stop severino-hq-secrets.timer", "systemctl restart "+hostcore.WebUnit)
 	data, _ = os.ReadFile(f.machine.ReleasePath())
@@ -419,7 +419,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 			t.Errorf("the rehearsal ran something other than the verified image: %s", call)
 		}
 		switch {
-		case strings.HasPrefix(call, "docker run -d"):
+		case strings.HasPrefix(call, "docker run --pull never -d"):
 			web = call
 		case strings.HasPrefix(call, migrateCall):
 			migrate = call
