@@ -1,5 +1,7 @@
 """When a declaration and what a provider holds differ, and how HQ says so."""
 
+import json
+
 from django.test import TestCase
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -92,10 +94,39 @@ class AcceptObservedTests(TestCase):
 class DriftPhraseTests(TestCase):
     """A drift is said so a person can see what changed, not pasted whole."""
 
-    def test_a_long_value_that_is_not_a_document_is_not_pasted(self):
-        from ..inventory import _difference_phrase
+    POLICY = {
+        "groups": {"group:admins": ["a@example.com"]},
+        "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["443"]}],
+        "tests": [{"src": "a@example.com", "accept": ["tag:server:443"]}],
+    }
 
-        phrase = _difference_phrase("note", "a" * 200, "b" * 300)
+    def said(self, live: str) -> str:
+        """What the sweep that finds ``live`` says of the policy HQ holds."""
 
-        self.assertNotIn("bbbb", phrase)
-        self.assertIn("note", phrase)
+        from ..inventory import confirm_observed
+
+        resource = declare("a-policy", "tailscale.policy", {"document": json.dumps(self.POLICY)})
+        confirm_observed({"tailscale.policy": {"ok": True, "records": [{"document": live}]}})
+        resource.refresh_from_db()
+        [condition] = resource.conditions
+        return condition["message"]
+
+    def test_a_document_is_named_by_each_place_inside_it_that_changed(self):
+        grant = {**self.POLICY["grants"][0], "ip": ["443", "22"]}
+        said = self.said(json.dumps({**self.POLICY, "grants": [grant], "hosts": {"nas": "192.0.2.4"}}, indent=2))
+
+        self.assertIn("Grants › group:admins › Ip changed", said)
+        self.assertIn("Hosts › Nas added", said)
+        self.assertNotIn("Tests", said)
+
+    def test_a_document_changed_throughout_stays_short(self):
+        said = self.said(json.dumps({**self.POLICY, "hosts": {f"h{n}": f"192.0.2.{n}" for n in range(200)}}))
+
+        self.assertLess(len(said), 400)
+        self.assertIn("more", said)
+
+    def test_a_document_that_no_longer_parses_is_neither_pasted_nor_said_to_lose_its_parts(self):
+        said = self.said("// a note\n" + json.dumps(self.POLICY, indent=2))
+
+        self.assertNotIn("a note", said)
+        self.assertNotIn("removed", said)

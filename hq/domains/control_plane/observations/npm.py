@@ -101,6 +101,52 @@ class AccessListRecord(ObservationRecord):
     protects: tuple[str, ...] = ()
 
 
+class NPMAccessPolicy(ObservationRecord):
+    """The access list a proxy host sits behind."""
+
+    name: str = ""
+    satisfy_any: bool = False
+    pass_auth: bool = False
+    authorization_count: int = 0
+    clients: tuple[AccessRule, ...] = ()
+    implicit_deny: bool = False
+
+
+class NPMCertificateSummary(ObservationRecord):
+    """The certificate a proxy host serves its names with."""
+
+    name: str = ""
+    domains: tuple[str, ...] = ()
+    expires_on: Stamp = None
+    provider: str = ""
+
+
+class ProxyHostRecord(ObservationRecord):
+    """One proxy host, by the names NPM gives its settings."""
+
+    domain_names: tuple[str, ...]
+    forward_scheme: str
+    forward_host: str
+    forward_port: int
+    ssl_forced: bool = False
+    http2_support: bool = False
+    allow_websocket_upgrade: bool = False
+    caching_enabled: bool = False
+    block_exploits: bool = False
+    access_list_id: int = 0
+    # Its own nginx lines, less the body limit, which is the next member.
+    advanced_config: str = ""
+    # In MiB, 0 for any size; None where NPM's own limit holds.
+    client_max_body_size: int | None = None
+    hsts_enabled: bool = False
+    hsts_subdomains: bool = False
+    trust_forwarded_proto: bool = False
+    enabled: bool = True
+    # None where NPM lists none for the host, or refused the list.
+    certificate: NPMCertificateSummary | None = None
+    access_policy: NPMAccessPolicy | None = None
+
+
 class DeadHostRecord(ObservationRecord):
     connection_ref: str = ""
     id: int

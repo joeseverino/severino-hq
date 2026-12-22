@@ -11,6 +11,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
+from importlib.metadata import version
 from pathlib import Path
 
 from django.conf import settings
@@ -343,7 +344,8 @@ def look_at(
 ) -> tuple[Found, Measured, Found, list[str]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref``: the same
     task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
-    over it, so both are judged alike and the base draws with its own code. Its environment is this run's, but for a
+    over it and this checkout's Playwright, so both are judged alike in one engine and the base
+    draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
     without ``--css``'s sheet. ``narrow``, given the worktree, the Python that
@@ -374,6 +376,8 @@ def look_at(
                 # Drawn as its tree draws, so a sheet laid over this side reads as what it fixes and breaks.
                 f"{PREFIX}css": "",
                 PREFIX + _SHOTS: str(this_run() / BASE_OUT),
+                # This run installed the engine both sides draw in.
+                "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
             }
             if script := _asked().text("eval"):
                 env[f"{PREFIX}eval"] = str(Path(settings.BASE_DIR, script).resolve())
@@ -381,7 +385,8 @@ def look_at(
                 picked = extension_set.at_commit(commit)
                 print(f"{ref}: {picked.said}", flush=True)
                 env |= picked.composed
-            shell = ["uv", "run", "--group", "browser", "python", "manage.py", "shell", "--no-imports", "-v", "0"]
+            python = ["uv", "run", "--group", "browser", "--with", f"playwright=={version('playwright')}", "python"]
+            shell = [*python, "manage.py", "shell", "--no-imports", "-v", "0"]
             if kept := kept_own(tree, commit, present, shell, env, taken=tuple(deleted)):
                 print(f"{ref}: {_its_own(kept)}", flush=True)
             if narrow:
@@ -390,7 +395,7 @@ def look_at(
             # The run there is watched by its own stall watch.
             with log.open("w", encoding="utf-8") as sink, stall_watch.paused():
                 # The command this run was started with, run there by its own environment.
-                _relay(["uv", "run", "--group", "browser", "python", *sys.argv], sink, ref, cwd=tree, env=env)
+                _relay([*python, *sys.argv], sink, ref, cwd=tree, env=env)
             if not found.is_file():
                 raise BaseUnfit(f"its look did not finish ({_why_it_ended(log.read_text(encoding='utf-8'))})")
             looked = Looked.read(found)

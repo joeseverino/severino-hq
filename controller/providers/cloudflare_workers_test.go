@@ -118,15 +118,15 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if window["account"] != "acct" || window["since"] != "2026-01-01T00:00:00Z" || window["until"] != "2026-01-10T12:00:00Z" {
 		t.Errorf("window %v", window)
 	}
-	events := records[0].(runtime.CloudflareWorkerRecord)
-	want := []runtime.CloudflareWorkerWorkerDeploymentRecord{
-		{ID: "dep-new", CreatedOn: "2026-01-09T18:30:00.000000Z", Source: "wrangler", AuthorEmail: "someone@example.com", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-7", Number: 7, Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}}},
-		{ID: "dep-old", CreatedOn: "2026-01-02T00:00:00Z", Source: "dash", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-6", Number: 6, Percentage: 100}}},
+	events := records[0]
+	want := []runtime.WorkerDeploymentRecord{
+		{ID: "dep-new", CreatedOn: "2026-01-09T18:30:00.000000Z", Source: "wrangler", AuthorEmail: "someone@example.com", Versions: []runtime.WorkerVersionRecord{{ID: "ver-7", Number: new(7), Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}}},
+		{ID: "dep-old", CreatedOn: "2026-01-02T00:00:00Z", Source: "dash", Versions: []runtime.WorkerVersionRecord{{ID: "ver-6", Number: new(6), Percentage: 100}}},
 	}
 	if events.Name != "example-events" || !reflect.DeepEqual(events.Deployments, want) {
 		t.Errorf("deployments %+v", events.Deployments)
 	}
-	bindings := []runtime.CloudflareWorkerWorkerBindingRecord{{Type: "durable_object_namespace", Name: "HUB"}, {Type: "plain_text", Name: "GREETING"}, {Type: "analytics_engine", Name: "ANSWERS"}}
+	bindings := []runtime.WorkerBindingRecord{{Type: "durable_object_namespace", Name: "HUB"}, {Type: "plain_text", Name: "GREETING"}, {Type: "analytics_engine", Name: "ANSWERS"}}
 	if !slices.Equal(events.Bindings, bindings) {
 		t.Errorf("bindings %+v", events.Bindings)
 	}
@@ -136,7 +136,7 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if *events.Requests != 120 || *events.Errors != 3 || *events.CPUTimeUs != 91_000 || *events.CPUTimeP50Us != 206 || *events.CPUTimeP99Us != 1800.5 {
 		t.Errorf("invocations %+v", events)
 	}
-	quiet := records[1].(runtime.CloudflareWorkerRecord)
+	quiet := records[1]
 	if len(quiet.Deployments) != 0 || *quiet.Requests != 0 || *quiet.Errors != 0 || *quiet.CPUTimeUs != 0 || quiet.CPUTimeP50Us != nil {
 		t.Errorf("%+v", quiet)
 	}
@@ -163,8 +163,8 @@ func TestWorkersAnswersAreCountedForAVersionBindingTheDataset(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	events, quiet := records[0].(runtime.CloudflareWorkerRecord), records[1].(runtime.CloudflareWorkerRecord)
-	want := []runtime.CloudflareWorkerWorkerAnswersRecord{
+	events, quiet := records[0], records[1]
+	want := []runtime.WorkerAnswersRecord{
 		{Route: "/github", Status: 202, Requests: 118},
 		{Route: "/github", Status: 401, Requests: 9, LastHour: 9},
 	}
@@ -190,7 +190,7 @@ func TestWorkersInvocationsRefusedIsARefusedPart(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	if events := records[0].(runtime.CloudflareWorkerRecord); events.Requests != nil || events.Errors != nil || events.Deployments[0].Versions[0].Tag == "" {
+	if events := records[0]; events.Requests != nil || events.Errors != nil || events.Deployments[0].Versions[0].Tag == "" {
 		t.Errorf("%+v", events)
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartInvocations || ledger.entries[0].Refusal != runtime.FailureClassPermission {
@@ -212,7 +212,7 @@ func TestWorkersAnswersRefusedIsARefusedPart(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	if events := records[0].(runtime.CloudflareWorkerRecord); events.Answers != nil || events.Requests == nil || len(events.Deployments) != 2 {
+	if events := records[0]; events.Answers != nil || events.Requests == nil || len(events.Deployments) != 2 {
 		t.Errorf("%+v", events)
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartAnswers || ledger.entries[0].Refusal != runtime.FailureClassPermission || !strings.Contains(ledger.entries[0].Reason, "Authorization error") {
@@ -228,7 +228,7 @@ func TestAWorkerRefusedIsARefusedPartOnIt(t *testing.T) {
 	r, _ := newCloudflare(t, routes)
 	ledger := &refusals{}
 	records, err := r.cloudflareWorkers(context.WithValue(t.Context(), refusalKey{}, ledger))
-	if err != nil || len(records) != 1 || records[0].(runtime.CloudflareWorkerRecord).Name != "example-events" {
+	if err != nil || len(records) != 1 || records[0].Name != "example-events" {
 		t.Fatalf("%v %+v", err, records)
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartWhole || ledger.entries[0].Scope != "example-quiet" {
@@ -262,7 +262,7 @@ func TestAnAccountRefusingEveryWorkerKeepsAnothersWorkers(t *testing.T) {
 		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "example-refused", server.URL, "example-refused-token"),
 	), client)
 	records, err := r.cloudflareWorkers(context.WithValue(t.Context(), refusalKey{}, &refusals{}))
-	if err != nil || len(records) != 2 || records[0].(runtime.CloudflareWorkerRecord).ConnectionRef != "example-read" {
+	if err != nil || len(records) != 2 || records[0].ConnectionRef != "example-read" {
 		t.Fatalf("%v %+v", err, records)
 	}
 }

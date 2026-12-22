@@ -9,6 +9,7 @@ from django.db import OperationalError, connection, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
+from hq.platform.application import problems, sweep
 from hq.platform.core import bindings, database, outbound
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
@@ -133,6 +134,21 @@ class WriteLockTests(TransactionTestCase):
         self.assertEqual(seen, [0, 1])
         self.assertEqual(self.written(), ["saw 1"])
         self.assertIn("database is locked", after[-1])
+
+    def test_a_look_at_what_is_open_holds_no_writer_back_while_it_derives(self):
+        seen = []
+
+        def derived():
+            AuditLog.objects.count()
+            seen.append(another_writer())
+            return ()
+
+        with (
+            patch.object(problems, "look_due", return_value=True),
+            patch.object(problems.domains, "domain_attention_items", side_effect=derived),
+        ):
+            sweep._note_open_problems()
+        self.assertEqual(seen, ["wrote"])
 
     def test_a_change_commits_only_with_its_row_and_a_record_beside_none_undoes_nothing(self):
         with patch.object(AuditLog.objects, "create", side_effect=RuntimeError("db")):

@@ -9,7 +9,7 @@ from django.urls import path, reverse
 
 from hq.platform.core import revisions, speculation
 from hq.platform.core.bench import seed
-from hq.platform.core.management.commands.bench_pages import _pages
+from hq.platform.core.bench_requests import pages
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
@@ -77,10 +77,10 @@ class SpeculativeRequestTests(TestCase):
     def test_no_page_writes_when_it_is_only_prefetched(self):
         seeded = seed(0.05)
         self.client.force_login(seeded.user)
-        pages, _ = _pages(seeded)
-        self.assertGreater(len(pages), 50)
+        walked = pages(seeded)
+        self.assertGreater(len(walked), 50)
         refused = []
-        for name, url in pages:
+        for name, url in walked.items():
             if "?" in name:
                 continue  # the same view asked a narrower question
             # Once as a person, so what the page derives is already stored.

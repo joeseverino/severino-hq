@@ -722,6 +722,8 @@ class FrozenForTheClassTests(SimpleTestCase):
 # One call of every derivation the host declares, over the seeded estate.
 SAMPLES = {
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
+    "estate.machines": lambda s: _of("machines", "machine_catalog")(),
+    "estate.record_names": lambda s: _of("entity_links", "record_names")(),
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
     "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
@@ -741,6 +743,7 @@ SAMPLES = {
     "read_requests.moments": lambda s: _of("read_requests", "_moments")(),
     "read_requests.pending": lambda s: _of("read_requests", "_pending")(),
     "estate.heard": lambda s: _of("derived_inputs", "judgment")(),
+    "estate.removals_pending": lambda s: _of("derived_inputs", "removals_pending")(),
     "estate.runs_asked": lambda s: _of("derived_inputs", "runs_asked")(),
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     "estate.delivered": lambda s: _of("derived_inputs", "delivered")(),

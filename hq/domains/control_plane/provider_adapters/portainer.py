@@ -146,6 +146,7 @@ CONTAINER = ProviderSpec(
     readings.CONTAINER_KIND,
     "A container HQ watches and can start, stop or restart. Its compose file still defines it.",
     PortainerContainerSpec,
+    record=readings.ContainerRecord,
     actions={
         "reconcile": locked("Saved in HQ. Its compose file does not change."),
         # Any container, even one Portainer did not create: these are
@@ -167,12 +168,6 @@ CONTAINER = ProviderSpec(
     adopts=_container_adopts,
     # One marked on demand is declared precisely because it comes and goes.
     listed_whole=lambda spec: None if spec.get("on_demand") else spec.get("host", ""),
-    sample_record={
-        "name": "example-web",
-        "host": "example-host",
-        "connection_ref": "example-portainer",
-        "stack": "example-stack",
-    },
     identity=_container_identity,
     key_hint=_container_key_hint,
     removal_note=_container_removal_note,

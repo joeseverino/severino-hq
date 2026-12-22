@@ -2,7 +2,6 @@
 
 import shlex
 from collections.abc import Mapping, Sequence
-from types import MappingProxyType
 from typing import Protocol, override
 
 from django.db import connection
@@ -14,7 +13,7 @@ from hq.platform.application.labels import DOT
 SnippetParts = list[tuple[str, bool]]
 # The object ids each scope leaves out of a match, for a reader not told of every record.
 type Untold = Mapping[str, QuerySet]
-NONE_UNTOLD: Untold = MappingProxyType({})
+NONE_UNTOLD: Untold = frozendict()
 
 
 class SearchBackend(Protocol):

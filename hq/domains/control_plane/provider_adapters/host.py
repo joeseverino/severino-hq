@@ -81,7 +81,6 @@ UNIT = ProviderSpec(
     reported_fields=("failure",),
     controller_machine=True,
     listed_whole=lambda spec: "",
-    sample_record={"unit": "example-job.service", "load": "loaded", "active": "active", "sub": "running"},
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
     removal_note=lambda spec: (

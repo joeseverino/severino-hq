@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -64,7 +65,7 @@ func TestTheLockIsReadFromTheDaemonsStatus(t *testing.T) {
 	}
 	// Each key in the form the lock commands take, which is the form the
 	// device reading carries too, so the two join by equality.
-	want := []runtime.HostTailnetLockTailnetLockSigner{
+	want := []runtime.TailnetLockSigner{
 		{Key: "tlpub:0f4e1c9a2b7d3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7", Kind: "25519", Votes: 1},
 		{
 			Key: "tlpub:ab00000000000000000000000000000000000000000000000000000000000003", Kind: "25519", Votes: 2,
@@ -98,8 +99,12 @@ func TestALockNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	if unreadable.OK || len(unreadable.Records) != 0 || unreadable.Error == "" {
 		t.Errorf("a lock status that is not status: %+v", unreadable)
 	}
+	oversized := lockInventory(t, writeLockStatus(t, strings.Repeat(" ", tailnetLockMaxBytes+1)))
+	if oversized.OK || !strings.Contains(oversized.Error, "larger than one can be") {
+		t.Errorf("a lock status past its bound: %+v", oversized)
+	}
 	unnamed := lockInventory(t, "")
-	if unnamed.Connected == nil || *unnamed.Connected || len(unnamed.Records) != 0 {
+	if !unnamed.Unconnected || len(unnamed.Records) != 0 {
 		t.Errorf("a run handed no lock status: %+v", unnamed)
 	}
 }

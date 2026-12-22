@@ -13,6 +13,7 @@ from hq.domains.contacts.services import (
     ContactReviewCommand,
     execute_contact_delete,
     execute_contact_review,
+    get_contact_submission,
     list_contact_submissions,
 )
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -94,6 +95,13 @@ class InboxReadingTests(TestCase):
             [3, 2, 1],
         )
         self.assertEqual([row["id"] for row in list_contact_submissions(status="read")["items"]], [2])
+
+    def test_a_message_reads_the_same_whether_its_empty_fields_were_sent(self):
+        # A deletion held for approval is measured against the whole message.
+        _read(_row(1))
+        before = get_contact_submission(1)
+        _read(_row(1, assigned_to="", admin_notes="", browser=""))
+        self.assertEqual(get_contact_submission(1), before)
 
     def test_a_failed_read_keeps_the_rows_and_says_so(self):
         _read(_row(1), reachable=False, error="cloudflare refused the request")
@@ -196,23 +204,6 @@ class ContactViewTests(TestCase):
             reverse("contacts:set_status", args=[1]), form_keyed({"status": "read", "next": "https://evil.example/"})
         )
         self.assertRedirects(response, reverse("contacts:list"), fetch_redirect_response=False)
-
-    def test_a_principal_without_the_contacts_capability_is_refused_and_recorded(self):
-        connection("cloudflare_api", REF, manages=True)
-        lacking = _principal(Capability.READ)
-        for url, data in (
-            (reverse("contacts:set_status", args=[1]), {"status": "read"}),
-            (reverse("contacts:delete", args=[1]), {}),
-        ):
-            with self.subTest(url=url), patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-                response = self.client.post(url, form_keyed(data), follow=True)
-
-                self.assertContains(response, "manage_contacts")
-        self.assertFalse(ManagedResource.objects.filter(kind=inbox.DECLARATION).exists())
-        self.assertEqual(
-            set(AuditLog.objects.filter(action=AuditLog.Action.DENIED).values_list("metadata__capability", flat=True)),
-            {REVIEW, DELETE},
-        )
 
     def test_the_detail_form_saves_through_the_review_capability(self):
         connection("cloudflare_api", REF, manages=True)

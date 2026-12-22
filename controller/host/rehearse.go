@@ -114,16 +114,16 @@ print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("
 )
 
 // verdict is each check the rehearsal ran, in the order it ran them.
-type verdict []runtime.HostRehearsalRehearsedCheck
+type verdict []runtime.RehearsedCheck
 
 // says keeps what the check name found, and whether that lets the release through.
-func (v *verdict) says(name runtime.HostRehearsalRehearsedCheckName, outcome string, held bool) bool {
-	*v = append(*v, runtime.HostRehearsalRehearsedCheck{Name: name, Outcome: outcome, Held: held})
+func (v *verdict) says(name runtime.RehearsedCheckName, outcome string, held bool) bool {
+	*v = append(*v, runtime.RehearsedCheck{Name: name, Outcome: outcome, Held: held})
 	return held
 }
 
 // ok keeps what the check name found, which lets the release through as "ok" alone.
-func (v *verdict) ok(name runtime.HostRehearsalRehearsedCheckName, outcome string) bool {
+func (v *verdict) ok(name runtime.RehearsedCheckName, outcome string) bool {
 	return v.says(name, outcome, outcome == "ok")
 }
 

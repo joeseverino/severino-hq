@@ -317,11 +317,11 @@ func (r *Registry) githubAllowance(ctx context.Context, token string) error {
 // GitHub again. An installation the sweep never asked after is not reported,
 // since where its hour stood is not known. HQ derives from consecutive
 // records what everything else holding the App's key spent between them.
-func (r *Registry) githubAllowances(context.Context) ([]any, error) {
+func (r *Registry) githubAllowances(context.Context) ([]runtime.GitHubAllowanceRecord, error) {
 	ledger := r.githubSpend()
 	ledger.mu.Lock()
 	defer ledger.mu.Unlock()
-	found := []any{}
+	found := []runtime.GitHubAllowanceRecord{}
 	for _, installation := range slices.Sorted(maps.Keys(ledger.budgets)) {
 		budget := ledger.budgets[installation]
 		budget.mu.Lock()

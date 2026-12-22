@@ -8,9 +8,8 @@ rules:
     config:
       deny:
         - actions/cache
-  # jactionlint, at the newest release mise offers, refuses a `$/` reference, and
-  # the uses of the host's host-tool action under ./host/ name the host checked
+  # The uses of the host's host-tool action under ./host/ name the host checked
   # out at the commit the job resolved, which the running workflow's own commit
-  # need not be.
+  # need not be. The rest name the tree their job checked out.
   self-repository:
     disable: true

@@ -746,6 +746,19 @@ FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE,
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
 
+def read_since_change(resource: ManagedResource) -> bool:
+    """Whether the kind's last read answered after HQ's own last change of the
+    record: one taken before it lists what that change replaced."""
+
+    changed = (
+        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
+        .order_by("-completed_at")
+        .values_list("completed_at", flat=True)
+        .first()
+    )
+    return changed is None or read_after(resource.kind, changed)
+
+
 @transaction.atomic
 def accept_observed(
     command: OperationCommand,
@@ -769,15 +782,8 @@ def accept_observed(
     found = found_live(resource.kind, resource.spec)
     if found is None:
         raise RecordNotFound("No live record was last seen for this one, so there is nothing to accept.")
-    # A read taken before HQ's own change to the record lists what that change
-    # replaced, and keeping it would declare the value HQ just undid.
-    changed = (
-        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
-        .order_by("-completed_at")
-        .values_list("completed_at", flat=True)
-        .first()
-    )
-    if changed is not None and not read_after(resource.kind, changed):
+    # Keeping an earlier read would declare the value HQ just undid.
+    if not read_since_change(resource):
         raise RecordNotFound("HQ changed this record after its last read. Keep it once the next read lists it.")
     # A field no sweep can observe (hidden, on demand) stays as it was declared.
     result = save_adopted(

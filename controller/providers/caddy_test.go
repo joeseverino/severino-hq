@@ -63,15 +63,15 @@ func caddyRegistry(roles map[string]string, fleet sshFleet) *Registry {
 	return r
 }
 
-func routesOf(t *testing.T, r *Registry) map[string]CaddyRouteRecord {
+func routesOf(t *testing.T, r *Registry) map[string]runtime.CaddyRouteRecord {
 	t.Helper()
 	records, err := r.caddyRoutes(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := map[string]CaddyRouteRecord{}
+	found := map[string]runtime.CaddyRouteRecord{}
 	for _, record := range records {
-		route := record.(CaddyRouteRecord)
+		route := record
 		found[route.Domain] = route
 	}
 	return found
@@ -154,7 +154,7 @@ func TestCaddyHostsAsked(t *testing.T) {
 			}
 			domains := []string{}
 			for _, record := range records {
-				domains = append(domains, record.(CaddyRouteRecord).Domain)
+				domains = append(domains, record.Domain)
 			}
 			if !slices.Equal(domains, test.found) {
 				t.Errorf("found %v, want %v", domains, test.found)

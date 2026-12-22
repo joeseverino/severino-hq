@@ -62,7 +62,6 @@ func TestGitHubProfileIsReadAnonymouslyWhenDue(t *testing.T) {
 	if !report.OK || report.Carried || len(report.Records) != 1 || len(report.RefusedParts) != 0 {
 		t.Fatalf("report %+v", report)
 	}
-	encoded, _ := json.Marshal(report.Records[0])
 	want := `{"login":"example","name":"Example Person","bio":"","url":"https://github.com/example","followers":3,"following":4,"public_repos":5,` +
 		`"created_at":"2015-01-02T03:04:05Z","company":"","location":"Somewhere","website":"https://example.com","social":"","public_gists":1,"hireable":false,` +
 		`"avatar":"data:image/png;base64,cGljdHVyZQ==","starred":2,"watched":[` +
@@ -70,9 +69,7 @@ func TestGitHubProfileIsReadAnonymouslyWhenDue(t *testing.T) {
 		`"release":{"tag":"v1.2.0","url":"https://github.com/example/tool/releases/tag/v1.2.0","published_at":"2026-09-10T00:00:00Z"},` +
 		`"advisories":[{"id":"GHSA-xxxx-yyyy-zzzz","severity":"high","summary":"A flaw","url":"https://github.com/example/tool/security/advisories/GHSA-xxxx-yyyy-zzzz","published_at":"2026-09-11T00:00:00Z"}]},` +
 		`{"name":"example/quiet","url":"https://github.com/example/quiet","description":"","language":"","stars":1,"starred_at":"2026-08-01T00:00:00Z","release":null,"advisories":[]}]}`
-	if string(encoded) != want {
-		t.Errorf("record\n got %s\nwant %s", encoded, want)
-	}
+	sentAs(t, report.Records[0], want)
 	for _, call := range h.recorded() {
 		if call.auth != "" {
 			t.Errorf("%s %s carried a credential", call.method, call.path)
@@ -123,7 +120,7 @@ func TestGitHubProfileFailsWholeAndKeepsThePictureApart(t *testing.T) {
 		return "", nil, &ProviderError{Message: "the picture could not be fetched", Failure: runtime.FailureClassNetwork}
 	}
 	report := readProfiles(t, c)
-	if !report.OK || len(report.Records) != 1 || report.Records[0].(GitHubProfileRecord).Avatar != "" {
+	if !report.OK || len(report.Records) != 1 || report.Records[0].(runtime.GitHubProfileRecord).Avatar != "" {
 		t.Fatalf("report %+v", report)
 	}
 	if len(report.RefusedParts) != 1 || report.RefusedParts[0].Part != runtime.PartAvatar || report.RefusedParts[0].Scope != "example" {

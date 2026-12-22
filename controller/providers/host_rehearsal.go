@@ -32,10 +32,10 @@ var (
 	rehearsalImage         = api.MustPattern("HostRehearsalRecord", "properties", "image")
 	rehearsalImageLength   = api.MustLimit("HostRehearsalRecord", "properties", "image", "maxLength")
 	rehearsalCheckLimit    = api.MustLimit("HostRehearsalRecord", "properties", "checks", "maxItems")
-	rehearsalOutcome       = api.MustPattern("HostRehearsalRehearsedCheck", "properties", "outcome")
-	rehearsalOutcomeLength = api.MustLimit("HostRehearsalRehearsedCheck", "properties", "outcome", "maxLength")
-	rehearsedPage          = api.MustPattern("HostRehearsalRehearsedPage", "properties", "page")
-	rehearsedPageLength    = api.MustLimit("HostRehearsalRehearsedPage", "properties", "page", "maxLength")
+	rehearsalOutcome       = api.MustPattern("RehearsedCheck", "properties", "outcome")
+	rehearsalOutcomeLength = api.MustLimit("RehearsedCheck", "properties", "outcome", "maxLength")
+	rehearsedPage          = api.MustPattern("RehearsedPage", "properties", "page")
+	rehearsedPageLength    = api.MustLimit("RehearsedPage", "properties", "page", "maxLength")
 	composedID             = composedField("id")
 	composedVersion        = composedField("version")
 	composedLimit          = api.MustLimit("HostRehearsalRecord", "properties", "extensions", "maxItems")
@@ -45,7 +45,7 @@ var (
 // page whose path the contract does not admit, or whose costs no walk could
 // measure, is passed over, never a refusal of the rest, as is an extension
 // whose id or version, or a check whose name or outcome, it does not admit.
-func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
+func (r *Registry) hostRehearsal(context.Context) ([]runtime.HostRehearsalRecord, error) {
 	if r.Env.RehearsalPages == "" {
 		return nil, &ProviderError{Message: "no release's rehearsal was given"}
 	}
@@ -75,14 +75,14 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 		return nil, &ProviderError{Message: "the rehearsal's pages say no result"}
 	}
 	record := runtime.HostRehearsalRecord{
-		Revision: walked.Revision, Image: walked.Image, Result: walked.Result, Pages: []runtime.HostRehearsalRehearsedPage{},
-		MemoryBefore: int(max(0, walked.MemoryBefore)), MemoryPeak: int(max(0, walked.MemoryPeak)),
-		ReadyMs: int(max(0, walked.ReadyMS)),
+		Revision: walked.Revision, Image: walked.Image, Result: walked.Result, Pages: []runtime.RehearsedPage{},
+		MemoryBefore: said(int(max(0, walked.MemoryBefore))), MemoryPeak: said(int(max(0, walked.MemoryPeak))),
+		ReadyMs: said(int(max(0, walked.ReadyMS))),
 	}
 	for _, extension := range walked.Extensions {
 		if len(record.Extensions) < composedLimit && composedID(extension.ID) && composedVersion(extension.Version) {
 			record.Extensions = append(record.Extensions,
-				runtime.HostRehearsalComposedExtension{ID: extension.ID, Version: extension.Version})
+				runtime.ComposedExtension{ID: extension.ID, Version: extension.Version})
 		}
 	}
 	for _, check := range walked.Checks {
@@ -100,18 +100,18 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 			cost.Status < 100 || cost.Status > 599 || min(cost.Queries, cost.RepeatedQueries, cost.Rows, cost.HTMLBytes, cost.RowHTMLBytes) < 0 {
 			continue
 		}
-		record.Pages = append(record.Pages, runtime.HostRehearsalRehearsedPage{
+		record.Pages = append(record.Pages, runtime.RehearsedPage{
 			Page: page, Status: cost.Status, Queries: cost.Queries, RepeatedQueries: cost.RepeatedQueries,
 			Rows: cost.Rows, HTMLBytes: cost.HTMLBytes, RowHTMLBytes: cost.RowHTMLBytes,
 		})
 	}
-	return []any{record}, nil
+	return []runtime.HostRehearsalRecord{record}, nil
 }
 
 // composedField says whether the contract takes a value as an extension's
 // property, by that property's own pattern and length.
 func composedField(property string) func(string) bool {
-	pattern := api.MustPattern("HostRehearsalComposedExtension", "properties", property)
-	limit := api.MustLimit("HostRehearsalComposedExtension", "properties", property, "maxLength")
+	pattern := api.MustPattern("ComposedExtension", "properties", property)
+	limit := api.MustLimit("ComposedExtension", "properties", property, "maxLength")
 	return func(value string) bool { return len(value) <= limit && pattern.MatchString(value) }
 }
