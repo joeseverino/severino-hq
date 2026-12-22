@@ -36,7 +36,7 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
             sequence, held = way(spec, row, principal), carried(row)
         else:
             found = spec.subject_of(key, principal)
-            subject = found[1] if found is not None else spec.past(key, (), principal) if spec.past else None
+            subject = found[1] if found is not None else None
             sequence = spec.of(subject, key) if subject is not None else None
             held = (spec.carries(subject) if spec.carries and subject is not None else None) or Carried()
         if sequence is None:

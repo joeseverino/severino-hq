@@ -374,7 +374,7 @@ class EventsWorker:
                 Cell.reading(reading=standing.age, at=taken)
                 if standing.read and not partial
                 else Phrase(standing.label, standing.tone),
-                (last_read(taken) if partial else None, *why),
+                (last_read(taken) if partial and taken is not None else None, *why),
             ),
         )
 
@@ -394,7 +394,7 @@ def events_worker() -> EventsWorker:
     row = stored_snapshot(WORKER_KIND)
     spec = OBSERVATIONS[WORKER_KIND]
     found = standing(WORKER_KIND, row, label=spec.label, permissions=tuple(spec.requires))
-    record = workers.named(inbound_worker.SETTINGS["name"])
+    record = workers.named(str(inbound_worker.SETTINGS["name"]))
     answers = record.answers if record else None
     return EventsWorker(
         standing=found,

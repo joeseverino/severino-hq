@@ -25,7 +25,7 @@ lazy from ..capabilities import capability_words
 lazy from ..infrastructure import enabled_resources
 
 if TYPE_CHECKING:
-    from ..topology_model import TopologyNode
+    from ..topology_model import TopologyRecord
     from .model import Finding
 
 type StepNotes = Annotated[tuple[str, ...], Describe("What to know before or after it, a sentence each.")]
@@ -127,7 +127,7 @@ class Runs:
     "" names none), and the only reason beside it."""
 
     capability: str
-    target_of: Callable[[Finding, TopologyNode | None], str] | None = None
+    target_of: Callable[[Finding, TopologyRecord | None], str] | None = None
     intent: str = ""
     variant: str = ""
     otherwise: Outside | Yours | None = None
@@ -135,7 +135,7 @@ class Runs:
     def __post_init__(self) -> None:
         pickled_by_name(self.target_of)
 
-    def press(self, finding: Finding, node: TopologyNode | None) -> Press | None:
+    def press(self, finding: Finding, node: TopologyRecord | None) -> Press | None:
         """The press that settles ``finding``; None where nothing it names is its command's to run on."""
 
         # Reading again names no record: derivation says what the finding rests on.
@@ -165,7 +165,7 @@ class Outside:
 
     step: Do
     why: RequiredText
-    page: Callable[[Finding, TopologyNode | None], ActionLink]
+    page: Callable[[Finding, TopologyRecord | None], ActionLink]
 
     def __post_init__(self) -> None:
         holds_something(self)

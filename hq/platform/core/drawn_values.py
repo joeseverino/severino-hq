@@ -121,7 +121,7 @@ def joined(
             pieces.append(value)
         elif join == "dots":
             shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
-            dot = safe('<span class="', shown, '">', DOT_MARKUP, "</span>") if shown else DOT_MARKUP
+            dot = safe('<span class="', shown, '">', DOT_MARKUP, "</span>") if shown else safe(DOT_MARKUP)
             pieces += [dot, value]
         else:
             pieces += [SafeString(" "), value]
@@ -223,7 +223,7 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing) -> SafeString:
         hooks = data_attributes(value.data) if cell is None else ""
         return safe(format_html('<a href="{}"', value.url), hooks, ">", _text(value), "</a>")
     if value.moment is not None:
-        return when(value.moment, value.form)
+        return safe(when(value.moment, value.form))
     if value.amount is not None:
         return printed(money(value.amount))
     if value.text or value.quoted:
@@ -256,7 +256,7 @@ def block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: Drawing) -> 
     a ``fit`` line is a dots list of its own, each part an item."""
 
     blocks: list[SafeString] = []
-    items = []
+    items: list[SafeString] = []
     for line in lines:
         if line.says_nothing:
             continue

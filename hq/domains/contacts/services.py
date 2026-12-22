@@ -7,6 +7,7 @@ which applies it through the cloudflare_api connection: HQ holds no credential
 for D1.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
@@ -93,12 +94,13 @@ def _message(identifier: str) -> dict[str, Any] | None:
     return None if number is None else find_submission(number)
 
 
-MESSAGE = Target(
-    noun="message",
-    find=_message,
-    sent_as="integer",
-    resource="contact.submissions",
-)
+def _message_by[Record](find: Callable[[str], Record | None]) -> Target[Record]:
+    return Target(noun="message", find=find, sent_as="integer", resource="contact.submissions")
+
+
+MESSAGE = _message_by(_message)
+# One already gone is what a delete asks for, so its id is all it takes.
+DELETED_MESSAGE = _message_by(numbered)
 
 
 def get_contact_submission(identifier: int) -> dict[str, Any]:

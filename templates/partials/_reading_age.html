@@ -11,5 +11,6 @@ that failed was made; `at` the moment alone where a page states when it was
 read, and `unread` why there is none (an `absence.Absent`).
 `freshness.age_of` words them, for this drawing and a table's cell alike:
 what is wrong leads in its tone, the moment after it in none, and the line
-names that tone, which a fact it opens takes (`leading_tone`).
-{% endcomment %}{% reading_age_of reading at unread tried as age %}{% if age.words %}<span{% if age.lead %} class="{{ age.lead.tone|tone_class }}"{% endif %} data-reading-age="{{ age.state }}">{% if age.lead %}{% status age.lead %}{% dot %}{% endif %}{% if age.at %}{{ age.at|last_read }}{% if age.note %}{% dot %}{{ age.note }}{% endif %}{% elif age.absent %}{{ age.absent|or_empty }}{% endif %}</span>{% endif %}
+names that tone, which a fact it opens takes (`leading_tone`). `later` says it
+is a later part of its line, so it opens on a small letter.
+{% endcomment %}{% reading_age_of reading at unread tried later as age %}{% if age.words %}<span{% if age.lead %} class="{{ age.lead.tone|tone_class }}"{% endif %} data-reading-age="{{ age.state }}">{% if age.lead %}{% status age.lead %}{% dot %}{% endif %}{% if age.at %}{{ age.read }} {{ age.at|when }}{% if age.note %}{% dot %}{{ age.note }}{% endif %}{% elif age.absent %}{{ age.absent|or_empty }}{% endif %}</span>{% endif %}

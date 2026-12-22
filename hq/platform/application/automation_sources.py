@@ -26,6 +26,7 @@ from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from django.utils.text import Truncator
 from pydantic import (
@@ -35,7 +36,7 @@ from pydantic import (
     ValidationError,
 )
 
-from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models, playbook_models
@@ -81,7 +82,6 @@ lazy from .command_routes import command_url
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
-lazy from .instance_rows import rows as instance_rows
 lazy from .playbook_reach import reachable
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
@@ -635,6 +635,12 @@ class HeadWay:
 
     record: ManagedResource
 
+    @property
+    def filed(self) -> str:
+        """The key its work at its head is filed under."""
+
+        return _at(self.record.key, self.head)
+
     @cached_property
     def manifest(self) -> OperationManifest | None:
         found = manifest_of(self.record.spec)
@@ -652,19 +658,10 @@ class HeadWay:
         return _previewed(self.record.key)[0] or read_once("automation_sources.head", source_head)
 
     @property
-    def key(self) -> str:
-        """What its runs at the head are filed under (``head_flow``)."""
-
-        return _at(self.record.key, self.head)
-
-    @cached_property
     def asked(self) -> tuple[OperationRequest | None, OperationRequest | None]:
-        """Its newest preview at the head, however asked, and the apply of that preview."""
+        """Its newest preview, however asked, and the apply of that preview."""
 
-        at_head = tuple(run for row in _heads() if row.key == self.key for run in row.runs)
-        preview = next((each for each in at_head if (each.input or {}).get(CHECK)), None)
-        once = applying(preview) if preview is not None else None
-        return preview, next((each for each in at_head if each.idempotency_key == once), None)
+        return _previews().get(self.record.key, (None, None))
 
     @cached_property
     def stands(self) -> tuple[Standing | None, Standing | None]:
@@ -763,23 +760,27 @@ def head_flow(manifest: OperationManifest, bound: Mapping[str, Any]) -> Flow | N
 
 
 @projected
-def _heads() -> tuple[WorkflowInstance, ...]:
-    """Each time a playbook went to its machines at a head, the newest first."""
+def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None]]:
+    """The newest preview of each playbook at the head it last went to, and
+    the apply of it, by its record's key: none of the heads before."""
 
-    return tuple(instance_rows().filter(workflow=HEAD.name).order_by("-opened_at"))
+    at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
+    newest = at_heads.filter(resource=OuterRef("resource")).order_by("-instance__opened_at", "-created_at")
+    found = at_heads.filter(pk=Subquery(newest.values("pk")[:1])).select_related("resource", "approval")
+    asked = {applying(each): each for each in found}
+    applies = OperationRequest.objects.select_related("resource", "approval").in_bulk(
+        asked, field_name="idempotency_key"
+    )
+    return {each.resource.key: (each, applies.get(once)) for once, each in asked.items() if each.resource}
 
 
 def _previewed(key: str) -> tuple[str, str]:
     """The head the newest preview of the playbook whose record is ``key``
-    ran at, however asked, and the playbook's revision it ran as; both ""
-    before any."""
+    ran at, and the playbook's revision it ran as; both "" before any."""
 
-    at_heads = (run for row in _heads() if row.key.startswith(_at(key, "")) for run in row.runs)
-    newest = next((run for run in at_heads if (run.input or {}).get(CHECK)), None)
-    if newest is None:
-        return "", ""
-    asked = newest.input or {}
-    return str((asked.get("parameters") or {}).get(REVISION, "")), str(asked.get("revision", ""))
+    preview, _apply = _previews().get(key, (None, None))
+    ran = (preview.input or {}) if preview is not None else {}
+    return str((ran.get("parameters") or {}).get(REVISION, "")), str(ran.get("revision", ""))
 
 
 def _objects(revision: str) -> dict[str, str] | None:
@@ -871,8 +872,8 @@ HEAD = SequenceSpec(
     (PREVIEW, APPROVE, APPLY),
     about=lambda way: "Apply the new head",
     record=OPERATION_KIND,
-    subject=HeadWay,
-    filed_as=lambda way: way.key,
+    subject=lambda filed: HeadWay(filed.record),
+    filed_as=lambda way: way.filed,
     finds=WAITS,
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.

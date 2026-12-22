@@ -19,6 +19,7 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
+from .. import tailnet
 from ..checks import Check, Reading, Standing
 from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
@@ -110,7 +111,7 @@ def caller_hop(found: Connection) -> Hop:
         presence.connection_ref if presence is not None else "",
         device.observed_at,
     )
-    return Hop("device", "Device", found.device_name, link, detail=_whose(found), source=source)
+    return Hop("device", "Device", found.device_name, link, detail=_whose(found, device), source=source)
 
 
 def _proxy_hop(found: Connection) -> Hop | None:
@@ -126,8 +127,7 @@ def _proxy_hop(found: Connection) -> Hop | None:
     return Hop("ingress", "Proxy", found.forwarder_name, entity_link("machine", found.forwarder_name))
 
 
-def _whose(found: Connection) -> Listed[str]:
-    device = found.caller_device
+def _whose(found: Connection, device: tailnet.Device) -> Listed[str]:
     # An agent's approved device is linked to its person, never the reader's own.
     if found.identity.corroborated and not found.identity.agent and not found.untrusted_forwarding:
         owner = "yours"
@@ -496,7 +496,7 @@ def _answered(hop: Hop) -> Reading:
     """Whether HQ answered from the container its path reaches, by the one
     thing a process knows about its own: the container Docker started it in."""
 
-    known = tuple(
+    known = list(
         dict.fromkeys(
             running.id
             # The container's name, not the hop's label ("Container"), which
@@ -605,8 +605,10 @@ class RequestPath:
         return tuple(item for hop in self.hops for item in hop.evidence if item.role)
 
     @property
-    def findings(self) -> tuple[Hop, ...]:
-        return tuple(hop for hop in self.hops if hop.check is not None and hop.check.contradicted)
+    def findings(self) -> tuple[tuple[Hop, HopCheck], ...]:
+        """Each step this request contradicts, with what disagrees there."""
+
+        return tuple((hop, check) for hop in self.hops if (check := hop.check) is not None and check.contradicted)
 
     @property
     def finding_rows(self) -> list[QueueItem]:
@@ -623,10 +625,10 @@ class RequestPath:
                 part=hop.step,
                 severity=Tone.ATTENTION,
                 claim=hop.label,
-                gist=hop.check.detail,
-                fixes=(hop.check.step,) if hop.check.step else (),
+                gist=check.detail,
+                fixes=(check.step,) if check.step else (),
             )
-            for hop in self.findings
+            for hop, check in self.findings
         )
         rows = finding_rows("request-path", "Request path", found, {})
         return offered_rows(rows, self.reader) if self.reader else []
@@ -648,7 +650,7 @@ class RequestPath:
         return Phrase(f"{len(self.findings)} disagree", Tone.ATTENTION) if self.findings else Phrase("")
 
     @property
-    def proof(self) -> Listed[str]:
+    def proof(self) -> str:
         return str(dotted(self.confirmed, self.disagreeing))
 
 
@@ -680,10 +682,10 @@ def serialize_request_path(found: RequestPath) -> dict[str, Any]:
             {
                 "step": hop.step,
                 "label": hop.label,
-                "detail": hop.check.detail,
-                "fix": hop.check.step.text if hop.check.step else "",
+                "detail": check.detail,
+                "fix": check.step.text if check.step else "",
             }
-            for hop in found.findings
+            for hop, check in found.findings
         ],
         "unread": list(found.path.gaps),
         "connection": {

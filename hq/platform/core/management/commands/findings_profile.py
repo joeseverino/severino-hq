@@ -17,7 +17,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, ClassVar, override
+from typing import Any, override
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -39,7 +39,7 @@ WEIGHED = ("estate.findings", "estate.topology")
 
 class Command(BaseCommand):
     help = "Time and profile deriving the estate's findings cold, on the stress estate or a copy of a database."
-    requires_system_checks: ClassVar[list[str]] = []
+    requires_system_checks = ()
 
     @override
     def add_arguments(self, parser):

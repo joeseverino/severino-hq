@@ -63,7 +63,7 @@ class Relationships:
         shared = group.shared
         if shared is None and not group.bare:
             return Fact(group.phrase, tuple(dotted(_named(each), *_read(each, "through")) for each in group.items))
-        source = shared and shared.source.url not in self.read_through
+        source = shared is not None and shared.source is not None and shared.source.url not in self.read_through
         read = shared and (*_read(shared, "From" if source else ""),)
         ends = tuple(map(_named, group.items))
         return Fact(group.phrase, ends if group.read_down else dotted(*ends), dotted(*(read or ())))

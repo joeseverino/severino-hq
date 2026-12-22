@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from django.utils.http import url_has_allowed_host_and_scheme
 lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.auth.base_user import AbstractBaseUser
-lazy from django.contrib.auth.models import AnonymousUser
+lazy from django.contrib.auth.models import AnonymousUser, User
 lazy from django.http import HttpRequest
 
 from .refusal_codes import Code
@@ -406,7 +406,7 @@ def web_principal(user: AbstractBaseUser | AnonymousUser) -> Principal:
     return Principal(user.get_username(), WEB_INTERFACE, roles.grants(roles.role_of(user)))
 
 
-def person_of(principal: Principal) -> AbstractBaseUser | None:
+def person_of(principal: Principal) -> User | None:
     """The signed-in person a principal stands for (``has_a_person``); None for one that is nobody's."""
 
     if not has_a_person(principal):
@@ -432,7 +432,7 @@ def held_now(principal: Principal) -> Principal:
     return replace(principal, capabilities=roles.grants(role) if role else frozenset())
 
 
-def person(principal: Principal) -> AbstractBaseUser:
+def person(principal: Principal) -> User:
     """The signed-in person a principal is, for a use case that keeps something of theirs."""
 
     if not has_a_person(principal):

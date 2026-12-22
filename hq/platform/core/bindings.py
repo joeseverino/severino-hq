@@ -15,7 +15,7 @@ from uuid import uuid7
 
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 
-lazy from hq.platform.application.security import person_of
+lazy from hq.platform.application.security import Principal, person_of
 
 from . import bound_operation
 lazy from . import audit
@@ -74,11 +74,10 @@ def operation_context(
         trace = outer.chain
     # A nested binding of the same caller keeps the device the outer one
     # placed, and the consent the outer one carried.
-    same_caller = outer is not None and outer.actor == actor
-    device = device or (outer.device if same_caller else "")
-    if not approval and same_caller:
-        approved_by, approval = outer.approved_by, outer.approval
-    person = person or (outer.person if same_caller else None)
+    if outer is not None and outer.actor == actor:
+        device, person = device or outer.device, person or outer.person
+        if not approval:
+            approved_by, approval = outer.approved_by, outer.approval
     with bound_operation.OPERATION.set(
         OperationContext(
             interface=interface,
@@ -136,6 +135,6 @@ def _acted_for(principal: object | None) -> Callable[[], AbstractBaseUser | None
     """How to find the account a token's principal acts for, which no session
     names (``security.person_of``), looked up once, by the first row that asks."""
 
-    if not getattr(principal, "person_key", ""):
+    if not isinstance(principal, Principal) or not principal.person_key:
         return None
     return cache(lambda: person_of(principal))

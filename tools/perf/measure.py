@@ -121,7 +121,7 @@ class Server:
 
     def __init__(self, url: str, cookie: tuple[str, str]) -> None:
         parts = urlsplit(url)
-        self.connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=60)
+        self.connection = http.client.HTTPConnection(parts.hostname or "localhost", parts.port, timeout=60)
         self.cookie = "=".join(cookie)
 
     def get(self, page: str) -> Answer:
@@ -204,7 +204,7 @@ def _numbers(times: list[float | None], last: Answer) -> dict[str, Any]:
         "p50_ms": p50,
         "p95_ms": p95,
         "times_ms": times,
-        "rows": rows.count,
+        "rows": rows.records,
         "html_bytes": len(last.body),
         "row_html_bytes": rows.html_bytes,
     }
@@ -214,7 +214,9 @@ def moved(base: list[float | None], here: list[float | None]) -> dict[str, float
     """The median of the round-by-round difference in server time, and its interquartile range: a
     difference inside its spread is noise. None where no round has both times."""
 
-    differences = [mine - theirs for theirs, mine in zip(base, here, strict=True) if None not in (mine, theirs)]
+    differences = [
+        mine - theirs for theirs, mine in zip(base, here, strict=True) if mine is not None and theirs is not None
+    ]
     if not differences:
         return None
     quartiles = statistics.quantiles(differences, n=4) if len(differences) > 1 else [0.0, 0.0, 0.0]

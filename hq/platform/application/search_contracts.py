@@ -7,6 +7,8 @@ lazy from datetime import date
 
 lazy from django.core.exceptions import ValidationError
 
+from hq.platform.core.columns import column
+
 from .labels import field_label
 
 if TYPE_CHECKING:
@@ -148,9 +150,7 @@ class SearchDefinition:
         """Each record filed under one of ``object_ids``, by it, read in the
         identifier field's own type; one no longer there is left out."""
 
-        model_field = (
-            self.model._meta.pk if self.identifier_field == "pk" else self.model._meta.get_field(self.identifier_field)
-        )
+        model_field = column(self.model, self.identifier_field)
         typed_ids = [model_field.to_python(object_id) for object_id in object_ids]
         found = (
             self.model._default_manager.in_bulk(typed_ids)

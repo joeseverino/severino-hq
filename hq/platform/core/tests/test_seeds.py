@@ -4,17 +4,16 @@ import json
 import os
 import subprocess
 import sys
-import uuid
+from collections import Counter
 from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
 from django.apps import apps
 from django.conf import settings
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import UUIDField
 from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,7 +28,7 @@ from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing, item_anchor
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.held_answer import pending
-from hq.platform.application.instance_rows import carried
+from hq.platform.application.instance_rows import carried, open_row, opened
 from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
 from hq.platform.application.markup_testing import select
@@ -39,12 +38,12 @@ from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
-from hq.platform.application.sequences import declared
+from hq.platform.application.sequences import SequenceSpec, declared
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
-from hq.platform.core.example_estate.names import MACHINE, OWNER_USERNAME
+from hq.platform.core.example_estate.names import OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.stored_json import refusals
@@ -156,7 +155,7 @@ class BuiltTests(TestCase):
                     reader = web_principal(owner)
                     subject = spec.now(reader).get(example.key)
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
-                    sequence = spec.read(example.key, reader) if subject else listed(instance)
+                    sequence = spec.of(subject, example.key) if subject else listed(instance)
                     # Its instance has one row on Needs you, in the group its step puts it in,
                     # leading, while HQ moves it, to its one page, which says it the same once it ended.
                     read = get_sequence(instance, principal=reader)
@@ -211,13 +210,16 @@ class BuiltTests(TestCase):
                         ),
                         f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
                     )
+                    if spec.name not in filed_flat:
+                        filed_flat.add(spec.name)
+                        self.filing_costs_the_same_however_many_are_open(spec, instance.partition(":")[2])
             if pages:
                 pressed.append(self.presses_rest_where_they_did_what_they_asked(seed, owner, pages))
 
         pressed: list[int] = []
+        filed_flat: set[str] = set()
         alone = {
             "restart-ready": self.a_reader_who_sees_no_machine_is_offered_no_restart,
-            "restart-scheduled": self.reading_the_restarts_costs_the_same_however_many_ended_before,
             "update-applied-dismissed": self.every_surface_agrees_on_what_its_reader_dismissed,
             "unattended": self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,
         }
@@ -239,6 +241,8 @@ class BuiltTests(TestCase):
                     seeds.plant(seed, owner := example_owner(), 0.1)
                     holds(seed, owner)
                     transaction.set_rollback(True)
+        # Every workflow, named or not, has an example its filing is held on.
+        self.assertEqual({spec.name for spec in declared()}, filed_flat)
         self.assertTrue(sum(pressed), "no page a step names drew a press")
         self.assertTrue(addresses["held-run-asked"][0]["control_plane.ApprovalRequest", "id"])
         for built, (first, again) in addresses.items():
@@ -300,23 +304,41 @@ class BuiltTests(TestCase):
                     presses = {press.attrs["formaction"] for press in select(page, "value", row_value(item))}
                     self.assertEqual(presses, {restore} if url == queue else set())
 
-    def reading_the_restarts_costs_the_same_however_many_ended_before(self, _owner):
-        def cost() -> int:
-            with projection_scope(), CaptureQueriesContext(connection) as queries:
-                # One machine is one restart: the ones it ended before go with them.
-                ((key, restart),) = RESTART.now().items()
-                RESTART.of(restart, key)
-            return len(queries)
+    def filing_costs_the_same_however_many_are_open(self, spec, key):
+        """Work filed under ``key`` reads that one row, and it and its
+        instance read back derive that one subject, whatever else was filed."""
+
+        def cost() -> tuple[int, int]:
+            read, made, loaded = Counter(), SequenceSpec._made, WorkflowInstance.from_db
+
+            def subject(*args):
+                read["subjects"] += 1
+                return made(*args)
+
+            def row(_cls, *args, **kwargs):
+                read["rows"] += 1
+                return loaded(*args, **kwargs)
+
+            with (
+                transaction.atomic(),
+                projection_scope(apart=True),
+                mock.patch.object(SequenceSpec, "_made", subject),
+                mock.patch.object(WorkflowInstance, "from_db", classmethod(row)),
+            ):
+                opened(spec.flow(key), OperationRequest(title="Example"), "")
+                rows = read["rows"]
+                spec.live(open_row(spec.name, key))
+                transaction.set_rollback(True)
+            return rows, read["subjects"]
 
         once = cost()
-        run = OperationRequest.objects.filter(instance__workflow=RESTART.name).first()
-        keys = [f"machine:{MACHINE}@2026-11-{day:02}T03:00:00Z" for day in range(1, 21)]
-        ended = [WorkflowInstance(workflow=RESTART.name, key=key, ended_at=timezone.now()) for key in keys]
-        WorkflowInstance.objects.bulk_create(ended)
-        for each in ended:
-            run.pk, run.instance, run.idempotency_key = uuid.uuid4(), each, each.key
-            run.save(force_insert=True)
-        self.assertEqual(cost(), once)
+        with transaction.atomic():
+            for ended in (None, timezone.now()):
+                WorkflowInstance.objects.bulk_create(
+                    WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended) for n in range(20)
+                )
+            self.assertEqual(cost(), once, spec.name)
+            transaction.set_rollback(True)
 
     def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:
         def signed_in():

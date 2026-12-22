@@ -26,7 +26,7 @@ from .projection import projected
 from .readings import stored
 from .security import Principal, cli_principal
 from .sequence_steps import INSTANCE, PERSON
-from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, named
+from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, named
 lazy from .action_links import Press
 lazy from .capabilities import command_spec
 lazy from .findings.derived import finding_key, raised_findings, rule_of
@@ -95,9 +95,9 @@ def _read_at(key: str) -> datetime | None:
 
 def said_of(key: str) -> str:
     """The finding ``key`` as every row says it, which work started from it
-    is titled by; "" where it stands no more."""
+    is titled by; "" where it stands no more, and for no key."""
 
-    return found.said if (found := _found(key)) is not None else ""
+    return found.said if key and (found := _found(key)) is not None else ""
 
 
 def _found(key: str) -> Finding | None:
@@ -163,7 +163,7 @@ def at_work(finding: Finding) -> bool:
     if (row := _carried().get(key)) is not None and (spec := named(row.workflow)) is not None:
         sequence = spec.live(row) if row.ended_at is None else None
         return sequence.at_work if sequence is not None else unread(finding) is not None
-    way = FINDING_RUN.now().get(key)
+    way = FINDING_RUN.being(own) if (own := FINDING_RUN.open().get(key)) is not None else None
     return way is not None and FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), key).at_work
 
 
@@ -176,15 +176,10 @@ def finding_offers(capability: str, principal: Principal, key: str = "") -> dict
     if not command_spec(capability).permitted_to(principal):
         return {}
     manifest = playbook_named(capability)
-    if manifest is not None:
-        named = (*manifest.fixes, *manifest.investigates)
-    elif key:
-        named = (rule_of(key),)
-    else:
-        return {}
+    every = (*manifest.fixes, *manifest.investigates) if manifest is not None else ()
     return {
         found: offers
-        for rule in dict.fromkeys(named)
+        for rule in dict.fromkeys((rule_of(key),) if key else every)
         for finding in (raised_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
         if key in ("", found := finding_key(finding))
         if (offers := tuple(_offered(finding, capability, manifest)))
@@ -237,14 +232,11 @@ def _started() -> dict[str, WorkflowInstance]:
     return {row.key: row for row in recent_rows() if row.workflow == NAME}
 
 
-def _subjects(holds: Holds) -> dict[str, FindingRun]:
-    """Each finding a run was started from, by its key, with the newest run, or whose run is asked among ``holds``."""
+def _subject(filed: Filed) -> FindingRun | None:
+    """The finding work was started from, with the newest run or the one asked; None for neither."""
 
-    return {key: _reads(row, holds.get(key)) for key, row in _started().items() if row.runs or key in holds}
-
-
-def _reads(row: WorkflowInstance, held: ApprovalRequest | None) -> FindingRun:
-    return FindingRun(row.key, next(iter(row.runs), None), held)
+    run = next(iter(filed.runs), None)
+    return FindingRun(filed.key, run, filed.held) if run is not None or filed.held is not None else None
 
 
 def _about(way: FindingRun) -> str:
@@ -259,9 +251,7 @@ FINDING_RUN = SequenceSpec(
     NAME,
     (RUN, SETTLED),
     about=_about,
-    subjects=_subjects,
-    filed_as=lambda way: way.key,
-    reads=_reads,
+    subject=_subject,
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
     needs=_asks_still,

@@ -104,7 +104,7 @@ def _listed(row: WorkflowInstance) -> Instance | None:
     # A step read stalled while its work waits or runs says what it waits on, and stays.
     if (row.ended_at is None and not over(sequence)) or under_way(row):
         return Instance(spec, row, sequence)
-    ended = row.ended_at or work_ended(row, sequence)
+    ended = row.ended_at or work_ended(row, sequence.steps)
     return Instance(spec, row, sequence) if ended and not reached(ended + OUTCOME_SHOWN) else None
 
 

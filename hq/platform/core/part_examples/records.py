@@ -438,7 +438,12 @@ def absences() -> DataTable:
             Cell(NoneHeld("networks")),
             Cell(DoesNotApply()),
         ),
-        ("example-host-02", Cell(NotRead("Example")), "example-net", "example-project"),
+        (
+            "example-host-02",
+            Cell(NotRead("Example")),
+            Cell.saying(Listed("example-net", NotRead("Example"))),
+            "example-project",
+        ),
         ("example-host-03", Cell(NOT_SET_UP), "example-net", Cell(DoesNotApply())),
     )
 

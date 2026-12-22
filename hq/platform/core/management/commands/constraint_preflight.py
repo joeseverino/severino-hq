@@ -9,7 +9,7 @@ added check. Exit status 1 when a pending constraint would be refused by a row.
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, TypeIs, override
+from typing import TypeIs, override
 
 from django.apps import apps
 from django.core.exceptions import FieldError
@@ -136,11 +136,12 @@ def _migrate(found: list[Counted]) -> list[tuple[str, str]]:
     targets = executor.loader.graph.leaf_nodes()
     plan = executor.migration_plan(targets)
     for migration, _backwards in plan:
-        # The loader gives each migration its own list of shared operations, so
-        # swapping one in that list leaves the migration module as it was.
-        for index, operation in enumerate(migration.operations):
-            if _adds_a_check(operation):
-                migration.operations[index] = _CountFirst(operation, migration.name, index + 1, found)
+        # Each migration the loader made is given a list of its own, so the
+        # migration module stays as it was.
+        migration.operations = [
+            _CountFirst(operation, migration.name, number, found) if _adds_a_check(operation) else operation
+            for number, operation in enumerate(migration.operations, 1)
+        ]
     # django-stubs leaves out the private `_create_project_state`, the state `migrate` starts from.
     state = executor._create_project_state(with_applied_migrations=True)  # type: ignore[attr-defined]
     try:
@@ -161,7 +162,7 @@ def _informational() -> Iterator[tuple[str, str]]:
 
 class Command(BaseCommand):
     help = "Migrate a copy of the database and count the rows each added check constraint would refuse."
-    requires_system_checks: ClassVar[list[str]] = []
+    requires_system_checks = ()
 
     @override
     def add_arguments(self, parser):

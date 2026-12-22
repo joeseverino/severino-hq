@@ -5,9 +5,10 @@ review or a deletion waits for the controller to apply it, the message showing
 it as waiting until then, and every change is recorded in the audit log.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, Any, override
 from urllib.parse import quote
 
 from django import forms
@@ -38,10 +39,13 @@ from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 from . import inbox
 from .specs import MARKS
 
+if TYPE_CHECKING:
+    from hq.platform.application.command_routes import Runs
+
 GONE = "That message was not found."
 
 
-def submission_state(submission: dict) -> SubmissionStatus | str:
+def submission_state(submission: Mapping[str, Any]) -> SubmissionStatus | str:
     """A stored message's status as the member its pill is drawn from, unread
     when it has none; a word the table holds that HQ does not know stays a
     word, drawn as words in no tone."""
@@ -73,7 +77,7 @@ def _waiting_note(current: inbox.Inbox) -> str:
     return ""
 
 
-def _row_actions(submission: dict) -> tuple[PageAction, ...]:
+def _row_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's row offers: the reviews it is not already in, and its
     deletion, which asks first on a page of its own."""
 
@@ -83,14 +87,14 @@ def _row_actions(submission: dict) -> tuple[PageAction, ...]:
     )
 
 
-def _page_actions(submission: dict) -> tuple[PageAction, ...]:
+def _page_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's page offers: every review it is not already in, and
     its deletion."""
 
     return _offered(submission, [mark for mark, _words in MARKS if mark != submission.get("status")])
 
 
-def _offered(submission: dict, marks: list[str]) -> tuple[PageAction, ...]:
+def _offered(submission: Mapping[str, Any], marks: list[str]) -> tuple[PageAction, ...]:
     pk = submission["id"]
     offered = (
         *(PageAction.post(REVIEW, pk, sends={"status": mark}, variant=mark) for mark in marks),
@@ -99,7 +103,7 @@ def _offered(submission: dict, marks: list[str]) -> tuple[PageAction, ...]:
     return tuple(action for action in offered if action is not None)
 
 
-def _sender(submission: dict) -> Cell:
+def _sender(submission: Mapping[str, Any]) -> Cell:
     """Who sent it, linked to the message, their address beneath."""
 
     email = submission.get("email") or ""
@@ -107,7 +111,7 @@ def _sender(submission: dict) -> Cell:
     return Cell(submission.get("name") or "", submission["url"], lines=lines)
 
 
-def _status(submission: dict) -> Cell:
+def _status(submission: Mapping[str, Any]) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
     waiting = Listed(Cell.toned(WAITING, "attention"))
@@ -275,14 +279,14 @@ class ContactStatusView(CommandPress):
 
     # Each mark's press; the review as a whole is the message page's form.
     @property
-    def runs(self) -> tuple[tuple[str, str], ...]:
+    def runs(self) -> Runs:
         return tuple((REVIEW, mark) for mark, _words in MARKS)
 
 
 class ContactDeleteView(CommandPress):
     """Ask first, then delete one message, confirmed by its own number."""
 
-    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    http_method_names: Sequence[str] = ("get", "post")
     submits = DELETE
     # The press is the confirmation, so it posts nothing of the command's.
     form_class = forms.Form

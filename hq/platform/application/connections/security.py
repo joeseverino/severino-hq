@@ -8,7 +8,7 @@ guarantee, and each is judged by the one ``checks.Check`` that states it
 """
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace as Row
@@ -40,7 +40,8 @@ from .lifecycle import Lifecycle
 lazy from .. import tailnet
 lazy from ..facts import stored_snapshots
 lazy from ..moments import when
-lazy from .catalog import ConnectionView, connection_authority
+lazy from .catalog import ConnectionAbilityState, ConnectionView, connection_authority
+lazy from .contracts import ConnectionAbility, ConnectionInstance
 
 # ----- The readings ------------------------------------------------------------------
 
@@ -55,21 +56,20 @@ def _tailnet_only(policy: IngressPolicy) -> bool:
     return deny_all and not policy.satisfy_any and not policy.passes_auth and policy.authorizations == 0
 
 
-def ingress_kinds() -> tuple[str, ...]:
-    """The kinds whose observed records carry an ingress policy."""
+def ingress_kinds() -> dict[str, Callable[[dict[str, Any]], Any]]:
+    """How each kind whose observed records carry an ingress policy reads it."""
 
-    return tuple(kind for kind, spec in PROVIDERS.items() if spec.ingress_policy is not None)
+    return {kind: spec.ingress_policy for kind, spec in PROVIDERS.items() if spec.ingress_policy is not None}
 
 
 def _edge_reading(hostname: str, snapshots: Mapping[str, Any]) -> Reading:
     """The first ingress policy any proxy reports for ``hostname``, judged."""
 
     host = normalized_hostname(split_host_port(hostname)[0])
-    for kind in ingress_kinds():
+    for kind, read in ingress_kinds().items():
         snapshot = snapshots.get(kind)
         if snapshot is None or not host:
             continue
-        read = PROVIDERS[kind].ingress_policy
         policy = next(
             (
                 found
@@ -80,7 +80,9 @@ def _edge_reading(hostname: str, snapshots: Mapping[str, Any]) -> Reading:
         )
         if policy is not None:
             return _judged(policy, reachable=snapshot.reachable, proxy=operator_label(kind))
-    return Reading.unavailable(NotRead(get_text_list([operator_label(kind) for kind in ingress_kinds()], "or")).words)
+    return Reading.unavailable(
+        note=NotRead(get_text_list([operator_label(kind) for kind in ingress_kinds()], "or")).words
+    )
 
 
 def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
@@ -90,7 +92,7 @@ def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
             detail=f"{proxy} is not answering, so this is from the last time HQ read it.",
         )
     if not policy.restricted:
-        return Reading.unmet("No access list", detail=f"{proxy} has no access list on this name.")
+        return Reading.unmet("No access list", note=f"{proxy} has no access list on this name.")
     if policy.rules is None:
         return Reading.unavailable(
             "Rules not read yet", detail=f"{proxy} has an access list on this name, and HQ has not read its rules."
@@ -98,7 +100,7 @@ def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
     if not _tailnet_only(policy):
         return Reading.unmet(
             "Other sources allowed",
-            detail=f"The {proxy} access list on this name allows more than the two tailnet address ranges.",
+            note=f"The {proxy} access list on this name allows more than the two tailnet address ranges.",
         )
     implicit = policy.implicit_deny and not any(directive == "deny" for directive, _address in policy.rules)
     return Reading.met(
@@ -131,7 +133,7 @@ def tailnet_policy_reading() -> Reading:
         )
     policy = tailnet.policy()
     if not policy.known and not policy.acls:
-        return Reading.unavailable(never_read(TAILNET_POLICY_KIND).words)
+        return Reading.unavailable(note=never_read(TAILNET_POLICY_KIND).words)
     if _allows_everyone(policy):
         return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
     return Reading.met(
@@ -157,7 +159,7 @@ def _firewall_reading(snapshot) -> Reading:
         else None
     )
     if record is None:
-        return Reading.unavailable(never_read(FIREWALL_KIND).words)
+        return Reading.unavailable(note=never_read(FIREWALL_KIND).words)
     interface = str(record.get("interface") or "the tailnet interface")
     if not record.get("accept_requires_interface"):
         return Reading.unmet(
@@ -230,9 +232,9 @@ def _freshness(inputs: Inputs) -> Reading:
     oldest = min(read, key=lambda connection: connection.instance.observed_at, default=None)
     evidence = say(t"Oldest reading {when(oldest.instance.observed_at)}") if oldest is not None else "Nothing read yet"
     if unread := sum(not connection.instance.observed_at for connection in owed):
-        return Reading.unmet(evidence, detail=f"{counted(unread, 'connection has', 'connections have')} no reading.")
+        return Reading.unmet(evidence, note=f"{counted(unread, 'connection has', 'connections have')} no reading.")
     if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):
-        return Reading.unmet(evidence, detail=f"{counted(stale, 'connection is', 'connections are')} out of date.")
+        return Reading.unmet(evidence, note=f"{counted(stale, 'connection is', 'connections are')} out of date.")
     return Reading.met(evidence, detail="This page shows the last reading of each connection.")
 
 
@@ -270,20 +272,25 @@ def _example(record: Mapping[str, Any]) -> Inputs:
 
     evidence = tuple(record.get("evidence", ()))
     held = ConnectionView(
-        Row(
-            label="Example",
-            kind=record.get("kind", ""),
-            keyless=record.get("keyless", False),
+        ConnectionInstance(
+            "example",
+            "Example",
+            record.get("kind", ""),
+            credential_model="none" if record.get("keyless") else "unknown",
             observed_at=record.get("observed_at"),
             surplus_scopes=tuple(record.get("surplus", ())),
         ),
-        tuple(Row(evidence=found) for found in evidence),
+        tuple(
+            ConnectionAbilityState(ConnectionAbility("read", "Read", "Reads it."), available=None, evidence=found)
+            for found in evidence
+        ),
         lifecycle=record.get("lifecycle", Lifecycle.REACHABLE),
         authority=connection_authority(evidence),
     )
     spec = Row(secret_store="a vault", required_capabilities=("read",))  # noqa: S106 - where a secret is kept, never one
     group = Row(connections=(held,) if record else (), spec=spec)
-    return Inputs(edge=None, firewall=None, groups=(group,))
+    unasked = Reading.unavailable("Not asked")
+    return Inputs(edge=unasked, firewall=unasked, groups=(group,))
 
 
 _KEPT = {"kind": "cloudflare_api", "evidence": ["verified"], "observed_at": datetime(2026, 1, 1, tzinfo=UTC)}

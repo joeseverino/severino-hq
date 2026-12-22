@@ -13,7 +13,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import F, Prefetch, Q, QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.models import (
@@ -35,6 +35,7 @@ from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, named
 from .tone import Phrase, words_and_tone
 lazy from .derivations import as_of
+lazy from .finding_flow import said_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
 lazy from .moments import today
 
@@ -157,6 +158,10 @@ class Carried(_Stored):
     # What each operation filed in it hands the step after it, by the operation's id.
     hands: dict[str, dict[str, str | list[str]]] = {}
 
+    @property
+    def stored(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude_defaults=True)
+
 
 _STEPS = TypeAdapter(tuple[Said, ...])
 
@@ -209,9 +214,15 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
 def newest(workflow: str, key: str) -> WorkflowInstance | None:
     """The instance under ``key`` that is open, else the last that ended; None for none."""
 
-    if (row := open_rows().get(workflow, {}).get(key)) is not None:
-        return row
-    return rows().filter(workflow=workflow, key=key).last()
+    return (
+        rows().filter(workflow=workflow, key=key).order_by(F("ended_at").desc(nulls_first=True), "-opened_at").first()
+    )
+
+
+def open_row(workflow: str, key: str) -> WorkflowInstance | None:
+    """The open instance under ``key``, read alone and as it is stored now; None for none."""
+
+    return rows().filter(workflow=workflow, key=key, ended_at=None).first()
 
 
 def by_id(key: str) -> WorkflowInstance | None:
@@ -231,18 +242,22 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
 
     if (spec := named(flow.sequence)) is None:
         raise ValueError(f"No workflow is named {flow.sequence!r}.")
-    row = WorkflowInstance.objects.filter(workflow=spec.name, key=flow.key, ended_at=None).first()
-    found, carries = spec.subject_of(flow.key), flow.carries
-    if carries is None and found is not None and spec.carries is not None:
-        carries = spec.carries(found[1])
-    new = row is None
-    row = row or WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
-    kept = carried(row)
-    hands = kept.hands | ({str(work.pk): dict(flow.hands)} if flow.hands else {})
-    row.carries = (carries or kept).model_copy(update={"hands": hands}).model_dump(mode="json", exclude_defaults=True)
+    row = open_row(spec.name, flow.key)
+    if new := row is None:
+        row = WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
+        # Read as ``work`` opens it, before either is stored.
+        row.runs, row.requests = ((work,), ()) if isinstance(work, OperationRequest) else ((), (work,))
+    kept = flow.carries or carried(row)
+    hands = carried(row).hands | ({str(work.pk): dict(flow.hands)} if flow.hands else {})
+    row.carries = kept.stored
+    with projection_scope():
+        subject = spec.being(row, None if isinstance(work, OperationRequest) else work)
+        if flow.carries is None and spec.carries is not None and subject is not None:
+            kept = spec.carries(subject) or kept
+        if new:
+            row.title = said_of(row.finding) or (spec.about(subject) if subject is not None else str(work))
+    row.carries = kept.model_copy(update={"hands": hands}).stored
     row.asked_by = row.asked_by or asker
-    if new:
-        row.title = spec.title(row, work)
     row.save()
     return row
 
@@ -315,14 +330,14 @@ def over(sequence: Sequence) -> bool:
     return at is None or (failed and sequence.next is None and not sequence.live)
 
 
-def work_ended(row: WorkflowInstance, sequence: Sequence | None = None) -> datetime | None:
-    """When the last work of ``row`` ended, a lapsed lease ending it where it
-    ran out, else its last request was decided, else when its last step stood."""
+def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | None:
+    """When ``row``, standing at ``steps``, ended: its last work, a lapsed
+    lease ending it where it ran out, its last request or the last of its
+    steps (a reading that settles it), else when its last step stood."""
 
     ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in row.runs]
-    ends += [each.decided_at for each in row.requests]
-    last = sequence.steps[-1] if sequence is not None and sequence.steps else None
-    return max((end for end in ends if end), default=None) or (last and (last.ended or last.standing.since))
+    ends += [*(each.decided_at for each in row.requests), *(step.ended for step in steps)]
+    return max((end for end in ends if end), default=steps[-1].standing.since if steps else None)
 
 
 def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
@@ -344,7 +359,7 @@ def _end(closing: Iterable[tuple[WorkflowInstance, tuple[Step, ...]]]) -> None:
     for row, steps in closing:
         said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in steps]
         WorkflowInstance.objects.filter(pk=row.pk, ended_at=None).update(
-            steps=said, ended_at=work_ended(row) or row.opened_at
+            steps=said, ended_at=work_ended(row, steps) or row.opened_at
         )
 
 

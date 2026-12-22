@@ -193,7 +193,7 @@ def _set_going(state: UpdateState) -> bool:
     shown (``instances.OUTCOME_SHOWN``), its last step included, and no
     step waits on that person's press, which this finding offers."""
 
-    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.identity}" in instances()
+    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.way}" in instances()
 
 
 def _head(item: Container) -> str:

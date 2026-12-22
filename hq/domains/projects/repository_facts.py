@@ -39,10 +39,14 @@ def standing_facts(repo: Repository) -> tuple[Fact, ...]:
         on_it = dotted(f"{checks.total} on this commit", running)
     else:
         on_it = "No checks on this commit."
-    runs = production and dotted(
-        Commit(production.sha),
-        production.created_at,
-        f"{repo.default_branch} has newer commits" if repo.undeployed else "",
+    runs = (
+        dotted(
+            Commit(production.sha),
+            production.created_at,
+            f"{repo.default_branch} has newer commits" if repo.undeployed else "",
+        )
+        if production
+        else None
     )
     return (
         Fact(
@@ -91,7 +95,7 @@ def updates_fact(
         ended = None if run.outcome == "ok" else run.seen
         ran = Cell(
             words,
-            parts=Listed(Cell(moment=run.started_at), ended and Cell.state(ended), join="spaced"),
+            parts=Listed(Cell(moment=run.started_at), Cell.state(ended) if ended else None, join="spaced"),
             data={"updates-run": run.outcome},
         )
     requested = Cell("Run requested", parts=Listed(Cell(moment=asked), join="spaced"), data={"run-requested": ""})

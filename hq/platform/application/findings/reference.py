@@ -36,7 +36,7 @@ def containments() -> tuple[tuple[str, str, str, str], ...]:
 def _read_parents(kind: str) -> frozenset[str] | None:
     """The names a reachable read of ``kind`` listed; None when none was reachable."""
 
-    provider = PROVIDERS[kind]
+    identity = PROVIDERS[kind].identity
     reachable = False
     names: set[str] = set()
     for snapshot in snapshots_of(kind):
@@ -44,7 +44,7 @@ def _read_parents(kind: str) -> frozenset[str] | None:
             continue
         reachable = True
         for record in snapshot.records:
-            found = read_record(kind, record, lambda spec: tuple(provider.identity(spec)))
+            found = read_record(kind, record, lambda spec: tuple(identity(spec)) if identity else ())
             names.update(normalized_hostname(name) for name in found or ())
     return frozenset(names) if reachable else None
 

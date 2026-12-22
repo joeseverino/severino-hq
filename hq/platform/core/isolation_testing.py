@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import threading
+import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -57,10 +58,10 @@ def patches_leave_no_copy() -> None:
     global _left_by
     if _left_by is None:
         _left_by = mock._patch.__exit__
-        mock._patch.__exit__ = _taking_back_copies(_left_by)
+        mock._patch.__exit__ = _taking_back_copies(_left_by)  # type: ignore[method-assign]  # every patch goes through it
         # And the one every patch comes in by, so a module loaded before it
         # has its lazy aliases noted before the patch can bind them.
-        mock._patch.__enter__ = _noting_aliases(mock._patch.__enter__)
+        mock._patch.__enter__ = _noting_aliases(mock._patch.__enter__)  # type: ignore[method-assign]  # every patch goes through it
 
 
 def _noting_aliases(enter):
@@ -265,7 +266,7 @@ def fresh() -> None:
     _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), derivation_testing.TICK
 
 
-class CompositionIsolation:
+class CompositionIsolation(unittest.TestResult):
     """Make the adopted catalog and remembered questions, and the agent limits,
     the controller's markers and the clock every request shares, obey the same per-test isolation as the database.
 
@@ -298,11 +299,12 @@ class CompositionIsolation:
             _hold_markers(self._class_markers or {})
             cadence._used = self._class_used
             _CLOCK.at, _CLOCK.step = self._class_moment, self._class_step
-        agent_limits._LIMITS = _copied(self._class_limits)
+        if self._class_limits is not None:
+            agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)
 
 
-def _copied(limits: agent_limits.Limits) -> agent_limits.Limits:
+def _copied(limits: Limits) -> Limits:
     """A set holding what ``limits`` holds, each count its own and behind a lock of its own."""
 
     copied = agent_limits.Limits.__new__(agent_limits.Limits)

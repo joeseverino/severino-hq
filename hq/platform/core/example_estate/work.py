@@ -2,6 +2,7 @@
 scheduled work behind it."""
 
 from datetime import timedelta
+from typing import Any
 
 from django.utils import timezone
 
@@ -53,7 +54,6 @@ from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
-from hq.platform.application.images import ImageRef
 from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
@@ -81,6 +81,7 @@ from .names import (
     back,
     digest,
     hexed,
+    image_ref,
     iso,
     share,
     stamp,
@@ -170,7 +171,8 @@ def _shipped() -> list[dict]:
     )
     loaded = {"load": "loaded", "read_at": stamp()}
     up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
-    found, started = [], {}
+    found: list[dict[str, Any]] = []
+    started: dict[str, timedelta] = {}
     for name in files:
         declared = _declared(name)
         title = declared.get("Description", "")
@@ -534,7 +536,7 @@ def _watched():
     """Each starred project's latest release: the version that runs, or the
     newer one where there is one, as the registries report them."""
 
-    tags = {name: ImageRef.parse(image).tag for name, _port, image in CONTAINERS}
+    tags = {name: image_ref(image).tag for name, _port, image in CONTAINERS}
     watched = []
     for name, about, language, stars, days in STARRED:
         source = SOURCES[name]
@@ -649,7 +651,7 @@ def app_update(name, app=UPDATED_APP, number=58, newer=NEWER):
     its Compose file at base and head."""
 
     image = next(image for container, _port, image in CONTAINERS if container == app)
-    ref = ImageRef.parse(image)
+    ref = image_ref(image)
     after = f"{ref.name}:{newer[app]}@{digest(ref.name, newer[app])}"
     url = f"https://github.com/example/{name}"
     return {
@@ -707,14 +709,14 @@ def jobs():
     """Each piece of scheduled work, done on time and done well, a few times over.
     The latest content sync found the site's index describing each writeup."""
 
-    clocked = [work for work in outbound_work.host_work() if work.every is not None]
-    for declared in clocked:
+    clocked = [(work, every) for work in outbound_work.host_work() if (every := work.every) is not None]
+    for declared, every in clocked:
         for run in range(RUNS, 0, -1):
             work = _described if declared.name == CONTENT_SYNC and run == 1 else _nothing
-            _ran(declared, declared.every * run - timedelta(minutes=7), work)
+            _ran(declared, every * run - timedelta(minutes=7), work)
     # A timer's run under way and one waiting its turn, so a page draws work in both states.
     now = timezone.now()
-    for declared, state in zip(clocked, LIVE, strict=False):
+    for (declared, _every_run), state in zip(clocked, LIVE, strict=False):
         running = state == Job.State.RUNNING
         Job.objects.create(
             kind=declared.name,
@@ -741,11 +743,12 @@ def _described(_progress):
                     "slug": item.slug,
                     "title": item.title,
                     "url": item.published_url,
-                    "published_at": item.published_at.isoformat(),
+                    "published_at": published.isoformat(),
                     "description": DESCRIBED[item.slug][0],
                     "technologies": DESCRIBED[item.slug][1],
                 }
                 for item in ContentItem.objects.filter(slug__in=DESCRIBED).order_by("published_at")
+                if (published := item.published_at) is not None
             ]
         }
     )
@@ -896,7 +899,7 @@ def hq_as_run() -> None:
     read, and its repository's images part is refused as the controller
     reports that limit)."""
 
-    image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
+    image = image_ref(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
     amend(
         IMAGE_KIND,
@@ -1108,7 +1111,7 @@ def unlisted() -> None:
 
     from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, VULNERABILITY_KIND
 
-    image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == UPDATED_APP))
+    image = image_ref(next(image for name, _port, image in CONTAINERS if name == UPDATED_APP))
     pinned = f"{image.name}@{digest(image.name, NEWER[UPDATED_APP])}"
     amend(DIGEST_KIND, change={"packages": []}, digest=pinned)
     amend(VULNERABILITY_KIND, change=lambda _each: None, digest=pinned)
@@ -1224,7 +1227,7 @@ def held_branch() -> dict:
     """Renovate's branch of the held app, waiting with no pull request, its
     image moved to the release ``NEWER`` names."""
 
-    image = next(ImageRef.parse(image) for name, _port, image in CONTAINERS if name == HELD_APP)
+    image = next(image_ref(image) for name, _port, image in CONTAINERS if name == HELD_APP)
     upgrade = {"file": f"compose/{HELD_APP}/compose.yaml", "image": image.name, "tag": NEWER[HELD_APP]}
     return {
         "repository": f"example/{APPS}",
@@ -1266,7 +1269,7 @@ def _built() -> dict:
 
 
 def _states(record: dict, newer: dict[str, str]) -> dict:
-    ref = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == MERGED_APP))
+    ref = image_ref(next(image for name, _port, image in CONTAINERS if name == MERGED_APP))
     kept = [path for path in record["compose"] if path.split("/")[1] not in (UNMATCHED_APP, UNHELD_APP)]
     return {
         **record,

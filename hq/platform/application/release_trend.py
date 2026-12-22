@@ -4,8 +4,10 @@ is marked where it happened, so two figures on one line were always taken
 alike (``release_measures``)."""
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
+from .drawings import SERIES_SLOTS
 from .labels import capfirst
 from .moments import moment
 from .release_measures import MEASURES, PAGES, Measure, Testbed
@@ -51,7 +53,7 @@ def charts(
             if pages is not None and walked is not None and pages != walked:
                 marks.append((at, f"{pages:.0f} pages"))
             walked = pages if pages is not None else walked
-        steps = {at: item["short"] for at, item, _ in on}
+        steps: dict[date, str] = {at: item["short"] for at, item, _ in on}
         tabs = []
         for title in CHARTS:
             keys = list(
@@ -75,7 +77,7 @@ def charts(
                             ),
                             slot,
                         )
-                        for slot, (name, subject) in enumerate(keys, 1)
+                        for slot, (name, subject) in zip(SERIES_SLOTS, keys, strict=False)
                     ),
                     unit=first.shown,
                     marks=tuple(marks),

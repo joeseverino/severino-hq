@@ -14,7 +14,7 @@ from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Describe, Names, Refers
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
-from hq.platform.application.records.fields import Notes, Slug, one_of
+from hq.platform.application.records.fields import Notes, OneOf, Slug
 from hq.platform.application.records.links import linked
 from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
@@ -22,12 +22,12 @@ lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
 type AssetName = Annotated[str, Describe(api="Asset name.")]
-_CATEGORY = one_of(ASSET_CATEGORY_CHOICES)
-_STATUS = one_of(Asset.Status.values)
-_PAYMENT_METHOD = one_of(PAYMENT_METHOD_CHOICES, blank=True)
+_CATEGORY = OneOf(ASSET_CATEGORY_CHOICES)
+_STATUS = OneOf(Asset.Status.values)
+_PAYMENT_METHOD = OneOf(PAYMENT_METHOD_CHOICES, blank=True)
 type AssetVendor = Annotated[str, Describe(api="Who it was bought from. Empty when not recorded.")]
-type AssetCategory = Annotated[_CATEGORY, Describe(api="What type of asset it is.")]
-type AssetStatus = Annotated[_STATUS, Describe(api="Whether it is in use, or how it left.")]
+type AssetCategory = Annotated[str, _CATEGORY, Describe(api="What type of asset it is.")]
+type AssetStatus = Annotated[str, _STATUS, Describe(api="Whether it is in use, or how it left.")]
 type PurchaseDate = Annotated[date | None, Describe(api="When it was bought. Null when not recorded.")]
 type AssetCost = Annotated[Decimal | None, Describe(api="Total cost. Null when not recorded; zero for a free asset.")]
 type AssetCostAmount = Annotated[
@@ -60,7 +60,7 @@ type AssetInfrastructure = Annotated[
     ),
 ]
 # How an asset or an expense was paid, from the one set both choose from.
-type PaymentMethod = Annotated[_PAYMENT_METHOD, Describe(api="How it was paid for. Empty when not recorded.")]
+type PaymentMethod = Annotated[str, _PAYMENT_METHOD, Describe(api="How it was paid for. Empty when not recorded.")]
 
 
 def managed_domain(asset: Asset) -> EntityLink | None:

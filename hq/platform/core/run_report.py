@@ -330,16 +330,16 @@ class ClassTimedSuite(unittest.TestSuite):
             if os.environ.get(PROFILES):
                 self._profile = cProfile.Profile()
                 self._profile.enable()
-        super()._handleClassSetUp(test, result)
+        super()._handleClassSetUp(test, result)  # type: ignore[misc]  # private, which typeshed leaves out
 
     def _tearDownPreviousClass(self, test, result):
         previous = getattr(result, "_previousTestClass", None)
         if previous is not None and previous is not type(test):
             stalls.stall_watch.mark(f"{unittest.util.strclass(previous)} tearDownClass")
-        super()._tearDownPreviousClass(test, result)
+        super()._tearDownPreviousClass(test, result)  # type: ignore[misc]  # private, which typeshed leaves out
         timing = vars(self).pop("_timing", None) if previous is not type(test) else None
         profile = vars(self).pop("_profile", None) if previous is not type(test) else None
-        if profile is not None:
+        if profile is not None and previous is not None:
             profile.disable()
             profile.dump_stats(Path(os.environ[PROFILES]) / f"{unittest.util.strclass(previous)}.prof")
         if timing and (record := getattr(result, "addClassTime", None)):

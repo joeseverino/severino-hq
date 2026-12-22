@@ -125,11 +125,7 @@ class ContainerListView(PageMixin, TemplateView):
         for item in found:
             groups.setdefault(item.standing.label, []).append(item)
         # The images' reading is as old as its oldest image's.
-        oldest = min(
-            (item.standing for item in found if item.standing.read_at),
-            key=lambda standing: standing.read_at,
-            default=None,
-        )
+        aged = {at: item.standing.reading for item in found if (at := item.standing.read_at)}
         # Each image to update offers the step its update stands on, as its
         # finding does, else says how the work HQ holds on it stands.
         back = self.request.get_full_path()
@@ -173,7 +169,7 @@ class ContainerListView(PageMixin, TemplateView):
             every=every_container(found),
             need_sections=need_sections,
             band=containers_band(
-                tally(found), len({item.machine.name for item in found}), oldest.reading if oldest is not None else None
+                tally(found), len({item.machine.name for item in found}), aged[min(aged)] if aged else None
             ),
         )
         return context

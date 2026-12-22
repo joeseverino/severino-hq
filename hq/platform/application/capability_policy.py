@@ -163,8 +163,9 @@ def set_rule(
             return False
         said = f"From {_name(before)} to {_name(rule)}"
         if rule is None:
-            say_on_delete(existing, said)
-            existing.delete()
+            if existing is not None:
+                say_on_delete(existing, said)
+                existing.delete()
         else:
             row = existing or CapabilityRule(subject=subject, capability=spec.name)
             row.rule = rule

@@ -7,7 +7,7 @@ from typing import ClassVar
 from django import forms
 
 from hq.platform.application.asks import APPLIES_SHORTLY
-from hq.platform.application.forms import ChoiceCards, ListField, ReadAt, SuffixedInput
+from hq.platform.application.forms import ChoiceCards, FieldWords, ListField, ReadAt, SuffixedInput
 from hq.platform.application.mail_policy import (
     DMARC_LABEL,
     DMARC_TAGS,
@@ -57,8 +57,8 @@ class MailPolicyForm(forms.Form):
     section = forms.CharField(widget=forms.HiddenInput)
     expected_updated_at = ReadAt()
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, auto_id=f"{self.SECTION}-%s", **kwargs)
+    def __init__(self, data=None, **kwargs):
+        super().__init__(data, auto_id=f"{self.SECTION}-%s", **kwargs)
         self.fields["section"].initial = self.SECTION
 
     @property
@@ -113,7 +113,7 @@ class MailSendersForm(MailPolicyForm):
 def _dmarc_field(tag: PolicyTag) -> forms.Field:
     """The field one tag of ``DMARC_TAGS`` is set through, in its words."""
 
-    said = {"label": tag.label, "help_text": tag.help, "required": tag.required}
+    said: FieldWords = {"label": tag.label, "help_text": tag.help, "required": tag.required}
     if tag.kind == "choice":
         return forms.ChoiceField(
             choices=[(choice.value, choice.label) for choice in tag.choices],

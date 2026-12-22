@@ -9,11 +9,11 @@ absence. ``value_tags.absence`` draws one; ``words`` is its plain text.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar
 
-from .labels import capfirst, dotted
+from .labels import capfirst, dotted, lower_first
 from .tone import Tone
 lazy from .ui import counted
 
@@ -31,16 +31,22 @@ class Absent:
 
     # What the drawing names it by (``data-absent``).
     kind: ClassVar[str] = ""
+    # Whether it is a later part of its line, so it opens on a small letter.
+    later: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if type(self) is Absent:
             raise TypeError("An absence is one of its kinds: NotRead, Unreadable, NoneHeld or DoesNotApply.")
 
     @property
-    def head(self) -> str:
-        """The words it leads with."""
+    def phrase(self) -> str:
+        """The words it leads with, as the middle of a line says them."""
 
         raise NotImplementedError
+
+    @property
+    def head(self) -> str:
+        return self.phrase if self.later else capfirst(self.phrase)
 
     @property
     def detail(self) -> str:
@@ -77,8 +83,8 @@ class NotRead(Absent):
     due: str = ""
 
     @property
-    def head(self) -> str:
-        return self.HEAD
+    def phrase(self) -> str:
+        return lower_first(self.HEAD)
 
     @property
     def detail(self) -> str:
@@ -101,8 +107,8 @@ class Unreadable(Absent):
             raise ValueError("An unreadable value says why it cannot be read.")
 
     @property
-    def head(self) -> str:
-        return capfirst(self.why)
+    def phrase(self) -> str:
+        return self.why
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +124,8 @@ class NoneHeld(Absent):
             raise ValueError("An empty set names what it would hold.")
 
     @property
-    def head(self) -> str:
-        return f"No {self.of}"
+    def phrase(self) -> str:
+        return f"no {self.of}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +135,7 @@ class DoesNotApply(Absent):
     kind: ClassVar[str] = "not-applicable"
 
     @property
-    def head(self) -> str:
+    def phrase(self) -> str:
         return _MISSING
 
 

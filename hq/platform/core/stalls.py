@@ -10,10 +10,12 @@ import signal
 import sys
 import threading
 import traceback
+import unittest
 
 # Bound here, so a test that patches time.monotonic moves its own clock and never the stall watch's.
 from time import monotonic, process_time, thread_time
 from types import FrameType
+from typing import TextIO
 lazy import ctypes
 lazy from collections.abc import Callable
 lazy from multiprocessing.sharedctypes import Synchronized
@@ -167,6 +169,12 @@ def _darwin_descendants(root: int) -> dict[int, float]:
     return found
 
 
+def _process_stderr() -> TextIO:
+    """The process's own stderr, or the current one where it was started with none."""
+
+    return sys.__stderr__ or sys.stderr
+
+
 class StallWatch:
     """Fail the test or class fixture a test process is in once it has made no
     progress for ``seconds``, saying where it is stuck.
@@ -178,7 +186,7 @@ class StallWatch:
     def __init__(
         self, seconds: float | None, stream=None, grace: float = _FALLBACK_GRACE, marks_folder: str | None = None
     ):
-        self.seconds = seconds
+        self.seconds = seconds or 0.0
         self.stream = stream
         self.grace = grace
         self.marks_folder = marks_folder
@@ -284,7 +292,7 @@ class StallWatch:
         process. To the process's own stderr: a test may have swapped
         ``sys.stderr`` for a stream with no descriptor."""
 
-        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
+        faulthandler.dump_traceback_later(seconds, exit=True, file=_process_stderr())
 
     @contextlib.contextmanager
     def paused(self):
@@ -304,8 +312,8 @@ class StallWatch:
     def report(self, label: str) -> None:
         """Write what has stalled, the evidence for it, and every thread's stack."""
 
-        # The process's own stderr: the test's may be --buffer's, printed only once it fails.
-        stream = self.stream or sys.__stderr__
+        # The process's own: the test's may be --buffer's, printed only once it fails.
+        stream = self.stream or _process_stderr()
         stream.write(f"\n=== stalled {self.seconds:g}s: {label} (pid {os.getpid()}) ===\n")
         for evidence in list(self.evidence):
             evidence(stream)
@@ -333,7 +341,7 @@ class StallWatch:
     def end(self, label: str) -> None:
         """Exit the process: what stalled did not stop when interrupted."""
 
-        stream = self.stream or sys.__stderr__
+        stream = self.stream or _process_stderr()
         stream.write(f"=== {label} did not stop {self.grace:g}s after it was interrupted: the process exits ===\n")
         stream.flush()
         if self.workers is not None:
@@ -392,11 +400,11 @@ stall_watch = StallWatch.from_environment()
 # (`pkill -USR1 -f 'manage.py test'`) for the rest of its life, gate or not,
 # and on SIGTERM before it ends, so a run stopped from outside (a cancelled CI
 # job, a task's timeout) says where each process stood.
-faulthandler.register(signal.SIGUSR1, file=sys.__stderr__, all_threads=True)
-faulthandler.register(signal.SIGTERM, file=sys.__stderr__, all_threads=True, chain=True)
+faulthandler.register(signal.SIGUSR1, file=_process_stderr(), all_threads=True)
+faulthandler.register(signal.SIGTERM, file=_process_stderr(), all_threads=True, chain=True)
 
 
-class StallMarks:
+class StallMarks(unittest.TestResult):
     """Restart the stall watch as each test begins and each subtest ends."""
 
     def startTest(self, test):

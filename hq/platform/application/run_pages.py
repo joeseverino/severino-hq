@@ -2,6 +2,7 @@
 the command it is run through, the chain of the audit log it ran in, what it
 shows for itself, and how long it has run."""
 
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -33,7 +34,7 @@ from .tables import Cell, Fact, Piece
 from .work_runs import NOT_STARTED
 
 
-def run_context(record: dict[str, Any], *, workflow: EntityLink | None, user: Any) -> dict[str, Any]:
+def run_context(record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any) -> dict[str, Any]:
     """The run page's context for ``user``, who may open Runs, beside the run's
     record: the page of the playbook it is run through, the chain it ran in
     (the press, approval and merge that set it going) where they may read the
@@ -86,7 +87,7 @@ def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> Enti
     return EntityLink(row.title, spec.url(row))
 
 
-def _declared_reading(record: dict[str, Any]) -> Fact:
+def _declared_reading(record: Mapping[str, Any]) -> Fact:
     """Each reading the run's playbook, as adopted now, declares it states
     that the run has not stated (yet), in words, and whether the run ended
     without it. It says nothing once each is stated, where the run's readings show
@@ -99,7 +100,7 @@ def _declared_reading(record: dict[str, Any]) -> Fact:
     return Fact("Reading", "; ".join(map(reading_words, missing)), unstated)
 
 
-def _duration(record: dict[str, Any]) -> float | None:
+def _duration(record: Mapping[str, Any]) -> float | None:
     """How long the run worked, or has worked so far while it runs; None before it starts."""
 
     if record["duration_seconds"] is not None:

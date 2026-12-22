@@ -19,7 +19,6 @@ the base holds as it is is read whole.
 import os
 import re
 import subprocess
-from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,7 +72,7 @@ def _sheet(path: str) -> Reach:
     hunks = _hunks(base, path)
     whole = not hunks and was is not None
     if whole:
-        hunks = [((), range(1, tip.count("\n") + 2))]
+        hunks = [(range(0), range(1, tip.count("\n") + 2))]
     ways: set[frozenset[str]] = set()
     rules: list[str] = []
     for text, lines in [(was or "", [old for old, _ in hunks]), (tip, [new for _, new in hunks])]:
@@ -92,7 +91,7 @@ def _sheet(path: str) -> Reach:
     return Reach(entries, f"{path}: {said} reach{'es' * (len(rules) == 1)} {reached}")
 
 
-def _hunks(base: str, path: str) -> list[tuple[Iterable[int], Iterable[int]]]:
+def _hunks(base: str, path: str) -> list[tuple[range, range]]:
     """Each changed run of lines of ``path`` since ``base``: (its lines there, its lines here)."""
 
     done = subprocess.run(

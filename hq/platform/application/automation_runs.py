@@ -303,7 +303,8 @@ def claimant(privilege: str | None) -> str:
 def run_profile(operation: OperationRequest) -> str:
     """The profile of the worker that claims ``operation``, a scan or a run."""
 
-    return claimant((operation.resource.spec or {}).get("privilege"))
+    spec = operation.resource.spec if operation.resource is not None else {}
+    return claimant((spec or {}).get("privilege"))
 
 
 # What a run binds to (``_bound``).
@@ -314,10 +315,11 @@ def _bound(manifest: OperationManifest, command: RunCommand, hosts: tuple[str, .
     """What a run of ``command`` binds to: the procedure, its parameters as
     validated, and its ``hosts`` as resolved."""
 
+    kind: type = type(command)
     return {
         "operation": manifest.id,
         "revision": manifest.revision,
-        "parameters": command_adapter(type(command)).dump_python(command, mode="json")["parameters"],
+        "parameters": command_adapter(kind).dump_python(command, mode="json")["parameters"],
         "hosts": list(hosts),
         "correlation": command.correlation,
     }
@@ -417,7 +419,7 @@ def queue_read(
     if not hosts:
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
         return say(t"“{title}” reaches no machine now.")
-    bound = _bound(manifest, command_type(manifest)(hosts=hosts), hosts)
+    bound = _bound(manifest, command_type(manifest)(hosts=hosts, parameters=manifest.input_type()), hosts)
     return queue_own(manifest, bound, principal=principal, once=once, flow=flow)
 
 

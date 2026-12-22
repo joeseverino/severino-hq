@@ -153,7 +153,7 @@ def _as_last_read(found: Health, service: Any) -> Health:
     return Health(
         Tone.SERIOUS if found.state == Tone.SERIOUS else Tone.ATTENTION,
         OUT_OF_DATE,
-        " ".join(part for part in (said, found.detail) if part),
+        " ".join(str(part) for part in (said, found.detail) if part),
     )
 
 
@@ -186,7 +186,9 @@ def _with_own_findings(found: Health) -> Health:
     if not tone.acted_on:
         return found
     if found.state in (Tone.ATTENTION, Tone.SERIOUS):
-        return Health(Tone.worst((found.state, tone)), found.label, " ".join(filter(None, (found.detail, ended(said)))))
+        return Health(
+            Tone.worst((found.state, tone)), found.label, " ".join(filter(None, (str(found.detail), ended(said))))
+        )
     return Health(tone, said, found.detail, counts=hq_context.counts(problems))
 
 

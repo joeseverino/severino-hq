@@ -34,6 +34,7 @@ from .names import (
     container_id,
     digest,
     hexed,
+    image_ref,
     iso,
     stamp,
 )
@@ -166,14 +167,10 @@ def _running(name, port, image):
     }
 
 
-def _ref(image):
-    return ImageRef.parse(image)
-
-
 def pinned(image):
     """The image locked to the build that runs, as a well-kept compose file names it."""
 
-    return image if _ref(image).digest else f"{image}@{running_digest(image)}"
+    return image if image_ref(image).digest else f"{image}@{running_digest(image)}"
 
 
 def started_by(name, image):
@@ -186,12 +183,12 @@ def started_by(name, image):
 def running_digest(image):
     """The digest a container's image was pulled at: its own pin, or one derived from its tag."""
 
-    ref = _ref(image)
+    ref = image_ref(image)
     return ref.digest or digest(ref.name, ref.tag)
 
 
 def _pulled(name, image):
-    ref = _ref(image)
+    ref = image_ref(image)
     # Docker keeps a build's tag as written, and its containerd store names
     # the build by a repository digest of its own, which no registry holds.
     built = name == BUILT
@@ -409,7 +406,7 @@ def applied_out():
 
     listed = {record["image"]: record["tags"] for record in amend(IMAGE_KIND)}
     for name, _port, image in CONTAINERS:
-        ref, tag = _ref(image), OFFERED.get(name)
+        ref, tag = image_ref(image), OFFERED.get(name)
         if name not in NEWER and tag in listed.get(ref.name, ()):
             recreated(name, f"{ref.name}:{tag}")
 
@@ -420,7 +417,7 @@ def images_left():
     which it keeps."""
 
     _name, _port, image = CONTAINERS[0]
-    earlier = _ref(image).name
+    earlier = image_ref(image).name
     pins = [ref for pin in release_pins() if (ref := ImageRef.parse(pin)) is not None]
     store(
         portainer.IMAGE_KIND,
@@ -439,7 +436,7 @@ def shell_free():
     says, and run with no health check, which Docker could not run in it."""
 
     _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
-    pinned = f"{_ref(image).name}@{running_digest(image)}"
+    pinned = f"{image_ref(image).name}@{running_digest(image)}"
 
     def distroless(record):
         provenance = {
@@ -470,7 +467,7 @@ def _registries(newer=NEWER, advisories=None, between=None):
     for name, _port, image in CONTAINERS:
         if name == BUILT:
             continue
-        ref = _ref(image)
+        ref = image_ref(image)
         source = SOURCES[name]
         releases = {ref.tag: (running_digest(image), timedelta(days=20))}
         if tag := (between or {}).get(name):

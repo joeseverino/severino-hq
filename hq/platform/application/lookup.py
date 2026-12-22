@@ -335,7 +335,7 @@ def address_facts(read: Mapping[str, Any]) -> tuple[Fact, ...]:
     )
 
 
-def stored_address(address: str, *, principal: Principal) -> dict[str, Any] | None:
+def stored_address(address: str, *, principal: Principal) -> AddressLookedUp | None:
     """What HQ already holds about an address. Asks no one and writes nothing."""
 
     # The address panel's GET reads this outside the runner, so it checks here

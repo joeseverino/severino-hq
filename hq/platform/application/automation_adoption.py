@@ -963,10 +963,9 @@ def prune_proposals() -> int:
     still needs: never the newest or the one adopted now. Returns how many."""
 
     cutoff = timezone.now() - timedelta(days=int(settings.SEVERINO_AUDIT_ROUTINE_DAYS))
-    keep = {
-        SourceProposal.objects.order_by("-pk").values_list("pk", flat=True).first(),
-        AdoptedCatalog.objects.values_list("proposal_id", flat=True).first(),
-    } - {None}
+    newest = SourceProposal.objects.order_by("-pk").values_list("pk", flat=True).first()
+    adopted = AdoptedCatalog.objects.values_list("proposal_id", flat=True).first()
+    keep = [kept for kept in (newest, adopted) if kept is not None]
     stale = SourceProposal.objects.filter(created_at__lt=cutoff).exclude(pk__in=keep)
     deleted = 0
     for proposal in stale.iterator():

@@ -207,10 +207,26 @@ def _evidence(run: WorkRun) -> _Evidence:
         "worker": evidence.worker,
         "lease_until": iso(evidence.lease_until),
         # The fields a task's line on Runs draws, whatever else the report held.
-        "events": [{name: event.get(name, "") for name in RunTask.__annotations__} for event in evidence.events],
+        "events": [
+            {
+                "host": event.get("host", ""),
+                "task": event.get("task", ""),
+                "outcome": event.get("outcome", ""),
+                "message": event.get("message", ""),
+                "data": event.get("data", ""),
+                "warnings": event.get("warnings", []),
+                "tone": event.get("tone", ""),
+            }
+            for event in evidence.events
+        ],
         "expected": evidence.expected,
         "affected": [
-            {name: str(item.get(name) or "") for name in ServedPart.__annotations__} for item in evidence.affected
+            {
+                "consumer": str(item.get("consumer") or ""),
+                "domain": str(item.get("domain") or ""),
+                "fingerprint_sha256": str(item.get("fingerprint_sha256") or ""),
+            }
+            for item in evidence.affected
         ],
         "matched": evidence.matched,
     }
@@ -300,7 +316,7 @@ def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
     return {**page, "items": [work_item(run) for run in hydrated(page["items"])]}
 
 
-def get_work(work_id: str) -> dict[str, Any]:
+def get_work(work_id: str) -> WorkItem:
     """One job or run by its id, as the list says it."""
 
     try:

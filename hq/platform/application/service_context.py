@@ -431,7 +431,7 @@ def _where(path) -> Fact:
     return Fact("Where it runs", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
 
 
-def _container_detail(machine: str, container: str) -> tuple[str, ...]:
+def _container_detail(machine: str, container: str) -> tuple[str | Listed[str], ...]:
     """The container, and whether what it runs is current and safe."""
 
     if not container:
@@ -479,7 +479,7 @@ def _project(service) -> Fact | None:
     return Fact("Project", replace(link, label=service.project["name"]), lines(*parts), icon="commit")
 
 
-def _repository_detail(repo) -> tuple[str, ...]:
+def _repository_detail(repo) -> tuple[str | Listed[str], ...]:
     if repo is None:
         return ()
 

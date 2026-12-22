@@ -14,6 +14,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
 
+from .connections.answers import PolicyGrantPart
 from .connections.credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
 from .findings.derived import estate_findings, serialize_finding
@@ -158,7 +159,7 @@ class TailnetContext:
                 }
                 for label, value in self.settings.items()
             ],
-            "grants": [_rule(item, ports=True) for item in self.grants],
+            "grants": [_grant(item) for item in self.grants],
             "ssh_rules": [_rule(item) for item in self.ssh_rules],
             "groups": [
                 {"name": group.get("name", ""), "members": list(group.get("members") or ())} for group in found.groups
@@ -189,10 +190,15 @@ def _names(names: tuple[PolicyName, ...]) -> list[dict[str, Any]]:
     return [as_written(name) for name in names]
 
 
-def _rule(item: NamedRule, *, ports: bool = False) -> PolicyRulePart:
+def _grant(item: NamedRule) -> PolicyGrantPart:
+    return {
+        **_rule(item),
+        "ports": [{"entry": entry, "name": name} for entry, name in item.rule.get("ports") or ()],
+    }
+
+
+def _rule(item: NamedRule) -> PolicyRulePart:
     shown = {key: value for key, value in item.rule.items() if key not in ("src", "dst", "ports")}
-    if ports:
-        shown["ports"] = [{"entry": entry, "name": name} for entry, name in item.rule.get("ports") or ()]
     return {
         **shown,
         "src": list(item.rule.get("src") or ()),
@@ -309,7 +315,7 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
             tags=tuple(
                 TagRow(
                     tag,
-                    carried.get(tag.get("name"), ()),
+                    carried.get(str(tag.get("name") or ""), ()),
                     unworn=bool(known) and tag.get("name") not in worn,
                 )
                 for tag in found.tags

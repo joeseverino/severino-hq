@@ -36,7 +36,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
-| `partials/_reading_age.html` | nothing | `at`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
+| `partials/_reading_age.html` | nothing | `at`, `later`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
 | `partials/_record_list.html` | `rows` | `empty`, `label`, `whole_rows` | A compact list of records, from `hq_sdk.ui.ListRow`. |
 | `partials/_row_field.html` | `field` | nothing | One field of a form whose fields stand one to a row of a table, in its row. |
 | `partials/_share_list.html` | `rows` | nothing | Ranked shares, each a bar against the largest. |

@@ -42,7 +42,8 @@ class CancelRunCommand:
 
 def _run(named: Mapping[str, Any]) -> OperationRequest | None:
     with suppress(ValueError, DjangoValidationError):
-        return OperationRequest.objects.select_related("resource").filter(pk=named.get("operation_id")).first()
+        if operation_id := named.get("operation_id"):
+            return OperationRequest.objects.select_related("resource").filter(pk=operation_id).first()
     return None
 
 

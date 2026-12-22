@@ -187,7 +187,7 @@ CONTROLLER_FLOOR = unit_timers.span("severino-hq-controller.timer", "OnUnitInact
 
 # A healthy controller arrives at least once per floor; the second floor allows
 # for a long pass.
-CONTROLLER_SILENT_AFTER = 2 * CONTROLLER_FLOOR
+CONTROLLER_SILENT_AFTER: timedelta = 2 * CONTROLLER_FLOOR
 
 
 # What each worker that pulls HQ's work is called in a sentence about it.

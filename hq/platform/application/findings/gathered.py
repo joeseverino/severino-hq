@@ -30,10 +30,10 @@ def gather_findings(estate: FindingEstate, *, principal: Principal, rule: str = 
             theirs[declared.domain][declared.name] = declared
         else:
             found[declared.name] = ran(declared, estate)
-    for domain, declared in theirs.items():
+    for domain, asked in theirs.items():
         section = provided(f"findings.{domain}", _section_found, keyed=_section_keyed)
-        answered = section(principal, tuple(declared), estate)
-        found |= {name: served(declared[name], each, estate) for name, each in answered.items()}
+        answered = section(principal, tuple(asked), estate)
+        found |= {name: served(asked[name], each, estate) for name, each in answered.items()}
     return found
 
 

@@ -183,12 +183,14 @@ class AgentDeviceBlockView(CommandPress):
     success_url_name = "agent_policy"
 
 
-def _set(command: str, state: str, target: dict[str, str], *sets: str, primary: bool = False) -> PageAction | None:
-    """A row's control that sets one field of the record ``target`` names to
-    ``sets``' value, the record traveling in the body since its identifier
+def _set(
+    command: str, state: str, target: dict[str, str], name: str, value: str, primary: bool = False
+) -> PageAction | None:
+    """A row's control that sets the field ``name`` of the record ``target`` names to
+    ``value``, the record traveling in the body since its identifier
     may be any string."""
 
-    return PageAction.post(command, sends={**dict([sets] if sets else []), **target}, variant=state, primary=primary)
+    return PageAction.post(command, sends={name: value, **target}, variant=state, primary=primary)
 
 
 def _offered(*actions: PageAction | None) -> tuple[PageAction, ...]:
@@ -208,9 +210,9 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
 
     target = {"__target": standing.subject, "next": here}
     if standing.identity.blocked_at:
-        access = (_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True),)
+        access = [_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True)]
     else:
-        access = (_grant(standing, here), _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"))
+        access = [_grant(standing, here), _set(SET_AGENT_BLOCK, "on", target, "blocked", "1")]
     return _offered(
         *access,
         PageAction.command(REMOVE_AGENT, standing.subject, query={"next": here}),
@@ -763,7 +765,7 @@ class AddressFragmentLookUpView(AddressLookUpView):
     """The public-address fragment's own look-up: its script is answered with
     the fragment, which the page it was pressed on loads on its own."""
 
-    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))  # type: ignore[assignment]
+    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
 
     @override
     def went_to(self, answer):

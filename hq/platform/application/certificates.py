@@ -113,7 +113,7 @@ def inspect(fullchain: str, private_key: str) -> dict[str, Any]:
     except (ValueError, UnsupportedAlgorithm) as exc:
         raise CertificateError("Not a PEM private key. Paste the contents of the .key file.") from exc
 
-    if key.public_key().public_numbers() != certificate.public_key().public_numbers():
+    if key.public_key() != certificate.public_key():
         raise CertificateError("The private key does not match the certificate.")
 
     expires = certificate.not_valid_after_utc

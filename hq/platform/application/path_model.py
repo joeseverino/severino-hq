@@ -393,8 +393,12 @@ class Route:
     def stale_reading(self) -> HopSource | None:
         """The oldest out-of-date reading the route was read from, or None."""
 
-        stale = [hop.source for hop in self.hops if hop.source is not None and hop.source.stale]
-        return min(stale, key=lambda found: found.observed_at, default=None)
+        stale = [
+            (found.observed_at, found)
+            for hop in self.hops
+            if (found := hop.source) is not None and found.stale and found.observed_at is not None
+        ]
+        return min(stale, key=lambda each: each[0])[1] if stale else None
 
     @property
     def certificate(self) -> Certificate | None:

@@ -57,7 +57,7 @@ def _connection(
     )
     detail = "An example check."
     reading = (
-        Reading.unmet(detail=detail)
+        Reading.unmet(note=detail)
         if failing
         else Reading.met(detail=detail)
         if held

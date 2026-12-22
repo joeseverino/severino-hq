@@ -101,12 +101,13 @@ MAIN = "partials/_page_main.html"
 SCRIPTS = "scripts/page.html"
 
 
-def part_page(name, markup, before="", after="", main=""):
+def part_page(name, markup, before="", after="", main="", live=""):
     """A page titled ``name``, of HQ's stylesheets and scripts, as base.html
     loads them, with ``markup`` alone in the content column base.html draws,
     or ``main`` drawn as that column, and the frame's parts it draws before
-    and after it. A browser with script off has the page as the server drew
-    it, one with script on the page a reader has: one document, both states."""
+    and after it, hearing what commits at ``live``. A browser with script off
+    has the page as the server drew it, one with script on the page a reader
+    has: one document, both states."""
 
     main = main or render_to_string(MAIN, {"content": mark_safe(markup)})  # noqa: S308 - the catalog's own rendered markup
     # The nonce the gates answer a page a test put together with (gate.policy).
@@ -115,5 +116,5 @@ def part_page(name, markup, before="", after="", main=""):
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(name)}</title>{render_to_string(DOCUMENT_HEAD, nonce)}</head>"
-        f"<body>{before}{main}{after}{render_to_string(SCRIPTS, nonce)}</body></html>"
+        f'<body data-live="{escape(live)}">{before}{main}{after}{render_to_string(SCRIPTS, nonce)}</body></html>'
     )

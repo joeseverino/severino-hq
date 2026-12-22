@@ -326,7 +326,7 @@ class HQSessionRefresh(SessionRefresh):
 
     def __init__(self, get_response):
         super().__init__(get_response)
-        self.OIDC_EXEMPT_URLS = [*self.OIDC_EXEMPT_URLS, *self.PROBES]
+        self.OIDC_EXEMPT_URLS: list[str] = [*self.OIDC_EXEMPT_URLS, *self.PROBES]
 
     @override
     def process_request(self, request):

@@ -165,12 +165,12 @@ def _undone() -> Iterator[None]:
 
 
 def _asked(example: CommandExample, principal: Principal, target: Named, key: str = "") -> dict[str, Any]:
-    fields = target if isinstance(target, Mapping) else {}
+    fields, named = (target, None) if isinstance(target, Mapping) else ({}, target)
     return execute_capability(
         example.command,
         {**example.payload, **fields, "idempotency_key": key or str(uuid4())},
         principal=principal,
-        target=None if fields or target == "" else target,
+        target=None if named == "" else named,
     )
 
 

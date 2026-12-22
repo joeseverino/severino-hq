@@ -27,6 +27,7 @@ from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import WorkRun, controllers_waiting, read_run
 lazy from . import inbound_findings
+lazy from .dashboard import QueueItem
 lazy from .findings.derived import finding_key, raised_findings
 lazy from .hq_context.sight_part import sight
 lazy from .problems import About, problems_of
@@ -100,7 +101,7 @@ def controller_keys(found: Iterable[Any]) -> list[str]:
     return [finding_key(finding) for finding in found if Kind.CONTROLLER.identity_in(finding.subject)]
 
 
-def controller_problems(principal: Principal) -> tuple[dict[str, Any], ...]:
+def controller_problems(principal: Principal) -> tuple[QueueItem, ...]:
     """The open problems ``principal`` may read about the controller and the
     event listener its page shows beside it."""
 

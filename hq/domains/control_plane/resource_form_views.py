@@ -337,8 +337,8 @@ def _form_context(request, resource) -> NameContext:
     hostname = request.GET.get("hostname", "").strip()
     if not hostname and resource is not None:
         provider = PROVIDERS.get(resource.kind)
-        if provider is not None and provider.hostnames is not None:
-            first = read_spec(resource.kind, resource.spec, lambda spec: next(iter(provider.hostnames(spec)), ""))
+        if provider is not None and (hostnames := provider.hostnames) is not None:
+            first = read_spec(resource.kind, resource.spec, lambda spec: next(iter(hostnames(spec)), ""))
             hostname = first or ""
     return name_context(hostname)
 

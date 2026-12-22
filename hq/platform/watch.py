@@ -48,6 +48,7 @@ from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull,
 from mcp.shared.exceptions import MCPError
 from mcp.shared.subscriptions import ResourceUpdated
 from mcp.shared.uri_template import UriTemplate
+from pydantic import AnyUrl
 
 # The loopback port the client's redirect URI names, as it is registered.
 CALLBACK_PORT = 8977
@@ -60,7 +61,7 @@ LINE = 2000
 AGAIN = 5.0
 # The client as its identity provider registers it: public, so it holds no secret.
 CLIENT = OAuthClientMetadata(
-    redirect_uris=[REDIRECT],
+    redirect_uris=[AnyUrl(REDIRECT)],
     grant_types=["authorization_code", "refresh_token"],
     response_types=["code"],
     token_endpoint_auth_method="none",  # noqa: S106 - the method's name, a client with no secret

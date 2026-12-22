@@ -6,7 +6,8 @@ should not have to rediscover that ``FileField`` binds exactly one upload.
 """
 
 import base64
-from typing import Any, ClassVar, override
+from collections.abc import Callable, Mapping
+from typing import Any, NotRequired, TypedDict, override
 
 from django import forms
 from django.utils.datastructures import MultiValueDict
@@ -16,6 +17,14 @@ lazy from hq.platform.application.printable import format_html, format_html_join
 from .labels import human_bytes
 from .record_errors import Sentence, worded
 from .ui import button_classes, counted
+
+
+class FieldWords(TypedDict):
+    """What a field built from a declaration is told of itself, whichever kind it is."""
+
+    label: str
+    help_text: str
+    required: NotRequired[bool]
 
 
 class MultipleFileInput(forms.FileInput):
@@ -184,7 +193,7 @@ class ListWidget(forms.Widget):
     # (nothing reports a printer's address) and half repeat a reading from the
     # tailnet. Presented identically, the field invites somebody to correct HQ
     # about something HQ is watching, and gives no way to tell which is which.
-    notes: ClassVar[dict[str, str]] = {}
+    notes: Mapping[str, str] = frozendict()
 
     @override
     def value_from_datadict(self, data, files, name):
@@ -280,7 +289,7 @@ class ListWidget(forms.Widget):
 
 
 # How a typed row is read as its item, and what a row that is not one is told.
-_ITEMS = {
+_ITEMS: dict[str, tuple[Callable[[str], float], str]] = {
     "integer": (int, "Enter a whole number in each row."),
     "number": (float, "Enter a number in each row."),
     "boolean": (lambda item: {"true": True, "false": False}[item.casefold()], "Enter true or false in each row."),

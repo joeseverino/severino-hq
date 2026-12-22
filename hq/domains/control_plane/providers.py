@@ -94,7 +94,7 @@ def _registry() -> dict[str, ProviderSpec]:
 
 # Every kind any admitted module declares, in admission order. Derived, so a
 # provider joins by being admitted and nothing here names it.
-PROVIDERS = _registry()
+PROVIDERS: dict[str, ProviderSpec] = _registry()
 
 
 def observed(kind: str) -> bool:
@@ -325,7 +325,7 @@ def keyless_reads() -> Mapping[str, tuple[Read, ...]]:
 # Every kind HQ stores a controller's snapshot of, as a resource or a
 # reading. A snapshot of any other kind is from a reading since removed, and
 # the sweep deletes it (``inventory.record_inventory``).
-STORED_KINDS = frozenset({*PROVIDERS, *OBSERVATIONS})
+STORED_KINDS: frozenset[str] = frozenset({*PROVIDERS, *OBSERVATIONS})
 
 
 def record_type(kind: str) -> type[ObservationRecord] | None:

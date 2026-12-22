@@ -1908,12 +1908,19 @@ every step is done, or once one failed that no press of the person's takes
 on. A finding a domain raises of an instance (`Finding.instance`) is its
 row, carrying the instance's held requests and the work under way as
 evidence; an instance no domain raises a finding of is drawn from its way,
-and one whose subject is gone from the newest work filed in it, as the step
-its workflow declares (`SequenceSpec.moved_on`). A held request that is the
+and one whose subject is gone from the work filed in it. A held request that is the
 press of no instance is filed as one of its own, of `change` (`change_flow`):
 its approval, then the work its call queued. Each held request is on the
 queue once, and its decisions are offered on the row it is evidence on to
 each reader who may see it (`attention.readable_by`).
+
+A workflow says what a subject is in one function, `SequenceSpec.subject`,
+from what it is handed (`sequences.Filed`): the instance's key, its open row
+with the work in it, the held request its reader may read and the one record
+it is of. A list calls it for each open row and each of the workflow's records
+(`SequenceSpec.records`), and one instance is read by calling it once with
+that instance's own (`SequenceSpec.subject_of`), so filing work costs the same
+however many workflows are open.
 
 A workflow is handed held requests one way, by its reader
 (`SequenceSpec.now`): those `held_answer` says that reader may read, and none

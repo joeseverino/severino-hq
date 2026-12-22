@@ -61,7 +61,7 @@ def foreign_image(ref: str, mise: str) -> str | None:
 
 
 def foreign_images(images: dict[str, str], mise: str) -> list[str]:
-    found = []
+    found: list[str] = []
     for name, text in images.items():
         stages = STAGE.findall(text)
         own = {alias for _, alias in stages if alias} | {EMPTY_BASE}

@@ -10,13 +10,13 @@ import, no database, no second repository, only "something else is installed".
 import os
 import sys
 import types
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any
-from unittest import mock
+from unittest import TestCase, mock
 
 lazy from django.utils import timezone
 
@@ -141,7 +141,7 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
         for name, ask in questions().items():
             with projection_scope():
                 stored[name] = ask()
-                held = read_once("derivation.answered", dict).values()
+                held = read_once("derivation.answered", dict[Any, datetime | None]).values()
             if any(until and until <= noon + timedelta(minutes=1) for until in held):
                 again.append(f"{name}: derived again within a minute, it words an age as text; draw it through when")
         again += _refused(plugin_id, stored)
@@ -243,11 +243,13 @@ def offering(*specs: ConnectionSpec, alone: bool = False, **answers: tuple[Any, 
     with ``alone``, the only extension installed."""
 
     manifest, contribution = sibling(identifier="example.connections", name="Connections")
-    provided = {field: (lambda found=found: found) for field, found in {"connections": specs, **answers}.items()}
+    provided: dict[str, Any] = {
+        field: (lambda found=found: found) for field, found in {"connections": specs, **answers}.items()
+    }
     return installed((manifest, replace(contribution, **provided)), alone=alone)
 
 
-class ComposedPluginTestCase:
+class ComposedPluginTestCase(TestCase):
     """Mixin: installs `siblings` beside whatever the suite already loads.
 
     Mix in before the Django test case. Declare `siblings` as a class attribute
@@ -255,8 +257,6 @@ class ComposedPluginTestCase:
     """
 
     siblings: tuple = ()
-    # The test case it is mixed into supplies it.
-    addCleanup: Callable[..., None]
 
     def setUp(self) -> None:
         super().setUp()

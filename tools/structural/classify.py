@@ -13,7 +13,7 @@ from functools import cache, cached_property
 from itertools import combinations, pairwise
 from operator import eq
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # The modules that declare a resource's contract, each read from this checkout.
 CONTRACTS = ("hq/platform/application/integration_specs.py", "hq/platform/application/search_contracts.py")
@@ -126,7 +126,7 @@ def imported_names(tree, path):
     it imports, a relative one resolved against the module's own package."""
 
     package = list(Path(path).with_suffix("").parts[:-1])
-    bindings = {}
+    bindings: dict[str, str] = {}
     for node in tree.body:
         if isinstance(node, ast.ImportFrom):
             prefix = ".".join(package[: len(package) - node.level + 1]) if node.level else ""
@@ -220,7 +220,7 @@ class Classifier:
     def __init__(self, root: Path, inspector: Path):
         self.root = root.resolve()
         self.inspector = inspector
-        self.cache = {}
+        self.cache: dict[str, Any] = {}
 
     def source(self, path):
         resolved = (self.root / path).resolve()
@@ -365,9 +365,8 @@ def projection(root: Path, unit) -> frozenset[str] | None:
     if len(body) != 1 or not isinstance(body[0], ast.Return) or not isinstance(body[0].value, ast.Dict):
         return None
     keys = body[0].value.keys
-    if not keys or not all(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in keys):
-        return None
-    return frozenset(k.value for k in keys)
+    names = [key.value for key in keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
+    return frozenset(names) if names and len(names) == len(keys) else None
 
 
 COLUMNS = ["f.file_path", "f.name", "f.parent_class", "f.fp", "f.start_line", "f.end_line"]

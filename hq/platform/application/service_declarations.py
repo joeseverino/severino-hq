@@ -20,6 +20,7 @@ from .infrastructure import (
     resource_health,
 )
 from .projection import projected
+from .resource_context import HealthPart
 from .whereabouts import Origin
 lazy from .resource_capabilities import offered_changes
 
@@ -63,7 +64,7 @@ class Claim:
 
     resource_key: str
     kind: str
-    health: dict[str, str]
+    health: HealthPart
     readings: tuple[ResourceFact, ...] = ()
     # Whether the provider answers for the name itself (its ``fronts``).
     fronted: bool = False

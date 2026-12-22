@@ -106,6 +106,7 @@ def _enabled_resolved() -> tuple[tuple[ManagedResource, ProviderSpec, dict[str, 
 
     targets = delivery_targets()
     rows = []
+    spec: dict[str, Any] | Exception
     for resource in enabled_resources():
         provider = PROVIDERS.get(resource.kind)
         if provider is None or provider.hostnames is None:

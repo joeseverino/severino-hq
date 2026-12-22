@@ -146,7 +146,9 @@ def reported(payload: Mapping[str, Mapping[str, object]], controller_id: str) ->
     told to read in full and reported read, as read in full when the pass began."""
 
     began = pass_began(controller_id)
-    for kind in began.value.get("whole", ()) if began is not None else ():
+    if began is None:
+        return
+    for kind in began.value.get("whole", ()):
         report = payload.get(kind) or {}
         if report.get("ok") and not report.get("carried"):
             readings.record(_WHOLE + kind, {}, observed_at=began.observed_at)
@@ -247,7 +249,9 @@ def _probing(reads: dict[str, object], held: list[tuple[str, datetime]], forced:
     if _asks_everything(forced):
         return reads
     asked = _asked_kinds(forced)
-    probed = {kind: [] for kind, _read_at in held if kind not in asked and covers(kind) and not _clock_due(kind)}
+    probed: dict[str, list[str]] = {
+        kind: [] for kind, _read_at in held if kind not in asked and covers(kind) and not _clock_due(kind)
+    }
     return reads | {"subjects": probed | cast(dict[str, list[str]], reads["subjects"])}
 
 

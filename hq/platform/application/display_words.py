@@ -118,7 +118,8 @@ def as_members(view: Any) -> None:
     the enum does not have fails where it was written.
     """
 
-    for name, enum, or_empty in _members_of(type(view)):
+    kind: type = type(view)
+    for name, enum, or_empty in _members_of(kind):
         value = getattr(view, name)
         if isinstance(value, enum) or (or_empty and value == ""):
             continue
@@ -146,7 +147,8 @@ def said_in_words(view: Any) -> None:
     """
 
     as_members(view)
-    for field in _fields_of(type(view)):
+    kind: type = type(view)
+    for field in _fields_of(kind):
         value = getattr(view, field.name)
         # A field left at its default holds what its type was checked with once.
         if value is not field.default:

@@ -17,7 +17,7 @@ from ..entity_links import NODE_KINDS, EntityLink
 from ..labels import capfirst, say
 from ..references import Reference
 from ..tone import Phrase
-from ..topology_model import TopologyNode
+from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import counted, unended
 from .model import Fact, Finding, FindingRule, matter_key, opens
 from .steps import Do, Plays, Step
@@ -62,7 +62,7 @@ class Subsumed:
                 self.scopes.setdefault(name, set()).update(scopes)
                 self.subjects.setdefault(name, set()).update(subjects)
 
-    def silences(self, finding: Finding, declared: FindingRule, node: TopologyNode | None) -> bool:
+    def silences(self, finding: Finding, declared: FindingRule, node: TopologyNode | TopologyRecord | None) -> bool:
         """Whether a higher-order claim already says this fact more usefully."""
 
         subjects = self.subjects.get(declared.name, set())

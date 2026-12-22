@@ -103,7 +103,7 @@ class DocsDetailView(RecordPageMixin, TemplateView):
                 Fact("GitHub path", Code(record["github_path"])),
                 Fact("External URL", Quoted(record["external_url"]), url=web_url(record["external_url"])),
                 LAST_CHANGED.fact(record),
-                Fact("Safe for AI export", "Yes" if found.is_safe_for_ai_export else Cell("No", bold=True)),
+                Fact("Safe for AI export", "Yes" if found.is_safe_for_ai_export else Cell("No", name=True)),
             ),
             "related": related.related(
                 related.projects(found.related_projects.all()),

@@ -7,7 +7,7 @@ socket, and the page says so as plainly as for anything else.
 """
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Final
 
 from django.utils.text import get_text_list
 
@@ -43,8 +43,8 @@ def _runtime(container: Any) -> Mapping[str, Any] | None:
     return container.runtime
 
 
-RUNTIME_UNREAD = "Its runtime has not been read"
-MOUNTS_UNREAD = "Its mounts have not been read"
+RUNTIME_UNREAD: Final = "Its runtime has not been read"
+MOUNTS_UNREAD: Final = "Its mounts have not been read"
 
 
 def _on(test):

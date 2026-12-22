@@ -8,8 +8,9 @@ prints as it always has (docs/Plugins.md, What a template prints).
 """
 
 import functools
-import inspect
+import sys
 from collections.abc import Callable
+from types import FrameType
 from typing import Any
 
 from django.template import base, defaulttags, library
@@ -40,7 +41,7 @@ def _printing() -> base.Node | None:
     node's ``render`` on the stack, or None for a print outside any node."""
 
     # Past this function and the gate that calls it.
-    frame = inspect.currentframe().f_back.f_back
+    frame: FrameType | None = sys._getframe(2)
     while frame is not None and frame.f_code not in _RENDERS:
         frame = frame.f_back
     return None if frame is None else frame.f_locals["self"]
@@ -57,8 +58,9 @@ def _gated(write):
             # The template that holds the print, not the root of its extends chain.
             node = _printing()
             origin = getattr(node, "origin", None)
-            if origin is not None and origin.name.startswith(ours()):
-                value = refused(reason, f"{origin.template_name or origin.name}:{node.token.lineno}")
+            if node is not None and origin is not None and origin.name.startswith(ours()):
+                line = node.token.lineno if node.token else 0
+                value = refused(reason, f"{origin.template_name or origin.name}:{line}")
         return write(value, *args)
 
     _GATES.add(gated)

@@ -57,7 +57,7 @@ costs a pointer nothing.
     is a link to the search page. With nothing to type into here there is no
     focus to return to it and nothing to expand over its neighbors.
     {% endcomment %}
-    <a class="{{ bar_button }} global-search" href="{% url 'search' %}" aria-labelledby="search-label search-key" data-command-center-open aria-haspopup="dialog" aria-controls="modal-command-center">
+    <a class="{{ bar_button }} global-search" href="{% url 'search' %}" aria-labelledby="search-label search-key" data-modal-open="command-center" aria-haspopup="dialog" aria-controls="modal-command-center">
       {% include "partials/_icon.html" with name="search" only %}
       <span class="search-label" id="search-label">Find anything</span>
       <kbd class="search-key keyboard-only" id="search-key" aria-hidden="true">⌘K</kbd>

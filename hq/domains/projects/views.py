@@ -292,15 +292,14 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         record = self.record
-        actions = []
+        actions: list[PageAction | Ask | None] = []
         if github_repository(record["repository_url"]):
             actions.append(ask(REFRESH, record["slug"]))
         # Off is offered where HQ's run updates it, on only where nothing does.
-        if (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(self.updated_by)) is not None:
+        if (found := self.updated_by) is not None and (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(found)):
             actions.append(PageAction.command(DEPENDENCY_UPDATES, record["slug"], variant=switch))
         if record["dependency_updates"] and self.repository is not None:
-            run_now = run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked)
-            actions += [run_now] if run_now is not None else []
+            actions.append(run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked))
         actions += [
             PageAction.command("project.update", record["slug"]),
             PageAction.command("project.delete", record["slug"]),

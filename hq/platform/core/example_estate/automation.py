@@ -799,7 +799,7 @@ def date_instances() -> None:
 
     for row in rows():
         opened = min(each.created_at for each in (*row.runs, *row.requests))
-        ended = row.ended_at and work_ended(row)
+        ended = row.ended_at and work_ended(row, ())
         WorkflowInstance.objects.filter(pk=row.pk).update(opened_at=opened, ended_at=ended)
 
 

@@ -230,7 +230,7 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
 )
 
 # What each person dismissed of it, and whose a mark is (``security.person_of``).
-MARK_READS = ("core.ActionItemRead", "core.LinkedAccount", "auth.User")
+MARK_READS = ("core.ActionItemRead", "core.LinkedAccount", "core.PersonRole", "auth.User")
 
 
 # The dashboard's cards and overviews: the queue, whose items about HQ its own

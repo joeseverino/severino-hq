@@ -82,7 +82,7 @@ from .security import Capability
 lazy from .action_links import Press
 lazy from .app_update_approval import applies_on, held_back, merge_fix
 lazy from .app_update_flow import UPDATE as SEQUENCE, acted_on
-lazy from .app_updates import UpdateKind, UpdateState, managed_by, of_app, update_state
+lazy from .app_updates import Managed, UpdateKind, UpdateState, managed_by, of_app, update_state
 lazy from .approval_subjects import Change, Declaration, Declares, every_call
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
@@ -238,6 +238,15 @@ def _proposing(current: _Fixing) -> Change | Refused:
     return Change(kind=PROPOSAL_KIND, key="", read=address, declares=(Declaration(spec=spec),), again=True)
 
 
+def _held_file(item: Container) -> Managed:
+    """The file ``item`` runs from, in the repository HQ proposes its change to."""
+
+    managed = managed_by(item)
+    if managed is None:
+        raise PolicyError("No repository HQ reads holds its Compose file, so HQ has nowhere to propose the fix.")
+    return managed
+
+
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
     """The ``github.proposal`` declaration that meets ``check_id`` for ``item``,
     refused where it meets it already, no repository HQ reads holds its
@@ -248,9 +257,7 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
         raise RecordNotFound("No hardening check has that id.")
     if item.posture.state_of(check_id) != Met.UNMET:
         raise PolicyError("It meets that check already.")
-    managed = managed_by(item)
-    if managed is None:
-        raise PolicyError("No repository HQ reads holds its Compose file, so HQ has nowhere to propose the fix.")
+    managed = _held_file(item)
     hardening = item.hardening
     edit = hardening.edit(check_id)
     if edit is None:
@@ -278,7 +285,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
     applies = applies_on((item,), consented=consented)
     save = partial(save_managed_resource, consented=consented)
     proposal = declare(PROPOSAL_KIND, spec, "repository", "branch", save=save)
-    repository, branch, app = spec["repository"], spec["branch"], managed_by(item).app
+    repository, branch, app = spec["repository"], spec["branch"], _held_file(item).app
     # The update its pull request will be, found again by its branch, and the finding
     # its check raises, whichever page it was pressed on.
     names = {"repository": repository, "branch": branch}

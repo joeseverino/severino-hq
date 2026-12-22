@@ -36,7 +36,7 @@ from ..projection import projected
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Phrase, Tone
-from ..topology_model import TopologyNode
+from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import agreed, counted, ended
 from .model import (
     RECONCILE,
@@ -125,7 +125,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _left_behind(estate: FindingEstate, node: TopologyNode) -> bool:
+def _left_behind(estate: FindingEstate, node: TopologyRecord) -> bool:
     """Whether a record HQ watches was last seen materially before its kind's last read."""
 
     return (
@@ -238,7 +238,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _skipped_remedies(node: TopologyNode) -> tuple[Press, ...]:
+def _skipped_remedies(node: TopologyRecord) -> tuple[Press, ...]:
     """What to do about a record the last read missed, as the actions that do it.
 
     A record missing from a sweep is gone: HQ can create it again from its
@@ -360,11 +360,11 @@ def _controller(machine: str) -> LookInto:
     return LookInto(machine=machine, service_unit=CONTROLLER_UNIT)
 
 
-def _keep_live(node: TopologyNode) -> Press:
+def _keep_live(node: TopologyRecord) -> Press:
     return Press("infrastructure.resource.accept_observed", node.label)
 
 
-def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
+def drift_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
     """When the drift was first seen, and what happened near then, from the
     facts the topology carries (``topology_facts.drifts``)."""
 
@@ -400,7 +400,7 @@ def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple
             yield held, *_fault_said(held.record, otherwise)
 
 
-def _fault_said(node: TopologyNode, otherwise: tuple[str, str]) -> tuple[str, str]:
+def _fault_said(node: TopologyRecord, otherwise: tuple[str, str]) -> tuple[str, str]:
     """What the resource itself says is wrong, as a claim as far as its first
     sentence and what it says after that; a resource that says nothing, or
     too much for a claim, gets ``otherwise``'s claim, and one that says no more
@@ -421,7 +421,7 @@ def _fault_said(node: TopologyNode, otherwise: tuple[str, str]) -> tuple[str, st
     return first, " ".join(rest) or otherwise[1]
 
 
-def _fault_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
+def _fault_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
     return (
         ("What", _what(node, node_name(node))),
         ("Status", node.status_label or node.status),
@@ -429,7 +429,7 @@ def _fault_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _what(node: TopologyNode, name: str) -> str:
+def _what(node: TopologyRecord, name: str) -> str:
     """A record named its kind, then its name, unless the name already says
     the kind."""
 
@@ -438,7 +438,7 @@ def _what(node: TopologyNode, name: str) -> str:
     return f"{kind_label(node.kind_key)} {name}"
 
 
-def _fault_remedies(node: TopologyNode) -> tuple[Press, ...]:
+def _fault_remedies(node: TopologyRecord) -> tuple[Press, ...]:
     """Drift has two honest answers, and reconciling alone is the destructive one.
 
     Something changed the live record outside HQ. Reconciling pushes HQ's copy
@@ -454,7 +454,7 @@ def _fault_remedies(node: TopologyNode) -> tuple[Press, ...]:
     return (_keep_live(node), *restore)
 
 
-def _reports_itself(node: TopologyNode) -> bool:
+def _reports_itself(node: TopologyRecord) -> bool:
     """Whether what is wrong is the thing's own report (``ProviderSpec.reported_fields``):
     no config of HQ's differs from it, and applying, keeping or restoring
     changes nothing about it."""
@@ -467,7 +467,7 @@ def _reports_itself(node: TopologyNode) -> bool:
 _FIX_THE_ERROR = Do("Open it, fix the error, then apply again.", label="Fix and apply")
 
 
-def _fixed_where_reported(node: TopologyNode) -> Yours | None:
+def _fixed_where_reported(node: TopologyRecord) -> Yours | None:
     """How a fault that is the resource's own report is settled: where it reports it."""
 
     return Yours(_FIX_THE_ERROR, f"HQ cannot fix what {node_name(node)} reports.") if _reports_itself(node) else None
@@ -640,7 +640,7 @@ def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _settings(node: TopologyNode) -> str:
+def _settings(node: TopologyRecord) -> str:
     """The settings HQ could not check, by the titles their form gives them."""
 
     provider = PROVIDERS.get(node.kind_key)
@@ -671,7 +671,7 @@ def _work_that_keeps_failing(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _keeps_failing(node: TopologyNode, unfinished: tuple[str, ...], machine: str) -> Said:
+def _keeps_failing(node: TopologyRecord, unfinished: tuple[str, ...], machine: str) -> Said:
     return {
         "claim": "Work through it keeps failing",
         "gist": ended(get_text_list(list(unfinished), "and")),

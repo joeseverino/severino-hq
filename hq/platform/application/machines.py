@@ -285,7 +285,7 @@ def machine_catalog() -> tuple[Machine, ...]:
                                 for alias, target in aliases.items()
                                 if target == name and alias in present
                             ),
-                            present.get(name).addresses if present.get(name) else (),
+                            present[name].addresses if name in present else (),
                         )
                     )
                 )
@@ -527,8 +527,9 @@ def served_by() -> dict[tuple[str, str], Serving]:
         if provider is None or provider.hostnames is None or provider.facet not in PASSES_THROUGH:
             continue
         holder = holders.get(_held_through(resource.spec, provider))
-        found = read_spec(resource.kind, resource.spec, provider.hostnames) if holder is not None else None
-        if found:
+        if holder is None:
+            continue
+        if found := read_spec(resource.kind, resource.spec, provider.hostnames):
             hostnames = {name for name in map(normalized_hostname, found) if name}
             through.setdefault(holder, {}).setdefault(PASSES_THROUGH[provider.facet], set()).update(hostnames)
     return {

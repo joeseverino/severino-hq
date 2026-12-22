@@ -265,7 +265,9 @@ def _answers(
     beside it, and queued work does while what it applies leaves the
     record's last change applied."""
 
-    waiting = waits.get((resource.pk, action)) if resource is not None else None
+    if resource is None:
+        return None
+    waiting = waits.get((resource.pk, action))
     if waiting is None or waiting.state == OperationRequest.State.CLAIMED:
         return waiting
     return None if resource.applied_at(waiting.input.get("generation")) is Applied.BEHIND else waiting
@@ -338,7 +340,7 @@ def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
     """Return work its worker could not perform, respecting a switch-off during the claim."""
 
-    if _switched_off(operation.resource, operation.action):
+    if operation.resource is not None and _switched_off(operation.resource, operation.action):
         cancel_waiting(operation, CALLED_OFF, now=timezone.now())
         return
     operation.state = OperationRequest.State.QUEUED
@@ -385,7 +387,7 @@ def _queue_operation(
     command: OperationCommand,
     *,
     consented: Consented,
-    action: str,
+    action: OperationRequest.Action,
     carries: dict[str, Any] | None = None,
     once: str = "",
     flow: Flow | None = None,
@@ -447,7 +449,7 @@ def acting_for(asked: OperationRequest) -> Principal:
 
 def queue_carried(
     resource: ManagedResource,
-    action: str,
+    action: OperationRequest.Action,
     *,
     asked: OperationRequest,
     once: str,
@@ -631,7 +633,7 @@ def request_lifecycle(
     *,
     consented: Consented,
     current: ManagedResource,
-    action: str,
+    action: OperationRequest.Action,
 ) -> OperationAsked:
     """Ask the controller for one of a declaration's lifecycle verbs.
 
@@ -833,7 +835,7 @@ def request_route_approval(
 
 def request_step(
     resource: ManagedResource,
-    action: str,
+    action: OperationRequest.Action,
     *,
     consented: Consented,
     flow: Flow,

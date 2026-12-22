@@ -34,7 +34,7 @@ lazy from .topology_estate import machine_nodes, readers_of
 # A provider that renews on its own does so with thirty days left; a
 # certificate still inside three weeks of expiry missed that renewal.
 WARN_DAYS = Threshold(21, "days")
-SERIOUS_DAYS = Threshold(7, "days")
+SERIOUS_DAYS: Threshold = Threshold(7, "days")
 RULE = "certificate-expiring"
 
 

@@ -116,7 +116,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         reading = measured.get(normalized_hostname(hostname))
         if not reading:
             return Cell("unmeasured", muted=True)
-        return Cell(f"{reading['pageviews']:,}", sort=str(reading["pageviews"]))
+        return Cell.saying(reading["pageviews"])
 
     ordered = sorted(
         hostnames,

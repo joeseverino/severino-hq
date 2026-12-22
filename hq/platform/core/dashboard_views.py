@@ -1,6 +1,6 @@
 """The dashboard: its glance panels, their settings, the contacts panel and the links an operator pins."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any, ClassVar, override
 
@@ -53,9 +53,9 @@ def _links_form(user, data=None):
     form_class = command_form_class(
         command_spec(CHOOSE),
         fields=("keys",),
-        record_choices={"keys": tuple(CommandTargetOption(choice["href"], choice["label"]) for choice in choices)},
+        record_choices={"keys": tuple(CommandTargetOption(link["href"], link["label"]) for link, _chosen in choices)},
     )
-    chosen = [choice["href"] for choice in choices if choice["chosen"]]
+    chosen = [link["href"] for link, chosen in choices if chosen]
     return form_class(data, auto_id="links-%s", initial={"keys": chosen})
 
 
@@ -149,7 +149,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         needs_you = queue_state.at_a_glance(doing, NEEDS_YOU_IN_PLACE)
         hour = timezone.localtime().hour
         greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
-        if name := self.request.user.first_name:
+        if self.request.user.is_authenticated and (name := self.request.user.first_name):
             greeting = f"{greeting}, {name}"
 
         # Shaped here, not in operating_snapshot(): that snapshot is also the
@@ -249,7 +249,7 @@ def _glance(request, controller: WorkerStanding) -> dict[str, Any]:
 class DashboardGlanceView(AskMixin, View):
     """The strip, and where a panel's Refresh asks for every panel (an ask)."""
 
-    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    http_method_names: Sequence[str] = ("get", "post")
     template_name = "core/_dashboard_glance.html"
     capability = DASHBOARD_REFRESH
     runs = ((DASHBOARD_REFRESH, ASK),)

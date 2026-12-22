@@ -57,7 +57,8 @@ def logged_failure(exc: BaseException) -> BaseException:
         return exc
     told: BaseException | None = None
     for link in reversed(links):
-        stand_in = _stand_in(type(link))(str(_told(link))).with_traceback(link.__traceback__)
+        kind: type = type(link)
+        stand_in = _stand_in(kind)(str(_told(link))).with_traceback(link.__traceback__)
         if link.__cause__ is not None:
             stand_in.__cause__ = told
         else:

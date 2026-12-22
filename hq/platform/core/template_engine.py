@@ -70,7 +70,9 @@ def ours() -> tuple[str, ...]:
     """
 
     # A manifest may name an app by its module or by its AppConfig.
-    extensions = {apps.get_containing_app_config(app).name for app in installed_plugin_apps()}
+    extensions = {
+        config.name for app in installed_plugin_apps() if (config := apps.get_containing_app_config(app)) is not None
+    }
     backends: list[dict[str, Any]] = settings.TEMPLATES
     directories = [
         *(directory for backend in backends for directory in backend.get("DIRS", ())),
@@ -95,7 +97,7 @@ class _Read(base.Loader):
         return template_literals.held(template)
 
 
-class _Refusing(_Read):
+class _Refusing(_Read, filesystem.Loader):
     """A loader whose templates of HQ and its extensions draw no shared
     part's shape by hand (``hand_drawn``)."""
 
@@ -104,13 +106,13 @@ class _Refusing(_Read):
         contents = super().get_contents(origin)
         if not origin.name.startswith(ours()):
             return contents
-        name = os.fsdecode(origin.template_name)
+        name = os.fsdecode(origin.template_name or origin.name)
         if found := hand_drawn(contents, name):
             raise TemplateSyntaxError("; ".join(f"{name}:{line}: {said}" for line, said in found))
         return contents
 
 
-class FilesystemLoader(_Refusing, filesystem.Loader):
+class FilesystemLoader(_Refusing):
     """Django's filesystem loader, refusing a shape drawn by hand."""
 
 

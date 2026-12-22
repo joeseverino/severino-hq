@@ -88,7 +88,8 @@ class HeadApplyTests(TestCase):
         from ..automation_runs import resource_key
         from ..automation_sources import HEAD as WAY
 
-        return WAY.read(resource_key(PLAYBOOK))
+        key, way = WAY.subject_of(resource_key(PLAYBOOK))
+        return WAY.of(way, key)
 
     def apply(self, preview, key="example-apply"):
         return run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=PERSON, idempotency_key=key).answer

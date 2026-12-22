@@ -69,7 +69,7 @@ from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
-lazy from hq.platform.application import freshness, references, security
+lazy from hq.platform.application import references, security
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
@@ -349,24 +349,19 @@ def when(value: object, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] 
     )
 
 
-@register.filter
-def last_read(value: object) -> SafeString:
-    """``{{ moment|last_read }}``: when a reading was taken (``freshness.last_read``), its moment a ``when``."""
-
-    return format_html("{} {}", freshness.LAST_READ, when(value))
-
-
 @answers(register)
 def reading_age_of(
     reading: Freshness | None = None,
     at: datetime | None = None,
     unread: Absent | None = None,
     tried: datetime | None = None,
+    later: bool = False,
 ) -> Age:
-    """``{% reading_age_of reading at unread tried as age %}``: a reading's
+    """``{% reading_age_of reading at unread tried later as age %}``: a reading's
     age in the one wording every page uses (``freshness.age_of``)."""
 
-    return age_of(reading or None, at=at or None, unread=unread or None, tried=tried or None)
+    age = age_of(reading or None, at=at or None, unread=unread or None, tried=tried or None)
+    return age.as_later() if later else age
 
 
 @register.filter

@@ -6,6 +6,7 @@ a field by it; ``ui`` and ``hq_sdk.ui`` export it.
 
 from collections import Counter
 from collections.abc import Iterable
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, Self, cast
 
@@ -106,15 +107,20 @@ class Phrase(str):
     state in its own: a figure that is itself a change, a count that asks
     something of a reader. Words everywhere, so the tone cannot be handed on
     apart from them. Words whose case is their own (a ``Code`` version, a
-    ``Quoted`` text) keep that kind in ``as_written``."""
+    ``Quoted`` text) keep that kind in ``as_written``, and words that say a
+    number (a ``Figure``) keep it in ``figure``."""
 
     tone: Tone | Literal[""]
     as_written: bool
+    figure: Decimal | float | int | None
 
-    def __new__(cls, words: str, tone: str = "") -> Self:
+    def __new__(
+        cls, words: str, tone: str = "", *, as_written: bool = False, figure: Decimal | float | None = None
+    ) -> Self:
         made = str.__new__(cls, words)
         made.tone = cast(Tone | Literal[""], tone_of(tone))
-        made.as_written = isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))
+        made.as_written = as_written or isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))
+        made.figure = getattr(words, "figure", figure)
         return made
 
 
@@ -129,7 +135,7 @@ def words_and_tone(said: str) -> tuple[str, Tone | Literal[""]]:
     return said, ""
 
 
-class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):
+class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):  # type: ignore[misc]  # mypy counts a base enum with no members as a second data type, which Python takes
     """A model field's stored states, each declared with its tone between its
     value and its label, ``ARCHIVED = "archived", Tone.NEUTRAL, "Archived"``,
     so the column's choices and the color its pill takes are one declaration.

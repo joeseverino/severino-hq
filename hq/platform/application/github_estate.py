@@ -28,13 +28,17 @@ from hq.domains.control_plane.observations.github import (
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
+    AlertCounts,
     CheckRun,
     Checks,
+    DependabotAlert,
     Deployment,
     HeadCommit,
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
+    RunArtifact,
+    WaitingRun,
     WorkflowRunRecord,
     check_word,
 )
@@ -332,7 +336,7 @@ class Repository:
         return read_once(f"github_estate.{part}:{self.name}", lambda: lay(read, said))
 
     @property
-    def head(self) -> dict[str, Any]:
+    def head(self) -> HeadCommit:
         """Its default branch's head commit, as read or pushed since (``_told_head``)."""
 
         return _told_head(self.record, self.told)
@@ -364,7 +368,7 @@ class Repository:
         return self._told_over("deployments", self.record.deployments, _told_deployments)
 
     @property
-    def waiting(self) -> list[dict[str, Any]]:
+    def waiting(self) -> list[WaitingRun]:
         """Its runs held for a reviewer as read, less each whose deployment
         an event since says its reviewer decided (``deployments``)."""
 
@@ -425,6 +429,11 @@ class Repository:
     @property
     def leaked_credentials(self) -> int:
         return self.alerts_at(LEAKED)
+
+    def alerts_of(self, part: ReadingPart) -> AlertCounts:
+        """``part``'s open alerts by severity, none where it was not read."""
+
+        return next((counts for name, counts in self.record.alerts.items() if name == part.name), {})
 
     def alerts_at(self, level: str) -> int:
         return sum(counts.get(level, 0) for counts in self.record.alerts.values())
@@ -494,7 +503,7 @@ class Repository:
                     "draft" if pull.draft else "",
                     checks.failing,
                     checks.why,
-                    counted(alerts, "code scanning alert", "code scanning alerts") if alerts else None,
+                    counted(alerts, "code scanning alert", "code scanning alerts") if alerts else "",
                     meta=_age(pull.updated_at),
                     state=Badge(checks.badge, checks.tone),
                 )
@@ -546,7 +555,7 @@ class Repository:
         return max((max(0, (now - at) // timedelta(days=1)) for at in opened), default=None)
 
     @property
-    def unmatched_alerts(self) -> list[dict[str, Any]]:
+    def unmatched_alerts(self) -> list[DependabotAlert]:
         """Open Dependabot alerts no open update pull request answers, worst first.
 
         A name match: the reading does not say which package a pull request
@@ -572,7 +581,7 @@ class Repository:
 
         found = []
         for part, page in ALERT_PAGES.items():
-            counts = next((counts for name, counts in self.record.alerts.items() if name == part.name), {})
+            counts = self.alerts_of(part)
             held = [level for level, n in counts.items() if n]
             if held and (not levels or any(level in levels for level in held)):
                 link = read_link(f"alerts-{part.name}", part.label, f"{self.url}/security/{page}")
@@ -728,7 +737,7 @@ class Repository:
         newest run's, so a name lapses when the last of its artifacts does.
         """
 
-        last: dict[str, tuple[Any, dict[str, Any]]] = {}
+        last: dict[str, tuple[datetime, RunArtifact]] = {}
         for item in self.record.artifacts:
             when = moment(item.get("expires_at", ""))
             name = item.get("name", "")
@@ -899,7 +908,7 @@ def _told_pulls(
         labels = [name for name in held.labels if name != label or action != "unlabeled"]
         if action == "labeled" and label not in labels:
             labels.append(label)
-        moved = {} if pull.head == held.head else {"checks": None, "check_runs": [], "alerts": {}}
+        moved: dict[str, Any] = {} if pull.head == held.head else {"checks": None, "check_runs": [], "alerts": {}}
         found[pull.number] = pull.over(held).model_copy(update={"labels": labels, **moved})
     numbers = [pull.number for pull in read]
     order = [number for number in reversed(found) if number not in numbers] + [n for n in numbers if n in found]

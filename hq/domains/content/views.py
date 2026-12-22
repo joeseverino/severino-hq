@@ -243,7 +243,7 @@ class ContentDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         record = self.record
-        actions = []
+        actions: list[PageAction | None] = []
         if record["published_url"]:
             actions.append(PageAction("Open live page", record["published_url"]))
         actions += [

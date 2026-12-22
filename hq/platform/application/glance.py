@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cache
 from typing import Annotated, Any, Literal, TypedDict
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Max
@@ -42,6 +43,7 @@ from .security import Capability
 from .tables import Below, Cell, Fact, Piece, Said
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
+lazy from .answers.machine import MetricPart
 lazy from .entity_links import record_name
 lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
@@ -215,7 +217,7 @@ def chosen_machines() -> tuple[ManagedResource, ...]:
 
 def machine_routes(
     resources: tuple[ManagedResource, ...],
-) -> dict[int, tuple[str, ...]]:
+) -> dict[UUID, tuple[str, ...]]:
     catalog = {item.name.lower(): item for item in machine_catalog()}
     controller_ids = set(ProviderConnection.objects.filter(reachable=True).values_list("controller_id", flat=True))
     routes = {}
@@ -406,7 +408,7 @@ def _panel(
     }
 
 
-def _metric(label: str, value: str, detail: str = "") -> dict[str, str]:
+def _metric(label: str, value: str, detail: str = "") -> MetricPart:
     return {"label": label, "value": value, "detail": detail}
 
 
@@ -483,7 +485,7 @@ RAIN_CHANCE = 30
 
 
 def _degrees(hour: Hour) -> str:
-    return measured(hour.temperature, "°", -1)
+    return measured(None if hour.temperature is MISSING else hour.temperature, "°", -1)
 
 
 def _alert_tone(weather: Weather) -> Tone:
@@ -548,7 +550,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     return words
 
 
-def machine_metrics(telemetry: MachineReading | None) -> list[dict[str, str]]:
+def machine_metrics(telemetry: MachineReading | None) -> list[MetricPart]:
     """A machine's stored telemetry as the metrics its page lists."""
 
     return machine_words(telemetry)["metrics"] if telemetry else []

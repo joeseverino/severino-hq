@@ -9,7 +9,7 @@ provenance) is a fact on its page, never a check its operator could fail.
 """
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Final
 
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
@@ -21,7 +21,7 @@ from .standards import Measurement, measure
 from .ui import counted
 lazy from .containers.running import example
 
-IMAGE_UNREAD = "Its image has not been read"
+IMAGE_UNREAD: Final = "Its image has not been read"
 
 
 def _pulled(container: Any) -> bool:
@@ -48,7 +48,7 @@ def _no_urgent(container: Any) -> Reading:
     if standing.urgent:
         return Reading.unmet()
     if standing.unfixed and standing.fix_unread:
-        return Reading.unavailable(f"The packages of {standing.latest} have not been checked")
+        return Reading.unavailable(note=f"The packages of {standing.latest} have not been checked")
     if standing.unfixed:
         count = counted(len(standing.unfixed), "serious vulnerability", "serious vulnerabilities")
         return Reading.met(f"{count}, {standing.unfixed_said}")

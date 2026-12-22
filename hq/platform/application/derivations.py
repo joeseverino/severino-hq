@@ -430,7 +430,7 @@ def _answer(
             found = _keep(key, value, until)
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
-        read_once("derivation.answered", dict)[key] = until
+        _answered()[key] = until
         return value, until, until, False
     return value, until, None, False
 
@@ -524,7 +524,7 @@ def reader() -> tuple[str, str] | None:
     return context.interface, context.actor or (user.get_username() if user is not None else "")
 
 
-def _answered(declared: Derivation) -> tuple[str, ...]:
+def _keyed_on(declared: Derivation) -> tuple[str, ...]:
     """The answers that key ``declared``, as they key it."""
 
     # Asked as a key is read, outside whatever derivation asks ``declared``:
@@ -537,6 +537,12 @@ def _slot(declared: Derivation, variant: str) -> str:
     return f"{declared.name}:{hashlib.sha256(variant.encode()).hexdigest()}"
 
 
+def _answered() -> dict[_Key, datetime | None]:
+    """What each projection was answered from under this scope, and until when it stands (``_again``)."""
+
+    return read_once("derivation.answered", dict[_Key, datetime | None])
+
+
 def _key(declared: Derivation, variant: str) -> _Key | None:
     """Where this call's answer is stored, and the stamp it stands under at the
     tables' current revisions and the current answers it is keyed on."""
@@ -545,7 +551,7 @@ def _key(declared: Derivation, variant: str) -> _Key | None:
     counts = None if found is None else found.of(sorted(declared.tables))
     if found is None or counts is None:
         return None
-    stamp = hashlib.sha256(f"{counts}|{_answered(declared)}".encode()).hexdigest()
+    stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
     return _Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
 
 
@@ -876,7 +882,7 @@ def _again(ask: _Ask) -> bool:
             return False
         ask.answer(*ask.args, **ask.kwargs)
         kept = _key(declared, variant)
-        answered = read_once("derivation.answered", dict)
+        answered = _answered()
         if kept is None or kept not in answered:
             raise LookupError(f"The answer of {declared.name} could not be kept.")
         ask.until, ask.stamp = answered[kept], kept.stamp

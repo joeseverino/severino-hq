@@ -31,6 +31,7 @@ from .facts import Subject, inventory_about, inventory_records, readings as stor
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
+from .tone import Tone
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
@@ -95,7 +96,7 @@ def services(zone) -> ZoneInsight | None:
         rows=tuple(
             ListRow(
                 RowTitle(member.hostname, member.url),
-                state=Badge(member.status_label, member.status) if member.status_label else None,
+                state=Badge(member.status_label, Tone(member.status)) if member.status_label else None,
             )
             for member in members
         ),

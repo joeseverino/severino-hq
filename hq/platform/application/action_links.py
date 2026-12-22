@@ -8,7 +8,7 @@ whose own command authorizes and runs it.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, MISSING, dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 lazy from hq.domains.control_plane.models import CapabilityRule
 
@@ -27,16 +27,8 @@ lazy from .integration_specs import TARGET
 
 if TYPE_CHECKING:
     from .cadence import ControllerSweepCommand
+    from .connections.contracts import ConnectionSpec
     from .integration_specs import CapabilitySpec, Refused
-
-
-class ConnectionLinkSpec(Protocol):
-    """The route fields needed to render connection actions without a registry import."""
-
-    web_route: str
-    management_route: str
-    setup_route: str
-    documentation_url: str
 
 
 _CONNECTION_ROUTES = (
@@ -46,7 +38,7 @@ _CONNECTION_ROUTES = (
 )
 
 
-def connection_action_links(spec: ConnectionLinkSpec) -> tuple[ActionLink, ...]:
+def connection_action_links(spec: ConnectionSpec) -> tuple[ActionLink, ...]:
     """Resolve only the destinations a connection family declared."""
 
     actions = []

@@ -18,7 +18,7 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.money import money
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
-from hq.platform.application.records.fields import Notes, TotalCost, one_of
+from hq.platform.application.records.fields import Notes, OneOf, TotalCost
 from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
@@ -27,11 +27,11 @@ from hq.platform.application.tables import Fact
 from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
-_CATEGORY = one_of(EXPENSE_CATEGORY_CHOICES)
+_CATEGORY = OneOf(EXPENSE_CATEGORY_CHOICES)
 type ExpenseDate = Annotated[Day, Describe(api="When it was spent.")]
 type ExpenseVendor = Annotated[str, Describe(api="Who was paid.")]
 type ExpenseItem = Annotated[str, Describe(api="What was bought.")]
-type ExpenseCategory = Annotated[_CATEGORY, Describe(api="What type of expense it is.")]
+type ExpenseCategory = Annotated[str, _CATEGORY, Describe(api="What type of expense it is.")]
 type BusinessPurpose = Annotated[str, Describe(api="Why the business needed it. Empty when not recorded.")]
 type ExpenseProject = Annotated[
     str | None, Names("projects"), Describe(api="The project this was spent on. Its slug; null for none.")

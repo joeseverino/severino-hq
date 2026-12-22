@@ -93,10 +93,10 @@ def _sources(package: str) -> Iterable[tuple[str, Path]]:
     import contracts in pyproject.toml), so nothing it holds is ever stored."""
 
     spec = find_spec(package)
-    if spec is None or (spec.submodule_search_locations is None and spec.origin is None):
+    if spec is None or not (spec.submodule_search_locations or spec.origin):
         raise ImproperlyConfigured(f"{package!r} has no source on the import path, so its code cannot be named.")
     if spec.submodule_search_locations is None:
-        origin = Path(spec.origin)
+        origin = Path(spec.origin or "")
         yield origin.name, origin
         return
     for location in sorted(spec.submodule_search_locations):

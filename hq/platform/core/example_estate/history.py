@@ -152,8 +152,10 @@ def dated(owner=None) -> Iterator[None]:
     kinds = {model: (labels[model], door, made) for model, door, made in KINDS}
 
     def stamp(record, action, object_type):
-        label, door, made = kinds.get(type(record), (None, None, None))
-        if object_type != label or action not in (AuditLog.Action.CREATED, AuditLog.Action.UPDATED):
+        if type(record) not in kinds or action not in (AuditLog.Action.CREATED, AuditLog.Action.UPDATED):
+            return None
+        label, door, made = kinds[type(record)]
+        if object_type != label:
             return None
         created, changed = made(record)
         return {

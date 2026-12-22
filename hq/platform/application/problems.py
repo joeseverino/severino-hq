@@ -17,7 +17,7 @@ from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
 lazy from .attention import readable_by
-lazy from .dashboard import gathered_rows, offered_rows, queue_pages
+lazy from .dashboard import KeptItem, QueueItem, gathered_rows, offered_rows, queue_pages
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
@@ -26,10 +26,10 @@ lazy from .tone import Tone
 
 
 @derivation("attention.by_subject", reads=QUEUE_READS, vary=composed_variant)
-def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
+def _by_subject() -> dict[str, tuple[KeptItem, ...]]:
     """The queue's open items by the page each is about, in the queue's order."""
 
-    found: dict[str, list[dict[str, Any]]] = {}
+    found: dict[str, list[KeptItem]] = {}
     for item in gathered_rows(domains.domain_attention_items(), queue_pages()):
         if item["notice"]:
             continue
@@ -38,7 +38,7 @@ def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
     return {url: tuple(items) for url, items in found.items()}
 
 
-def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]:
+def problems_about(url: str, principal: Principal) -> tuple[QueueItem, ...]:
     """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first.
 
     ``url`` is the page as ``entity_link`` addresses it, so a caller passes the
@@ -48,7 +48,7 @@ def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]
     return tuple(offered_rows(readable_by(principal, list(_by_subject().get(url, ()))), principal)) if url else ()
 
 
-def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
+def _in_card(item: KeptItem, cards: frozenset[str]) -> bool:
     """Whether a card among ``cards`` draws the queue's ``item``: one its rule
     declares, and never an urgent one, which a page draws above everything
     with its subject's own state."""
@@ -96,7 +96,7 @@ class _Part:
             frozenset(filter(None, about.cards)),
         )
 
-    def holds(self, entry: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    def holds(self, entry: Mapping[str, Any], item: KeptItem) -> bool:
         """Whether the queue's ``item``, drawn from ``entry``, is about this part."""
 
         finding = entry["finding"]
@@ -112,7 +112,7 @@ class _Part:
         )
 
 
-def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, dict[str, Any]], ...]:
+def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, QueueItem], ...]:
     """The open problems ``principal`` may read about any of several parts of
     a page, each with the first part it is about, in the queue's order."""
 
@@ -129,7 +129,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     return tuple((held[row["key"]], row) for row in offered_rows((told for _name, told in found), principal))
 
 
-def problems_of(about: About, principal: Principal) -> tuple[dict[str, Any], ...]:
+def problems_of(about: About, principal: Principal) -> tuple[QueueItem, ...]:
     """The open problems ``principal`` may read about a page with no record
     of its own, such as the controller's, in the queue's order."""
 

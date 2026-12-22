@@ -637,8 +637,11 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
 
     def test_a_stored_age_is_worded_as_of_its_reading_and_refuses_to_be_fixed_in_text(self):
-        from ..labels import say
-        from ..moments import FixedWords, Reworded, when
+        from ..absence import NotRead
+        from ..labels import dotted, say
+        from ..moments import Age, FixedWords, Reworded, when
+        from ..quoted import Quoted
+        from ..tables import Cell
 
         seen = MOMENT - timedelta(minutes=5, seconds=20)
         kept, until = self._held(lambda: (when(seen),))
@@ -658,6 +661,18 @@ class ClockTests(SimpleTestCase):
             self.assertIsNone(until)
             with frozen(MOMENT + timedelta(hours=2)):
                 self.assertIn("2\xa0hours ago", pickle.loads(pickle.dumps(joined)))
+        # A later part of a line is lowered and stays an age, where a name keeps its case.
+        for said, lowered in (
+            (partial(Age, "up", seen), "up 2\xa0hours"),
+            (partial(Reworded, _seen, seen), "seen 2\xa0hours ago"),
+        ):
+            line, until = self._held(
+                lambda f=said: Cell.saying(dotted("Example", f(), Quoted("Example"), NotRead("Example")))
+            )
+            self.assertIsNone(until)
+            with frozen(MOMENT + timedelta(hours=2)):
+                *said, absent = [part.text for part in pickle.loads(pickle.dumps(line)).parts]
+                self.assertEqual((said, absent.head), (["Example", lowered, "Example"], "not read yet"))
         # Quoted in a Reworded, it holds nothing, and the text reads as of its reading too.
         quoted_text, until = self._held(lambda: Reworded(_seen, seen))
         self.assertEqual((quoted_text, until), ("Seen 5\xa0minutes ago", None))

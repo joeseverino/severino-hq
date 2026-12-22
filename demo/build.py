@@ -578,8 +578,9 @@ class DemoBuild(TestCase):
         key = f"{query_key(parts.path, parts.query)}|{name}"
         if key in fragments:
             return None
-        headers = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest", **({"HTTP_X_FRAGMENT": name} if name else {})}
-        response = client.get(url, **headers)
+        response = client.get(
+            url, headers={"X-Requested-With": "XMLHttpRequest", **({"X-Fragment": name} if name else {})}
+        )
         if response.status_code != 200:
             return None
         file = f"{len(fragments)}.html"

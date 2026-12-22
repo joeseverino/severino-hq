@@ -39,7 +39,7 @@ from .resource_capabilities import ResourceCapabilities, kind_converges, resourc
 from .resource_operations import resource_history
 from .tone import Tone
 lazy from . import machines
-lazy from .answers.managed import ManagedResourceListed, ManagedResourceRecord
+lazy from .answers.managed import HealthPart, ManagedResourceListed, ManagedResourceRecord
 lazy from .certificates import served
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reachable import connection_readings
@@ -92,7 +92,7 @@ def service_links(resource) -> tuple[tuple[str, str], ...]:
     provider = PROVIDERS[resource.kind]
     if provider.hostnames is None:
         return ()
-    names = read_spec(resource.kind, resolved_spec(resource), lambda spec: tuple(provider.hostnames(spec))) or ()
+    names = read_spec(resource.kind, resolved_spec(resource), provider.hostnames) or ()
     links = ((name, entity_link("service", name).url) for name in names)
     return tuple((name, url) for name, url in links if url)
 
@@ -159,7 +159,7 @@ class RecordStatus:
         return self.state.tone
 
 
-def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
+def _fault_status(resource, health: HealthPart) -> RecordStatus | None:
     """A record that is switched off, changed outside HQ, or reporting a problem."""
 
     read_at = resource.last_observed_at
@@ -186,7 +186,7 @@ def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
     return None
 
 
-def record_status(resource, *, health: dict[str, str] | None = None) -> RecordStatus:
+def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus:
     """Where one record stands: its health (``resource_health``) in the words
     its page says it."""
 
@@ -394,7 +394,7 @@ def _certificate_use(resource, resolved: dict[str, Any] | None):
     """What a certificate serves; None for anything that is not one."""
 
     provider = PROVIDERS.get(resource.kind)
-    if provider is None or not provider.covers:
+    if provider is None or not provider.covers or provider.hostnames is None:
         return None
 
     return certificate_use(resource.key, provider.hostnames(resolved or resource.spec) or ())

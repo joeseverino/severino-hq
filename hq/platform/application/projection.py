@@ -241,16 +241,16 @@ def page_size(limit: int, *, maximum: int = MAX_PAGE_SIZE) -> int:
 
 
 @overload
-def iso(value: date, *, timespec: str = ...) -> str:
+def iso(value: date | time, *, timespec: str = ...) -> str:
     pass
 
 
 @overload
-def iso(value: date | None, *, timespec: str = ...) -> str | None:
+def iso(value: date | time | None, *, timespec: str = ...) -> str | None:
     pass
 
 
-def iso(value: date | None, *, timespec: str = "auto") -> str | None:
+def iso(value: date | time | None, *, timespec: str = "auto") -> str | None:
     """A day or instant as a contract renders it, or None when there is none.
 
     None rather than an empty string, because these become JSON: a consumer can
@@ -424,7 +424,7 @@ def _first(part: QuerySet, count: int) -> QuerySet:
     (sqlite.org/queryplanner.html#_sorting_by_index)."""
 
     held = {name for name, value in part.query.annotations.items() if isinstance(value, Value)}
-    order = (key for key in part.query.order_by if key.removeprefix("-") not in held)
+    order = (key for key in part.query.order_by if not (isinstance(key, str) and key.removeprefix("-") in held))
     return part.order_by(*order).values("pk")[:count]
 
 
@@ -467,8 +467,8 @@ def page_of(
         if scope.totals is not None:
             summed["totals"] = scope.totals(rows)
         rows = _ordered(rows, scope.order or (("_search_rank",) if scope.search else scope.default or order))
-        cut = list(rows[start : start + size + 1])
-        page, more = cut[:size], len(cut) > size
+        ahead = list(rows[start : start + size + 1])
+        page, more = ahead[:size], len(ahead) > size
         total = start + len(page) if not more and (page or not start) else rows.count() if scope.counted else None
     else:
         if scope.search is not None or scope.order or scope.keeps or scope.totals is not None:

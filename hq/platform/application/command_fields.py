@@ -7,7 +7,7 @@ module that declares a command loads no validation library at startup.
 
 import math
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, TypeAliasType, get_args, get_origin, get_type_hints
@@ -334,7 +334,7 @@ def is_upload(schema: dict[str, Any]) -> bool:
     return schema.get(UPLOAD) is True
 
 
-def named_records(schema: dict[str, Any]) -> dict[str, Any] | None:
+def named_records(schema: Mapping[str, Any]) -> dict[str, Any] | None:
     """The records one field's schema names, or ``None``."""
 
     declared = schema.get(NAMES_RECORDS)

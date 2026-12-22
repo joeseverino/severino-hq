@@ -46,6 +46,7 @@ lazy from .decisions import doing
 lazy from .instances import Stands, instances, rows_of
 lazy from .resources import list_resource
 lazy from .routes import reverse
+lazy from .tables import Fact
 lazy from .ui import DomainOverview
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ def dashboard_highlights(principal: Principal) -> dict[str, Any]:
 
     domains = {domain.id: domain for domain in all_domains()}
     placed: dict[DashboardPlace, list[dict[str, Any]]] = {place: [] for place in DashboardPlace}
-    compact = []
+    compact: list[Fact] = []
     for section in domain_dashboard_sections(principal):
         domain = domains[section["id"]]
         overview = _overview(domain, principal) if len(section["cards"]) > 1 else None

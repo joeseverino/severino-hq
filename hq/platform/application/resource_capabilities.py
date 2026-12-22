@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
@@ -34,7 +34,15 @@ lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
 
 # Actions a person starts from a resource's page, in the order they lead.
-PAGE_VERBS = ("start", "stop", "restart", "reset-failed", "enable", "reconcile", "renew")
+PAGE_VERBS = (
+    OperationRequest.Action.START,
+    OperationRequest.Action.STOP,
+    OperationRequest.Action.RESTART,
+    OperationRequest.Action.RESET_FAILED,
+    OperationRequest.Action.ENABLE,
+    OperationRequest.Action.RECONCILE,
+    OperationRequest.Action.RENEW,
+)
 CREATE_CAPABILITY = "infrastructure.resource.create"
 # The create's mode on a machine the tailnet's device declaration already names.
 MACHINE_DETAILS = "machine_details"
@@ -98,7 +106,7 @@ class ResourceCapabilities:
         return capability_words(REMOVAL_CAPABILITY, self.removal_variant)
 
     @property
-    def page_verbs(self) -> tuple[str, ...]:
+    def page_verbs(self) -> tuple[OperationRequest.Action, ...]:
         """The verbs its page offers, in the order they lead; each press says
         why where it is held back (``CapabilitySpec.needs``)."""
 

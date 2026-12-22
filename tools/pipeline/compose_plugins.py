@@ -76,7 +76,7 @@ def compose_none(out: Path, policy_sha256: str) -> int:
 
 def compose_admitted(entries: list[Path], wheels: list[Path], out: Path, policy_sha256: str | None = None) -> int:
     if not entries:
-        if not re.fullmatch(r"[0-9a-f]{64}", policy_sha256 or ""):
+        if policy_sha256 is None or not re.fullmatch(r"[0-9a-f]{64}", policy_sha256):
             print("a composition of no extensions must state its policy", file=sys.stderr)
             return 1
         return compose_none(out, policy_sha256)

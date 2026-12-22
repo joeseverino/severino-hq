@@ -115,7 +115,7 @@ def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *,
     if standing.live:
         return None
     ended = serialize_operation(operation, run)
-    answered = {
+    answered: dict[str, Any] = {
         name: ended if isinstance(value, dict) and value.get("id") == ended["id"] else value
         for name, value in answer.items()
     }

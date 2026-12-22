@@ -12,7 +12,13 @@ from typing import TYPE_CHECKING, Any, Final
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.text import get_text_list
 
-lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, ManagedResource, OperationRequest
+lazy from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
+    UNENDED,
+    ManagedResource,
+    OperationRequest,
+    OperationState,
+)
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
 from .checks import Need, asks
@@ -243,7 +249,7 @@ def preview_of(named: Mapping[str, Any]) -> OperationRequest | None:
 
     with suppress(ValueError, DjangoValidationError):
         found = OperationRequest.objects.filter(
-            pk=named.get("operation_id"), action=OperationRequest.Action.RUN
+            pk=str(named.get("operation_id") or ""), action=OperationRequest.Action.RUN
         ).first()
         return found if found is not None and (found.input or {}).get(CHECK) is True else None
     return None
@@ -268,7 +274,7 @@ def _applies(preview: OperationRequest) -> None:
 APPLICABLE: Final = (
     Need(
         "preview-passed",
-        lambda preview: preview.state == OperationRequest.State.SUCCEEDED,
+        lambda preview: preview.state == OperationState.SUCCEEDED,
         "Only a preview that passed is applied",
     ),
     Need("preview-current", lambda preview: not outdated(preview.input or {}), OUTDATED),

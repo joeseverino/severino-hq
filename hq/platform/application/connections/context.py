@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache, partial
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -556,7 +556,7 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             # staler half: the newest would describe every row as current.
             oldest=min(
                 (row.instance for row in rows if row.instance.observed_at),
-                key=lambda instance: instance.observed_at,
+                key=attrgetter("observed_at"),
                 default=None,
             ),
             estate_posture=estate,

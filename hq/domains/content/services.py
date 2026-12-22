@@ -12,7 +12,7 @@ from hq.platform.application.answer_fields import AddedAt, PageUrl, RecordSlug, 
 from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
-from hq.platform.application.records.fields import Notes, PublishedAt, PublishedUrl, RecordId, one_of
+from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, PublishedUrl, RecordId
 from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
@@ -20,11 +20,11 @@ from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application.published_sites import projects_by_hostname
 
 # A writeup's fields as its command writes them and its row reads them back, each said once.
-_TYPE = one_of(ContentItem.Type.values)
-_STATUS = one_of(ContentItem.Status.values)
+_TYPE = OneOf(ContentItem.Type.values)
+_STATUS = OneOf(ContentItem.Status.values)
 type ContentTitle = Annotated[str, Describe(api="What it is called.")]
-type ContentType = Annotated[_TYPE, Describe(api="What form it takes.")]
-type ContentStatus = Annotated[_STATUS, Describe(api="How far along it is.")]
+type ContentType = Annotated[str, _TYPE, Describe(api="What form it takes.")]
+type ContentStatus = Annotated[str, _STATUS, Describe(api="How far along it is.")]
 type ContentTopic = Annotated[
     str,
     Field(json_schema_extra={"format": "textarea"}),
@@ -39,8 +39,7 @@ def published_on(urls) -> EntityLink | None:
     site. A site no project publishes is named without a page.
     """
 
-    hosts = {urlsplit(web_url(url)).hostname for url in urls if url}
-    hosts.discard(None)
+    hosts = {host for url in urls if url and (host := urlsplit(web_url(url)).hostname)}
     if len(hosts) != 1:
         return None
     (host,) = hosts

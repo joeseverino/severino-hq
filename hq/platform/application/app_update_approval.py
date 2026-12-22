@@ -9,12 +9,13 @@ binds them and what each may do: docs/Architecture.md, "Approving an app update"
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Annotated, Any, Final, NamedTuple
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils.text import get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -52,6 +53,7 @@ lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
     AppUpdate,
+    Managed,
     app_updates,
     head_of,
     managed_by,
@@ -77,7 +79,7 @@ lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import declare, save_carried, save_managed_resource
-lazy from .instance_rows import Carried, Move, carried, handed, named_by
+lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
@@ -146,7 +148,7 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
     if command is not None and first.head != command.head_sha:
         raise StaleRecord("The update has a new head commit since you reviewed it. Review it again.")
     if _at_work(items) is None:
-        row = opened_in(first.repository, first.pull_request, first.branch)
+        row = opened_in(SEQUENCE.open().values(), first)
         for update in updates:
             if (held := approval_of(update, row).held) is not None:
                 return held
@@ -240,26 +242,36 @@ def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
         raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
 
 
-def opened_in(repository: str, pull_request: str, branch: str) -> WorkflowInstance | None:
-    """The open instance that moves the pull request ``pull_request`` names,
-    or the fix HQ proposes from its ``branch``; None before any is filed."""
+def rows_naming(moving: AppUpdate | Managed) -> tuple[WorkflowInstance, ...]:
+    """The open instances that may move the app of ``moving``, or are that update: each that names it, alone."""
 
-    for row in SEQUENCE.open().values():
+    named = Q(carries__moves__icontains=f'"{moving.app}"')
+    if isinstance(moving, AppUpdate):
+        named |= Q(carries__names__pull_request=moving.pull_request) | Q(carries__names__branch=moving.branch)
+    open_named = rows().filter(named, workflow=SEQUENCE.name, ended_at=None)
+    return tuple(open_named.filter(carries__names__repository=moving.repository))
+
+
+def opened_in(among: Iterable[WorkflowInstance], update: AppUpdate) -> WorkflowInstance | None:
+    """The open instance ``among`` these that moves ``update``'s pull request,
+    or the fix HQ proposes from its branch; None before any is filed."""
+
+    for row in among:
         names = carried(row).names
-        if names.get("repository") == repository and (
-            names.get("pull_request") == pull_request or (branch and names.get("branch") == branch)
+        if names.get("repository") == update.repository and (
+            names.get("pull_request") == update.pull_request or (update.branch and names.get("branch") == update.branch)
         ):
             return row
     return None
 
 
-def merged_in(item: Container) -> WorkflowInstance | None:
-    """The open instance that brought what its repository's default branch
-    moves ``item`` to: the one moving its app to that pin, or, where none
+def merged_in(among: Iterable[WorkflowInstance], item: Container) -> WorkflowInstance | None:
+    """The open instance ``among`` these that brought what its repository's
+    default branch moves ``item`` to: the one moving its app to that pin, or, where none
     names it, whose merge made or is making the commit that changed it."""
 
     managed, (pin, commit) = managed_by(item), merged_as(item)
-    for row in SEQUENCE.open().values():
+    for row in among:
         held = carried(row)
         if held.names.get("repository") != managed.repository:
             continue
@@ -327,7 +339,7 @@ def _merging(
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
     pull = declare(PULL_REQUEST_KIND, spec, "repository", "number", save=save)
-    row = opened_in(repository, pull_request, updates[0].branch)
+    row = opened_in(rows_naming(updates[0]), updates[0])
     flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=_bound(manifest, hosts))
     return pull, {"head_sha": head}, flow
 
@@ -492,7 +504,8 @@ def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) 
     if command is not None and head != command.head_sha:
         raise StaleRecord("Its default branch has a new head since you looked. Look again.")
     if _at_work(items) is None:
-        if (held := apply_of(managed.repository, head, items, merged_in(items[0])).held) is not None:
+        row = merged_in(SEQUENCE.open().values(), items[0])
+        if (held := apply_of(managed.repository, head, items, row).held) is not None:
             return held
         manifest = applier()
         then = _run_input(manifest, head, applied_on(manifest, items))
@@ -510,7 +523,7 @@ def apply_update(
         return repeated
     manifest = _applier_for(consented)
     hosts = applied_on(manifest, current)
-    row = merged_in(current[0])
+    row = merged_in(rows_naming(managed_by(current[0])), current[0])
     flow = SEQUENCE.flow(row.key if row is not None else f"{command.repository}:{command.app}")
     bound = _run_input(manifest, command.head_sha, hosts)
     return queue_run(manifest, bound, reason="", consented=consented, flow=flow)

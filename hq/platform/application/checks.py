@@ -62,7 +62,7 @@ class Reading:
     # What it read, as values a reader can check (a host, a key, a count).
     evidence: str = ""
     # Why an unavailable check could not be read, in words.
-    unread: Sentence = worded("")
+    unread: str = ""
     # What would let HQ read an unavailable check, and where that is done.
     fix: str = ""
     fix_url: str = ""
@@ -70,8 +70,11 @@ class Reading:
     # connection families whose instances it names.
     read_capabilities: tuple[str, ...] = ()
     # Why it stands so, in a sentence, kept apart from the evidence so the
-    # reasoning and the reading are never confused for each other.
-    detail: Sentence = worded("")
+    # reasoning and the reading are never confused for each other. It may name
+    # what it read, which ``refusal`` never does.
+    detail: str = ""
+    # The words a command is refused with over it, all of them HQ's own.
+    refusal: Sentence = worded("")
     # The rules behind it, where what decided it had rules.
     rules: tuple[str, ...] = ()
     # What it read, by what holds of each, where its evidence counts them.
@@ -102,7 +105,8 @@ class Reading:
         evidence: str | Listed[str] = "",
         *,
         read_capabilities: tuple[str, ...] = (),
-        detail: str = "",
+        detail: Sentence = worded(""),
+        note: str = "",
         rules: tuple[str, ...] = (),
         counts: tuple[Counted, ...] = (),
         stated_by: str = "",
@@ -111,11 +115,15 @@ class Reading:
         settles: bool = False,
         details: RefusalDetails | None = None,
     ) -> Self:
+        """``detail`` is said by a command's refusal too; a ``note``, which
+        names what was read, only where the check is."""
+
         return cls(
             standing=Standing.UNMET,
             evidence=_read(evidence),
             read_capabilities=read_capabilities,
-            detail=detail,
+            detail=detail or note,
+            refusal=detail,
             rules=rules,
             counts=counts,
             stated_by=stated_by,
@@ -128,18 +136,23 @@ class Reading:
     @classmethod
     def unavailable(
         cls,
-        unread: str = "",
+        unread: Sentence = worded(""),
         *,
+        note: str = "",
         evidence: str | Listed[str] = "",
         fix: str = "",
         fix_url: str = "",
         detail: str = "",
         counts: tuple[Counted, ...] = (),
     ) -> Self:
+        """``unread`` is said by a command's refusal too; a ``note``, which
+        names what could not be read, only where the check is."""
+
         return cls(
             standing=Standing.UNAVAILABLE,
             evidence=_read(evidence),
-            unread=unread,
+            unread=unread or note,
+            refusal=unread,
             fix=fix,
             fix_url=fix_url,
             detail=detail,
@@ -148,11 +161,19 @@ class Reading:
 
     @classmethod
     def judged(
-        cls, holds: bool, evidence: str | Listed[str] = "", *, detail: str = "", rules: tuple[str, ...] = ()
+        cls,
+        holds: bool,
+        evidence: str | Listed[str] = "",
+        *,
+        detail: Sentence = worded(""),
+        note: str = "",
+        rules: tuple[str, ...] = (),
     ) -> Self:
         """Met or not, from the one judgment that decides it."""
 
-        return (cls.met if holds else cls.unmet)(evidence, detail=detail, rules=rules)
+        if holds:
+            return cls.met(evidence, detail=detail or note, rules=rules)
+        return cls.unmet(evidence, detail=detail, note=note, rules=rules)
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,8 +308,8 @@ class Broken(NamedTuple):
         names nothing it read: its evidence is a reader's of the record."""
 
         if self.reading.standing is Standing.UNAVAILABLE:
-            return worded(say(t"{self.reading.unread or 'HQ has not read what this rests on'}."))
-        return worded(say(t"{self.reading.detail or self.need.unmet}."))
+            return worded(say(t"{self.reading.refusal or 'HQ has not read what this rests on'}."))
+        return worded(say(t"{self.reading.refusal or self.need.unmet}."))
 
 
 def broken(needs: Iterable[Need], subject: Any) -> Broken | None:

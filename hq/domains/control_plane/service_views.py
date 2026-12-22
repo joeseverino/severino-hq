@@ -10,6 +10,7 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.absence import NOT_SET_UP
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
+from hq.platform.application.command_routes import Runs
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
@@ -218,7 +219,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             # HQ does not act on itself from its own page.
             return ()
         container = self.service.container
-        actions = []
+        actions: list[PageAction | None] = []
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )
@@ -323,7 +324,7 @@ class ServicePinView(CommandPress):
     # A pin of a service, the mode of the command its route runs: a domain's
     # star is the command's own control.
     @property
-    def runs(self) -> tuple[tuple[str, str], ...]:
+    def runs(self) -> Runs:
         return ((self.submits, SERVICE),)
 
 

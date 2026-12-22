@@ -23,6 +23,7 @@ from ..contracts import Closed
 from ..describe import Describe, listed
 from ..input_errors import misnamed
 from ..reasons import Checked, Reason
+from ..records.fields import OneOf
 from ..resources import BoundedQuery, one_of
 from ..ui import ended
 
@@ -201,8 +202,10 @@ _LISTED = tuple(kind for kind, spec in OBSERVATIONS.items() if not spec.withheld
 # The fields any kind's records are filtered by, and no other, each a value as
 # sent: the most the document can say, since a query parameter's schema cannot
 # depend on another's value. Which of them a kind takes is `_filtered`'s.
-_FILTERED_BY = one_of(sorted({name for kind in _LISTED for name in record_filter(kind).model.model_fields}))
-_Where = Annotated[dict[_FILTERED_BY, str | float | bool | None] | None, Checked(_filtered, mode="before")]
+_FILTERED_BY = OneOf(sorted({name for kind in _LISTED for name in record_filter(kind).model.model_fields}))
+_Where = Annotated[
+    dict[Annotated[str, _FILTERED_BY], str | float | bool | None] | None, Checked(_filtered, mode="before")
+]
 
 
 RecordQuery = create_model(

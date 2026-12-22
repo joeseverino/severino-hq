@@ -1,6 +1,6 @@
 """A table page drawn from one page of its resource's list read."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from math import ceil
 from typing import Any
@@ -20,7 +20,7 @@ from .integration_specs import (
 )
 from .moments import moment
 from .page_reads import Remedy
-from .pages import PageMixin
+from .pages import DrawnPage
 from .tables import Cell, DataTable, Field, Row, typed
 from .ui import ended
 lazy from .resources import InvalidResourceInput, list_resource, resource_registry
@@ -52,7 +52,7 @@ def _menu(
     return {"name": name, "label": label, "selected_count": asked, "options": options, "fields": fields}
 
 
-class ListPageMixin(PageMixin):
+class ListPageMixin(DrawnPage):
     """The table page of a resource kind: one page of the list its API and MCP
     read answer (``resources.list_resource``), searched, filtered, sorted and
     paged there, so a page and an agent's list agree row for row. The address
@@ -61,8 +61,6 @@ class ListPageMixin(PageMixin):
 
     # The ``ResourceSpec`` whose list read draws the page, by its name.
     resource = ""
-    # The headings, each that sorts naming one of the list's sorts.
-    table_columns: tuple[Field[Any], ...] = ()
     page_size = 25
     # A checkbox per row, for copying the selected rows' identifiers.
     table_selectable = False
@@ -78,12 +76,18 @@ class ListPageMixin(PageMixin):
     # Whether its rows are drawn from their records (``records``), so the list
     # read is asked for each item's identifier alone.
     draws_records = False
-    collection: dict[str, Any]
+    collection: Mapping[str, Any]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if not cls.resource:
             raise ImproperlyConfigured(f"{cls.__name__} names the resource whose list it draws.")
+
+    @property
+    def table_columns(self) -> tuple[Field[Any], ...]:
+        """The headings, each that sorts naming one of the list's sorts."""
+
+        return ()
 
     @property
     def spec(self) -> ResourceSpec:
@@ -137,7 +141,7 @@ class ListPageMixin(PageMixin):
                 scoped | self.list_query(),
                 principal=web_principal(request.user),
                 strict=False,
-                fields=(self.spec.identifier,) if self.draws_records else None,
+                fields=[identifier] if self.draws_records and (identifier := self.spec.identifier) else None,
             )
         except InvalidResourceInput as exc:
             raise BadRequest(exc.reason) from exc
@@ -252,7 +256,7 @@ class ListPageMixin(PageMixin):
             "selectable": self.table_selectable,
             "identifier": self.spec.identifier,
             "active_count": sum(item["selected_count"] for item in filters)
-            + sum(toggle["selected"] for toggle in toggles)
+            + sum(bool(toggle["selected"]) for toggle in toggles)
             + bool(query.strip()),
             "empty": self.table_empty or ended(f"No {self.spec.label.lower()}"),
             "empty_why": self.table_empty_why,

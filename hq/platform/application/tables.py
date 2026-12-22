@@ -21,7 +21,7 @@ from .describe import Describe
 from .display_words import QUOTED, Code, display, quoted_when
 from .drawings import AllocationBar, Dots, Trend
 from .figured import Figure
-from .labels import Commit, Listed, lower_first, short_commit
+from .labels import Commit, Listed, as_later, short_commit
 from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
@@ -132,7 +132,9 @@ class StatusMark:
 
         if self.options.get("shown", True) is False:
             return ""
-        return " ".join(str(getattr(part, "label", part)) for part in self.parts if part not in (None, ""))
+        words = [getattr(part, "label", part) for part in self.parts if part not in (None, "")]
+        # One part is handed over as it is, so a figure keeps its number.
+        return words[0] if len(words) == 1 else " ".join(map(str, words))
 
     @property
     def pill(self) -> bool:
@@ -448,19 +450,19 @@ class Cell:
     def sort_value(self) -> str:
         """What it sorts by on the page (``data-sort``) where that is not its
         words: its declared ``sort``, else a moment's instant, an amount, or the
-        number its words say (``Figure``). A cell that says only words sorts by
-        them as drawn, so it writes nothing."""
+        number its words say (``Figure``). A cell that says only words, or is a
+        row's title, sorts by them as drawn, so it writes nothing."""
 
-        if self.sort or self.says_nothing:
+        if self.sort or self.says_nothing or self.lead:
             return self.sort
         if self.moment is not None:
             return str(epoch(self.moment))
         if self.amount is not None:
             return str(self.amount)
-        words = str(self.text) or self.quoted or (self.status.words if self.status else "")
-        words = words or (self.piece.words if self.piece else "")
-        if isinstance(words, Figure):
-            return str(words.figure)
+        drawn = self.status or self.piece
+        words = self.text or self.quoted or (drawn.words if drawn else "")
+        if (figure := getattr(words, "figure", None)) is not None:
+            return str(figure)
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
 
@@ -474,17 +476,12 @@ def _lowered(cell: Cell) -> Cell:
 
     mark = cell.status
     words = mark.parts[0] if mark else cell.text
-    if (
-        cell.url
-        or cell.link
-        or cell.name
-        or cell.readout
-        or (mark and (mark.pill or mark.options.get("chip")))
-        or type(words) not in (str, Phrase)
-    ):
+    if cell.url or cell.link or cell.name or cell.readout or (mark and (mark.pill or mark.options.get("chip"))):
         return cell
-    said = Phrase(lower_first(str(words)), getattr(words, "tone", ""))
-    said.as_written = True
+    if cell.piece:
+        # Its partial, told its place, words itself.
+        return replace(cell, piece=replace(cell.piece, context={**cell.piece.context, "later": True}))
+    said = as_later(words)
     return replace(cell, status=StatusMark(said, *mark.parts[1:], **mark.options)) if mark else replace(cell, text=said)
 
 

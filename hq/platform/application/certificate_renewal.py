@@ -163,7 +163,7 @@ RENEWALS = SequenceSpec(
     "certificate_renewal",
     (ISSUED, RENEWAL),
     about=lambda certificate: f"Renewal of {certificate.name}",
-    subject=Certificate,
+    subject=lambda filed: Certificate(filed.record),
     record=CERTIFICATE_KIND,
     finds=DUE,
     explains=frozenset({"ExpiringSoon"}),

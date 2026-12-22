@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
 from types import get_original_bases
-from typing import Annotated, Any, TypedDict, is_typeddict, override
+from typing import Annotated, Any, TypedDict, cast, is_typeddict, override
 
 from pydantic import Field, GetCoreSchemaHandler, PlainSerializer, TypeAdapter, with_config
 from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonRef, JsonSchemaMode, JsonSchemaValue
@@ -351,7 +351,7 @@ def _ancestors(cls: type) -> list[type]:
 _STANDARD_FORMATS = {"ipvanyaddress": ("ipv4", "ipv6")}
 
 
-def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[str, JsonSchemaValue]) -> None:
+def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[Any, JsonSchemaValue]) -> None:
     """Finish the schemas once Pydantic has assigned every definition its final name."""
 
     for name, definition in definitions.items():
@@ -359,9 +359,9 @@ def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[str, JsonSch
             definition["title"] = _said(name)
     for root in roots:
         for value in schema_nodes(root):
-            if isinstance(name := value.get(_INHERITED), str) and "$ref" in value:
+            if isinstance(inherited := value.get(_INHERITED), str) and "$ref" in value:
                 del value[_INHERITED]
-                value["$ref"] += _suffix("properties", name)
+                value["$ref"] += _suffix("properties", inherited)
             if standard := _STANDARD_FORMATS.get(value.get("format", "")):
                 del value["format"]
                 value["anyOf"] = [{"format": fmt} for fmt in standard]
@@ -422,8 +422,7 @@ class Written:
 
     def __get_pydantic_core_schema__(self, _source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
         schema = handler(self.kind)
-        schema["metadata"] = {**schema.get("metadata", {}), _WRITTEN: True}
-        return schema
+        return cast("core_schema.CoreSchema", {**schema, "metadata": {**schema.get("metadata", {}), _WRITTEN: True}})
 
 
 def as_written(value: Any) -> dict[str, Any]:
@@ -431,7 +430,8 @@ def as_written(value: Any) -> dict[str, Any]:
     published: each field its type publishes (one marked ``Field(exclude=True)``
     left out, a ``computed_field`` property in), as JSON writes it."""
 
-    written: dict[str, Any] = _writer(type(value)).dump_python(value, mode="json")
+    kind: type = type(value)
+    written: dict[str, Any] = _writer(kind).dump_python(value, mode="json")
     return written
 
 

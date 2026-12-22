@@ -5,6 +5,8 @@ from dataclasses import replace
 from operator import attrgetter
 from typing import Any
 
+from django.template import Context
+
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.display_words import Code
@@ -84,7 +86,8 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     actions = tuple(
         action
         for action in map(PageAction.of, (*filter(None, (connection.recommended_action,)), *connection.row_actions))
-        if (action.method == "post" or not is_this_page({"request": request}, action.url)) and offered_now(action.url)
+        if (action.method == "post" or not is_this_page(Context({"request": request}), action.url))
+        and offered_now(action.url)
     )
     return Row(
         (

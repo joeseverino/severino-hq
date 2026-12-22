@@ -79,7 +79,7 @@ class Progress:
         if note:
             self._note = note
         self._last = now.timestamp()
-        fields = {"heartbeat_at": now}
+        fields: dict[str, Any] = {"heartbeat_at": now}
         if note:
             fields["note"] = note[:200]
         if percent is not None:
@@ -251,8 +251,8 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
             # the log alone, since its text can carry anything the work held.
             logger.exception("jobs.failed job=%s kind=%s", job.pk, job.kind)
             kind = type(exc).__name__[:80]
-            said = unexpected(kind, job.pk)
-            _fail(job, said, Failure(message=said[:400], kind=kind))
+            fault = unexpected(kind, job.pk)
+            _fail(job, fault, Failure(message=fault[:400], kind=kind))
 
 
 def _fail(job: Job, error: str, failure: Failure) -> None:

@@ -38,7 +38,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 lazy from django.urls import NoReverseMatch, Resolver404, resolve
@@ -395,7 +395,8 @@ def pages(
     tool knows by name. Every name that is no page is refused together, each
     with the names it would take."""
 
-    found, refused, instead = [], [], {}
+    found, refused = [], []
+    instead: dict[str, Any] = {}
     record_routes = _record_routes()
 
     def estate() -> list[str]:

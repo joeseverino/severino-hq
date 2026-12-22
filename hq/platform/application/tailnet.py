@@ -298,17 +298,16 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
     owners = alias_owners(known)
     if matched:
         held = port_on(target, port)
-        bound = held is not None and held.loopback_only()
+        where = f", where {held.held}" if held is not None and held.loopback_only() else ""
         return Verdict(
             allowed=True,
             known=True,
             detail=ended(
-                f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}"
-                + (f", where {held.held}" if bound else "")
+                f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}" + where
             ),
             via=matched,
             rules=who_answers.rules.get(port, ()),
-            reaches=not bound,
+            reaches=not where,
         )
     return Verdict(
         allowed=False,

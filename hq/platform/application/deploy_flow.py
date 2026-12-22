@@ -261,14 +261,6 @@ def _production(deploy: Deploy) -> Read:
     return Read(Standing(DONE, word="Current", ended=deploy.release.state_at if deploy.release else None))
 
 
-def _about(_deploy: Deploy) -> str:
-    return "Deploy"
-
-
-def _subject(record: ManagedResource) -> Deploy:
-    return Deploy(record, repositories().get(str((record.spec or {}).get("repository", ""))))
-
-
 def _carried(deploy: Deploy) -> str:
     """What is on its way, by its commits: each extension's admitted one, else the run's."""
 
@@ -314,9 +306,11 @@ _DELIVERY = "delivery"
 DEPLOYS = SequenceSpec(
     "deploy",
     (MERGED, COMPOSE, APPROVAL, SIGNATURE, REHEARSE, DEPLOY, PRODUCTION),
-    about=_about,
+    about=lambda _deploy: "Deploy",
     record=KIND,
-    subject=_subject,
+    subject=lambda filed: Deploy(
+        filed.record, repositories().get(str((filed.record.spec or {}).get("repository", "")))
+    ),
     finds=ON_ITS_WAY,
     # Production behind what was approved, as its reconcile and its reading each say it.
     explains=frozenset({"NotDelivered", REPORTED}),

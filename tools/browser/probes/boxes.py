@@ -17,6 +17,7 @@ from tools.browser.widths import TARGET_MIN
 SIDEWAYS = (
     "(allowed) => {"
     + DESCRIBE
+    + PAINTED_PART
     + """
   const width = document.documentElement.clientWidth;
   const found = [];
@@ -35,8 +36,8 @@ SIDEWAYS = (
   const seen = (el, r) => {
     let left = r.left;
     let right = r.right;
-    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
-      if (!['hidden', 'clip'].includes(getComputedStyle(up).overflowX)) continue;
+    for (const [up, style, holds] of holders(el)) {
+      if (up === el || up === document.body || !holds || !['hidden', 'clip'].includes(style.overflowX)) continue;
       const by = up.getBoundingClientRect();
       left = Math.max(left, by.left);
       right = Math.min(right, by.right);
@@ -69,6 +70,7 @@ SIDEWAYS = (
 SMALL_TARGETS = (
     "([selector, least, floating, scroll]) => {"
     + DESCRIBE
+    + PAINTED_PART
     + """
   const found = [];
   // What the stylesheet sizes hit areas from is the criterion's size.
@@ -154,11 +156,11 @@ SMALL_TARGETS = (
     return over.left <= x && x <= over.right && over.top <= y && y <= over.bottom;
   };
   const clippedAway = (el, r) => {
-    for (let up = el.parentElement; up; up = up.parentElement) {
-      const style = getComputedStyle(up);
-      if (![style.overflowX, style.overflowY].some((value) => value === 'hidden' || value === 'clip')) continue;
+    for (const [up, style, holds] of holders(el)) {
+      if (up === el || !holds) continue;
+      const [x, y] = [style.overflowX, style.overflowY].map((value) => value === 'hidden' || value === 'clip');
       const b = up.getBoundingClientRect();
-      if (r.bottom <= b.top || r.top >= b.bottom || r.right <= b.left || r.left >= b.right) return true;
+      if ((y && (r.bottom <= b.top || r.top >= b.bottom)) || (x && (r.right <= b.left || r.left >= b.right))) return true;
     }
     return false;
   };

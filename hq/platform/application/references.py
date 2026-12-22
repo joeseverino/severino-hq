@@ -21,7 +21,9 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Value
 from django.db.models.functions import Cast
+from django.utils.choices import normalize_choices
 
+from hq.platform.core.columns import column, longest
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .projection import projected
@@ -255,8 +257,8 @@ class ReferenceField(models.CharField):
         principal = _reader()
         reference = Reference.parse(value)
         link = _found([reference], principal=principal).get(reference) if reference else None
-        if link is not None and self.accepts(reference.kind):
-            setattr(model_instance, self.name_attname, link.label[: _name_length(self)])
+        if reference is not None and link is not None and self.accepts(reference.kind):
+            setattr(model_instance, self.name_attname, link.label[: longest(self.model, self.name_attname)])
             return value
         if not self._stored(model_instance, value):
             raise ValidationError(f"HQ has nothing called {value!r} to link this to.", code=Code.NOT_FOUND)
@@ -284,11 +286,6 @@ def _reader() -> Principal:
     for, so one stored topology answers both."""
 
     return cli_principal()
-
-
-def _name_length(field: ReferenceField) -> int:
-    column = field.model._meta.get_field(field.name_attname)
-    return int(column.max_length or 200)
 
 
 def _unique(names: Iterable[str]) -> tuple[str, ...]:
@@ -390,9 +387,8 @@ def _rows(
 
 def _hydrate(model: type[models.Model], columns: tuple[str, ...], values: Sequence[Any]) -> models.Model:
     held = {}
-    for column, value in zip(columns, values, strict=False):
-        field = model._meta.pk if column == "pk" else model._meta.get_field(column)
-        held[column] = field.to_python(value) if value is not None else None
+    for name, value in zip(columns, values, strict=False):
+        held[name] = column(model, name).to_python(value) if value is not None else None
     return model(**held)
 
 
@@ -446,8 +442,7 @@ def _found(references: Iterable[Reference], *, principal: Principal) -> dict[Ref
 def _keys(target: Target, identities: Iterable[str]) -> list[Any]:
     """The identities that could be a key of this model; one that could not names nothing."""
 
-    key = target.declared.key
-    field = target.model._meta.pk if key == "pk" else target.model._meta.get_field(key)
+    field = column(target.model, target.declared.key)
     found = []
     for identity in identities:
         try:
@@ -557,6 +552,12 @@ def as_stored(value: object) -> tuple[str, str]:
 # ----- Choosing one in a form ----------------------------------------------------
 
 
+def options_of(field: forms.ChoiceField) -> list[tuple[Any, Any]]:
+    """What ``field`` offers, whichever way its choices were given."""
+
+    return list(normalize_choices(field.choices))
+
+
 def leave_off_unoffered(form: forms.BaseForm, pickers: Iterable[str]) -> None:
     """Drop each of ``pickers`` that offers nothing to choose from ``form``.
 
@@ -567,7 +568,7 @@ def leave_off_unoffered(form: forms.BaseForm, pickers: Iterable[str]) -> None:
 
     for name in list(pickers):
         field = form.fields[name]
-        if isinstance(field, forms.ChoiceField) and not field.required and not any(_option_values(field.choices)):
+        if isinstance(field, forms.ChoiceField) and not field.required and not any(_option_values(options_of(field))):
             del form.fields[name]
 
 

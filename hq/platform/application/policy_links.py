@@ -52,7 +52,7 @@ class PolicyNames:
         """Each name, with the aliases of one machine folded into one link."""
 
         found: list[PolicyName] = []
-        by_machine: dict[str, int] = {}
+        by_machine: dict[str, tuple[int, EntityLink]] = {}
         for name in names:
             text = str(name)
             owner = self.machine_for(text)
@@ -60,15 +60,13 @@ class PolicyNames:
                 found.append(PolicyName(text))
                 continue
             if owner in by_machine:
-                index = by_machine[owner]
-                link = found[index].link
-                found[index] = replace(
-                    found[index],
-                    link=replace(link, title=f"{link.title}, {text}"),
-                )
+                index, link = by_machine[owner]
+                link = replace(link, title=f"{link.title}, {text}")
+                by_machine[owner] = index, link
+                found[index] = replace(found[index], link=link)
                 continue
-            by_machine[owner] = len(found)
             link = replace(entity_link("machine", owner, label=text), title=text)
+            by_machine[owner] = len(found), link
             found.append(PolicyName(text, link))
         return tuple(found)
 

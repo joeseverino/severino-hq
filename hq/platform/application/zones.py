@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 lazy from django.core.exceptions import ValidationError
 
@@ -314,7 +315,7 @@ class Zone:
         is the least useful possible moment to fail.
         """
 
-        found = []
+        found: list[ZoneInsight] = []
         for reference in ZONE_INSIGHTS:
             try:
                 insight = plugins.import_reference(reference)(self)
@@ -463,10 +464,11 @@ def _swept_zones(names: set[str]) -> dict[str, list[Any]]:
     """Add every swept zone to ``names``; when a reachable sweep read each."""
 
     read: dict[str, list[Any]] = {}
-    zones = PROVIDERS[ZONE_KIND]
+    if (names_of := PROVIDERS[ZONE_KIND].identity) is None:
+        raise ImproperlyConfigured("A zone is known by the names its provider reads from its record.")
     for snapshot in snapshots_of(ZONE_KIND):
         for record in snapshot.records:
-            identity = read_record(ZONE_KIND, record, lambda spec: tuple(zones.identity(spec)))
+            identity = read_record(ZONE_KIND, record, lambda spec: tuple(names_of(spec)))
             if identity is None:
                 continue
             found = tuple(normalized_hostname(name) for name in identity)

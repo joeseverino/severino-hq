@@ -244,7 +244,7 @@ def grouped(
         label=label,
         schema=schema,
     )
-    groups = []
+    groups: list[ChangeGroup] = []
     for key in held:
         was, now = dict(before.get(key) or {}), dict(after.get(key) or {})
         groups.extend(_group(name, was.get(name), now.get(name)) for name in sorted(set(was) | set(now)))
@@ -330,7 +330,7 @@ def _rows_for(
         if name not in before and not after.get(name):
             # A record made with none.
             continue
-        key = named_records(fields[name]).get("key") or "doc_id"
+        key = (named_records(fields[name]) or {}).get("key") or "doc_id"
         told = [{name: _readable(side[name], key, reader)} if name in side else {} for side in (before, after)]
         unmoved = ChangeRow(
             label=path_words((name,), schema),
@@ -450,7 +450,7 @@ def asked(
     if said is not None:
         # A handler that measures its own subject says the whole of it.
         phrase = said(held)
-    elif moved is not None:
+    elif spec is not None and moved is not None:
         expected = "expected " if spec.subject_resource == DECLARATIONS else ""
         phrase = _move_words(moved, f"the {expected}“{moved.label}” of {TARGET}")
     else:

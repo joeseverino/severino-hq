@@ -8,16 +8,16 @@ fields, in one shape, so a client reads either the same way.
 
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Manager, QuerySet
 
 from ..sensitivity import safe_doc_ids
 
 
-def _slugs(related: QuerySet) -> list[str]:
+def _slugs(related: QuerySet | Manager) -> list[str]:
     return list(related.order_by("slug").values_list("slug", flat=True))
 
 
-def record_links(row: Any, **slug_sets: QuerySet) -> dict[str, list[Any]]:
+def record_links(row: Any, **slug_sets: QuerySet | Manager) -> dict[str, list[Any]]:
     """The documentation, content and expenses ``row`` is linked to, plus each named set of slugs.
 
     ``row`` has the reverse relations ``documentation_records``,
@@ -33,7 +33,7 @@ def record_links(row: Any, **slug_sets: QuerySet) -> dict[str, list[Any]]:
     }
 
 
-def linked(fields: dict[str, Any], row: Any, *, relationships: bool, **slug_sets: QuerySet) -> dict[str, Any]:
+def linked(fields: dict[str, Any], row: Any, *, relationships: bool, **slug_sets: QuerySet | Manager) -> dict[str, Any]:
     """A record's ``fields``, with its ``relationships`` when a caller asked for them."""
 
     if relationships:

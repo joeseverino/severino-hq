@@ -18,6 +18,12 @@ class MissingConnection(TypedDict):
     profile: Annotated[str, Field(description="The login the playbook runs as.")]
 
 
+class RefusedLogin(TypedDict):
+    machine: Annotated[str, Field(description="The machine that refused the login.")]
+    login: Annotated[str, Field(description="The login it refused.")]
+    said: Annotated[str, Field(description="Why, as the machine said it.")]
+
+
 class PlaybookAdmits(TypedDict):
     """What a playbook is written for."""
 
@@ -25,7 +31,7 @@ class PlaybookAdmits(TypedDict):
     hosts: Annotated[list[str], Field(description="The machines it names.")]
 
 
-class RefusalPointers(TypedDict, total=False, extra_items=Any):
+class RefusalPointers(TypedDict, total=False, extra_items=Any):  # type: ignore[call-arg]  # mypy does not read PEP 728's extra_items
     """What gets past a refusal, each part where the refusal has it: `next`
     is the call that finds what was missing, `holding` the run in the way,
     `operation` the one the refused change asked for, and `admits` what the
@@ -41,7 +47,9 @@ class RefusalPointers(TypedDict, total=False, extra_items=Any):
     errors: Annotated[list[InputProblem], Field(description="Each field of a list or record read that was wrong.")]
     filters: Annotated[list[str], Field(description="What the resource's list narrows by.")]
     unknown: Annotated[list[str], Field(description="Each host named that is no machine HQ knows.")]
-    refused: Annotated[list[str], Field(description="Each machine, or each reason, refused.")]
+    refused: Annotated[
+        list[str] | list[RefusedLogin], Field(description="Each machine, each login or each reason refused.")
+    ]
     admits: PlaybookAdmits
     missing: Annotated[list[MissingConnection], Field(description="Each machine the runner has no connection to.")]
     holding: OperationItem

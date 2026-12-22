@@ -317,7 +317,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 ),
             ),
         }
-        for width in (NARROWEST, PHONE_SCREEN[0]):
+        for width in (NARROWEST, *WIDTHS[:2]):
             with self.subTest(width=width):
                 self.open("band-fact-probe", width)
                 fact, label, lines = self.page.evaluate(
@@ -335,7 +335,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 self.assertGreaterEqual(min(top for top, _bottom in lines), fact[0])
                 self.assertLessEqual(max(bottom for _top, bottom in lines), fact[1])
                 first_line = min(lines)
-                if width == NARROWEST:
+                if width <= PHONE_SCREEN[0]:
                     # A band too narrow for two cells is a list (surfaces.css).
                     self.assertLess(label[0], first_line[1])
                     self.assertGreater(label[1], first_line[0])
@@ -462,9 +462,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         def drawn(standing):
             ask = Ask("Refresh", "/example/ask/", standing, title="Read the example again.")
             return probe(
-                "{% data_table table %}"
-                '<form id="hq-post" method="post" hidden></form>'
-                '{% include "scripts/fragment.html" %}{% include "scripts/ask.html" %}',
+                '{% data_table table %}<form id="hq-post" method="post" hidden></form>',
                 table=DataTable("Things", (Field("Name"),), (Row((Cell("A"),), asks=(ask,)),)),
             )
 
@@ -490,9 +488,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         def drawn(standing):
             ask = Ask("Refresh", "/example/ask/", standing, title="Read the example again.", compact=True)
             return probe(
-                "{% data_table table %}"
-                '<form id="hq-post" method="post" hidden></form>'
-                '{% include "scripts/fragment.html" %}{% include "scripts/ask.html" %}',
+                '{% data_table table %}<form id="hq-post" method="post" hidden></form>',
                 table=DataTable(
                     "Things",
                     (Field("Name"),),

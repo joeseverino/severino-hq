@@ -195,7 +195,7 @@ application = Starlette(
         # with its ETag weakened. Brotli at quality 5 beats gzip on size and
         # CPU; Zstandard is off, since the compressor ranks it first and a page
         # is larger in it. BREACH: docs/Security.md.
-        Mount("/", app=CompressMiddleware(django_application, zstd=False, brotli_quality=5, gzip_level=6)),
+        Mount("/", app=CompressMiddleware(django_application, zstd=False, brotli_quality=5, gzip_level=6)),  # type: ignore[arg-type]  # django-stubs types a scope as a dict, narrower than what ASGI hands over
     ],
     # The caller's address and scheme, decided once for every route above.
     middleware=[Middleware(ForwardedCaller)],

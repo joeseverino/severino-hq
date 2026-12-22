@@ -82,7 +82,7 @@ class CalendarEvent:
         if self.state not in EVENT_STATES:
             refused(f"Unknown calendar event state {self.state!r}.", "A calendar event's state is not one it draws.")
             object.__setattr__(self, "state", "")
-        if self.timed and timezone.is_naive(self.starts):
+        if isinstance(self.starts, datetime) and timezone.is_naive(self.starts):
             refused("A timed calendar event needs an aware start.", "A timed calendar event starts naive.")
             object.__setattr__(self, "starts", timezone.make_aware(self.starts))
         if self.ends is not None and (unfit := self._unfit_end()):
@@ -118,7 +118,7 @@ class CalendarEvent:
 
         if self.ends is None:
             return self.first_day
-        if self.timed:
+        if isinstance(self.ends, datetime):
             last = timezone.localtime(self.ends)
             # An event ending at midnight ends the day before.
             return (last - timedelta(microseconds=1)).date() if last > self.starts else last.date()
@@ -138,7 +138,7 @@ class CalendarEvent:
 
     @property
     def time_label(self) -> str:
-        return clock(self.starts) if self.timed else ""
+        return clock(self.starts) if isinstance(self.starts, datetime) else ""
 
     def covers(self, day: date) -> bool:
         return self.first_day <= day <= self.last_day
@@ -528,7 +528,8 @@ def calendar_month(
 
 
 def _sort_time(event: CalendarEvent) -> Any:
-    return timezone.localtime(event.starts).time() if event.timed else datetime.min.time()
+    starts = event.starts
+    return timezone.localtime(starts).time() if isinstance(starts, datetime) else datetime.min.time()
 
 
 def _lanes(spans: list[Placed], days: list[date]) -> list[list[Placed | None]]:

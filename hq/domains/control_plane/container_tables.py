@@ -13,7 +13,6 @@ from hq.platform.application.containers.facts import IMAGE
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link
-from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import moment, when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
@@ -65,10 +64,8 @@ def status_cell(container: Any, up: str) -> Cell:
 
     check = container.check
     up = up or container.status
-    # How long it has been up orders the column, where HQ counted it (``up_for``).
-    lasted = str(up.figure) if isinstance(up, Figure) else ""
     checked = Listed(Cell(str(check), muted=True, title=capfirst(check.said)) if check else None, join="spaced")
-    said = Cell(f"{up},", parts=checked, sort=lasted) if check else Cell(up)
+    said = Cell(up, after="," if check else "", parts=checked)
     return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
 
 

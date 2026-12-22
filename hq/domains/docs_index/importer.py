@@ -9,7 +9,7 @@ metadata and relationships.
 
 from collections.abc import Iterable
 from datetime import date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
 from django.db.models import Count, F, Q
@@ -22,6 +22,9 @@ from hq.platform.application.ui import counted
 
 from . import frontmatter_schema
 from .models import DocumentationRecord
+
+if TYPE_CHECKING:
+    from hq.platform.application.refusal_status import RecordProblem
 
 
 class ManifestImportError(ValueError):
@@ -142,7 +145,7 @@ def _build_record_defaults(entry: dict) -> dict:
     }
 
 
-def validate_manifest_data(items: Iterable[dict]) -> list[dict]:
+def validate_manifest_data(items: Iterable[dict]) -> list[RecordProblem]:
     """Read-only preflight: validate every entry against the canonical schema
     WITHOUT touching the database, so contract drift (a bad doc_id prefix, a
     missing required field, or an invalid status / doc_type / environment /
@@ -153,7 +156,7 @@ def validate_manifest_data(items: Iterable[dict]) -> list[dict]:
     """
     if not isinstance(items, list):
         raise ManifestImportError("Manifest must be a JSON array of records.")
-    problems: list[dict] = []
+    problems: list[RecordProblem] = []
     for entry in items:
         doc_id = (entry.get("doc_id") or "").strip()
         if not doc_id:

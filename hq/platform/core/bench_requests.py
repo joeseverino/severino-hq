@@ -184,9 +184,9 @@ def pages(seeded: Seeded) -> dict[str, str]:
         # A variant is named as its address reads.
         # ast-grep-ignore: query-added-by-with-query
         found |= {f"{name}?{query}": with_query(url, QueryDict(query)) for query in VARIANTS.get(name, ())}
-    for name, (route, sample) in ALSO.items():
+    for also, (at, sample) in ALSO.items():
         if (kwargs := sample(seeded)) is not None:
-            found[name] = reverse(route, kwargs=kwargs)
+            found[also] = reverse(at, kwargs=kwargs)
     return found
 
 

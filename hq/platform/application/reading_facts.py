@@ -194,7 +194,7 @@ class OnEachMachine[R: ReadingRow]:
     rule: str
     row: type[R]
     picked: Callable[[R], bool]
-    severity: Callable[[tuple[R, ...]], str]
+    severity: Callable[[tuple[R, ...]], Tone]
     claim: Callable[[tuple[R, ...]], str]
     gist: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]

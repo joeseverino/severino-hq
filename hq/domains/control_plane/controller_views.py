@@ -59,10 +59,12 @@ def _facts(controller: ControllerPage, current: Phrase) -> tuple[Fact, ...]:
     read is, and when it reads next."""
 
     standing, listener = controller.standing, channel_standing(InboundSource.WORKER)
-    seen = say(t"Last connected {when(standing.seen_at)}.") if standing.known else None
-    if not standing.known:
+    seen: str = ""
+    if standing.known:
+        seen = say(t"Last connected {when(standing.seen_at)}.")
+    else:
         seen = "No controller has connected to this HQ yet."
-    elif standing.silent:
+    if standing.known and standing.silent:
         seen = say(t"Last connected {when(standing.seen_at)}. Nothing has been read or changed since.")
     if listener.known:
         heard: Said = say(t"Last seen {when(listener.seen_at)}.")

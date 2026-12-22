@@ -8,7 +8,7 @@ declaration HQ can change to make them agree.
 
 import shlex
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from django.utils.text import Truncator
 
@@ -73,7 +73,13 @@ def _subject(hostname: str) -> str:
     return Kind.SERVICE.of(hostname)
 
 
-def _about(estate: FindingEstate, hostname: str, machine: str) -> dict[str, str]:
+class _About(TypedDict):
+    subject: str
+    part: NotRequired[str]
+    part_label: NotRequired[str]
+
+
+def _about(estate: FindingEstate, hostname: str, machine: str) -> _About:
     """What a claim about ``hostname`` is about: its service, or where HQ
     lists no service of that name (a route it only read), the machine the
     name reaches, with the name as the part of it the claim is about."""

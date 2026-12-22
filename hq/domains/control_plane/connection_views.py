@@ -10,7 +10,7 @@ lazy from django.template.loader import render_to_string
 
 from hq.domains.control_plane.observations.host import SECRETS_UNIT
 from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_payload
-from hq.platform.application.asks import AskMixin, read_ask
+from hq.platform.application.asks import Ask, AskMixin, read_ask
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.findings.controller import pocket_id_reading
 from hq.platform.application.findings.steps import on_unit
@@ -48,7 +48,7 @@ class ConnectionListView(PageMixin, TemplateView):
         # their own halfway down the summary.
         inspect = reverse("connection")
         found = self._connections
-        actions = []
+        actions: list[PageAction | Ask] = []
         if found.setups or found.unconfigured or found.again:
             # What the page is for when growing HQ: always reachable, whether
             # anything is left unconnected or not.

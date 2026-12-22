@@ -12,6 +12,7 @@ from django.test import Client, RequestFactory
 from django.urls import reverse
 
 from hq.platform.core.tests.browser.answers import answered
+from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.fragment_probes import (
@@ -112,10 +113,10 @@ class FragmentBrowserTests(BrowserGate):
             if row == "refused":
                 # Refused, and answered with another page that says why: what
                 # a redirect elsewhere answers, which a route cannot send.
-                return self.fulfill(
-                    route,
-                    Template(_ELSEWHERE).render(RequestContext(RequestFactory().get("/probe/"), {"refused": _REFUSED})),
+                said = Template(_ELSEWHERE).render(
+                    RequestContext(RequestFactory().get("/probe/"), {"refused": _REFUSED})
                 )
+                return self.fulfill(route, part_page("Elsewhere", "", main=said))
             if row == "declined":
                 # Refused, answered with the sentence alone (``refusal_response``).
                 return route.fulfill(status=409, content_type="text/plain; charset=utf-8", body=_DECLINED)
@@ -206,7 +207,8 @@ class FragmentBrowserTests(BrowserGate):
             refused = {"status": 409, "content_type": "text/plain; charset=utf-8", "body": NOTED_REFUSED}
             return self.answer_or_hold(address, partial(route.fulfill, **refused))
         if parts.path == "/probe/":
-            return self.fulfill(route, _FRAGMENT_PROBE.replace("{_STREAM}", f"/live/?after={self.drawn}"))
+            # The page hears what commits from the change it was drawn after.
+            return self.fulfill(route, part_page("Probe", _FRAGMENT_PROBE, live=f"/live/?after={self.drawn}"))
         if (fixed := _FIXED.get(parts.path)) is not None:
             return self.fulfill(route, fixed)
         if parts.path == "/probe-strip/":

@@ -2,7 +2,7 @@
 
 import json
 import secrets
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from django import forms
 from django.contrib import messages
@@ -53,6 +53,9 @@ from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
 lazy from hq.platform.application.instances import opened, started, taken_by
 lazy from hq.platform.application.sequence_steps import INSTANCE
+
+if TYPE_CHECKING:
+    from hq.platform.application.integration_specs import CapabilitySpec
 
 
 def _json_value(value):
@@ -241,12 +244,14 @@ class CommandView(View):
 
     template_name = "command.html"
     runs = RouteNamed()
+    # The command its route names, set as it dispatches.
+    spec: CapabilitySpec
 
     @override
     def dispatch(self, request, name: str, *args, **kwargs):
-        self.spec = capability_spec(name)
-        if self.spec is None:
+        if (spec := capability_spec(name)) is None:
             raise Http404("Unknown command.")
+        self.spec = spec
         self.principal = web_principal(request.user)
         try:
             self.spec.authorize(self.principal)
@@ -287,7 +292,7 @@ class CommandView(View):
         return saved
 
     def _context(self, form, *, result=None):
-        resource = held_graph().resources.get(self.spec.subject_resource)
+        resource = held_graph().resources.get(self.spec.subject_resource or "")
         schema = capability_schema(self.spec)
         facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
@@ -331,7 +336,7 @@ class CommandView(View):
         as its home, the page of the domain that declares it, or Search for a
         command that has none of them."""
 
-        resource = held_graph().resources.get(self.spec.subject_resource)
+        resource = held_graph().resources.get(self.spec.subject_resource or "")
         if resource and (url := route_url(resource.web_route)):
             return ((resource.label, url),)
         if home := self.spec.home or _declaring_page(self.spec.name):

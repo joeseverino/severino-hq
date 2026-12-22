@@ -103,7 +103,7 @@ class Release:
         """Its repository's branch, its image and what is known of it, and what is composed into it."""
 
         repository, image = self.repository, None
-        ahead = {True: "Ahead of production", False: "In production"}.get(self.behind)
+        ahead = None if self.behind is None else "Ahead of production" if self.behind else "In production"
         if self.image:
             pinned = Cell("pinned by digest", muted=True, tip=Code(self.digest)) if self.digest else None
             named = (
@@ -199,8 +199,8 @@ def release(container: Any) -> Release:
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
         started=moment(str(((container.runtime if container is not None else None) or {}).get("started_at") or "")),
-        vulnerabilities=standing.vulnerabilities if read else "",
-        vulnerabilities_note=standing.vulnerabilities_note if read else "",
+        vulnerabilities=standing.vulnerabilities if standing is not None and read else "",
+        vulnerabilities_note=standing.vulnerabilities_note if standing is not None and read else "",
         vulnerabilities_unread=None if read else _unread(standing),
         repository=repository(container),
         extensions=tuple((plugin.name, plugin.version) for plugin in installed_plugins()),

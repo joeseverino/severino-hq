@@ -7,10 +7,10 @@ answer. Both read the same declarations: there is no second store and no
 second truth, only a second way of slicing the first.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from functools import cached_property
+from functools import cached_property, partial
 from typing import override
 
 from django.http import Http404
@@ -47,7 +47,7 @@ from hq.platform.application.resource_capabilities import (
 )
 from hq.platform.application.resources import every_item
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Region, Row, Said
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, ZoneRecord, find_zone, zone_catalog
@@ -112,11 +112,12 @@ def _insight_facts(domain, principal) -> tuple[Fact, ...]:
     for insight in domain["insights"]:
         problems = problems_of(About(urls=(zone,), cards=(insight["card"],)), principal) if insight["card"] else ()
         value = Listed(*insight["value"]) if isinstance(insight["value"], list) else insight["value"]
-        said: Said = Cell(str(value))
+        said: Said
         if problems:
             said = Answer.of(value, *(Phrase(item["claim"], item["status"]) for item in problems))
-        elif insight["rows"]:
-            said = replace(said, data={"modal-open": f"zone-{slugify(insight['label'])}"})
+        else:
+            opens = {"modal-open": f"zone-{slugify(insight['label'])}"} if insight["rows"] else {}
+            said = Cell(str(value), data=opens)
         served = (
             Listed(group["label"], Listed(*(EntityLink(**link) for link in group["links"])), join="spaced")
             for group in insight["links"]
@@ -174,7 +175,7 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
 
     template_name = "control_plane/zone_mail.html"
     submits = UPDATE_CAPABILITY
-    runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)  # type: ignore[assignment]
+    runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)
     success_url_name = "zones:mail"
 
     @cached_property
@@ -290,18 +291,18 @@ class Policy:
 def _policy(section: str, overview, data=None) -> Policy:
     """One policy's form, drawn from the record it publishes, and that record."""
 
-    form: type[MailPolicyForm]
+    form: Callable[..., MailPolicyForm]
     if section == MailSendersForm.SECTION:
         published, record = overview.part("sending").records, overview.spf_record
-        form, drawn_from = MailSendersForm, {"policy": overview.spf or parse_spf("")}
+        form = partial(MailSendersForm, policy=overview.spf or parse_spf(""))
     else:
         published, record = overview.part("enforcing").records, overview.dmarc_record
-        form, drawn_from = MailFailuresForm, {"tags": overview.dmarc_tags}
+        form = partial(MailFailuresForm, tags=overview.dmarc_tags)
     resource = (
         ManagedResource.objects.filter(key=record.resource_key).first() if record and record.resource_key else None
     )
     initial = {"expected_updated_at": resource.updated_at.isoformat()} if resource else {}
-    return Policy(form(data, initial=initial, **drawn_from), published, resource)
+    return Policy(form(data, initial=initial), published, resource)
 
 
 class ZonePinView(CommandPress):
@@ -433,7 +434,7 @@ def records_table(
             for record, actions in found
         )
 
-    region = {"empty": "No records."}
+    region: Region = {"empty": "No records."}
     if not policy:
         return DataTable("Records", columns, rows(routing), region=region)
     return DataTable(

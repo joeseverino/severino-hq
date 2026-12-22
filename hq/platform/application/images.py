@@ -233,7 +233,7 @@ def _holds(running: tuple[int, ...], text: str) -> bool | None:
     for part in split_list(text):
         match = _COMPARATOR.match(_clean_comparator(part))
         bound = version(match.group(2)) if match else ()
-        if not bound:
+        if match is None or not bound:
             return None
         parsed.append((match.group(1) or "=", compare(running, bound)))
     if not parsed:

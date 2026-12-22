@@ -20,6 +20,7 @@ from typing import override
 from django.db import transaction
 from django.utils.text import Truncator
 
+from hq.platform.core.columns import longest
 lazy from hq.platform.application.answer_clock import FRAME, holding_nothing
 lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.request.identity import signed_in
@@ -91,7 +92,6 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
         if len(_DERIVING) >= DERIVING_KEPT:
             del _DERIVING[next(iter(_DERIVING))]
         _DERIVING[digest] = None
-    field = ServerError._meta.get_field
     # A failure met while deriving is the request's, never part of the answer.
     with holding_nothing(), transaction.atomic():
         kept = ServerError.objects.filter(request_id=request_id)
@@ -103,8 +103,8 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
             **ServerError.told(exc),
             defaults={
                 "error_id": error_id,
-                "method": str(getattr(request, "method", "") or "")[: field("method").max_length],
-                "path": Truncator(str(getattr(request, "path", "") or "")).chars(field("path").max_length),
+                "method": str(getattr(request, "method", "") or "")[: longest(ServerError, "method")],
+                "path": Truncator(str(getattr(request, "path", "") or "")).chars(longest(ServerError, "path")),
                 "user": user if user is not None and user.is_authenticated else None,
                 "actor": door.actor if door is not None else "",
                 "interface": door.interface if door is not None else "",

@@ -415,7 +415,7 @@ def _tag(compile_function: Any, part: Part) -> dict[str, Any]:
                 "about": option.about,
                 "required": option.required,
             }
-            for name, option in (part.ordered | part.options).items()
+            for name, option in {**part.ordered, **part.options}.items()
         },
     }
     return record | ({"bare_with": part.bare_with} if part.bare_with else {})

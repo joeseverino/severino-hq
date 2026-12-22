@@ -7,7 +7,7 @@ address's network, narrowed by any proxy access list, never widened.
 
 import socket
 from dataclasses import dataclass
-from ipaddress import IPv6Network, ip_address, ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -204,6 +204,12 @@ def narrowed(reach: Reach, admitted: str) -> Reach:
     return listed
 
 
+def _inside(found: IPv4Network | IPv6Network, network: IPv4Network | IPv6Network) -> bool:
+    if isinstance(found, IPv4Network):
+        return isinstance(network, IPv4Network) and found.subnet_of(network)
+    return isinstance(network, IPv6Network) and found.subnet_of(network)
+
+
 def _range_network(address: str) -> str:
     """Which network every address in a rule's range belongs to; "public" for
     one that spans more or will not parse, since that admits wider."""
@@ -213,7 +219,7 @@ def _range_network(address: str) -> str:
     except ValueError:
         return "public"
     for name, networks in (("tailnet", TAILNET), ("network", PRIVATE)):
-        if any(found.version == network.version and found.subnet_of(network) for network in networks):
+        if any(_inside(found, network) for network in networks):
             return name
     return "public"
 
@@ -246,7 +252,7 @@ def on_link_networks(source: Path = IF_INET6) -> tuple[IPv6Network, ...]:
         hexed = fields[0]
         address = ":".join(hexed[index : index + 4] for index in range(0, 32, 4))
         try:
-            found.add(ip_network(f"{address}/{int(fields[2], 16)}", strict=False))
+            found.add(IPv6Network(f"{address}/{int(fields[2], 16)}", strict=False))
         except ValueError:  # noqa: S112 - a kernel line that is no prefix attaches no network
             continue
     return tuple(sorted(found))

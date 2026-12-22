@@ -97,7 +97,7 @@ class Dots:
 
         shown = self.shown
         if self.ordered:
-            kept = range(len(shown) - 1, -1, -1)
+            kept = list(range(len(shown) - 1, -1, -1))
         else:
             kept = sorted(range(len(shown)), key=lambda at: (shown[at].filled is not False, shown[at].filled is True))
         needs = {at: rank // 2 + 1 for rank, at in enumerate(kept)}
@@ -150,7 +150,7 @@ class Trend:
         low, high = min(self.values), max(self.values)
         step = self.WIDTH / (len(self.values) - 1)
         reach = self.HEIGHT - 2 * self.INSET
-        marks = []
+        marks: list[dict[str, str | bool]] = []
         for index, value in enumerate(self.values):
             x = index * step
             left = max(0.0, x - step / 2)
@@ -215,7 +215,7 @@ class AllocationBar:
             raise ValueError("AllocationBar values must be finite and non-negative.")
 
     @property
-    def drawn(self) -> tuple[dict[str, float | int], ...]:
+    def drawn(self) -> tuple[dict[str, float | SeriesColor], ...]:
         """Each part with a value, placed: where it starts and how wide it is, in percent."""
 
         whole = sum(part.value for part in self.parts)
@@ -225,7 +225,8 @@ class AllocationBar:
         widths = [max(self.FLOOR, part.value / whole * 100) for part in shown]
         widest = widths.index(max(widths))
         widths[widest] -= sum(widths) - 100
-        drawn, at = [], 0.0
+        at = 0.0
+        drawn: list[dict[str, float | SeriesColor]] = []
         for part, width in zip(shown, widths, strict=True):
             drawn.append({"slot": part.slot, "at": round(at, 4), "width": round(width, 4)})
             at += width

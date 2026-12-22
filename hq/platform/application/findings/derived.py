@@ -50,6 +50,7 @@ from ..topology_model import (
     JOINED_KINDS,
     Topology,
     TopologyNode,
+    TopologyRecord,
 )
 from ..ui import ended
 from ..workflows import WrittenAction, claim_identity
@@ -97,7 +98,7 @@ _CLAIM_NAMESPACE = "infrastructure.finding"
 def _causal_edges(topology: Topology) -> dict[str, dict[str, set[str]]]:
     """Index only the relationship verbs causal findings traverse."""
 
-    indexed = {kind: {} for kind in ("carries", "enables", "governs", "used_by")}
+    indexed: dict[str, dict[str, set[str]]] = {kind: {} for kind in ("carries", "enables", "governs", "used_by")}
     for edge in topology.edges:
         if edge.kind == "governs":
             indexed[edge.kind].setdefault(edge.source, set()).add(edge.target)
@@ -196,7 +197,7 @@ def _playbooks(
         name = automation_runs.capability_name(manifest.id)
         if owner is not FINDING_RUN and key not in owner.offers(name, principal, key):
             continue
-        given = {"hosts": (machine,), **owner.naming(key)}
+        given: dict[str, str | tuple[str, ...]] = {"hosts": (machine,), **owner.naming(key)}
         if finding.rule not in manifest.investigates:
             # A fix whose run needs an input of its own is the press of
             # whatever supplies that input: the person, through its form,
@@ -229,7 +230,7 @@ def _steps(
     remedy: Remedy | None,
     subject: TopologyNode | None,
     reads: cadence.ControllerSweepCommand | None,
-    about: TopologyNode | None = None,
+    about: TopologyRecord | None = None,
 ) -> tuple[Step | Press, ...]:
     """What to do about ``finding``, whoever reads it: its fixes, its
     remedy's command first where no fix names it, and what is done otherwise
@@ -377,7 +378,10 @@ def _shown(step: Step | Press, reader: Principal) -> Step:
 
 
 def _resolved(
-    finding: Finding, principal: Principal, subject: TopologyNode | None, part: TopologyNode | None = None
+    finding: Finding,
+    principal: Principal,
+    subject: TopologyNode | None,
+    part: TopologyRecord | None = None,
 ) -> Finding:
     """What derivation adds to a detector's finding: its fixes as the steps
     that settle it, its reason, the read that checks it again and
@@ -534,10 +538,10 @@ def derive_findings(
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
                 continue
             node = by_id.get(finding.subject)
-            part = parts.get((finding.subject, finding.part))
-            if wanted is None and subsumed.silences(finding, declared, part or node):
+            record = parts.get((finding.subject, finding.part))
+            if wanted is None and subsumed.silences(finding, declared, record or node):
                 continue
-            findings.append(_resolved(finding, principal, node, part))
+            findings.append(_resolved(finding, principal, node, record))
 
     return tuple(sorted(beneath_causes(findings), key=lambda f: (f.severity.rank, f.rule, f.subject)))
 
@@ -824,7 +828,8 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
 
     repairs = []
     for finding in raised:
-        if not rules.rule_for(finding.rule).unattended or not finding.presses:
+        rule = rules.rule_for(finding.rule)
+        if rule is None or not rule.unattended or not finding.presses:
             continue
         node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:

@@ -94,7 +94,11 @@ def _release(reported: str) -> str:
 
 
 # Releases by number, so 1.80 and 1.80.0 are one release.
-_BY_RELEASE = cmp_to_key(lambda one, other: compare(version(one), version(other)))
+def _released(one: str, other: str) -> int:
+    return compare(version(one), version(other))
+
+
+_BY_RELEASE = cmp_to_key(_released)
 
 
 def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDevice:

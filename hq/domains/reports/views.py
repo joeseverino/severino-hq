@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, override
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Count
 from django.http import HttpResponseBadRequest
 from django.utils import timezone
@@ -228,10 +229,11 @@ class ExportView(View):
     is the only place the set is enumerated.
     """
 
-    export: Export = None
+    export: Export | None = None
 
     def get(self, request):
-        spec = self.export
+        if (spec := self.export) is None:
+            raise ImproperlyConfigured("An export's route names the export it serves.")
         try:
             year = _asked_year(request) if spec.yearly else None
         except BadYear:

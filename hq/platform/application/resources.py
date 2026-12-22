@@ -167,7 +167,10 @@ class InvalidResourceInput(ResourceError):
         details: dict[str, Any] = {"errors": refusal.details, "next": next_call("describe_resources", name=name)}
         if spec is not None and spec.listing:
             details["filters"] = list(list_filters(spec.listing.query))
-        super().__init__(refusal.message)
+        super().__init__()
+        # Said by the name asked for, which the refusal's own words quote.
+        self.args = (refusal.message,)
+        self.reason = refusal.message
         self.details = details
 
 

@@ -11,7 +11,6 @@ its workflows as it declares its commands, through its integration's
 ``sequences``."""
 
 from collections.abc import Callable, Iterable, Mapping
-from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -33,11 +32,10 @@ lazy from . import integration_specs
 lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
-lazy from .finding_flow import said_of
 lazy from .findings import model as finding_model
 lazy from .held_answer import holds_of
 lazy from .infrastructure import enabled_resources
-lazy from .instance_rows import open_rows
+lazy from .instance_rows import open_row, open_rows
 lazy from .moments import Span, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
@@ -235,6 +233,24 @@ UNDER_WAY: Final = worded(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class Filed:
+    """What one subject is read from: its key, the open instance of that key,
+    None before any work is filed, the held request its reader may read in
+    it, and its record (``SequenceSpec.records``), None where there is none."""
+
+    key: str
+    row: WorkflowInstance | None = None
+    held: ApprovalRequest | None = None
+    record: Any = None
+
+    @property
+    def runs(self) -> tuple[OperationRequest, ...]:
+        """The operations filed in it, newest first."""
+
+        return self.row.runs if self.row is not None else ()
+
+
 def _no_press(_subject: object) -> Press | None:
     """The press of a subject whose workflow offers none."""
 
@@ -250,10 +266,14 @@ class SequenceSpec[Subject]:
     name: str
     steps: tuple[StepSpec[Subject], ...]
     about: Callable[[Subject], str]
-    # Each subject on its way, or that was, by its key, now, with the held
-    # requests its reader may read: one read for them all, and the only way a
-    # hold reaches a workflow. A workflow of records declares ``subject`` instead.
-    subjects: Callable[[Holds], Mapping[str, Subject]] | None = None
+    # What a subject is, from all it is read from: the one way any is made,
+    # alone or among every other (``now``), and never asked of one with none
+    # of it, or of a record that is gone. None where that says none.
+    subject: Callable[[Filed], Subject | None]
+    # What a subject is of beside its instance, by its key: all of them for
+    # None, else at least the one that instance is of. None reads the enabled
+    # records of the kind ``record``, and nothing where there is no kind.
+    records: Callable[[Filed | None], Mapping[str, Any]] | None = None
     examples: Mapping[str, Example] = field(default_factory=dict)
     # The one press a subject offers, on its key where it names no target,
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
@@ -265,24 +285,17 @@ class SequenceSpec[Subject]:
     # draws the subject's way, its health reads under way while that is,
     # and a step's finding is about it.
     record: str = ""
-    # The subject each enabled record of that kind is, under the record's key.
-    subject: Callable[[ManagedResource], Subject] | None = None
-    # The key a subject's operations are filed under (``flow``), where its steps are operations.
+    # The key a subject's operations are filed under (``flow``), "" for one
+    # that files none yet, where it is not the subject's own: a record that
+    # goes through again files each time under ``<record>@<which>``.
     filed_as: Callable[[Subject], str] | None = None
     # Each instance offering a press of a capability now, by its key, with
     # each such press, as a reader sees it, where its instances are not its
     # subjects (a finding a run is started from): the one a key names alone
     # where one does; None to read it from each subject's ``press``.
     offering: Callable[[str, Principal, str], Mapping[str, tuple[Offer, ...]]] | None = None
-    # The subject an open instance is, by its row and the held request its
-    # reader may read, whatever the readings list now; None to find it among
-    # the subjects by its key.
-    reads: Callable[[WorkflowInstance, ApprovalRequest | None], Subject | None] | None = None
     # What an instance opened on a subject carries (``instance_rows.Carried``), None where it adds nothing.
     carries: Callable[[Subject], Carried | None] | None = None
-    # The subject an instance was once it is no subject now, by its key and
-    # the work filed in it, newest first, as a reader may read it.
-    past: Callable[[str, tuple[OperationRequest, ...], Principal | None], Subject | None] | None = None
     # Whether each held request, and each run a person or an agent asked, that
     # no other workflow takes is an instance of it (``file_in``).
     asks: bool = False
@@ -308,8 +321,6 @@ class SequenceSpec[Subject]:
             raise ValueError(f"Two steps of {self.name} say what follows one action of {actions}; one does.")
         if any(step.takes for step in self.steps) and self.press is _no_press and self.offering is None:
             raise ValueError(f"{self.name} has a step a press takes: declare when a subject offers it (press).")
-        if (self.subjects is None) == (self.subject is None) or (self.subject and not self.record):
-            raise ValueError(f"{self.name} declares its subjects, or its record and the subject each one is.")
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
             raise ValueError(f"The examples {strays} of {self.name} stand at a step it does not declare.")
         declares = any(finds is not None for finds in self._finds if not getattr(finds, "detects", None))
@@ -349,25 +360,27 @@ class SequenceSpec[Subject]:
         what HQ derives for everyone (a finding, a row, an offer) says nothing
         of a hold. One read for each such set in a projection scope."""
 
-        subjects = self.subjects
-        if subjects is None:
-            return read_once(f"sequences.{self.name}", self._records)
         holds = self._holds(reader)
-        return read_once(f"sequences.{self.name}{_ids(holds)}", lambda: subjects(holds))
+
+        def every() -> dict[str, Subject]:
+            records, rows = self._records(None), {} if self.record else self.open()
+            keys = dict.fromkeys((*records, *rows, *holds))
+            found = {key: self._made(Filed(key, rows.get(key), holds.get(key), records.get(key))) for key in keys}
+            return {key: subject for key, subject in found.items() if subject is not None}
+
+        return read_once(f"sequences.{self.name}{_ids(holds)}", every)
 
     def _holds(self, reader: Principal | None) -> Holds:
-        return holds_of(self.name, reader) if reader is not None and self.subjects is not None else {}
+        return holds_of(self.name, reader) if reader is not None and not self.record else {}
 
-    def _records(self) -> Mapping[str, Subject]:
-        made = self.subject
-        if made is None:
-            return {}
-        return {record.key: made(record) for record in enabled_resources() if record.kind == self.record}
+    def _records(self, filed: Filed | None) -> Mapping[str, Any]:
+        if self.records is not None:
+            return self.records(filed)
+        return {each.key: each for each in enabled_resources() if each.kind == self.record} if self.record else {}
 
-    def read(self, key: str, reader: Principal | None = None) -> Sequence:
-        """The way of the subject ``key`` names, as ``reader`` may read it (``now``)."""
-
-        return self.of(self.now(reader)[key], key)
+    def _made(self, filed: Filed) -> Subject | None:
+        stands = filed.record or (not self.record and (filed.row or filed.held))
+        return self.subject(filed) if stands else None
 
     def answer(self, sequence: Sequence, instance: str | WorkflowInstance) -> SequenceAnswer:
         """``sequence``, the way of ``instance``, as the API, MCP and its page say it."""
@@ -403,49 +416,46 @@ class SequenceSpec[Subject]:
 
     def subject_of(self, instance: str, reader: Principal | None = None) -> tuple[str, Subject] | None:
         """The subject, and its key, whose work is filed under ``instance``,
-        as ``reader`` may read it (``now``); None for none now."""
+        or whose key that is, as ``reader`` may read it (``now``), from what
+        that one is read from alone; None for none now."""
 
-        def filed() -> dict[str, tuple[str, Subject]]:
-            return {self.instance(key, subject): (key, subject) for key, subject in self.now(reader).items()}
+        return self._one(Filed(instance, open_row(self.name, instance), self._holds(reader).get(instance)))
 
-        subjects = read_once(f"sequences.{self.name}.instances{_ids(self._holds(reader))}", filed)
-        return subjects.get(instance) if instance else None
+    def _one(self, filed: Filed) -> tuple[str, Subject] | None:
+        records = self._records(filed)
+        named = (filed.key, filed.key.rpartition("@")[0])
+        key = next((key for key in named if key in records), filed.key)
+        subject = self._made(replace(filed, record=records.get(key)))
+        if subject is None or filed.key not in (key, self.instance(key, subject)):
+            return None
+        return key, subject
+
+    def by_instance(self) -> Mapping[str, tuple[str, Subject]]:
+        """Each subject and its key by what its work is filed under (``now``), for a walk over many instances."""
+
+        return read_once(
+            f"sequences.{self.name}.instances",
+            lambda: {self.instance(key, subject): (key, subject) for key, subject in self.now().items()},
+        )
 
     def awaits(self, row: WorkflowInstance, held: ApprovalRequest) -> bool:
         """Whether ``row`` is open and still needs what ``held``, filed in it, asks (``needs``)."""
 
-        subject = self._subject(row, held) if row.ended_at is None else None
+        subject = self.being(row, held) if row.ended_at is None else None
         return subject is not None and (self.needs is None or self.needs(subject, held))
 
-    def _subject(self, row: WorkflowInstance, held: ApprovalRequest | None, reader: Principal | None = None) -> Any:
+    def being(self, row: WorkflowInstance, held: ApprovalRequest | None = None) -> Subject | None:
         """The subject the open instance ``row`` is, read with ``held``; None where nothing says it now."""
 
-        if self.reads is not None:
-            return self.reads(row, held)
-        if (found := self.subject_of(row.key, reader)) is not None:
-            return found[1]
-        if held is not None and self.subjects is not None:
-            return self.subjects({row.key: held}).get(row.key)
-        return self.past(row.key, row.runs, reader) if self.past is not None else None
-
-    def title(self, row: WorkflowInstance, work: OperationRequest | ApprovalRequest) -> str:
-        """What ``row``, opened with ``work``, is said to be of, for good:
-        the finding it was started from, else its subject."""
-
-        if row.finding and (said := said_of(row.finding)):
-            return said
-        held, runs = (None, (work,)) if isinstance(work, OperationRequest) else (work, ())
-        opening = copy(row)
-        opening.__dict__.update(runs=runs, requests=(held,) if held is not None else ())
-        subject = self._subject(opening, held)
-        return self.about(subject) if subject is not None else str(work)
+        found = self._one(Filed(row.key, row, held))
+        return found[1] if found is not None else None
 
     def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence | None:
         """The way of the open instance ``row`` as ``reader`` may read it,
         under the title it was opened with: said by its work alone once
         nothing HQ reads says it (its record is gone), None where it has none."""
 
-        subject = self._subject(row, self._holds(reader).get(row.key), reader)
+        subject = self.being(row, self._holds(reader).get(row.key))
         if subject is not None and (sequence := self.of(subject, row.key)).steps:
             return replace(sequence, about=row.title or sequence.about)
         steps = tuple(Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
@@ -513,7 +523,7 @@ class SequenceSpec[Subject]:
                 call is not None and not integration_specs.Offer(capability, press.target or key).takes(call)
             ):
                 continue
-            row = self.open().get(filed)
+            row = open_row(self.name, filed) if instance else self.open().get(filed)
             moving = next((work for work in row.runs if work.completed_at is None), None) if row else None
             if moving is not None and not self._yours(self.of(subject, key), capability):
                 raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
@@ -691,7 +701,7 @@ def lines_of(instance: str) -> Lines | None:
 
     name, _, key = instance.partition(":")
     spec = named(name)
-    found = spec.subject_of(key) if spec is not None else None
+    found = spec.by_instance().get(key) if spec is not None else None
     return spec.lines(spec.of(found[1], found[0])) if spec is not None and found is not None else None
 
 

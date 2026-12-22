@@ -26,7 +26,7 @@ def shipped_migrations() -> set[tuple[str, str]]:
     and builds no graph. Every name on disk is recorded once ``migrate`` has
     run, a squash and the migrations it replaces included."""
 
-    shipped = set()
+    shipped: set[tuple[str, str]] = set()
     for config in apps.get_app_configs():
         module, _explicit = MigrationLoader.migrations_module(config.label)
         spec = find_spec(module) if module else None

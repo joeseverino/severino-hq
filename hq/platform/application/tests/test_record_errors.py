@@ -177,7 +177,7 @@ class Wordy(PolicyError):  # refused
         super().__init__(reason)
 
 
-def handle(command: Command, flag: bool, untyped) -> None:  # type: ignore[no-untyped-def]
+def handle(command: Command, flag: bool, untyped) -> None:
     reason = worded(OFF if flag else "Not now.")
     refuse("Refused.")
     Held("That record was not found.")
@@ -226,9 +226,8 @@ class SentenceTypeTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as scratch:
             module = Path(scratch, "refusing.py")
             module.write_text(REFUSING)
-            held = ["--enable-error-code", "return-value", "--enable-error-code", "assignment"]
-            config = ["--config-file", str(ROOT / "tools/lint/mypy-reach.toml"), "--cache-dir", scratch]
-            out, _, _ = api.run([*config, *held, "--no-error-summary", str(module)])
+            config = ["--config-file", str(ROOT / "pyproject.toml"), "--cache-dir", scratch]
+            out, _, _ = api.run([*config, "--no-error-summary", str(module)])
 
         lines = REFUSING.splitlines()
         reported = {int(found) for found in re.findall(r"refusing\.py:(\d+): error", out)}

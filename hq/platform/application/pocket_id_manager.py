@@ -65,8 +65,14 @@ class Registration:
 
         if (last := self.last) is None:
             return ()
-        state = Cell.state(OperationRequest.State(last.state), pill=False)
-        return (Fact("Last check", state, (when(last.updated_at), (last.result or {}).get("message"))),)
+        state = OperationRequest.State(last.state)
+        return (
+            Fact(
+                "Last check",
+                str(state.label),
+                (when(last.updated_at), (last.result or {}).get("message")),
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,7 +20,9 @@ class Registration(TypedDict):
 
     expires: Annotated[str, Describe("When the registration runs out, an ISO 8601 date-time.")]
     source: Annotated[str, Describe("Where the date was read from.")]
-    auto_renew: Annotated[bool, Describe("Whether the registrar renews it on its own.")]
+    auto_renew: Annotated[
+        bool | None, Describe("Whether the registrar renews it on its own; null when the registrar was not read.")
+    ]
 
 
 class DomainRow(TypedDict):

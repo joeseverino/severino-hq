@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Annotated, Literal, TypedDict
 
 from .describe import Describe
-from .money import quantize_money, to_money
+from .money import quantize_money
 from .record_errors import InputError
 from .request import context as request_context
 
@@ -111,7 +111,7 @@ def _fraction(key: str, stream: str = "") -> float:
 DEMO_MAX_DIGITS = 4
 
 
-def amount(value: object, *, key: str) -> Decimal:
+def amount(value: Decimal, *, key: str) -> Decimal:
     """A stand-in with the same sign, or the real value.
 
     Small amounts keep their size, because the shape of a page depends on it:
@@ -121,7 +121,7 @@ def amount(value: object, *, key: str) -> Decimal:
     is kept: what is owed must go on reading as owed.
     """
 
-    real = to_money(value)
+    real = quantize_money(value)
     if not showing_demo():
         return real
     size = abs(real)

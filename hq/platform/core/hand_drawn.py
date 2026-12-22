@@ -71,6 +71,7 @@ def _counted_folds(source: Source) -> Iterator[int]:
     """Each part a row holds back inside a tag that decides by a count."""
 
     opened: list[bool] = []
+    line = 1
     for token in Lexer(source.text).tokenize():
         if token.token_type is TokenType.BLOCK:
             name, counted = token.contents.partition(" ")[0], bool(_BY_A_COUNT.search(token.contents))
@@ -82,7 +83,8 @@ def _counted_folds(source: Source) -> Iterator[int]:
                 opened.pop()
         elif token.token_type is TokenType.TEXT and any(opened):
             for match in _HELD_BACK.finditer(token.contents):
-                yield source.at(token.lineno + token.contents.count("\n", 0, match.start()))
+                yield source.at(line + token.contents.count("\n", 0, match.start()))
+        line += token.contents.count("\n")
 
 
 _COUNT_IN_PARENTHESES = re.compile(r"\(\{\{[^}]*\|length\s*\}\}\)")

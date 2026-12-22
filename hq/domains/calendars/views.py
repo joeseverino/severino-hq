@@ -1,7 +1,8 @@
 """The calendar: a month of every source, a day of everything, and the operator's own events."""
 
+from collections.abc import Sequence
 from datetime import date
-from typing import ClassVar, override
+from typing import override
 from uuid import UUID
 
 from django.shortcuts import get_object_or_404
@@ -95,8 +96,8 @@ class CalendarView(PageMixin, TemplateView):
             if entry.repeat
             else (),
             "actions": (
-                PageAction.command("calendar.entry.update", entry.uid),
-                PageAction.command("calendar.entry.delete", entry.uid),
+                PageAction.command("calendar.entry.update", str(entry.uid)),
+                PageAction.command("calendar.entry.delete", str(entry.uid)),
             ),
         }
 
@@ -274,7 +275,7 @@ class EntryDetailView(RecordPageMixin, View):
     context_object_name = "entry"
     required_capability = Capability.READ_CALENDAR
     # Only followed.
-    http_method_names: ClassVar[list[str]] = ["get", "head"]
+    http_method_names: Sequence[str] = ("get", "head")
 
 
 class EntryCreateView(EntryFormPage, CreateView):

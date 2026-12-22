@@ -30,14 +30,15 @@ from hq.platform.application.answer_fields import (
 from hq.platform.application.command_fields import Day, Describe, Names, NonEmpty
 from hq.platform.application.contracts import pascal
 from hq.platform.application.entity_links import EntityLink, entity_link
+from hq.platform.application.integration_specs import Refused
 from hq.platform.application.labels import plural
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import InputError, RecordNotFound
-from hq.platform.application.records.fields import Notes, PublishedAt, RecordId, one_of
+from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
 from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import RefusalEnvelope, refuse
+from hq.platform.application.refusal_status import RefusalEnvelope
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import readable_records, reads_whole
 from hq.platform.application.ui import counted
@@ -148,14 +149,16 @@ class DocumentationSyncCommand:
 # A doc's fields as its command writes them and its row reads them back, each said once.
 type DocId = Annotated[str, Describe(api="The doc's ID in the vault.")]
 type DocumentationTitle = Annotated[str, Describe(api="The doc's title.")]
-_DOC_TYPE = one_of(DocumentationRecord.DocType.values)
-_ENVIRONMENT = one_of(DocumentationRecord.Environment.values)
-_STATUS = one_of(DocumentationRecord.Status.values)
-_SENSITIVITY = one_of(DocumentationRecord.Sensitivity.values)
-type DocType = Annotated[_DOC_TYPE, Describe(api="What type of doc it is.")]
-type DocEnvironment = Annotated[_ENVIRONMENT, Describe(api="Where that system runs.")]
-type DocStatus = Annotated[_STATUS, Describe(api="Doc status.")]
-type DocSensitivity = Annotated[_SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")]
+_DOC_TYPE = OneOf(DocumentationRecord.DocType.values)
+_ENVIRONMENT = OneOf(DocumentationRecord.Environment.values)
+_STATUS = OneOf(DocumentationRecord.Status.values)
+_SENSITIVITY = OneOf(DocumentationRecord.Sensitivity.values)
+type DocType = Annotated[str, _DOC_TYPE, Describe(api="What type of doc it is.")]
+type DocEnvironment = Annotated[str, _ENVIRONMENT, Describe(api="Where that system runs.")]
+type DocStatus = Annotated[str, _STATUS, Describe(api="Doc status.")]
+type DocSensitivity = Annotated[
+    str, _SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")
+]
 type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
 type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
 type ExternalUrl = Annotated[str, Describe(api="Where it is published outside HQ. Empty for none.")]
@@ -253,37 +256,38 @@ def _entry_shape_of(entry: object) -> str:
     return "ManifestContent" if entry.get("content_type") else "ManifestDraft"
 
 
-type ManifestDocType = Annotated[one_of(sorted(frontmatter_schema.DOC_TYPES - {CONTENT_DOC_TYPE})), _DOC_TYPE_SAID]
-type ManifestArticleDocType = Annotated[one_of([CONTENT_DOC_TYPE.value]), _DOC_TYPE_SAID]
+type ManifestDocType = Annotated[str, OneOf(sorted(frontmatter_schema.DOC_TYPES - {CONTENT_DOC_TYPE})), _DOC_TYPE_SAID]
+type ManifestArticleDocType = Annotated[str, OneOf([CONTENT_DOC_TYPE.value]), _DOC_TYPE_SAID]
 type ManifestVaultDocId = Annotated[str, Field(pattern=_VAULT_DOC_ID), _DOC_ID_SAID]
 type ManifestSiteDocId = Annotated[str, Field(pattern=r"\S"), _DOC_ID_SAID]
+_ENTRY_SHAPES: Any = (
+    _entry_shape(
+        "ManifestDoc",
+        "A vault doc with its path, frontmatter, and related records.",
+        word="",
+        doc_type=ManifestDocType,
+        doc_id=ManifestVaultDocId,
+        content=None,
+    )
+    | _entry_shape(
+        "ManifestDraft",
+        "A public article's draft in the vault, which no site item mirrors.",
+        word="Draft",
+        doc_type=ManifestArticleDocType,
+        doc_id=ManifestVaultDocId,
+        content="",
+    )
+    | _entry_shape(
+        "ManifestContent",
+        "Site content: a public article the site item of its slug mirrors.",
+        word="Site",
+        doc_type=ManifestArticleDocType,
+        doc_id=ManifestSiteDocId,
+        content=True,
+    )
+)
 type ManifestEntry = Annotated[
-    (
-        _entry_shape(
-            "ManifestDoc",
-            "A vault doc with its path, frontmatter, and related records.",
-            word="",
-            doc_type=ManifestDocType,
-            doc_id=ManifestVaultDocId,
-            content=None,
-        )
-        | _entry_shape(
-            "ManifestDraft",
-            "A public article's draft in the vault, which no site item mirrors.",
-            word="Draft",
-            doc_type=ManifestArticleDocType,
-            doc_id=ManifestVaultDocId,
-            content="",
-        )
-        | _entry_shape(
-            "ManifestContent",
-            "Site content: a public article the site item of its slug mirrors.",
-            word="Site",
-            doc_type=ManifestArticleDocType,
-            doc_id=ManifestSiteDocId,
-            content=True,
-        )
-    ),
+    _ENTRY_SHAPES,
     Discriminator(_entry_shape_of),
     Describe("A doc of the manifest, in the shape its doc type and content take."),
 ]
@@ -452,7 +456,8 @@ def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced
         raise InputError("Every manifest record must be a JSON object.")
     problems = validate_manifest_data(manifest)
     if problems:
-        return refuse(Code.INVALID_INPUT, f"{counted(len(problems), 'record')} refused. Nothing was synced.", problems)
+        said = f"{counted(len(problems), 'record')} refused. Nothing was synced."
+        return Refused(said, settles=False, details=problems, code=Code.INVALID_INPUT).answer()
     if command.prune_orphans and not command.confirm_prune:
         raise InputError("confirm_prune must be true when prune_orphans is true")
 

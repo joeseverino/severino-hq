@@ -397,7 +397,7 @@ def run_at(ref: str, keep: list[str], args: list[str], suite: Suite | None = Non
         )
     keeps = (word for path in laid.kept for word in ("--keep", path))
     at_ref = ["mise", "run", "test", "--at", ref, *keeps, *suite.flags]
-    again = shlex.join(at_ref)
+    rerun = shlex.join(at_ref)
     # A run that names no test reruns as typed.
     step.command = [*at_ref, *args]
     first = f"with this tree's {', '.join(held)} laid over instead" if held else ""
@@ -406,13 +406,13 @@ def run_at(ref: str, keep: list[str], args: list[str], suite: Suite | None = Non
         if held:
             # That run reached no test, so it is no proof: support the new test needs is missing at the ref.
             failed += f"; {first}, it passed, so they hold a fixture the new test needs: --keep only what holds the fix"
-        gate.close([step], failed=failed, outcome=suite.outcome, tests=again)
+        gate.close([step], failed=failed, outcome=suite.outcome, tests=rerun)
         return UNIMPORTED
     gate.close(
         [step],
         passed=f", with {said}" + (f"; and {first}" if held else ""),
         failed=f"; with {said}" + (f"; {first}, it passed" if held else ""),
-        tests=again,
+        tests=rerun,
     )
     return step.code
 

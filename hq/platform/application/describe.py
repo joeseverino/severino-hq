@@ -55,8 +55,8 @@ def _described(hint: Any) -> Describe | None:
         return _described(hint.__value__)
     if get_origin(hint) is Annotated:
         inner, *markers = get_args(hint)
-        said = [marker for marker in markers if isinstance(marker, Describe)]
-        return said[-1] if said else _described(inner)
+        marked = [marker for marker in markers if isinstance(marker, Describe)]
+        return marked[-1] if marked else _described(inner)
     if get_origin(hint) is Union:
         return next((said for arg in get_args(hint) if (said := _described(arg)) is not None), None)
     return None

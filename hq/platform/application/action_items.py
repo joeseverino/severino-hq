@@ -216,19 +216,19 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
         ActionItemRead.objects.filter(user=user, read_at__lt=now - FORGET_AFTER).exclude(key__in=live).delete()
 
 
-def by_doing(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def by_doing(items: list[dashboard.QueueItem]) -> list[dict[str, Any]]:
     """The queue under what each item asks of its reader (``decisions.doing``),
     the urgent first whatever they ask, families folded, the queue's order
     kept within each."""
 
     urgent = str(Tone.SERIOUS.urgency)
-    groups: dict[str, list[dict[str, Any]]] = {urgent: [], **{each.label: [] for each in Doing}}
+    groups: dict[str, list[dashboard.QueueItem]] = {urgent: [], **{each.label: [] for each in Doing}}
     for item in items:
         groups[urgent if item["status"] == Tone.SERIOUS else doing(item).label].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
 
 
-def at_a_glance(items: list[dict[str, Any]], short: int) -> list[dict[str, Any]]:
+def at_a_glance(items: list[dashboard.QueueItem], short: int) -> list[dashboard.QueueItem]:
     """What a glance at the queue reads of ``items``, what waits: the held
     requests and the work a person set going, at any length, which stays from
     their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
@@ -237,18 +237,18 @@ def at_a_glance(items: list[dict[str, Any]], short: int) -> list[dict[str, Any]]
 
     listed = [item for group in by_doing(items) for item in group["items"]]
     going = dashboard.going()
-    kept = [item for item in listed if item.get("held") or item.get("instance") in going]
+    kept = [item for item in listed if item["held"] or item["instance"] in going]
     urgent = [item for item in listed if item["status"] == Tone.SERIOUS and item not in kept]
     return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
 
 
-def whole(items: list[dict[str, Any]], label: str = "") -> list[dict[str, Any]]:
+def whole(items: list[dashboard.QueueItem], label: str = "") -> list[dict[str, Any]]:
     """``items`` as the one group of a part of the queue, under ``label``, families folded."""
 
     return [{"id": slugify(label), "label": label, "items": items, "entries": families(items)}] if items else []
 
 
-def families(items: list[dict[str, Any]], *, fold: bool = True) -> list[dict[str, Any]]:
+def families(items: list[dashboard.QueueItem], *, fold: bool = True) -> list[dict[str, Any]]:
     """``items`` as the queue's entries: each family of more than one folded
     under its name where the first (and so its worst) of it stands, any other
     item an entry of its own. A fold is drawn under its family's name, so only
@@ -256,10 +256,10 @@ def families(items: list[dict[str, Any]], *, fold: bool = True) -> list[dict[str
 
     entries: dict[tuple[str, Any], dict[str, Any]] = {}
     for item in items:
-        named = fold and bool(item.get("family"))
+        named = fold and bool(item["family"])
         entry = entries.setdefault(
             ("family", family_id(item)) if named else ("item", len(entries)),
-            {"family": item.get("family", "") if named else "", "id": family_id(item) if named else "", "items": []},
+            {"family": item["family"] if named else "", "id": family_id(item) if named else "", "items": []},
         )
         entry["items"].append(item)
     return [_entry(entry) for entry in entries.values()]
@@ -313,16 +313,16 @@ def _press(actions: list[ActionLink]) -> ActionLink | None:
     )
 
 
-def family_id(item: dict[str, Any]) -> str:
+def family_id(item: dashboard.QueueItem) -> str:
     """A family, named apart from another source's family of the same name."""
 
-    return f"{item['source_id']}:{item.get('family', '')}"
+    return f"{item['source_id']}:{item['family']}"
 
 
-def of_family(items: list[dict[str, Any]], named: str) -> list[dict[str, Any]]:
+def of_family(items: list[dashboard.QueueItem], named: str) -> list[dashboard.QueueItem]:
     """The items of the family ``families`` gave that id."""
 
-    return [item for item in items if item.get("family") and family_id(item) == named]
+    return [item for item in items if item["family"] and family_id(item) == named]
 
 
 def row_value(item: dict[str, Any]) -> str:
@@ -367,13 +367,13 @@ def restore_rows(user, keys) -> None:
 
 
 def filter_items(
-    items: list[dict[str, Any]],
+    items: list[dashboard.QueueItem],
     *,
     query: str = "",
     status: str = "",
     source: str = "",
     about: str = "",
-) -> list[dict[str, Any]]:
+) -> list[dashboard.QueueItem]:
     """The items matching an exact status and source, and words in their text.
 
     ``about`` keeps the items about the page at that address (``about_urls``).

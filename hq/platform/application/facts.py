@@ -406,13 +406,14 @@ def fronted_names(kind: str) -> frozenset[str]:
     """
 
     provider = PROVIDERS.get(kind)
-    if provider is None or provider.fronts is None or not provider.sweeps:
+    if provider is None or (fronts := provider.fronts) is None or not provider.sweeps:
         return frozenset()
+    hostnames = provider.hostnames
 
     def fronted(spec: dict[str, Any]) -> tuple[str, ...]:
-        if not provider.fronts(spec) or not provider.hostnames:
+        if not fronts(spec) or not hostnames:
             return ()
-        return tuple(provider.hostnames(spec))
+        return tuple(hostnames(spec))
 
     found: set[str] = set()
     for _snapshot, record in inventory_records(kind):

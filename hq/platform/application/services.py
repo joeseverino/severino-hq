@@ -424,6 +424,8 @@ def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
     reads "not declared" and offers what could supply it, seeded with the name.
     Nothing is stored to make one."""
 
+    if not hostnames:
+        return ()
     (
         declared,
         covering,
@@ -434,7 +436,7 @@ def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
         routed,
         served_with,
     ) = declarations()
-    estate = _Estate.read(covering, machines) if hostnames else None
+    estate = _Estate.read(covering, machines)
     return tuple(
         _assemble(
             name,

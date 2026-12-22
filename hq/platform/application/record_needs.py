@@ -13,7 +13,7 @@ from typing import Final
 
 from django.conf import settings
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     controller_action_policy,
@@ -63,9 +63,15 @@ PUBLIC_DNS = Need(
     applies=_seen_by_the_public,
 )
 SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is switched off in HQ")
+
+
+def _stays(record: ManagedResource) -> Reading:
+    return Reading.unmet(settles=True) if record.key in removals_pending() else Reading.met()
+
+
 STAYS = Need(
     "stays",
-    lambda record: Reading.unmet(settles=True) if record.key in removals_pending() else Reading.met(),
+    _stays,
     "A removal is in progress",
 )
 # The controller asks a unit only through root's socket on its own machine.

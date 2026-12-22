@@ -1,6 +1,6 @@
 """An open page asking for its own readings."""
 
-from typing import ClassVar, override
+from typing import override
 
 from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import render
@@ -25,7 +25,7 @@ class VisitRefreshView(AskMixin, View):
     stands, is answered here too, so a page following its readings asks for
     that alone."""
 
-    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    http_method_names = ("get", "post")
     capability = VISIT_REFRESH
     back_to = "dashboard"
 

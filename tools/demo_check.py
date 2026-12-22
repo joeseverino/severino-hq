@@ -10,6 +10,7 @@ import re
 import unittest
 from html import unescape
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from demo.examples import examples, own
@@ -416,7 +417,7 @@ class DemoSiteTests(unittest.TestCase):
         # Next under a list, filtered or not, opens a saved copy, up to the
         # pages demo/build.py keeps.
         variants = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"]
-        missing = set()
+        missing: set[str] = set()
         for file in (page for page in OUT.rglob("index.html") if "__fragments__" not in page.parts):
             text = file.read_text(encoding="utf-8")
             shown = re.search(r'name="hq-demo-address" content="([^"]+)"', text)
@@ -440,8 +441,7 @@ class DemoSiteTests(unittest.TestCase):
         rows = [
             row
             for row in re.split(r"<tr\b", queue)
-            if re.match(r'[^>]*\sid="([^"]+)"[^>]*data-attention-item', row)
-            and re.match(r'[^>]*\sid="([^"]+)"', row).group(1) in open_items
+            if (said := re.match(r'[^>]*\sid="([^"]+)"[^>]*data-attention-item', row)) and said.group(1) in open_items
         ]
         self.assertEqual(len(rows), len(open_items))
         # One of them is the change the example agent asked for, held for a person: its
@@ -500,10 +500,16 @@ class DemoSiteTests(unittest.TestCase):
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
             page = browser.new_page()
-            errors, made = [], {}
+            errors: list[str] = []
+            made: dict[Any, Any] = {}
             at = [""]
             uncaught = Uncaught(page, lambda: at[0])
-            page.on("console", lambda message: message.type == "error" and errors.append(f"{at[0]}: {message.text}"))
+
+            def console(message):
+                if message.type == "error":
+                    errors.append(f"{at[0]}: {message.text}")
+
+            page.on("console", console)
             # A request cut off is one the document shown once a visit settles asked for and
             # threw away. One whose document a navigation replaced (the next visit, or the saved
             # copy demo-theme.js leaves an address's page for) was cut with it, which no reader
@@ -569,7 +575,7 @@ class DemoSiteTests(unittest.TestCase):
                 file = link.removeprefix(in_repository(""))
                 self.assertTrue((_ROOT / file).is_file(), f"{file} is in the repository")
         # The day it was saved, written the way HQ writes a day.
-        self.assertRegex(about.group(0), r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')
+        self.assertRegex(about.group(0) if about else "", r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')
 
     def test_about_this_demo_stays_in_the_corner_and_opens_by_keyboard(self):
         from playwright.sync_api import sync_playwright
@@ -708,7 +714,7 @@ class DemoSiteTests(unittest.TestCase):
                 with self.subTest(start=start):
                     page.goto(self.origin + start, wait_until="networkidle")
                     asked: list[str] = []
-                    opened = []
+                    opened: list[str] = []
 
                     def note(request, asked=asked, opened=opened):
                         if request.is_navigation_request():

@@ -262,7 +262,7 @@ SEVERINO_OUTBOUND_IN_REQUEST = "refuse"
 # claimed twice, script that gets onto the page cannot create a policy of its
 # own to reach a sink with, which is the property that makes a single
 # audited sink worth more than a blanket ban nobody could satisfy.
-SECURE_CSP = {
+SECURE_CSP: dict[str, list[str]] = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.NONCE, CSP.STRICT_DYNAMIC, CSP.SELF],
     "style-src-elem": [CSP.SELF],

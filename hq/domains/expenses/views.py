@@ -140,7 +140,7 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_lede(self):
-        return str(dotted(when_day(stamp_day(self.record["date"])), self.record["category_label"]))
+        return str(dotted(when_day(self.stored.date), self.record["category_label"]))
 
     @override
     def get_page_actions(self):

@@ -1,8 +1,9 @@
 """Machines and the tailnet: the list, one machine's page, and what a change to either would reach."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import cached_property
-from typing import override
+from typing import TYPE_CHECKING, Any, override
 
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
@@ -51,6 +52,9 @@ from .container_tables import machine_containers
 from .models import ManagedResource, OperationRequest
 from .names import normalized_hostname
 from .provider_adapters.declarations import MACHINE_KIND
+
+if TYPE_CHECKING:
+    from hq.platform.application.answers.machine import MachineRecord
 
 
 class MachineListView(RecordListMixin, TemplateView):
@@ -106,7 +110,7 @@ MACHINE_COLUMNS = (
 )
 
 
-def _machine_cells(item: dict) -> tuple[Cell, ...]:
+def _machine_cells(item: Mapping[str, Any]) -> tuple[Cell, ...]:
     """A machine's row: its name and roles, the connections that read it, its
     containers, what it serves and its one state."""
 
@@ -389,6 +393,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
     template_name = "control_plane/machine_detail.html"
     resource = "machines"
     context_object_name = "machine"
+    record: MachineRecord
     page_trail = (("Machines", reverse_lazy("control_plane:machines")),)
 
     @cached_property
@@ -415,7 +420,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             # Seeded with the name and addresses HQ knows, and back here after
             # saving. A machine the tailnet device declaration already names
             # gets its details added; one with no declaration at all is declared.
-            seed = {"name": record["name"], "addresses": record["addresses"]}
+            seed: dict[str, str | tuple[str, ...]] = {"name": record["name"], "addresses": tuple(record["addresses"])}
             actions = [
                 PageAction.command(
                     CREATE_CAPABILITY,
@@ -482,7 +487,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         listed = next((len(section.records) for section in context["sections"] if section.id == "names"), 0)
         held = on_machine(found)
         context["band"] = machine_band(found, record, serves_links(found, whole), listed, held["container_counts"])
-        load, peering = record["load"], (record["presence"] or {}).get("peering")
+        load, presence = record["load"], record["presence"]
+        peering = presence["peering"] if presence else None
         context["load"] = [
             Fact(each["label"], each["value"], each["detail"]) for each in (load["metrics"] if load else ())
         ]

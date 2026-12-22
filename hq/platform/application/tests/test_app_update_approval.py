@@ -218,7 +218,7 @@ class ApproveUpdateTests(TestCase):
         self.assertContains(page, urlsplit(approve.url).path, count=1)
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.merge().input["head_sha"], HEAD)
-        self.assertEqual(self.merge().instance.name, f"app_update:{page.context['container']['state'].identity}")
+        self.assertEqual(self.merge().instance.name, f"app_update:{page.context['container']['state'].way}")
 
     def test_an_agents_call_waits_for_a_person(self):
         answer = self.press(principal=AGENT)
@@ -689,7 +689,7 @@ class ApproveUpdateTests(TestCase):
         self.merged()
         self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
         self.supply(applies(), manifest(hosts=(APP,)))
-        identity = update_state(app_updates()[0].containers[0]).identity
+        identity = update_state(app_updates()[0].containers[0]).way
 
         payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
         asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer

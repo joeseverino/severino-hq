@@ -52,7 +52,7 @@ def frozen(moment: datetime | None = None) -> Iterator[Clock]:
         yield still
     finally:
         still.at, still.step = stood
-        _Held.clock = staticmethod(held)  # type: ignore[assignment]  # a function, as the class declares
+        _Held.clock = staticmethod(held)
         timezone.datetime = read  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
 
 
@@ -83,7 +83,7 @@ def clock() -> Callable[[], datetime]:
 def hold(clock: Callable[[], datetime]) -> None:
     """Django's clock read from ``clock`` from now on."""
 
-    _Held.clock = staticmethod(clock)  # type: ignore[assignment]  # a function, as the class declares
+    _Held.clock = staticmethod(clock)
     timezone.datetime = _Held  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
 
 

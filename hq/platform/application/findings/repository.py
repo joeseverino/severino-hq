@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import PurePosixPath
+from typing import Any
 
 from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS, JobFailure
@@ -65,7 +66,7 @@ def _named(one: str, many: str, names: list[str]) -> str:
     return f"{one if len(names) == 1 else many}: {shown}" if names else ""
 
 
-def _about(repo: Repository, rule: str, part: str = "", **fields) -> Finding:
+def _about(repo: Repository, rule: str, part: str = "", **fields: Any) -> Finding:
     return Finding(
         rule=rule,
         subject="",
@@ -175,7 +176,7 @@ def _next_step(failure: JobFailure) -> Advice | None:
 
 
 def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
-    if repo.production_verified is not False:
+    if repo.production is None or repo.production_verified is not False:
         return
     finding = _about(
         repo,
@@ -200,7 +201,7 @@ def _alert_parts(repo: Repository) -> tuple[tuple[ReadingPart, str], ...]:
 
     found = []
     for part in ALERT_PAGES:
-        counts = repo.record.alerts.get(part.name) or {}
+        counts = repo.alerts_of(part)
         held = [f"{counts[level]} {level}" for level in SEVERITY_ORDER if level in SERIOUS_ALERTS and counts.get(level)]
         if held:
             found.append((part, ", ".join(held)))

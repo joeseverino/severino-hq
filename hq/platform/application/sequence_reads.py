@@ -3,14 +3,15 @@ name and its own key (``sequences.SequenceSpec.answer``), with the row its
 instance is on Needs you as its reader reads it (``instances``): the one
 answer the API, MCP and each page that draws a workflow share."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from . import run_reads
 from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe
-from .instance_rows import by_id, newest, way
+from .instance_rows import by_id, newest, open_row, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import RecordNotFound
@@ -23,6 +24,8 @@ lazy from .decisions import doing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
+
+    from .dashboard import QueueItem
 
 # The resource that reads one workflow instance, and the field an answer names one by.
 SEQUENCES = "sequences"
@@ -99,9 +102,10 @@ def list_sequences(*, principal: Principal, limit: int = 50) -> dict[str, Any]:
     """Every subject of every declared workflow ``principal`` may read (``SequenceSpec.now``), workflow by workflow."""
 
     with projection_scope():
-        page = page_of([(spec, key) for spec in declared() for key in spec.now(principal)], limit)
-        rows = _rows(principal)
-        return {**page, "items": [_answer(spec, key, rows, principal) for spec, key in page["items"]]}
+        page = page_of([(spec, *each) for spec in declared() for each in spec.now(principal).items()], limit)
+        rows = {item["instance"]: item for item in readable_queue(principal)}
+        said = [_answer(spec, key, way, spec.open().get, rows.get, principal) for spec, key, way in page["items"]]
+        return {**page, "items": said}
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
@@ -115,13 +119,10 @@ def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
         if (spec := named(name)) is not None:
             if row is not None and row.ended_at is not None:
                 return _instance(spec, row, principal)
-            subject = own if own in spec.now(principal) else (spec.subject_of(own, principal) or ("",))[0]
-            if subject:
-                return _answer(spec, subject, _rows(principal), principal)
+            if (found := spec.subject_of(own, principal)) is not None:
+                return _answer(spec, *found, partial(open_row, spec.name), partial(_row, principal), principal)
             if (row := newest(spec.name, own)) is not None:
                 return _instance(spec, row, principal)
-            if spec.past is not None and (past := spec.past(own, (), principal)) is not None:
-                return _said(spec, spec.of(past, own), own, _rows(principal))
         raise RecordNotFound(NO_WAY)
 
 
@@ -134,34 +135,34 @@ def _instance(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal)
 
     if (found := way(spec, row, reader)) is None:
         raise RecordNotFound(NO_WAY)
-    return _said(spec, found, row, _rows(reader))
+    return _said(spec, found, row, _row(reader, row.name))
 
 
-def _rows(principal: Principal) -> Mapping[str, Mapping[str, Any]]:
-    """Each row on Needs you as ``principal`` reads it, by the instance it is the row of."""
+def _row(reader: Principal, instance: str) -> QueueItem | None:
+    """The row of ``instance`` on Needs you as ``reader`` reads it, no other row's reader asked."""
 
-    return {item["instance"]: item for item in readable_queue(principal) if item["instance"]}
+    return next(reversed(readable_queue(reader, only=lambda item: item["instance"] == instance)), None)
 
 
 def _answer(
-    spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, Any]], reader: Principal
+    spec: SequenceSpec[Any],
+    key: str,
+    subject: Any,
+    row_of: Callable[[str], WorkflowInstance | None],
+    drawn: Callable[[str], QueueItem | None],
+    reader: Principal,
 ) -> InstanceAnswer:
-    subject = spec.now(reader)[key]
-    filed = spec.instance(key, subject)
-    held = spec.open().get(filed)
+    """The way of ``subject``, whose key is ``key``, in the open instance ``row_of`` reads
+    by what files it, with the row on Needs you ``drawn`` reads by its name."""
+
+    held = row_of(filed := spec.instance(key, subject))
     told = way(spec, held, reader) if held is not None else None
     stands = told or spec.of(subject, key)
     instance = f"{spec.name}:{filed}"
-    row = rows.get(instance)
+    row = drawn(instance)
     pressed = next_press.capability if (next_press := spec.press(subject)) and stands.next else ""
-    link = next(
-        (
-            step["link"]
-            for step in (row or {}).get("steps", ())
-            if step["kind"] == "press" and step["link"]["capability"] == pressed
-        ),
-        None,
-    )
+    links = [step["link"] for step in (row["steps"] if row else ()) if step["kind"] == "press"]
+    link = next((each for each in links if each["capability"] == pressed), None)
     offered = link is not None and not link.get("refusal")
     press: PressAnswer | None = (
         {
@@ -174,18 +175,17 @@ def _answer(
         if next_press is not None and pressed
         else None
     )
-    return _said(spec, stands, held if held is not None and told else filed, rows, press)
+    return _said(spec, stands, held if held is not None and told else filed, row, press)
 
 
 def _said(
     spec: SequenceSpec[Any],
     way: Sequence,
     filed: str | WorkflowInstance,
-    listed: Mapping[str, Mapping[str, Any]],
+    row: QueueItem | None,
     press: PressAnswer | None = None,
 ) -> InstanceAnswer:
     instance = f"{spec.name}:{filed}" if isinstance(filed, str) else filed.name
-    row = listed.get(instance)
     return {
         **spec.answer(way, filed),
         "instance": instance,

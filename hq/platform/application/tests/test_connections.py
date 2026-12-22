@@ -770,7 +770,7 @@ class OutwardLinkChoiceTests(TestCase):
         offered, _ = outward_links(None)
 
         self.assertEqual(
-            [item["href"] for item in link_choices(self.user)],
+            [item["href"] for item, _chosen in link_choices(self.user)],
             [item["href"] for item in offered],
         )
 

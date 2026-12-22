@@ -20,7 +20,7 @@ from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
 from ..tone import Phrase, Tone, Urgency
-from ..topology_model import Topology, TopologyNode
+from ..topology_model import Topology, TopologyNode, TopologyRecord
 from ..web_addresses import link_url
 from .steps import Advice, Do, OfferedPress, Plays, Remedy, Runs, Step
 
@@ -447,7 +447,7 @@ class Held:
     """A record HQ keeps, and the node the map draws it on: itself, or the
     real thing it is a record of (``TopologyNode.records``)."""
 
-    record: TopologyNode
+    record: TopologyRecord
     node: TopologyNode
 
     @property
@@ -457,7 +457,7 @@ class Held:
         return Placed(subject=self.node.id, part="" if self.record is self.node else self.record.label)
 
 
-def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyNode]:
+def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyRecord]:
     """Each record a real thing holds, by its ``Held.placed``."""
 
     return {(node.id, record.label): record for node in topology.nodes for record in node.records}
@@ -520,7 +520,7 @@ class FindingEstate:
         return {Kind.RESOURCE.identity_in(held.record.id): held for held in self.records()}
 
 
-def open_the_path(node: TopologyNode) -> tuple[Press, ...]:
+def open_the_path(node: TopologyRecord) -> tuple[Press, ...]:
     """Amend the policy, and look again once it is amended.
 
     The capability is handed the resource, not a path: which one to open is
@@ -539,7 +539,7 @@ def open_the_path(node: TopologyNode) -> tuple[Press, ...]:
 RECONCILE = "infrastructure.resource.reconcile"
 
 
-def reconcile_remedy(node: TopologyNode) -> tuple[Press, ...]:
+def reconcile_remedy(node: TopologyRecord) -> tuple[Press, ...]:
     """The one capability that makes the live record match HQ's config: it
     creates a record that is missing and corrects one that differs."""
 

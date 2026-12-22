@@ -1,6 +1,5 @@
 """Contact submissions' commands and resource, declared on their domain in application/domains.py."""
 
-from dataclasses import replace
 from typing import Annotated, NotRequired, TypedDict
 
 from pydantic import Field, create_model
@@ -103,8 +102,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_CONTACTS,
             DeleteCommand,
             execute_contact_delete,
-            # One already gone is what a delete asks for, so its id is all it takes.
-            replace(contact_submissions.MESSAGE, find=contact_submissions.numbered),
+            contact_submissions.DELETED_MESSAGE,
             needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Require confirmation that exactly matches the selected submission ID.",

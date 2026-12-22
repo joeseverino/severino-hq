@@ -3,6 +3,7 @@ and the public zone at Cloudflare."""
 
 import json
 from datetime import timedelta
+from typing import Any
 
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
@@ -62,7 +63,7 @@ from .names import (
 from .sweep import amend, store
 
 # The tailnet: the owner reaches the server on 443, and nothing else is granted.
-POLICY = {
+POLICY: dict[str, Any] = {
     "groups": {"group:admins": [OWNER]},
     "tagOwners": {"tag:server": ["group:admins"]},
     "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["tcp:443"]}],

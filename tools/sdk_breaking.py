@@ -55,9 +55,9 @@ class TransformedDataclasses(griffe.Extension):
         for member in parent.members.values():
             if member.is_alias:
                 continue
-            if member.is_class:
+            if isinstance(member, griffe.Class):
                 self.mark(member)
-            if member.is_module or member.is_class:
+            if isinstance(member, griffe.Module | griffe.Class):
                 self.walk(member)
 
     def mark(self, cls: griffe.Class) -> None:
@@ -189,7 +189,7 @@ def target(member: griffe.Object | griffe.Alias) -> griffe.Object | None:
 
 
 def load(root: Path) -> griffe.Module:
-    return griffe.load(
+    found = griffe.load(
         PACKAGE,
         search_paths=[root],
         try_relative_path=False,
@@ -198,6 +198,9 @@ def load(root: Path) -> griffe.Module:
         resolve_external=True,
         allow_inspection=False,
     )
+    if not isinstance(found, griffe.Module):
+        raise TypeError(f"{PACKAGE} is no package.")
+    return found
 
 
 def breakages(base: str, root: Path) -> tuple[list[str], str]:

@@ -159,7 +159,7 @@ class RequestPathTests(TestCase):
         self.assertEqual(ingress.check.state, Standing.UNMET)
         self.assertIn("reached HQ straight from", ingress.check.detail)
         self.assertTrue(ingress.check.step)
-        self.assertIn(ingress, found.findings)
+        self.assertIn((ingress, ingress.check), found.findings)
 
     def test_a_finding_is_the_queues_row_with_its_fix_as_what_to_do(self):
         found = self.walk(a_request(peer=LAPTOP, forwarded=""))

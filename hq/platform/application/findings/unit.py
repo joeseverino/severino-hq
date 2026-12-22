@@ -329,7 +329,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     failure is one finding.
     """
 
-    found = []
+    found: list[Finding] = []
     said = render_status_findings.failed_units(estate)
     for node, units in machine_units(estate):
         failed = tuple(unit for unit in units if unit.failed_here and unit.unit not in said.get(node.id, ()))

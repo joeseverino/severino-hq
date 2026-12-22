@@ -215,9 +215,9 @@ def refusal_of(outcome: dict[str, Any] | Exception, *, name: str = "", principal
     if isinstance(outcome, dict):
         error = outcome.get("error") or {}
         code = error.get("code", Code.OPERATION_FAILED)
-        if code in Code:
+        if (declared := next((each for each in Code if each == code), None)) is not None:
             return Refusal(
-                Code(code),
+                declared,
                 error.get("message", f"{name or 'This request'} could not be executed."),
                 error.get("details"),
                 error.get("retry_after"),

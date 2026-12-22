@@ -911,10 +911,10 @@ def service_hostnames(kind: str, spec: dict[str, Any]) -> tuple[str, ...]:
     """
 
     provider = PROVIDERS[kind]
-    if provider.hostnames is None:
+    if (hostnames := provider.hostnames) is None:
         return ()
     names = read_spec(
-        kind, spec, lambda declared: tuple(sorted(normalized_hostname(name) for name in provider.hostnames(declared)))
+        kind, spec, lambda declared: tuple(sorted(normalized_hostname(name) for name in hostnames(declared)))
     )
     return names or ()
 
@@ -930,8 +930,8 @@ def record_identity(kind: str, spec: dict[str, Any]) -> tuple[str, ...]:
     """
 
     provider = PROVIDERS[kind]
-    if provider.identity is not None:
-        return read_spec(kind, spec, lambda declared: tuple(provider.identity(declared))) or ()
+    if (identity := provider.identity) is not None:
+        return read_spec(kind, spec, lambda declared: tuple(identity(declared))) or ()
     return service_hostnames(kind, spec)
 
 
@@ -971,8 +971,12 @@ def sweep_facts(sweeps: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
         stands = sweep["state_label"]
         count = f"{sweep['count']:,} read" if stands.tone else sweep["count"]
         read = Cell.reading(at=sweep["age"].observed_at)
-        said = (stands, (count, read)) if stands.tone else (count, read)
-        found.append(Fact(sweep["label"], *(said if sweep["read"] else (stands,)), tip=sweep["tip"]))
+        if not sweep["read"]:
+            found.append(Fact(sweep["label"], stands, tip=sweep["tip"]))
+        elif stands.tone:
+            found.append(Fact(sweep["label"], stands, (count, read), tip=sweep["tip"]))
+        else:
+            found.append(Fact(sweep["label"], count, read, tip=sweep["tip"]))
     return tuple(found)
 
 

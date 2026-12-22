@@ -21,7 +21,7 @@ from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
 
-from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
+from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ApprovalState, ManagedResource
 from hq.platform.core.attribution import own_operation
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
@@ -309,18 +309,18 @@ def _awaiting(held: ApprovalRequest, *, repeated: bool) -> HeldCall:
 
 # How a request that ran nothing ended, as the refusal its caller is answered with.
 _UNAPPLIED = {
-    ApprovalRequest.State.EXPIRED: (
+    ApprovalState.EXPIRED: (
         Code.EXPIRED,
         "This request expired before it was decided, so nothing was written. Ask again if you still need the change.",
     ),
-    ApprovalRequest.State.STALE: (
+    ApprovalState.STALE: (
         Code.STALE,
         (
             "This request's target changed after you asked, so nothing was written. "
             "Ask again if you still need the change."
         ),
     ),
-    ApprovalRequest.State.WITHDRAWN: (Code.WITHDRAWN, "You withdrew this request, so nothing was written."),
+    ApprovalState.WITHDRAWN: (Code.WITHDRAWN, "You withdrew this request, so nothing was written."),
 }
 
 
@@ -346,7 +346,7 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
         note = held.decision_note.strip()
         said = f"An operator rejected this change in HQ: {note}" if note else "An operator rejected this change in HQ."
         return refuse(Code.OPERATOR_REJECTED, said)
-    code, said = _UNAPPLIED[state]
+    code, said = _UNAPPLIED[ApprovalState(state)]
     return refuse(code, said)
 
 
@@ -549,6 +549,9 @@ def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> 
     return refused
 
 
+_RETIRED: Final = "HQ can no longer do what this request asks."
+
+
 def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
     """Why ``principal`` approving ``held`` now could not apply it, or "":
     its subject moved since it was asked, so its press would settle it stale,
@@ -557,6 +560,8 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
     saying why: a run in its way named and linked until it ends."""
 
     spec = capabilities.capability_spec(held.capability)
+    if spec is None:
+        return _RETIRED
     try:
         command = validate_command(spec, held.payload, held.target or None)
         named = capabilities.named_by(spec, command, held.target or None)
@@ -606,11 +611,11 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refu
     # A pending request lapses at its expiry (``APPROVAL_LAPSE``).
     if reached(held.expires_at):
         return _said(ApprovalError("That request expired before it was decided."))
-    need = [*capabilities.capability_spec(decision).required_capabilities]
+    need = [*capabilities.command_spec(decision).required_capabilities]
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
         if spec is None:
-            return _said(ApprovalError("HQ can no longer do what this request asks."))
+            return _said(ApprovalError(_RETIRED))
         # The approver has to be allowed to do the thing themselves. Otherwise
         # this would be a way to run a capability the clicker does not hold.
         need += spec.required_capabilities
@@ -715,7 +720,7 @@ def _acting(held: ApprovalRequest, principal: Principal) -> Principal:
 
 def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | RefusalEnvelope:
     require_decidable(principal, held, APPROVE)
-    spec = capabilities.capability_spec(held.capability)
+    spec = capabilities.command_spec(held.capability)
     command = validate_command(spec, held.payload, held.target or None)
     named = capabilities.named_by(spec, command, held.target or None)
     acting = _acting(held, principal)

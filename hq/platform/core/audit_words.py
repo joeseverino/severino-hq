@@ -90,7 +90,7 @@ def _titled() -> dict[str, str]:
     declares, each titled where it is bound."""
 
     return {
-        operation: operation.title
+        operation: operation.words
         for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, START, TAKE, DECLARE)
     }
 

@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -10,6 +10,7 @@ lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 lazy from django.utils.text import get_text_list
 
+from .figured import Figure
 from .linked import Linked
 from .moments import Fresh, rewords
 from .tone import Phrase
@@ -17,6 +18,7 @@ lazy from .display_words import Code, refused
 lazy from .quoted import Quoted
 
 if TYPE_CHECKING:
+    from .absence import Absent
     from .record_errors import Sentence
 
 _ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "tls", "url", "vin", "vm"})
@@ -129,9 +131,7 @@ def say(template: Template) -> Phrase:
             text = text if not isinstance(opens, str) or _as_written(opens) else text[0].upper() + text[1:]
         said.append(text)
         after_value = bool(text)
-    made = Phrase("".join(said))
-    made.as_written = isinstance(opens, str) and _as_written(opens)
-    return made
+    return Phrase("".join(said), as_written=isinstance(opens, str) and _as_written(opens))
 
 
 def _pieces(template: Template) -> Iterator[str | Interpolation]:
@@ -168,6 +168,16 @@ def lower_first(text: str) -> str:
     if _as_written(text):
         return text
     return text[:1].lower() + text[1:]
+
+
+@rewords
+def as_later[W: str | Absent](words: W) -> W | Phrase:
+    """``words`` as a later part of a line says them, with the tone and the number they carry."""
+
+    if not isinstance(words, str):
+        return replace(words, later=True)
+    said, figure = lower_first(getattr(words, "label", words)), getattr(words, "figure", None)
+    return words if said is words else Phrase(said, getattr(words, "tone", ""), as_written=True, figure=figure)
 
 
 def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
@@ -211,9 +221,7 @@ def short_digests(text: str) -> str:
     if said == text:
         return text
     if isinstance(text, Phrase):
-        made = Phrase(said, text.tone)
-        made.as_written = text.as_written
-        return made
+        return Phrase(said, text.tone, as_written=text.as_written)
     return type(text)(said)
 
 
@@ -247,11 +255,11 @@ def plural(noun: str) -> str:
 def human_bytes(value: int | float) -> Sentence:
     """A byte count as people say it: ``512 B``, ``38 MB``, ``1.7 GB``."""
 
-    amount = max(0.0, float(value or 0))
+    held = amount = max(0.0, float(value or 0))
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if amount < 1024 or unit == "TB":
             # A size's words are HQ's, whatever the size.
-            return cast("Sentence", f"{amount:.0f} {unit}" if unit in {"B", "KB", "MB"} else f"{amount:.1f} {unit}")
+            return cast("Sentence", Figure(f"{amount:.{0 if unit in {'B', 'KB', 'MB'} else 1}f} {unit}", held))
         amount /= 1024
     return cast("Sentence", "0 B")
 
@@ -351,11 +359,11 @@ def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
     return Listed(*(part if _drawn(part) else None for part in parts))
 
 
-def dotted_html(*parts: object) -> SafeString:
+def dotted_html(*parts: str | None) -> SafeString:
     """``dotted`` for markup: each part escaped unless it is markup already,
     joined by ``{% dot %}``'s mark."""
 
-    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if _drawn(part)))  # noqa: S308 - each part escaped here
+    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if part))  # noqa: S308 - each part escaped here
 
 
 # Where a browser breaks a line of plain words: any space but a no-break one

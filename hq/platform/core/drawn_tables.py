@@ -481,12 +481,12 @@ def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString
     return safe("<", tag, cell.attributes, ">", inside, toggle, "</", tag, ">")
 
 
-def _line_run(drawn: list[SafeString]) -> str:
+def _line_run(drawn: list[SafeString]) -> SafeString:
     """A fitted cell's parts, each drawn already, as a dotted run: the first
     few on the row's line, the rest only on its open line (table_layout.HELD)."""
 
     if not drawn:
-        return ""
+        return safe()
     css, parts, tail = KINDS["dots"].css, drawn[:LINE_LEAD], drawn[LINE_LEAD:]
     rest = '<li class="line-rest"><ul class="{} line-run">{}</ul></li>'
     more = format_html(rest, css, items_as_words(safe(*tail))) if tail else ""
@@ -520,7 +520,7 @@ def _line(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
     word of the row is drawn after a press."""
 
     value = cell.cell
-    beside, rest = [value_html(value, cell, drawing, beside=tuple(value.parts))], []
+    beside, rest = [value_html(value, cell, drawing, beside=tuple(value.parts))], list[SafeString]()
     for part in value.parts:
         unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
         (beside if unseen else rest).append(value_html(part, cell, drawing, own=False))

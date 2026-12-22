@@ -133,11 +133,10 @@ class DatabaseWrapper(base.DatabaseWrapper):
         finally:
             self.next_optimistic = False
 
-    @override
     def _start_transaction_under_autocommit(self):
         self.stale, self.began = False, self.connection.total_changes
         if not self.next_optimistic:
-            super()._start_transaction_under_autocommit()
+            super()._start_transaction_under_autocommit()  # type: ignore[misc]  # private, which django-stubs leaves out
             _note_holder(self.settings_dict["NAME"])
             return
         self.next_optimistic = False
@@ -219,26 +218,23 @@ class DatabaseWrapper(base.DatabaseWrapper):
     def busy_timeout(self, waits: int) -> None:
         self.connection.execute(f"PRAGMA busy_timeout = {waits}")
 
-    @override
     def _commit(self):
         if self.stale:
             # Even where the code it ran caught the error, it never commits.
             self._rollback()
             raise Stale("This transaction read what another has since changed.")
         self.reading = False
-        return super()._commit()
+        return super()._commit()  # type: ignore[misc]  # private, which django-stubs leaves out
 
-    @override
     def _rollback(self):
         self.read_epoch = object()
         self.reading = False
-        return super()._rollback()
+        return super()._rollback()  # type: ignore[misc]  # private, which django-stubs leaves out
 
-    @override
     def _close(self):
         self.read_epoch = object()
         self.reading = False
-        return super()._close()
+        return super()._close()  # type: ignore[misc]  # private, which django-stubs leaves out
 
 
 def _note_path(database: str) -> Path:

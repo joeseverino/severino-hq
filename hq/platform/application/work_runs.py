@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
-from django.db.models.expressions import RawSQL
+from django.db.models.expressions import Combinable, RawSQL
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.utils import timezone
@@ -210,7 +210,7 @@ def seen_state(operation: OperationRequest, now: datetime) -> JobState:
 _COLUMNS = ("source", "id", "seen", "created_at", "title", "lead")
 
 
-def _job_title() -> Case:
+def _job_title() -> Collate:
     """What a job is called: its declaration's name, else what its run stored,
     else its kind. Case-blind, so the list sorts by it as it reads."""
 
@@ -275,13 +275,13 @@ def _run_kind() -> Case:
     return Case(When(action=OperationRequest.Action.RUN, then=run), default=F("action"), output_field=CharField())
 
 
-def _jobs_latest() -> Exists:
+def _jobs_latest() -> Combinable:
     """Where a job is its kind's latest run."""
 
     return ~Exists(Job.objects.filter(kind=OuterRef("kind"), created_at__gt=OuterRef("created_at")))
 
 
-def _runs_latest() -> Exists:
+def _runs_latest() -> Combinable:
     """Where an operation is the latest of its action on its record: a run its procedure's, a scan its source's."""
 
     later = OperationRequest.objects.filter(
@@ -309,7 +309,7 @@ def _superseded(now: datetime) -> list[str]:
     return read_once("work_runs.superseded", build)
 
 
-def _failing(latest: Exists, now: datetime) -> Q:
+def _failing(latest: Combinable, now: datetime) -> Q:
     """Where a row is its kind's latest run and ended badly, and nothing has
     superseded it since (``_superseded``): what Runs names as still failing,
     and leads with."""
@@ -629,7 +629,7 @@ def standing_of(run: WorkRun) -> Standing:
         if ours := [line for line in lines if not isinstance(line, Quoted)]:
             note = str(dotted(note, *ours))
         stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
-    word = Phrase(run.word.label, run.tone)
+    word = Phrase(str(run.word.label), run.tone)
     return Standing(
         state,
         note,
@@ -654,9 +654,9 @@ class Followed:
 
 
 @projected
-def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest]]:
+def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest, str]]:
     """The newest operation of each record and followed verb asked for while
-    a read it asks for stands, read once for every control a page draws.
+    a read it asks for stands, with its record's kind, read once for every control a page draws.
 
     A control reads only how each stands (``standing_of``), so the run is
     built without what a list of work names: its title and who asked.
@@ -664,10 +664,13 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
 
     now = timezone.now()
     found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
+    # None once the record it was asked of is gone, which no page draws a control for.
     newest = {
-        (each.resource.key, each.action): each for each in found.select_related("resource").order_by("created_at")
+        (record.key, each.action): (each, record.kind)
+        for each in found.select_related("resource").order_by("created_at")
+        if (record := each.resource) is not None
     }
-    return {key: (_run_row(operation, now, NOBODY), operation) for key, operation in newest.items()}
+    return {key: (_run_row(operation, now, NOBODY), operation, kind) for key, (operation, kind) in newest.items()}
 
 
 def asked_operation(key: str, action: str) -> Followed:
@@ -676,9 +679,8 @@ def asked_operation(key: str, action: str) -> Followed:
     found = _asked_operations().get((key, action))
     if found is None:
         return Followed(Standing())
-    run, operation = found
+    run, operation, kind = found
     standing = standing_of(run)
-    kind = operation.resource.kind
     if standing.state != DONE or not swept(kind):
         return Followed(standing)
     read = read_standing((kind,), operation.completed_at or operation.updated_at)
@@ -803,7 +805,8 @@ def _authority(kind: str, playbook: str, effect: str) -> tuple[Capability | str,
     action (``kind``), and work no command asks for, as a scan, what a run
     that changes something takes."""
 
-    spec = None if playbook else capability_spec(ACTION_CAPABILITY.get(kind, ""))
+    asks_for = next((name for action, name in ACTION_CAPABILITY.items() if action == kind), "")
+    spec = None if playbook else capability_spec(asks_for)
     if spec is None:
         return (run_authority(effect),)
     required = spec.required_capability
@@ -856,7 +859,7 @@ def holder_cancel(holding: dict[str, Any], principal: Principal | None) -> PageA
 
     if principal is None:
         return None
-    holder = OperationRequest.objects.select_related("resource").filter(pk=holding.get("id")).first()
+    holder = OperationRequest.objects.select_related("resource").filter(pk=str(holding["id"])).first()
     return None if holder is None else operation_cancel(holder, principal)
 
 

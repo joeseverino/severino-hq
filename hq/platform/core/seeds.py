@@ -945,6 +945,7 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
     else:
         seed.at_scale(owner, scale)
+        example_estate.automation.date_instances()
 
 
 def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:

@@ -6,6 +6,7 @@ attribution are theirs. What it checks, keeps and reports, and why a derived
 value wins over an imported one: docs/Derived-Facts.md#one-time-import.
 """
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field, fields
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -14,6 +15,8 @@ from django.db import transaction
 from pydantic import ValidationError as PydanticValidationError
 
 from hq.domains.projects.models import Project
+from hq.platform.application.integration_specs import Refused
+from hq.platform.application.refusal_status import RecordProblem
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
@@ -26,7 +29,7 @@ from .integration_specs import command_adapter
 from .record_errors import RecordConflict, RecordNotFound
 from .records.declaration import Records
 from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope, refuse
+from .refusal_status import RefusalEnvelope
 from .security import Principal
 from .stored_columns import laid_over
 from .ui import counted, ended
@@ -47,14 +50,14 @@ REQUIRED_CAPABILITIES = (_PROJECT.write, _ASSET.write)
 
 # A record of the document is laid over the one stored under its slug, so
 # every field but the slug may be left out.
-ImportedProject = laid_over(
+ImportedProject: Any = laid_over(
     load(_PROJECT.command),
     name="ImportedProject",
     doc="A project to import: its slug, and the fields to lay over the project stored under it.",
     key="slug",
     key_type=RecordSlug,
 )
-ImportedAsset = laid_over(
+ImportedAsset: Any = laid_over(
     load(_ASSET.command),
     name="ImportedAsset",
     doc="An asset to import: its slug, and the fields to lay over the asset stored under it.",
@@ -82,7 +85,7 @@ class _Planned:
     command: Any
     row: Any  # the stored record it lays over, None for one it creates
     outcome: str  # created, updated or unchanged
-    kept: list[dict[str, str]]
+    kept: list[KeptValue]
 
 
 # What a record's error depends on, each the code a refusal of it alone
@@ -98,7 +101,7 @@ type _Error = tuple[Code, str]
 @dataclass(frozen=True, slots=True)
 class _Problem:
     cause: Code
-    detail: dict[str, Any]
+    detail: RecordProblem
 
 
 class _Refused(Exception):
@@ -112,15 +115,12 @@ def _problem(kind: str, index: int, slug: str, *errors: _Error) -> _Problem:
     return _Problem(cause, {"kind": kind, "index": index, "slug": slug, "errors": [said for _, said in errors]})
 
 
-def _refused(message: str, problems: list[_Problem]) -> dict[str, Any]:
+def _refused(message: str, problems: list[_Problem]) -> RefusalEnvelope:
     """An import refused, each record's problems its details, under the code
     of the first cause any of them holds."""
 
-    return refuse(
-        min((problem.cause for problem in problems), key=CAUSES.index),
-        message,
-        [problem.detail for problem in problems],
-    )
+    cause = min((problem.cause for problem in problems), key=CAUSES.index)
+    return Refused(message, settles=False, details=[problem.detail for problem in problems], code=cause).answer()
 
 
 def _stored(kind: Records, instance) -> dict[str, Any]:
@@ -153,10 +153,10 @@ def _slug_errors(slug: str, seen: set[str]) -> list[_Error]:
 
 def _keep_derived(
     kind: Records, record: dict, stored: dict[str, Any] | None, values: dict[str, Any]
-) -> list[dict[str, str]]:
+) -> list[KeptValue]:
     """Hold stored derived fields against an offered change; the kept pairs."""
 
-    kept = []
+    kept: list[KeptValue] = []
     if stored is None:
         return kept
     for name in DERIVED_FIELDS[kind.noun]:
@@ -224,13 +224,13 @@ def _plan_kind(
     planned = []
     for index, record in enumerate(records):
         slug = record["slug"].strip()
-        errors = _slug_errors(slug, seen)
+        plan, errors = None, _slug_errors(slug, seen)
         if not errors:
             plan, errors = _plan_record(kind, index, record, slug, existing.get(slug), known_projects)
         if errors:
             problems.append(_problem(kind.noun, index, slug, *errors))
-            continue
-        planned.append(plan)
+        elif plan is not None:
+            planned.append(plan)
     return planned
 
 
@@ -297,7 +297,7 @@ def _audit(planned: _Planned, slug: str) -> None:
     )
 
 
-def _report(planned: list[_Planned]) -> list[dict[str, Any]]:
+def _report(planned: list[_Planned]) -> list[ImportedRecord]:
     return [{"slug": item.slug, "outcome": item.outcome, "kept": item.kept} for item in planned]
 
 
@@ -355,9 +355,14 @@ def import_registry(command: HQImportCommand, *, principal: Principal) -> HqImpo
     if problems:
         return _refused(f"{counted(len(problems), 'record')} refused. Nothing was imported.", problems)
 
-    summary = {outcome: sum(item.outcome == outcome for item in (*projects, *assets)) for outcome in OUTCOMES}
-    summary["kept"] = sum(len(item.kept) for item in (*projects, *assets))
-    result = {
+    outcomes = Counter(item.outcome for item in (*projects, *assets))
+    summary: ImportSummary = {
+        "created": outcomes["created"],
+        "updated": outcomes["updated"],
+        "unchanged": outcomes["unchanged"],
+        "kept": sum(len(item.kept) for item in (*projects, *assets)),
+    }
+    result: HqImported = {
         "ok": True,
         "check_only": command.check_only,
         "projects": _report(projects),

@@ -221,7 +221,7 @@ class Connection:
         path and its transport."""
 
         tally = self.summary if self.holds else f"{counted(len(self.checks.results), 'check')}, {self.summary}"
-        return str(dotted(tally.lower(), self.path_label, self.transport))
+        return str(dotted(str(tally).lower(), self.path_label, self.transport))
 
     @property
     def glance_fact(self) -> Fact:
@@ -380,15 +380,16 @@ class Connection:
             Fact("Tailnet account", Code(who.tailnet_user)),
             Fact(
                 "Device",
-                device
-                and _named(
+                _named(
                     self.device_name,
                     Cell(device.os, muted=True),
                     Cell("From the proxy's header" if reported else "", muted=True),
-                ),
+                )
+                if device
+                else None,
             ),
-            Fact("MagicDNS", device and Code(device.dns_name)),
-            Fact("Tags", device and Listed(*map(Code, device.tags), join="spaced")),
+            Fact("MagicDNS", Code(device.dns_name) if device else None),
+            Fact("Tags", Listed(*map(Code, device.tags), join="spaced") if device else None),
             Fact("Signed in via", who.route and Listed(who.route, Code(who.provider), join="spaced")),
             Fact("Groups", Listed(*map(Code, who.groups), join="spaced")),
             Fact("Rights", "superuser" if who.superuser else "staff" if who.staff else "standard"),
@@ -402,7 +403,7 @@ class Connection:
 
         peering, presence = self.peering, self.presence
         measured_by = Cell(self.measurement_label, name=True, title=capfirst(self.serving_basis))
-        carriage = peering and Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label))
+        carriage = Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)) if peering else None
         return (
             Fact("Path", Cell(self.path_label, name=True)),
             Fact("Measured by", measured_by if self.observer else None),

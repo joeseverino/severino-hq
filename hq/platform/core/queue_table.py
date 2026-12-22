@@ -12,6 +12,7 @@ from hq.platform.application import action_items
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
+from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
@@ -59,7 +60,7 @@ class Where:
     heading: str = ""
 
 
-def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fold: bool = False) -> DataTable:
+def table(context: Any, items: Iterable[QueueItem], where: Where, *, fold: bool = False) -> DataTable:
     """The queue drawn whole: its entries, a family folded under its name when ``fold``."""
 
     found = action_items.families(list(items), fold=fold)
@@ -118,7 +119,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     )
 
 
-def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, folded: str = "") -> Iterable[Row]:
+def _rows(context: Any, items: Iterable[QueueItem], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
         # On its own thing's page a dismissed item still says all it says, and is brought back on the queue's.
@@ -149,7 +150,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
         )
 
 
-def _copied(item: Mapping[str, Any], box: str) -> Mapping[str, Any]:
+def _copied(item: dict[str, Any], box: str) -> dict[str, Any]:
     """``item`` with its first command a person runs by hand drawn in the box
     ``box``, which its row's one control then copies, where it offers nothing
     else; ``item`` itself where it has none."""
@@ -320,11 +321,15 @@ def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str)
     if not asked:
         return None
     every = any(read.get("every_connection") for read in asked)
-    named = {
-        each: tuple(dict.fromkeys(one for read in asked for one in read.get(each, ())))
-        for each in ("connection_refs", "kinds")
-    }
-    wanted = ControllerSweepCommand(every_connection=True) if every else ControllerSweepCommand(**named)
+
+    def named(each: str) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(one for read in asked for one in read.get(each, ())))
+
+    wanted = (
+        ControllerSweepCommand(every_connection=True)
+        if every
+        else ControllerSweepCommand(connection_refs=named("connection_refs"), kinds=named("kinds"))
+    )
     read = offer(read_now(wanted), principal)
     if read is None:
         return None

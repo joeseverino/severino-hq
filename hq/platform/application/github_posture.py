@@ -11,7 +11,7 @@ import json
 import shlex
 from collections.abc import Callable
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any, Final
 
 lazy from django.conf import settings
 
@@ -28,6 +28,9 @@ from .moments import Span
 from .record_errors import Sentence
 from .standards import Measurement, measure
 from .ui import ended
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.github import WorkflowPin
 
 BOTH = "both"
 PUBLIC = "public"
@@ -58,7 +61,7 @@ def Check(
     )
 
 
-ACCESS_UNREAD = "Its access has not been read"
+ACCESS_UNREAD: Final = "Its access has not been read"
 
 # The secrets the host's own wiring sets (mise run wire-github-app). A
 # variable by one of these names is one of them kept in the wrong place.
@@ -372,7 +375,7 @@ def _variables(repo: Repository) -> Runs:
     return tuple(runs)
 
 
-def _setting(*fields: str, method: str = "PUT", path: str) -> Callable[[Repository], Runs]:
+def _set(*fields: str, method: str = "PUT", path: str) -> Callable[[Repository], Runs]:
     return lambda repo: ((repo.short, _api(repo, method, path, *fields)),)
 
 
@@ -402,7 +405,7 @@ def _literal(text: str) -> str:
     return "".join(char if char.isalnum() or char == "_" else f"\\{char}" for char in text)
 
 
-def _pin_edit(pin: dict[str, Any]) -> str:
+def _pin_edit(pin: WorkflowPin) -> str:
     """One Perl substitution: the ``uses:`` line, pinned, with the tag kept as a comment.
 
     Only a line whose key is ``uses:`` (after indentation and an optional
@@ -428,7 +431,7 @@ def _pinning(repo: Repository) -> Runs:
         return ()
     pins = repo.record.pins or []
     runs: list[tuple[str, str]] = []
-    by_path: dict[str, list[dict[str, Any]]] = {}
+    by_path: dict[str, list[WorkflowPin]] = {}
     for pin in pins:
         by_path.setdefault(str(pin.get("path", "")), []).append(pin)
     for path, found in sorted(by_path.items()):
@@ -470,9 +473,9 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
     "only-you": _others,
     "keys-read-only": _writable_keys,
     "keys-in-use": _idle_keys,
-    "token-read-only": _setting("-f default_workflow_permissions=read", path="/actions/permissions/workflow"),
-    "token-no-approvals": _setting("-F can_approve_pull_request_reviews=false", path="/actions/permissions/workflow"),
-    "vulnerability-alerts": _setting(path="/vulnerability-alerts"),
+    "token-read-only": _set("-f default_workflow_permissions=read", path="/actions/permissions/workflow"),
+    "token-no-approvals": _set("-F can_approve_pull_request_reviews=false", path="/actions/permissions/workflow"),
+    "vulnerability-alerts": _set(path="/vulnerability-alerts"),
     "no-secret-variables": _variables,
     "pull-request-required": _ruleset(
         "Require pull requests",
@@ -489,9 +492,9 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
     ),
     "force-push-blocked": _ruleset("Block force pushes", {"type": "non_fast_forward"}),
     "deletion-blocked": _ruleset("Block deletion", {"type": "deletion"}),
-    "secret-scanning": _setting(f"-f '{_ANALYSIS.format('secret_scanning')}'", method="PATCH", path=""),
-    "push-protection": _setting(f"-f '{_ANALYSIS.format('secret_scanning_push_protection')}'", method="PATCH", path=""),
-    "code-scanning": _setting("-f state=configured", method="PATCH", path="/code-scanning/default-setup"),
+    "secret-scanning": _set(f"-f '{_ANALYSIS.format('secret_scanning')}'", method="PATCH", path=""),
+    "push-protection": _set(f"-f '{_ANALYSIS.format('secret_scanning_push_protection')}'", method="PATCH", path=""),
+    "code-scanning": _set("-f state=configured", method="PATCH", path="/code-scanning/default-setup"),
     "actions-pinned": _pinning,
 }
 # Why HQ offers no command for a check it cannot safely derive one for.

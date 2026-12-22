@@ -39,10 +39,11 @@ def holds_something(view: Any) -> None:
     ``NonEmpty`` is empty, or for text, blank: what a person reads is never
     whitespace alone."""
 
-    for name in _held(type(view)):
+    kind: type = type(view)
+    for name in _held(kind):
         value = getattr(view, name)
         if (isinstance(value, str) and not value.strip()) or (hasattr(value, "__len__") and not len(value)):
-            raise ValueError(f"{type(view).__name__}.{name} must hold something; got {value!r}.")
+            raise ValueError(f"{kind.__name__}.{name} must hold something; got {value!r}.")
 
 
 @cache

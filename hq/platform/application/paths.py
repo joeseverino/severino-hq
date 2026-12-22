@@ -290,17 +290,18 @@ def _forwards(route: Route) -> list[Route]:
     port. Only the ingress's own connection's forwards, read, count.
     """
 
-    ingress = next((hop for hop in route.hops if hop.step == "ingress" and hop.source), None)
-    if ingress is None:
+    found_at = ((at, hop.source) for at, hop in enumerate(route.hops) if hop.step == "ingress" and hop.source)
+    if (ingress := next(found_at, None)) is None:
         return []
-    provider = PROVIDERS.get(ingress.source.kind)
+    at, source = ingress
+    provider = PROVIDERS.get(source.kind)
     connections = frozenset(provider.connection_providers) if provider else frozenset()
-    before = route.hops[: route.hops.index(ingress)]
+    before = route.hops[:at]
     found = []
     for kind, spec in OBSERVATIONS.items():
         if not spec.forwards or spec.facet or spec.provider not in connections:
             continue
-        for joined in _forward_records(kind, ingress.source.connection):
+        for joined in _forward_records(kind, source.connection):
             target = spec.upstream(joined.record, "")
             if not target:
                 continue
@@ -333,8 +334,8 @@ def _forward_records(kind: str, connection: str) -> tuple[Joined, ...]:
 
 
 def _answer(row: _Row) -> str:
-    provider = PROVIDERS[row.kind]
-    return str(read_spec(row.kind, row.spec, provider.origin) or "")
+    origin = PROVIDERS[row.kind].origin
+    return "" if origin is None else str(read_spec(row.kind, row.spec, origin) or "")
 
 
 def _fronted(row: _Row) -> bool:
@@ -363,8 +364,8 @@ def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
         hops.extend(edge)
         if done:
             return hops
-    edge = _edge_operator(row.kind) if fronted else ""
-    hops.extend(_from_answer(name, answer, fronted=fronted, depth=depth, edge=edge))
+    operator = _edge_operator(row.kind) if fronted else ""
+    hops.extend(_from_answer(name, answer, fronted=fronted, depth=depth, edge=operator))
     return hops
 
 
@@ -675,7 +676,7 @@ def _admits(row: _Row) -> str:
     """The network the proxy record's access list admits requests from."""
 
     read = PROVIDERS[row.kind].ingress_policy
-    return admitted_network(read(row.record)) if read is not None and row.record else ""
+    return admitted_network(read(dict(row.record))) if read is not None and row.record else ""
 
 
 def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
@@ -684,7 +685,7 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
         return declared
     provider = PROVIDERS[row.kind]
     if provider.served_certificate is not None and row.record:
-        served = provider.served_certificate(row.record)
+        served = provider.served_certificate(dict(row.record))
         if served is not None and served.unread:
             return Certificate(role, unread=f"not read: {role} certificate, because {served.unread}")
         if served is not None:

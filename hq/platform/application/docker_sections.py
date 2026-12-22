@@ -36,11 +36,10 @@ def _records(machine, kind: str) -> tuple[Mapping[str, Any], ...]:
 
 
 def _text(value: Any, absent: Absent = UNREPORTED) -> Cell:
-    text = str(value or "")
-    return Cell(text or absent)
+    return Cell.saying(value or absent)
 
 
-def _names(values: Iterable[str], of: str) -> Cell:
+def _names(values: Iterable[str] | None, of: str) -> Cell:
     names = [str(value) for value in values or () if value]
     return Cell(", ".join(names) or NoneHeld(of))
 

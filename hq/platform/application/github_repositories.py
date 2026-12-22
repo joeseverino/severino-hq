@@ -162,7 +162,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     # One App connection reads each repository, so one record holds it.
     repositories = {name: records[0] for name, records in _records(REPOSITORY_KIND).items() if name}
     rescanned = _rescanned({name: moment(record.get("read_at")) for name, record in repositories.items()})
-    held = []
+    held: list[dict[str, Any]] = []
     for name, record in repositories.items():
         read_at = moment(record.get("read_at"))
         open_pulls = pulls.get(name, [])

@@ -7,7 +7,7 @@ operator stops managing leaves, are docs/Derived-Facts.md#adoption.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cached_property
@@ -100,7 +100,7 @@ class WriteGap:
 
 def manages_through(
     connections: Iterable[ProviderConnection] | None = None,
-) -> Callable[[str, str], bool]:
+) -> _Management:
     """A test of whether a record of ``kind`` read through ``ref`` may be adopted.
 
     A record naming its connection needs that connection to manage. A record
@@ -159,7 +159,7 @@ class _Management:
         permissions = CONNECTION_KINDS[provider].writes
         evidence = _write_evidence(kind, provider, permissions, connection_ref)
         if permissions and evidence not in PROVEN_EVIDENCE:
-            also = ended(f"A change through it also needs {get_text_list(permissions, 'and')}")
+            also = ended(f"A change through it also needs {get_text_list([*permissions], 'and')}")
             said.append(f"{also} {EVIDENCE_DETAILS[evidence]}")
             needs.extend(permissions)
         return WriteGap(" ".join(said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
@@ -209,7 +209,7 @@ def _write_evidence(kind: str, provider: str, permissions: tuple[str, ...], conn
     return grant_evidence(ability, instance)[0]
 
 
-def write_gap(kind: str, spec, manages=None) -> WriteGap | None:
+def write_gap(kind: str, spec, manages: _Management | None = None) -> WriteGap | None:
     """Why a change to a declaration of ``kind`` cannot be made through its
     connection, or None when it can: ``observes_only`` decides, this says
     what is missing and where it is set up."""
@@ -492,7 +492,7 @@ class UnmanagedService:
             (
                 facet_id,
                 label,
-                by_facet.get(facet_id, (("", ""),))[0][1],
+                by_facet[facet_id][0][1] if facet_id in by_facet else "",
             )
             for facet_id, label in service_facets()
         )

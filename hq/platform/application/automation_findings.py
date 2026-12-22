@@ -6,8 +6,6 @@ set the worker up, in docs/Deployment.md's order, since HQ cannot read why
 the host declined to start one.
 """
 
-from typing import Any
-
 from .findings.model import Finding, FindingEstate, FindingRule, matter_key, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
@@ -15,6 +13,7 @@ from .security import Principal
 from .tone import Tone
 lazy from .automation_runs import READ_PROFILE
 lazy from .automation_workers import ProfileWorker, profile_workers
+lazy from .dashboard import QueueItem
 lazy from .problems import About, problems_of
 lazy from .routes import reverse
 
@@ -37,7 +36,7 @@ _ENTRY = (
 _START = ByHand("Start worker", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
 
 
-def worker_problems(principal: Principal) -> tuple[dict[str, Any], ...]:
+def worker_problems(principal: Principal) -> tuple[QueueItem, ...]:
     """That one of HQ's playbook workers is absent, as each open problem
     ``principal`` may read, for a page about a playbook's work
     (``partials/_problems.html``). It is about no record with a page, so it is
@@ -63,7 +62,8 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     playbooks = opens("Open playbooks", reverse("control_plane:playbooks"))
     read = worker.profile == READ_PROFILE
     named = "Playbooks" if read else f"The {worker.profile} playbook worker"
-    if not worker.standing.known:
+    seen_at = worker.standing.seen_at
+    if seen_at is None:
         return Finding(
             rule=RULE,
             subject="",
@@ -78,7 +78,7 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
         )
     return stopped_reporting(
         estate,
-        worker.standing.seen_at,
+        seen_at,
         rule=RULE,
         unit=AUTOMATION_UNIT,
         part=worker.profile,

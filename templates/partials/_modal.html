@@ -42,13 +42,16 @@ which a press elsewhere dismisses; its close button hides the popover.
 `foot_template` draws one quiet line at the dialog's bottom right, after its
 body, for what dates the rest (an urgency's last reading); it is rendered
 with the surrounding context and holds phrasing content only.
+
+`body_focus=True` says the body has a control with `autofocus`, which takes
+the keyboard as the dialog opens in place of the panel.
 {% endcomment %}
 <dialog class="modal{% if size %} modal-{{ size }}{% endif %}{% if modal_class %} {{ modal_class }}{% endif %}" id="modal-{{ id }}" aria-labelledby="modal-{{ id }}-title"{% if popover %} popover{% endif %}>
   {% comment %}
   tabindex and autofocus together: the dialog moves focus inside itself on open,
   and without a target it lands on the close button and rings it.
   {% endcomment %}
-  <div class="modal-panel" tabindex="-1" autofocus>
+  <div class="modal-panel" tabindex="-1"{% if not body_focus %} autofocus{% endif %}>
     <div class="modal-head">
       <h2 id="modal-{{ id }}-title">{{ title }}</h2>
       {% with dialog="modal-"|add:id %}{% button "×" css="modal-close" command=popover|yesno:"hide-popover,close" commandfor=dialog heard="Close" %}{% endwith %}

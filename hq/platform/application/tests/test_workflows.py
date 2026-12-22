@@ -43,7 +43,7 @@ from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..held_answer import pending
-from ..instance_rows import close_ended, under_way, way
+from ..instance_rows import close_ended, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
@@ -206,6 +206,15 @@ OPENINGS = {
         ("machine_reads_its_restart", "none"),
         ("time_passes", 25 * 60),
     ),
+    "a finding's fix that cleared it": (
+        ("machine_reads_its_disk", True),
+        ("person_presses_the_first", "finding_run:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 16),
+        ("machine_reads_its_disk", False),
+        ("report_is_stored",),
+    ),
     "an approved apply whose worker went quiet, then a newer head": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
@@ -316,8 +325,10 @@ if HYPOTHESIS:
 
             self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
-        def person_presses_the_first(self):
-            self._post(min(self._presses()))
+        def person_presses_the_first(self, of=""):
+            """The first press offered, or the first that names an instance ``of`` a workflow."""
+
+            self._post(min(url for url in self._presses() if _named(url).startswith(of)))
 
         @precondition(lambda self: self._stale())
         @rule(door=sampled_from(("web", "api")))
@@ -771,17 +782,19 @@ if HYPOTHESIS:
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
 
         def _asked_work(self) -> list[OperationRequest]:
-            """The work a person or an agent asked that has not ended, or ended
-            within ``OUTCOME_SHOWN``. An apply's own ask of its deployment on
-            GitHub is a part of the apply's step, filed in nothing."""
+            """The work a person or an agent asked that has not ended, or that
+            ended, or was settled by a later step, within ``OUTCOME_SHOWN``.
+            An apply's own ask of its deployment on GitHub is a part of the
+            apply's step, filed in nothing."""
+
+            def ended(work):
+                own = work.completed_at or self._lapsed(work)
+                said = steps_said(work.instance) if work.instance is not None else ()
+                return own and max([own, *(step.ended for step in said if step.ended)])
 
             asked = OperationRequest.objects.filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
             asked = asked.exclude(resource__kind=DEPLOYMENT_KIND)
-            return [
-                work
-                for work in asked
-                if (end := work.completed_at or self._lapsed(work)) is None or self.clock.at - end < OUTCOME_SHOWN
-            ]
+            return [work for work in asked if (end := ended(work)) is None or self.clock.at - end < OUTCOME_SHOWN]
 
         @staticmethod
         def _listed(work: OperationRequest, listed) -> bool:
@@ -919,4 +932,4 @@ class WorkflowTests(TestCase):
         press = StepSpec("Approve", lambda _subject: None, PERSON)
         for steps in ((merge,), (press, replace(merge, asked=press), replace(merge, title="Again", asked=press))):
             with self.assertRaises(ValueError):
-                SequenceSpec("example", steps, about=str, subjects=lambda _holds: {})
+                SequenceSpec("example", steps, about=str, subject=lambda _filed: None)

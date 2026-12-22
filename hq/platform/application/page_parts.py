@@ -34,13 +34,11 @@ def html_attributes(named: Mapping[str, object]) -> SafeString:
 
     if follows := named.get("data-fragment-live"):
         # A part drawn from a read set core.live declares is a region of its page.
-        region(follows)
-        named = {"data-fragment": True} | named
+        region(str(follows))
+        named = {"data-fragment": True, **named}
     flags = {key: True if value else None for key, value in named.items() if isinstance(value, bool | None)}
-    drawn = [(key, value) for key, value in (named | flags).items() if value is not None and value != ""]
-    valued = "".join(
-        f' {conditional_escape(key)}="{conditional_escape(value)}"' for key, value in drawn if value is not True
-    )
+    drawn = [(key, value) for key, value in {**named, **flags}.items() if value is not None and value != ""]
+    valued = "".join(format_html(' {}="{}"', key, value) for key, value in drawn if value is not True)
     bare = "".join(f" {conditional_escape(key)}" for key, value in drawn if value is True)
     return mark_safe(valued + bare)  # noqa: S308 - each name and value escaped
 

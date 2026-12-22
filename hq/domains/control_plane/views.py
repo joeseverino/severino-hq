@@ -1,8 +1,8 @@
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property
-from typing import Any, ClassVar, override
+from typing import TYPE_CHECKING, Any, override
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
@@ -83,6 +83,10 @@ from .provider_adapters.tls import PublishedFact
 from .provider_spec import ReadoutRow, expiry_phrase
 from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
 lazy from .container_views import container_detail
+
+if TYPE_CHECKING:
+    from hq.platform.application.answers.managed import ManagedResourceListed
+    from hq.platform.application.command_routes import Runs
 
 
 def _removal_reason():
@@ -215,7 +219,7 @@ class ResourceRemoveView(CommandPress):
     """
 
     template_name = "control_plane/resource_confirm_remove.html"
-    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    http_method_names: Sequence[str] = ("get", "post")
     submits = REMOVAL_CAPABILITY
     target_argument = "key"
     success_url_name = "control_plane:detail"
@@ -265,6 +269,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
     template_name = "control_plane/resource_list.html"
     resource = INFRASTRUCTURE
     context_object_name = "resources"
+    records: list[ManagedResourceListed]
     fields = ("key", "kind", "name", "summary", "standing", "origin_machine", "last_observed_at")
     page_title = "All records"
 
@@ -588,7 +593,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             INSTALL_COLUMNS,
             [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
         )
-        facts = held.published_facts if (held := served(self.row)) else ()
+        served_now = served(self.row)
+        facts = served_now.published_facts if served_now else ()
         targets = ManagedResource.objects.filter(key__in=[fact.target for fact in facts])
         saved_to = {target.key: target for target in targets}
         context["saved"] = DataTable.of(
@@ -643,7 +649,7 @@ SAVED_COLUMNS = (
 )
 
 
-def is_destructive(verb: str) -> bool:
+def is_destructive(verb: OperationRequest.Action) -> bool:
     """Whether a resource's verb takes something away from whoever is using it,
     as its capability declares: asked for by name on a page of its own, never
     pressed straight from a head."""
@@ -651,7 +657,9 @@ def is_destructive(verb: str) -> bool:
     return command_spec(ACTION_CAPABILITY[verb]).effect is Effect.DESTRUCTIVE
 
 
-def verb_action(verb: str, key: str, *, origin: str, primary: bool = False, variant: str = "") -> PageAction | None:
+def verb_action(
+    verb: OperationRequest.Action, key: str, *, origin: str, primary: bool = False, variant: str = ""
+) -> PageAction | None:
     """One of a resource's verbs as a head control. A destructive one opens
     its confirmation, named, which comes back to ``origin``; the rest post at
     once."""
@@ -671,15 +679,15 @@ class OperationView(AskMixin, View):
 
     action = OperationRequest.Action.RECONCILE
     # Which of them a verb answers is its route's (``__init__``).
-    http_method_names: ClassVar[list[str]] = ["get", "post", "options"]
+    http_method_names: Sequence[str] = ("get", "post", "options")
 
     @property
-    def capability(self) -> str:  # type: ignore[override]  # AskMixin's is a class attribute; the route's verb names this one
+    def capability(self) -> str:
         return ACTION_CAPABILITY[self.action]
 
     # Every control for the verb reaches this route, not only its ask's.
     @property
-    def runs(self) -> tuple[str, ...]:  # type: ignore[override]  # an ask's mode, which no control for the verb names
+    def runs(self) -> Runs:
         return (self.capability,)
 
     def back(self) -> str:
@@ -694,7 +702,7 @@ class OperationView(AskMixin, View):
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         # A destructive verb's confirmation is a page of its own; any other verb only posts.
-        self.http_method_names = ["get", "post", "options"] if is_destructive(self.action) else ["post", "options"]
+        self.http_method_names = ("get", "post", "options") if is_destructive(self.action) else ("post", "options")
 
     def get(self, request, key):
         """A destructive verb's confirmation, naming what stops."""

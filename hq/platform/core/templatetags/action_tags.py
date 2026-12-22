@@ -33,6 +33,7 @@ lazy from hq.platform.application.action_links import Press, offer
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
+lazy from hq.platform.application.dashboard import QueueItem
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
@@ -97,7 +98,7 @@ def triage(
 @answers(register, takes_context=True)
 def queue_table(
     context: Context,
-    items: Iterable[Mapping[str, Any]] | None = (),
+    items: Iterable[QueueItem] | None = (),
     *,
     groups: Iterable[Any] | None = None,
     fold: object = False,
@@ -165,7 +166,7 @@ def page_refresh(context: Context) -> Ask | None:
 
 
 @register.filter
-def families(items: Iterable[dict[str, Any]] | None, fold: object) -> list[dict[str, Any]]:
+def families(items: Iterable[QueueItem] | None, fold: object) -> list[dict[str, Any]]:
     """``{{ items|families:fold }}``: the queue's entries, a family folded under its name when ``fold``."""
 
     return action_items.families(list(items or ()), fold=bool(fold))

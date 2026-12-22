@@ -49,6 +49,7 @@ lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application import history
 lazy from hq.platform.application.approvals import REQUEST
 lazy from hq.platform.application.facts import every_snapshot
+lazy from hq.platform.application.instance_rows import close_ended
 lazy from hq.platform.application.instances import file_in
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
@@ -799,6 +800,8 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
                 each.save(force_insert=True)
     for work in (*operations, *held):
         file_in(work, None)
+    # Everything that ended is closed as a sweep closes it, so only what waits stays open.
+    close_ended()
 
 
 def _runs(scale: float, user) -> None:

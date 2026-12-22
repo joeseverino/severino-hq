@@ -250,10 +250,19 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
                         Cell(expense.item),
                         Cell(amount=expense.total_cost),
                     ),
-                    actions=(
-                        PageAction.post(
-                            UPDATE, receipt.pk, sends={"related_expense": str(expense.pk)}, variant="link", primary=True
-                        ),
+                    actions=tuple(
+                        filter(
+                            None,
+                            (
+                                PageAction.post(
+                                    UPDATE,
+                                    receipt.pk,
+                                    sends={"related_expense": str(expense.pk)},
+                                    variant="link",
+                                    primary=True,
+                                ),
+                            ),
+                        )
                     ),
                 )
                 for expense in matches[:10]

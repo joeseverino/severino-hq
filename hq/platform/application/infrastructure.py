@@ -79,7 +79,7 @@ DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.
 # The kinds a person or agent authors here: every declarable one but a kind
 # only its source writes (``ProviderSpec.sourced``), through ``save_sourced``,
 # so no write here sets what that source's own command holds back.
-AUTHORED_KINDS = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
+AUTHORED_KINDS: tuple[str, ...] = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -120,7 +120,8 @@ def _declarations() -> TypeAdapter[Any]:
         )
         # The branch says only what its kind's spec is; the command says the rest.
         branches.append(with_config(ConfigDict(extra="allow"))(branch))
-    return TypeAdapter(Union[tuple(branches)])  # noqa: UP007 - built from a tuple of types
+    declared: Any = Union[tuple(branches)]  # noqa: UP007 - built from a tuple of types
+    return TypeAdapter(declared)
 
 
 @stored_in(ManagedResource)
@@ -396,8 +397,11 @@ def _health(state: ResourceState, label: str, reason: str = "", message: str = "
     return {"state": state, "label": label, "reason": reason, "message": message}
 
 
-def controller_contract(resource: ManagedResource) -> dict[str, Any]:
-    """Return the minimal desired-only contract consumed by a controller."""
+def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
+    """Return the minimal desired-only contract consumed by a controller, refused for work whose record is gone."""
+
+    if resource is None:
+        raise ValueError("The record this work was for is no longer in HQ.")
 
     def resource_status(key: str, kinds: tuple[str, ...]) -> BaseModel | None:
         found = ManagedResource.objects.filter(key=key, kind__in=kinds).first()

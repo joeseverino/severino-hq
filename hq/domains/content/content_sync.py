@@ -12,7 +12,7 @@ import httpx2
 from django.conf import settings
 from django.utils.text import Truncator
 
-from hq.domains.content.models import ContentItem
+from hq.domains.content.models import TOPIC_LENGTH, ContentItem
 from hq.domains.projects.models import Project
 from hq.platform.application.http_read import UNREACHABLE, fetch, redirect_target
 from hq.platform.application.moments import moment
@@ -100,9 +100,7 @@ def _live_fields(entry: dict, slug: str) -> dict:
         "title": (entry.get("title") or slug)[:200],
         "status": ContentItem.Status.PUBLISHED,
         # A description longer than the field ends in an ellipsis.
-        "topic": Truncator((entry.get("description") or "").strip()).chars(
-            ContentItem._meta.get_field("topic").max_length
-        ),
+        "topic": Truncator((entry.get("description") or "").strip()).chars(TOPIC_LENGTH),
         "tags": ", ".join(str(t) for t in technologies if t)[:300],
         "published_url": entry.get("url") or "",
         "published_at": _parse_date(entry.get("published_at")),

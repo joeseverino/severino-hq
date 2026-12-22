@@ -52,6 +52,22 @@ const layerOf = (el, floating) => {
 # around itself (`own`, a ring) is past its own overflow, which clips only
 # what it holds.
 PAINTED_PART = r"""
+// `el` and each box around it, with its style and whether its overflow clips `el`.
+const holders = function* (el) {
+  let placed = null;
+  for (let up = el; up && up !== document.documentElement; up = up.parentElement) {
+    const style = getComputedStyle(up);
+    if (style.display === 'contents') continue;
+    const transformed = style.transform !== 'none';
+    const holds = placed === null
+      || (placed === 'absolute' && (style.position !== 'static' || transformed))
+      || (placed === 'fixed' && transformed);
+    if (holds) placed = null;
+    // Overflow clips what a box holds, and a run of inline text holds nothing.
+    yield [up, style, holds && style.display !== 'inline'];
+    if (placed === null && ['absolute', 'fixed'].includes(style.position)) placed = style.position;
+  }
+};
 const painted = (el, rect, own = false) => {
   let shown = el;
   while (shown.parentElement && getComputedStyle(shown).display === 'contents') shown = shown.parentElement;
@@ -62,19 +78,10 @@ const painted = (el, rect, own = false) => {
     top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
   };
   const length = (value, size) => (value.endsWith('%') ? (parseFloat(value) / 100) * size : parseFloat(value)) || 0;
-  let placed = null;
-  for (let up = el; up && up !== document.documentElement; up = up.parentElement) {
-    const style = getComputedStyle(up);
+  for (const [up, style, holds] of holders(el)) {
     if (style.contentVisibility === 'hidden') return null;
-    if (style.display === 'contents') continue;
     const b = up.getBoundingClientRect();
-    const transformed = style.transform !== 'none';
-    const holds = placed === null
-      || (placed === 'absolute' && (style.position !== 'static' || transformed))
-      || (placed === 'fixed' && transformed);
-    if (holds) placed = null;
-    // Overflow clips what a box holds, and a run of inline text holds nothing.
-    if (holds && style.display !== 'inline' && !(own && up === el)) {
+    if (holds && !(own && up === el)) {
       const inner = {left: b.left + up.clientLeft, top: b.top + up.clientTop};
       if (style.overflowX !== 'visible') cut({left: inner.left, right: inner.left + up.clientWidth, top: -Infinity, bottom: Infinity});
       if (style.overflowY !== 'visible') cut({top: inner.top, bottom: inner.top + up.clientHeight, left: -Infinity, right: Infinity});
@@ -85,7 +92,6 @@ const painted = (el, rect, own = false) => {
       cut({left: b.left + length(l, b.width), right: b.right - length(r, b.width),
            top: b.top + length(t, b.height), bottom: b.bottom - length(bo, b.height)});
     }
-    if (placed === null && ['absolute', 'fixed'].includes(style.position)) placed = style.position;
     if (right - left <= 0 || bottom - top <= 0) return null;
   }
   return {left, top, right, bottom, width: right - left, height: bottom - top};

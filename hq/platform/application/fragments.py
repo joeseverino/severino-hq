@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from html import unescape
-from typing import Any
+from typing import TYPE_CHECKING, Any, override
 
 from django.http import HttpRequest, HttpResponse, HttpResponseNotModified
 from django.template import loader
@@ -147,23 +147,40 @@ def render(
         response.headers["ETag"] = still
     else:
         template = loader.select_template(template_names(request, [template_name]))
-        body = template.render(context() if callable(context) else context, request)
+        composed = context() if callable(context) else context
+        body = template.render(dict(composed or {}), request)
         response = hold(HttpResponse(body, status=status), standing(derived_from, longest=PART_HOLDS))
     patch_vary_headers(response, (HEADER,))
     return response
 
 
-class FragmentMixin:
+if TYPE_CHECKING:
+    # What the template view it is mixed into answers. Django's own mixin, taken as
+    # a base, would leave a view that names a form view first no method order.
+    class _TemplateView:
+        def get_template_names(self) -> list[str]:
+            raise NotImplementedError
+
+        def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> HttpResponse:
+            raise NotImplementedError
+
+else:
+    _TemplateView = object
+
+
+class FragmentMixin(_TemplateView):
     """A template view that answers the page, or the part of it a request names."""
 
     # The view it is mixed into sets it as it dispatches.
     request: HttpRequest
 
+    @override
     def get_template_names(self) -> list[str]:
         return template_names(self.request, super().get_template_names())
 
-    def render_to_response(self, context: Mapping[str, Any], **kwargs: Any) -> HttpResponse:
-        response = super().render_to_response(context, **kwargs)
+    @override
+    def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> HttpResponse:
+        response = super().render_to_response(context, **response_kwargs)
         # The same address answers two documents; a cache must not confuse them.
         patch_vary_headers(response, (HEADER,))
         return response

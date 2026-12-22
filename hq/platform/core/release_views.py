@@ -4,7 +4,7 @@ the releases HQ read, and its pages."""
 
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any, override
+from typing import override
 
 from django.urls import reverse_lazy
 from django.utils import timezone
@@ -12,7 +12,7 @@ from django.utils.text import Truncator
 from django.views.generic import TemplateView
 
 from hq.platform.application.display_words import Code
-from hq.platform.application.error_reads import MESSAGE, RAISED as ERROR, REQUEST, WHEN
+from hq.platform.application.error_reads import MESSAGE, RAISED as ERROR, REQUEST, WHEN, RaisedWhileLive
 from hq.platform.application.freshness import unswept
 from hq.platform.application.images import ImageRef
 from hq.platform.application.labels import Commit, Listed, short_commit
@@ -41,7 +41,7 @@ from .models import ReleaseSnapshot
 
 # Each error once (``alike``), how often and since when, and the release since which it was not raised.
 RAISED = (
-    Field[dict[str, Any]](
+    Field[RaisedWhileLive](
         "Exception",
         lambda row: replace(
             ERROR.cell(row),
@@ -168,8 +168,8 @@ class ReleaseView(RecordPageMixin, TemplateView):
             ),
             Fact(
                 "Image",
-                image and image.short,
-                image and Cell(Code(Truncator(image.digest).chars(20)), cut=True, tip=Code(image.exact)),
+                image.short if image else None,
+                Cell(Code(Truncator(image.digest).chars(20)), cut=True, tip=Code(image.exact)) if image else None,
             ),
         )
         context["unread"] = unswept()

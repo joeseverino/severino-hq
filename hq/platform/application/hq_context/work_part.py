@@ -262,7 +262,7 @@ def _scheduled_label(unit: str) -> str:
     return next((work.label for work in outbound_work.host_work() if instance and work.name == instance), "")
 
 
-def _runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, bool]:
+def _unit_runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, bool]:
     """What a unit a trigger starts is, in the words HQ has for it: the
     scheduled work an instance of the job template names, else its unit file's
     title unless that repeats the ``shown`` words already beside it, else the
@@ -285,7 +285,7 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
     else:
         result, tone = _result(target)
     runs, runs_unit = (
-        _runs(starter.activates, target.title if target is not None else "", starter.title)
+        _unit_runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
         else ("Nothing", False)
     )

@@ -82,8 +82,9 @@ class ModulesInCycles(Contract):
 
     @override
     def check(self, graph: grimp.ImportGraph, verbose: bool, **kwargs: Any) -> ContractCheck:
-        found = sum(map(len, cycles(served(graph, self.packages))))
-        # import-linter types a field as its declaration, not as the int it reads.
+        # import-linter types a field as its declaration, not as the value it reads.
+        groups = cycles(served(graph, self.packages))  # type: ignore[arg-type]
+        found = sum(map(len, groups))
         return ContractCheck(kept=found == self.modules, metadata={"found": found})  # type: ignore[comparison-overlap]
 
     @override
@@ -91,7 +92,7 @@ class ModulesInCycles(Contract):
         found, declared = check.metadata["found"], self.modules
         if found > declared:
             output.print_error(f"{found} modules import one another in a cycle, past the {declared} declared.")
-            contract_utils.render_broken_contract_guidance(self.broken_contract_guidance)
+            contract_utils.render_broken_contract_guidance(self.broken_contract_guidance)  # type: ignore[arg-type]  # as above
         else:
             output.print_error(
                 f"{found} modules import one another in a cycle: lower `modules` from {declared} to {found}."

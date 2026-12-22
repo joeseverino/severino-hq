@@ -31,7 +31,9 @@ from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
-from django.db.models import Model
+from django.db.models import ForeignKey, Model
+
+from hq.platform.core.columns import column
 
 from ..absence import Absent
 from ..answer_fields import CallMessage
@@ -68,7 +70,7 @@ def saved_type(resource: str) -> Any:
     records = records_of(resource)
     spec = resource_registry()[resource]
     record = masked_kind(spec, listed=False) or masked_kind(spec, listed=True)
-    saved: Any = TypedDict(  # type: ignore[operator]
+    saved: Any = TypedDict(  # type: ignore[misc]  # built per registered resource
         _saved_name(records),
         {"ok": Literal[True], "created": Created, records.noun: record, "message": CallMessage},
     )
@@ -119,7 +121,7 @@ def as_sent(record: Model, command: type) -> dict[str, Any]:
 
     values: dict[str, Any] = {}
     for name, names, _read in _row_fields(command):
-        field = record._meta.get_field(name)
+        field = column(record, name)
         if names is None:
             values[name] = field.value_from_object(record)
             continue
@@ -167,9 +169,9 @@ def row(record: Any, shape: Any, **given: Any) -> Any:
 
 
 def _linked(record: Model, name: str, names: Names) -> Any:
-    field = record._meta.get_field(name)
+    field = column(record, name)
     key = _key(names)
-    if key == field.target_field.name:
+    if isinstance(field, ForeignKey) and key == field.target_field.name:
         return getattr(record, field.attname)
     linked = getattr(record, name)
     # Only a doc says whether it may be shared.
@@ -232,7 +234,7 @@ def written(command: Any, sent: frozenset[str] | None) -> dict[str, Any]:
 
 def linked_saver(
     resource: str,
-    serialize: Callable[[Any], dict[str, Any]],
+    serialize: Callable[[Any], Mapping[str, Any]],
     *,
     links: Mapping[str, Link] = MappingProxyType({}),
 ) -> Save:

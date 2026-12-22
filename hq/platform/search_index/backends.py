@@ -2,7 +2,7 @@
 
 import shlex
 from collections.abc import Mapping, Sequence
-from typing import Protocol, override
+from typing import Any, Protocol, override
 
 from django.db import connection
 from django.db.models import Func, IntegerField, QuerySet
@@ -133,7 +133,7 @@ class IndexPosition(Func):
         self.limit = limit
 
     @override
-    def as_sql(self, compiler, connection, **extra_context):
+    def as_sql(self, compiler, connection, function=None, template=None, arg_joiner=None, **extra_context):
         (source,) = self.get_source_expressions()
         identifier, identifier_params = compiler.compile(source)
         sql = _POSITION_SQL.format(ranked=_ranked_sql([self.scope]), identifier=identifier)
@@ -172,9 +172,10 @@ class SQLiteFTS5Backend:
             return {}
         without, held = _untold_sql(untold)
         sql = _SNIPPETS_SQL.format(snippet=SNIPPET, ranked=_ranked_sql(scopes, without))
+        params: list[Any] = [expression, *scopes, *held, limit, expression]
         hits: dict[str, list[tuple[str, SnippetParts]]] = {}
         with connection.cursor() as cursor:
-            cursor.execute(sql, [expression, *scopes, *held, limit, expression])
+            cursor.execute(sql, params)
             for scope, object_id, raw in cursor.fetchall():
                 hits.setdefault(scope, []).append((object_id, snippet_parts(raw)))
         return hits

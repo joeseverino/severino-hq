@@ -9,6 +9,7 @@ two connections of one provider never show each other's readings.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.utils.text import get_text_list
@@ -453,18 +454,18 @@ def _attributed(
     part = read.source == "part"
     if row is not None:
         parts = _parts_for(row, provider, connection_ref, own=not part, name=read.part)
-    standing = {"permissions": read.permissions, "credential_valid": credential_valid}
+    said = partial(
+        sight, read.kind, read.label, read.source, row, permissions=read.permissions, credential_valid=credential_valid
+    )
     if row is None or not row.connected or not row.reachable:
-        return None if part else sight(read.kind, read.label, read.source, row, **standing)
+        return None if part else said()
     if part:
-        return sight(read.kind, read.label, read.source, row, parts=parts, **standing)
+        return said(parts=parts)
     through = records_through(row.records, connection_ref)
     emptied = emptied_through(read.kind, connection_ref)
     if row.records and not through and not emptied:
         return None
-    return sight(
-        read.kind, read.label, read.source, row, records=len(through), parts=parts, emptied=emptied, **standing
-    )
+    return said(records=len(through), parts=parts, emptied=emptied)
 
 
 def _parts_for(

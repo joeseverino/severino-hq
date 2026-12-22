@@ -218,10 +218,10 @@ class WorkAskView(AskMixin, View):
     back_to = "jobs:list"
     runs = RouteNamed()
 
+    @property
     @override
-    def setup(self, request, *args, **kwargs):
-        super().setup(request, *args, **kwargs)
-        self.capability = kwargs["name"]
+    def capability(self) -> str:
+        return self.kwargs["name"]
 
     @cached_property
     def work(self):

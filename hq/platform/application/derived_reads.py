@@ -172,7 +172,7 @@ def _domains() -> list[DomainRow]:
     }
     registrations = {item.subject: item for item in estate.registrations}
     members = services_by_zone(estate.domains)
-    found = []
+    found: list[DomainRow] = []
     for name in estate.domains:
         registration = registrations.get(name)
         found.append(

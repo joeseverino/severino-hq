@@ -71,7 +71,9 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
     readers = page_reads.readers(kinds)
     if readers and not connected.intersection(readers):
         labels = " or ".join(CONNECTION_LABELS[provider] for provider in readers)
-        return Reading.unavailable(f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url())
+        return Reading.unavailable(
+            note=f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url()
+        )
     if not cadence.controller_standing().known:
         return Reading.unavailable(
             "HQ has not read it", fix="run the controller", fix_url=reverse("control_plane:controller")
@@ -80,12 +82,12 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
     rows = [row for kind in kinds for row in stored.get(kind, ())]
     if failed := next((row for row in rows if reading_standing(row.kind, row).failed), None):
         said = failed.error or f"The last read of {registry_label(failed.kind)} failed"
-        return Reading.unavailable(said.rstrip("."))
+        return Reading.unavailable(note=said.rstrip("."))
     if rows:
         labels = " and ".join(dict.fromkeys(registry_label(row.kind) for row in rows))
-        return Reading.unavailable(held.rstrip(".") or f"The reading of {labels} has no data for this check")
+        return Reading.unavailable(note=held.rstrip(".") or f"The reading of {labels} has no data for this check")
     waited = " or ".join(dict.fromkeys(registry_label(kind) for kind in kinds)) or "it"
-    return Reading.unavailable(f"Waiting on the first read of {waited}")
+    return Reading.unavailable(note=f"Waiting on the first read of {waited}")
 
 
 def _setup_url() -> str:
@@ -118,7 +120,7 @@ SIGN_IN = Check(
 # proxy's and the firewall's readings, so each check below is stated once and
 # reads them the same way on every page.
 def _edge(subject) -> Reading:
-    return _observed(subject.edge, ingress_kinds())
+    return _observed(subject.edge, tuple(ingress_kinds()))
 
 
 def _firewall(subject) -> Reading:
@@ -176,7 +178,7 @@ def _scope(inputs) -> Reading:
         return Reading.unmet(
             tallied(counts),
             read_capabilities=_gates_of(group for group, _connection in (*missing, *broad, *surplus)),
-            detail="A credential lacks a permission HQ needs."
+            note="A credential lacks a permission HQ needs."
             if missing
             else "A credential has full account access where its service offers a scoped token."
             if broad

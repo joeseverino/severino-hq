@@ -28817,11 +28817,21 @@
             "type": "string"
           },
           "refused": {
-            "description": "Each machine, or each reason, refused.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RefusedLogin"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "Each machine, each login or each reason refused."
           },
           "scope": {
             "description": "The permission to grant the token's client.",
@@ -28842,6 +28852,29 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "RefusedLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "description": "The login it refused.",
+            "type": "string"
+          },
+          "machine": {
+            "description": "The machine that refused the login.",
+            "type": "string"
+          },
+          "said": {
+            "description": "Why, as the machine said it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "login",
+          "said"
+        ],
         "type": "object"
       },
       "RefusedPart": {
@@ -28933,8 +28966,15 @@
         "description": "The domain's registration as last read: when it runs out and whether it renews.",
         "properties": {
           "auto_renew": {
-            "description": "Whether the registrar renews it on its own.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the registrar renews it on its own; null when the registrar was not read."
           },
           "expires": {
             "description": "When the registration runs out, an ISO 8601 date-time.",
