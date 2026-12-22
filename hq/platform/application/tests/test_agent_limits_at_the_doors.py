@@ -11,10 +11,14 @@ from unittest import mock
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase, override_settings
+from pydantic import create_model
 
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
+from hq.platform.core.bindings import audit_operation
+from hq.platform.core.bound_operation import OPERATION
 from hq.platform.core.models import AuditLog
 from hq.platform.mcp import binding
+from hq.platform.mcp.identity import current_principal, set_principal
 from hq.platform.mcp.tests.test_mcp import admitting
 
 from .. import agent_limits
@@ -166,3 +170,27 @@ class TimeoutTests(TestCase):
         self.assertEqual(_code(answer), "call_timed_out")
         warned.assert_called()
         self.assertEqual(agent_limits.limits().held(), 0, "the call is given back once its thread ends")
+
+    def test_a_timed_out_calls_work_still_running_binds_no_call_after_it(self):
+        logged = threading.Event()
+
+        def slow():
+            with audit_operation(operation="example.slow", principal=current_principal()):
+                logged.wait(30)
+
+        def quick():
+            with audit_operation(operation="example.quick", principal=current_principal()):
+                return OPERATION.get().actor
+
+        def tool(handler):
+            return binding.Tool(handler.__name__, "", {}, {}, create_model("NoArguments"), handler)
+
+        async def calls():
+            set_principal(Principal("example-slow", "mcp", frozenset({Capability.READ})))
+            refused = await tool(slow).call({})
+            set_principal(Principal("example-next", "mcp", frozenset({Capability.READ})))
+            with override_settings(SEVERINO_AGENT_CALL_TIMEOUT_SECONDS=30):
+                return refused["error"]["code"], await tool(quick).call({})
+
+        with mock.patch.object(binding.logger, "warning", side_effect=lambda *_, **__: logged.set()):
+            self.assertEqual(async_to_sync(calls)(), ("call_timed_out", "example-next"))

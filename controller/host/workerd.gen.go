@@ -6,8 +6,8 @@ package host
 // runtime the host's events Worker runs in is the one the Worker is built and
 // tested with.
 const (
-	WorkerdVersion   = "1.20261208.1"
-	WorkerdReports   = "workerd 2026-12-08"
-	WorkerdIntegrity = "sha512-246CgC7hfymTXA5gOnQoVo0Nxq7SFyDK9qcWdbecCHCdnfmqCcKk5zn/Maj6q6Fjlm8k7UxWkQcCoT7F/FTuuA=="
-	WorkerdURL       = "https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261208.1.tgz"
+	WorkerdVersion   = "1.20261217.1"
+	WorkerdReports   = "workerd 2026-12-17"
+	WorkerdIntegrity = "sha512-6ireDdUoF4mykvpddXSOxGRAnsYAAtEHTNhKgM5fJOinZalq27RsMBib6pkKtEIhhsrECpRr3kO/T/fe/hOEWA=="
+	WorkerdURL       = "https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261217.1.tgz"
 )

@@ -210,7 +210,7 @@ tags = ["fast"]
 sources = [
   ".github/workflows/**",
   ".github/actions/**",
-  ".github/actionlint.yaml",
+  ".github/arbitre.yaml",
   ".github/zizmor.yml",
   "pyproject.toml",
   "uv.lock",
@@ -222,10 +222,10 @@ sources = [
 outputs = []
 # zizmor runs offline, with no token, at its default persona; a deliberate
 # finding is suppressed in .github/zizmor.yml with its reason.
-# Named rather than found: found, jactionlint reads every action.yml under the
+# Named rather than found: found, arbitre reads every action.yml under the
 # checkout, the agents' worktrees in .claude/worktrees included.
 run = [
-  "jactionlint .github/workflows/*.yml .github/actions/*/action.yml",
+  "arbitre .github/workflows/*.yml .github/actions/*/action.yml",
   "zizmor --offline --strict-collection .github",
 ]
 

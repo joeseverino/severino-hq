@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from django.urls import Resolver404, resolve
 
-lazy from hq.domains.control_plane.models import Filing, OperationRequest
+lazy from hq.domains.control_plane.models import Filing
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
@@ -50,7 +50,7 @@ lazy from .url_query import with_query
 lazy from .work_runs import operation_name, run_url, standing as work_standing
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
+    from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 
     from .findings.model import Finding as Raised
     from .integration_specs import Named, Offer

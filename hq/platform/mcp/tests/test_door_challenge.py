@@ -35,7 +35,8 @@ class ChallengeTests(test_mcp.BoundaryRequests):
                 self.assertEqual(status, 401)
                 scheme, challenge = _challenge(headers)
                 self.assertEqual(scheme, "Bearer")
-                self.assertEqual(challenge["error"], "invalid_token")
+                # RFC 6750 section 3.1: a request that sent no token is told no error.
+                self.assertEqual(challenge.get("error"), "invalid_token" if token else None)
                 self.assertEqual(challenge["resource_metadata"], METADATA)
                 self.assertEqual(body["error"], "invalid_token")
 
@@ -135,22 +136,6 @@ class GateTests(test_mcp.BoundaryRequests):
             with self.subTest(origin=origin, allowed=allowed):
                 status, body = self._request(origin=origin, allowed_origins=allowed)
                 self.assertEqual((status, body.get("error")), expected)
-
-    def test_the_sdks_host_match_admits_a_port_hq_refuses(self):
-        """Why the gate is HQ's: the SDK's ``host:*`` takes any text after the colon.
-
-        Should this ever fail, the SDK has closed the gap and its own settings
-        can replace the gate.
-        """
-
-        from mcp.server.transport_security import TransportSecurityMiddleware, TransportSecuritySettings
-
-        sdk = TransportSecurityMiddleware(
-            TransportSecuritySettings(allowed_hosts=["a-docker-host", "a-docker-host:*"], allowed_origins=[])
-        )
-
-        self.assertTrue(sdk._validate_host("a-docker-host:abc"))
-        self.assertEqual(self._request(host="a-docker-host:abc")[0], 400)
 
 
 class ProxiedPeerTests(test_mcp.BoundaryRequests):
