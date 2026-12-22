@@ -479,12 +479,22 @@ def _refusal_about(refused: RefusedPart, subject: Subject) -> bool:
         spec = OBSERVATIONS.get(refused.kind)
         if spec is not None:
             return reading_could_join(spec, subject)
-        return bool(inventory_about(refused.kind, subject))
+        return _stands_for(refused.kind, subject) or bool(inventory_about(refused.kind, subject))
     return (
         refused.holds(subject.addresses)
         or any(refused.covers(name) for name in subject.hostnames)
         or any(in_zone(refused.scope, zone) or in_zone(zone, refused.scope) for zone in subject.zones)
     )
+
+
+def _stands_for(kind: str, subject: Subject) -> bool:
+    """Whether a record of resource ``kind`` is one of ``subject``'s machines, as a tailnet's device is."""
+
+    provider = PROVIDERS.get(kind)
+    if provider is None or provider.stands_for is None:
+        return False
+    named = (provider.stands_for("", dict(record)) for _snapshot, record in inventory_records(kind))
+    return any(what == "machine" and normalized_hostname(name) in subject.machines for what, name in named)
 
 
 def unreadable_labels(subject: Subject | None = None) -> tuple[str, ...]:

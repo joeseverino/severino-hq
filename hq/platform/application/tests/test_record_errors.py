@@ -14,29 +14,36 @@ from django.test import SimpleTestCase, TestCase, tag
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
+from hq.domains.jobs.models import Job
 from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
+from hq.platform.core.testing import operator
 
 from ..capabilities import capability_registry, execute_capability
-from ..integration_specs import TARGET_KINDS, kept_by
-from ..security import Principal, operator_capabilities
+from ..integration_specs import TARGET_KINDS, capability_fields, capability_schema
+from ..security import web_principal
+from .writers import keyed
 
 # Distinctive enough that finding it in a message can only mean it was echoed.
 SENT = "sent-by-the-caller-7f3a"
 SENT_UID = "0b7e9c2e-7f3a-4c1d-9a55-3d2f6c1b8e40"
 SENT_ID = 7_340_219
-
-
-def operator() -> Principal:
-    return Principal("operator", "cli", operator_capabilities())
+# Commands that find no record missing: a message already gone is what its delete asks for, and a client is granted
+# before HQ has heard from it.
+NEEDS_NO_RECORD = frozenset({"contact.submission.delete", "agent.grant.set"})
 
 
 class RecordRefusalTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # Signed in, as every command may be asked.
+        cls.principal = web_principal(operator())
+
     def refused(self, name, payload, *, target=None, expected_updated_at=None):
         result = execute_capability(
             name,
-            payload,
-            principal=operator(),
+            keyed(payload),
+            principal=self.principal,
             target=target,
             expected_updated_at=expected_updated_at,
         )
@@ -44,18 +51,24 @@ class RecordRefusalTests(TestCase):
         return result["error"]
 
     def test_a_missing_record_is_not_found_and_names_nothing_sent(self):
-        # Each write that keeps what it is not sent of the record it targets reads that record first.
-        cases = {
-            spec.name: ({}, SENT_UID if TARGET_KINDS[spec.target_kind].coerce is str else SENT_ID)
-            for spec in capability_registry()
-            if kept_by(spec) and spec.target_kind
-        }
-        self.assertTrue(cases, "no command keeps its record")
-        for name, (payload, target) in {**cases, "project.delete": ({"confirm": SENT}, SENT)}.items():
-            with self.subTest(name):
-                error = self.refused(name, payload, target=target)
-                self.assertEqual(error["code"], "not_found")
-                self.assertNotIn(str(target), error["message"])
+        # Every command that acts on a record, sent what it requires.
+        answer = {"boolean": True, "string": SENT}
+        cases = [spec for spec in capability_registry() if spec.target_kind and spec.name not in NEEDS_NO_RECORD]
+        self.assertTrue(cases, "no command acts on a record")
+        for spec in cases:
+            kinds = {
+                name: capability_fields(spec)[name]["type"] for name in capability_schema(spec).get("required", ())
+            }
+            payload = {name: answer[kind] for name, kind in kinds.items() if kind in answer}
+            for target in (
+                (SENT, SENT_UID, str(SENT_ID)) if TARGET_KINDS[spec.target_kind].coerce is str else (SENT_ID,)
+            ):
+                with self.subTest(spec.name, target=target):
+                    sent = {**payload, "confirm": str(target)} if "confirm" in payload else payload
+                    error = self.refused(spec.name, sent, target=target)
+                    self.assertEqual(error["code"], "not_found")
+                    self.assertNotIn(str(target), error["message"])
+        self.assertFalse(Job.objects.exists())
 
     def test_a_missing_related_record_is_not_found_and_names_nothing_sent(self):
         error = self.refused("asset.create", {"item_name": "Server", "related_projects": [SENT]})
@@ -101,8 +114,8 @@ class RecordRefusalTests(TestCase):
 
         result = execute_capability(
             "project.update",
-            {"name": "Renamed"},
-            principal=operator(),
+            keyed({"name": "Renamed"}),
+            principal=self.principal,
             target=project.slug,
             expected_updated_at=project.updated_at.isoformat(),
         )

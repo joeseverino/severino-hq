@@ -39,7 +39,14 @@ sudo touch "${made}"
 
 image="${IMAGE:-severino-hq:ci-local}"
 runner="${RUNNER_IMAGE:-severino-hq-runner:ci-local}"
-trap local_registry_stop EXIT
+collections="$(mktemp -d)"
+trap 'local_registry_stop; rm -rf "${collections}"' EXIT
+# The collections the runner image ships, for Molecule's own Ansible and the
+# checks after it (molecule.yml).
+shipped="$(docker create "${runner}")"
+docker cp --quiet "${shipped}:/usr/local/share/ansible/collections/." "${collections}"
+docker rm "${shipped}" >/dev/null
+export HQ_COLLECTIONS="${collections}"
 local_registry_start
 HQ_IMAGE="$(local_registry_pin "${image}" severino-hq:molecule)"
 HQ_RUNNER="$(local_registry_pin "${runner}" severino-hq-runner:molecule)"

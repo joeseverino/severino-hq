@@ -205,16 +205,13 @@ def no_rule(rule: str) -> str:
     return f"{said} Rules: {', '.join(_rules())}"
 
 
-def _families(asked: tuple[str, ...]) -> list[str]:
-    """``asked`` with each name that begins catalog entries rather than naming
-    one (``part/notice``, ``table``) spelled out as those entries, in the
-    catalog's order."""
+def entries_named(name: str) -> list[str]:
+    """The catalog entries ``name`` names, in the catalog's order: itself,
+    those it begins (``part/notice``, ``table``), or each with ``catalog/all``."""
 
-    spelled = []
-    for name in asked:
-        family = [entry for entry in catalog.CATALOG if entry.startswith((f"{name}/", f"{name}-"))]
-        spelled += family if family and name not in catalog.CATALOG else [name]
-    return spelled
+    if name in catalog.CATALOG:
+        return [name]
+    return [each for each in catalog.CATALOG if name == "catalog/all" or each.startswith((f"{name}/", f"{name}-"))]
 
 
 def _named() -> list[str]:
@@ -271,7 +268,8 @@ def _pages(asked: tuple[str, ...], records: task.Records | None) -> list[str]:
                 found = task.pages(asked, estate_pages(), [*named, *posts], records)
         if found is None:
             named += catalog.PAGES
-            found = task.pages(_families(asked), estate_pages(), [*named, *posts], records)
+            each = [page for name in asked for page in entries_named(name) or [name]]
+            found = task.pages(each, estate_pages(), [*named, *posts], records)
     except task.PageRefused as refused:
         raise AssertionError(f"{refused}\n{_rerun(refused.instead)}") from None
     # An estate page is found as its address, which no page known by name begins as.

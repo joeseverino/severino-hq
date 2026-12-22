@@ -84,7 +84,7 @@ class DNSRecordType:
 
 # One expression, used both to validate a CAA value and to take it apart, so a
 # value the form accepts is one the canonicalizer can parse.
-_CAA_VALUE_PARTS = r'^\s*(\d{1,3})\s+(issue|issuewild|iodef)\s+"([^"]*)"\s*$'
+_CAA_VALUE_PARTS = r'^\s*([0-9]{1,3})\s+(issue|issuewild|iodef)\s+"([^"]*)"\s*$'
 
 
 DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (

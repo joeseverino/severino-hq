@@ -64,7 +64,7 @@ func TestTheLockIsReadFromTheDaemonsStatus(t *testing.T) {
 	}
 	// Each key in the form the lock commands take, which is the form the
 	// device reading carries too, so the two join by equality.
-	want := []runtime.HostTailnetLockTailnetLockSigner{
+	want := []runtime.TailnetLockSigner{
 		{Key: "tlpub:0f4e1c9a2b7d3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7", Kind: "25519", Votes: 1},
 		{
 			Key: "tlpub:ab00000000000000000000000000000000000000000000000000000000000003", Kind: "25519", Votes: 2,

@@ -197,7 +197,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "an operator adopts or rejects it in HQ.",
             Capability.READ,
             listing=ListRead(list_scans, EmptyQuery, ScanResult),
-            detail=DetailRead(get_scan, ScanResult),
+            detail=DetailRead(get_scan, ScanResult, example=3),
             identifier="id",
             identifier_type=RecordId,
             web_route=PAGE,

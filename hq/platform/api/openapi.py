@@ -127,7 +127,7 @@ class _Builder:
                     "openapi": {
                         "description": "The OpenAPI version the document is written in.",
                         "type": "string",
-                        "pattern": r"^3\.2\.\d+$",
+                        "pattern": r"^3\.2\.[0-9]+$",
                     }
                 },
                 "required": ["openapi", "info", "paths"],
@@ -526,6 +526,8 @@ class _Builder:
                 _named("resource", [spec["name"] for spec in self.resources if spec["operations"]["list"]], "list"),
                 _FIELDS,
             ],
+            # A list that keeps no record answers an empty page, so only its name can be unknown.
+            codes=view.__hq_codes__ - {Code.NOT_FOUND},
         )
         for spec in self.resources:
             listing = spec["operations"]["list"]
@@ -535,7 +537,8 @@ class _Builder:
             # The machine API reads a list's paging from the query string, beside its filters.
             parts = [listing["query_schema"], *([listing["paging"]] if "paging" in listing else [])]
             query = [field for part in parts for field in part.get("properties", {})]
-            offered = {each.name: each.offered for each in self.resource_specs[name].listing.filters}
+            read = self.resource_specs[name].listing
+            offered = {each.name: each.offered for each in read.filters} if read else {}
             self.operation(
                 template.replace("{name}", name),
                 method,
@@ -553,6 +556,7 @@ class _Builder:
                     for field in part.get("properties", {})
                 ]
                 + [self.mask(name, listed=True)],
+                codes=view.__hq_codes__ - {Code.NOT_FOUND, Code.UNKNOWN_RESOURCE},
                 answer=self.page_of(name),
                 links=self.links(resource=name, listed=True, query=[*query, RESERVED_QUERY_FIELD]),
                 scopes=spec["required_capabilities"],
@@ -680,10 +684,11 @@ class _Builder:
                 f"The record's `{field}`, as each item of the list carries it."
                 if listed
                 else f"The `{field}` to read it for.",
+                example=read.example if (read := self.resource_specs[name].detail) else None,
             )
             # Every resource read by one field takes it alike; one whose field
-            # of that name holds another type takes the first of that type, or
-            # names its own.
+            # of that name holds another type or example takes the first said
+            # like it, or names its own.
             named = f"{_pascal(field)}Identifier" if listed else f"{_pascal(field)}Lookup"
             if self.parameters.get(named, taken) != taken:
                 named = next((key for key, held in self.parameters.items() if held == taken), _pascal(name) + named)
@@ -699,6 +704,7 @@ class _Builder:
                 summary=f"{spec['label']}: one by {field.replace('_', ' ')}",
                 description=(f"One record of {spec['label']}, by its `{field}`." if listed else spec["summary"]),
                 parameters=[self.parameter(named, taken), self.mask(name, listed=False)],
+                codes=view.__hq_codes__ - {Code.UNKNOWN_RESOURCE},
                 answer=self.record_of(masked_kind(self.resource_specs[name], listed=False)),
                 links=self.links(resource=name),
                 scopes=spec["required_capabilities"],
@@ -815,13 +821,14 @@ def _named(kind: str, names: list[str], operation: str) -> dict[str, Any]:
     )
 
 
-def _path_parameter(name: str, schema: dict[str, Any], description: str) -> dict[str, Any]:
+def _path_parameter(name: str, schema: dict[str, Any], description: str, *, example: object = None) -> dict[str, Any]:
     return {
         "name": name,
         "in": "path",
         "required": True,
         "description": description,
         "schema": schema,
+        **({} if example is None else {"example": example}),
     }
 
 

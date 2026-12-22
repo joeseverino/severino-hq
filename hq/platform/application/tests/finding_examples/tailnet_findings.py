@@ -22,12 +22,12 @@ def policy(*, lock: dict | None = None, devices: tuple[dict, ...] = (), **record
     return readings
 
 
-def granted(*tags: str) -> dict:
+def granted(*tags: str, others: tuple[dict, ...] = ()) -> dict:
     """Tags a grant names, beside a device that wears ``tag:worn``."""
 
     return policy(
         grants=[{"src": ["autogroup:member"], "dst": [f"{tag}:443" for tag in tags], "ip": ["tcp:443"]}],
-        devices=({"name": "example-box", "tags": ["tag:worn"]},),
+        devices=({"name": "example-box", "tags": ["tag:worn"]}, *others),
     )
 
 
@@ -129,7 +129,11 @@ EXAMPLES = (
                 raises=(on("Tailscale", "2 tags are granted access but no device has them"),),
             ),
         ),
-        quiet=(Example(readings=granted("tag:worn")),),
+        quiet=(
+            Example(readings=granted("tag:worn")),
+            # A device whose tags went unread may wear it.
+            Example(readings=granted("tag:unworn", others=({"name": "example-unread"},))),
+        ),
     ),
     Examples(
         "tailnet-dns-off-tailnet",

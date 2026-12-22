@@ -1467,7 +1467,7 @@ nothing leaked.
       bridge strikes in place every string of a controller report that has a
       secret's shape or sits under a name a secret travels under
       (`hq/domains/control_plane/secret_shapes.py`, its words in
-      `secret_words.py`), and keeps the rest of the report.
+      `hq_bridge/secret_words.py`), and keeps the rest of the report.
 - [ ] The Connect reader token can read only the vault `host.json` names. It
       is a host-bound encrypted systemd credential, never a file in that vault.
       Without a TPM, the credential key sits on the same disk as the

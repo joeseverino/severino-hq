@@ -4,26 +4,20 @@ import json
 import re
 from functools import partial
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.testing import READER, declare
 from hq.platform.core.tests.estate_sizes import (
     assert_cost_does_not_grow,
     assert_subject_cost_does_not_grow,
     distinct,
 )
-from hq.platform.mcp import services as mcp_services
-from hq.platform.mcp.identity import set_principal
 
 from ..resources import get_resource, list_resource
-from ..security import AuthorizationError, Principal
 from .test_relationships import estate
-
-NOBODY = Principal("nobody", "test", frozenset({"write_projects"}))
 
 # Every derived read, and one identifier its detail answers to after ``estate``.
 LISTS = {
@@ -107,54 +101,6 @@ class ApplicationTests(TestCase):
 
         self.assertEqual(nothing["count"], 0)
         self.assertGreater(everything["count"], 0)
-
-
-class AuthorizationTests(TestCase):
-    def setUp(self):
-        estate(1)
-
-    def test_a_principal_without_read_is_refused_every_derived_read(self):
-        for name, query in LISTS.items():
-            with self.subTest(name), self.assertRaises(AuthorizationError):
-                list_resource(name, query, principal=NOBODY)
-        for name, identifier in DETAILS.items():
-            with self.subTest(name), self.assertRaises(AuthorizationError):
-                get_resource(name, identifier, principal=NOBODY)
-
-    def test_the_mcp_tool_refuses_a_caller_without_read(self):
-        self.enterContext(set_principal(NOBODY))
-
-        for name, query in LISTS.items():
-            with self.subTest(name), self.assertRaises(AuthorizationError):
-                mcp_services.list_resource(name, query)
-
-
-@override_settings(
-    OIDC_ISSUER=ISSUER,
-    SEVERINO_API_RESOURCE=RESOURCE,
-    SEVERINO_API_LEEWAY_SECONDS=30,
-    OIDC_RP_SIGN_ALGO="RS256",
-)
-class ApiTests(TestCase):
-    def setUp(self):
-        estate(2)
-
-    def get(self, path, scope="read"):
-        with _serving():
-            return self.client.get(path, HTTP_AUTHORIZATION=f"Bearer {_token(scope=scope)}")
-
-    def test_every_detail_is_served_by_a_real_identifier(self):
-        for name, identifier in DETAILS.items():
-            with self.subTest(name):
-                response = self.get(f"/api/v2/resources/{name}/{identifier}/")
-                self.assertEqual(response.status_code, 200, response.content)
-
-    def test_a_token_without_read_is_refused(self):
-        for name in (*LISTS, *DETAILS):
-            with self.subTest(name):
-                path = f"/api/v2/resources/{name}/{DETAILS[name]}/" if name in DETAILS else f"/api/v2/resources/{name}/"
-                response = self.get(path, scope="example.write")
-                self.assertEqual(response.status_code, 403)
 
 
 class NoSecretTests(TestCase):

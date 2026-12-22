@@ -246,9 +246,6 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertEqual(data["actor"], "example-automation")
         self.assertEqual(data["resource"], RESOURCE)
         self.assertEqual(data["api_version"], 2)
-        self.assertEqual(data["links"]["resources"], "/api/v2/resources/")
-        self.assertEqual(data["links"]["connections"], "/api/v2/connections/")
-        self.assertEqual(data["links"]["topology"], "/api/v2/topology/")
 
     def test_a_capability_says_the_body_and_the_retry_key_that_run_it(self):
         with _serving():

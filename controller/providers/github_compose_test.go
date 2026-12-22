@@ -84,9 +84,9 @@ func TestAnOptedInRepositoryReadsItsApps(t *testing.T) {
 	// again and reads none of the files or history that head fixes. HQ holds
 	// a layout only where a read reported Compose files.
 	holds := func(record GitHubRepositoryRecord) []runtime.GitHubRepositoryHeld {
-		laidOut := runtime.GitHubAppsHeld{}
+		var laidOut *runtime.GitHubAppsHeld
 		if len(record.Compose) > 0 {
-			laidOut = runtime.GitHubAppsHeld{Head: record.Head.SHA, Compose: record.Compose}
+			laidOut = &runtime.GitHubAppsHeld{Head: record.Head.SHA, Compose: record.Compose}
 			laidOut.ComposeImages, _ = recast[[]map[string]any](record.ComposeImages)
 			laidOut.Builds, _ = recast[[]map[string]any](record.Builds)
 		}

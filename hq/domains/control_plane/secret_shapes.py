@@ -21,7 +21,7 @@ from typing import (
     is_typeddict,
 )
 
-from hq.domains.control_plane import secret_words
+from hq_bridge import secret_words
 
 # What stands where a secret was, the controller mask's own word.
 REDACTED = "[redacted]"

@@ -14,6 +14,7 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 lazy from django.contrib.auth import get_user_model
+lazy from django.contrib.auth.base_user import AbstractBaseUser
 
 from hq.platform.core.models import LinkedAccount
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
@@ -142,7 +143,7 @@ def sign_in_subject(issuer: str, subject: str) -> str:
 
 
 @projected
-def signed_in_as(key: str) -> Any:
+def signed_in_as(key: str) -> AbstractBaseUser | None:
     """The person whose sign-in key is ``key`` with their role, or None for none or nobody HQ knows.
 
     An answer reads them once: admission, the audit and a role each ask.

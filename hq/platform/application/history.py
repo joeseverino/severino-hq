@@ -75,7 +75,7 @@ SHOWN = 5
 
 # The audit list's filter to every row of one chain, by its id, and the ids it takes.
 CHAIN = "chain"
-CHAIN_PATTERN = r"^[\w.:-]{0,128}$"
+CHAIN_PATTERN = r"^[A-Za-z0-9_.:-]{0,128}$"
 # What every page that draws a chain heads it: its rows are the audit log's entries.
 ENTRIES = "Audit entries"
 

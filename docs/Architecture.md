@@ -332,32 +332,17 @@ process starts in, which `lazily()` replaces. The module budgets in
 
 ### A page
 
-`manage.py bench_pages` builds Django's test database, never the real one. It
-fills it with `hq.platform.core.bench.seed`, a few years of one operator's
-records: 4,000 expenses, 3,000 receipts, 300 assets, 6,000 audit rows, and a
-swept estate of about 270 managed resources. Then it requests every route that
-answers a GET as a signed-in operator, through the whole middleware stack.
+`mise run perf <page> --seed scale --base <ref>` times a page on two trees in
+turn over the same data: `hq.platform.core.bench.seed`, a few years of one
+operator's records. `manage.py page_costs` prints a page's queries, how many
+repeat a statement already sent in the request whatever its values, its rows
+and its size, with no browser. An empty database hides every cost that grows
+with rows. Timings move with the machine and query counts do not, so read the
+counts first.
 
-It reports median and p95 time, the query count, how many queries repeat a
-statement already sent in the request whatever its values (as `page_costs`
-counts them), and the response size.
-
-```bash
-DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_pages
-mise run manage -- bench_pages --only dashboard --sql
-mise run manage -- bench_pages --scale 0.25 --rounds 10
-```
-
-`--only` with `--sql` prints one page's queries; `--scale` and `--rounds` make
-a quicker pass.
-
-Pages come from the URL configuration. A route with arguments is requested
-with the seeded record `SAMPLES` names for it; one with no sample is listed
-under "Not benched". An empty database hides every cost that grows with rows,
-which is why the bench seeds first.
-
-Timings move with the machine; query counts do not. Compare two trees back to
-back and read the counts first.
+`pages` in `hq/platform/core/bench_requests.py` reads the pages to hold from
+the URL configuration. A route with arguments is asked for with the seeded
+record `SAMPLES` names for it, and one with no sample is left out.
 
 ### A page while HQ writes
 
@@ -444,9 +429,7 @@ by name (`X-Fragment`), so a view that has that `{% partialdef %}` renders it
 alone instead of the page, and a part whose inputs are known by revision
 answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
-[Design](Design.md), "A read is a fragment"). `bench_pages` measures each part
-and validator a page names beside the page, so a new part is measured without
-being listed.
+[Design](Design.md), "A read is a fragment").
 
 `hq/platform/application/tests/test_fragments.py` holds the dashboard to
 composing only the part asked for, and the poll to answering 304 until
@@ -761,14 +744,10 @@ The setting `SEVERINO_OUTBOUND_IN_REQUEST = "report"` logs
 extensions still reach out from a request. An extension moves that work to
 [outbound work](Plugins.md#outbound-work).
 
-`bench_pages` measures actions too. Every route that answers a POST is one, and
-`ACTIONS` names what each is posted. One with no entry is listed under "Actions
-not exercised", with `UNSAFE`'s reason where it cannot be posted against a
-scratch database.
-
-An action is posted inside a rolled-back transaction, with the doorbell unrung
-and a job's work held, so the time is the request's own.
-`hq/platform/core/tests/test_action_budgets.py` pins each converted action's
+`ACTIONS` in `hq/platform/core/bench_requests.py` names each converted action
+and what it is posted, inside a rolled-back transaction, with the doorbell
+unrung and a job's work held.
+`hq/platform/core/tests/test_action_budgets.py` pins each one's
 queries at two estate sizes, and asserts it answers before the work it asked
 for.
 
@@ -1605,9 +1584,8 @@ the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
 (`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
-are declared once, in `secret_words.py` beside it, which the automation
-worker's strike and the repository posture read too; the worker's image
-carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
+are declared once, in `hq_bridge/secret_words.py`, which the automation
+worker's strike and the repository posture read too. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the

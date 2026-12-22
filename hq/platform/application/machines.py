@@ -138,7 +138,7 @@ class Machine:
         return Subject.of(
             machines=(self.name, *self.aliases),
             addresses=self.addresses,
-            keys=(self.presence.lock_key,) if self.presence is not None else (),
+            keys=(self.presence.lock_key or "",) if self.presence is not None else (),
         )
 
     @property
@@ -599,7 +599,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every machine anything reported, its roles, addresses and what runs on it.",
             Capability.READ,
             listing=ListRead(derived_reads.list_machines, BoundedQuery, MachineRecord, fields=typed_keys(MachineRow)),
-            detail=DetailRead(derived_reads.get_machine, MachineRecord),
+            detail=DetailRead(derived_reads.get_machine, MachineRecord, example="docker-host-01"),
             identifier="name",
             web_route="control_plane:machines",
         ),

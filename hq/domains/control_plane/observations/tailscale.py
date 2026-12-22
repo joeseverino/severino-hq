@@ -83,11 +83,11 @@ class OAuthClientRecord(ObservationRecord):
 
     connection_ref: str
     id: str
-    key_type: str = ""
-    # None when the key read was refused, so what it is granted was not read.
+    # None, with the two after it, when the key read was refused.
+    key_type: str | None = None
     scopes: list[str] | None
     # The tags it gives the devices and keys it makes.
-    tags: tuple[str, ...] = ()
+    tags: tuple[str, ...] | None = None
 
 
 def _resolvers(record: Mapping[str, Any]) -> tuple[str, ...]:

@@ -25,29 +25,6 @@ url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-da
 url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765288"
 provenance = "github-attestations"
 
-[[tools."aqua:Zxilly/go-size-analyzer"]]
-version = "1.15.0"
-backend = "aqua:Zxilly/go-size-analyzer"
-specifiers = ["1.15.0"]
-
-[tools."aqua:Zxilly/go-size-analyzer"."platforms.linux-arm64"]
-checksum = "sha256:2b5f39cb7abee3d5824eb3e479ebf994c67b8dfa1b7c4479fcc2cb47370c17b4"
-url = "https://github.com/Zxilly/go-size-analyzer/releases/download/v1.15.0/go-size-analyzer_1.15.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/Zxilly/go-size-analyzer/releases/assets/878929242"
-provenance = "github-attestations"
-
-[tools."aqua:Zxilly/go-size-analyzer"."platforms.linux-x64"]
-checksum = "sha256:951dbf1cb21abb0229969d3e855b07cba05d5309d80b13babb57120fc5cf7f1f"
-url = "https://github.com/Zxilly/go-size-analyzer/releases/download/v1.15.0/go-size-analyzer_1.15.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/Zxilly/go-size-analyzer/releases/assets/878929234"
-provenance = "github-attestations"
-
-[tools."aqua:Zxilly/go-size-analyzer"."platforms.macos-arm64"]
-checksum = "sha256:9dcdd3228a8a73a05d8e763996ebcb321f077016a83bc532f2f8b4c325a7cae5"
-url = "https://github.com/Zxilly/go-size-analyzer/releases/download/v1.15.0/go-size-analyzer_1.15.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/Zxilly/go-size-analyzer/releases/assets/878929244"
-provenance = "github-attestations"
-
 [[tools."aqua:boyter/scc"]]
 version = "4.1.0"
 backend = "aqua:boyter/scc"
@@ -223,26 +200,6 @@ checksum = "sha256:b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150
 url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-darwin-arm64"
 url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896921367"
 provenance = "cosign"
-
-[[tools.dive]]
-version = "0.13.1"
-backend = "aqua:wagoodman/dive"
-specifiers = ["0.13.1"]
-
-[tools.dive."platforms.linux-arm64"]
-checksum = "sha256:2fcd2cf20f634ccdb41efac44048b204bfc867c115641f37a7420693ed480a18"
-url = "https://github.com/wagoodman/dive/releases/download/v0.13.1/dive_0.13.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/wagoodman/dive/releases/assets/241842459"
-
-[tools.dive."platforms.linux-x64"]
-checksum = "sha256:0970549eb4a306f8825a84145a2534153badb4d7dcf3febd1967c706367c3d0e"
-url = "https://github.com/wagoodman/dive/releases/download/v0.13.1/dive_0.13.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/wagoodman/dive/releases/assets/241842462"
-
-[tools.dive."platforms.macos-arm64"]
-checksum = "sha256:38b7fa95a13e7f4d0b3060c875fe7427c2a0613ecff674bb45156eb34bca0b09"
-url = "https://github.com/wagoodman/dive/releases/download/v0.13.1/dive_0.13.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/wagoodman/dive/releases/assets/241842465"
 
 [[tools."github:DeusData/codebase-memory-mcp"]]
 version = "0.13.0"

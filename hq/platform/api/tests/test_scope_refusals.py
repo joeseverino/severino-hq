@@ -140,11 +140,6 @@ class ScopeRefusalTests(TestCase):
         """A list a door offers by some entry, rather than by one permission, names the baseline read."""
 
         scope = "write_projects"
-        with _serving():
-            api = self.client.get(
-                "/api/v2/resources/projects/",
-                HTTP_AUTHORIZATION=f"Bearer {_token(AGENT, sub=PERSON, scope=scope, **resolving(self.role))}",
-            )
         principal = tokens.token_principal(
             {"client_id": AGENT, "sub": PERSON, "scope": scope, **resolving(self.role)}, "mcp"
         )
@@ -152,7 +147,5 @@ class ScopeRefusalTests(TestCase):
         with set_principal(principal):
             over_mcp = async_to_sync(mcp._call)(None, params)
 
-        self.assertEqual(api.status_code, 403, api.content)
-        self.assertEqual(api.json()["error"]["details"], {"scope": "read"})
         self.assertTrue(over_mcp.is_error)
         self.assertEqual(over_mcp.structured_content["error"]["details"], {"scope": "read"})

@@ -37,17 +37,6 @@ type PublishedContainer struct {
 	Ports       []int
 }
 
-// HostPerimeterRecord is what one edge relies on to stay shut, and whether it is.
-type HostPerimeterRecord struct {
-	Record           string   `json:"record"`
-	ConnectionRef    string   `json:"connection_ref"`
-	FirewallUnit     string   `json:"firewall_unit"`
-	PublicAddresses  []string `json:"public_addresses"`
-	PortsChecked     []int    `json:"ports_checked"`
-	AnsweredPublicly []int    `json:"answered_publicly"`
-	ReadAt           string   `json:"read_at"`
-}
-
 // perimeterReading is what the perimeter operation prints on the edge.
 type perimeterReading struct {
 	PublicAddresses string `json:"public_addresses"`
@@ -191,7 +180,7 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]any, error) {
 		ports := r.publishedPortsAt(ctx, ref, at)
 		ports[standardSSHPort], ports[target.Port] = true, true
 		checked := append([]int{}, slices.Sorted(maps.Keys(ports))...)
-		found = append(found, HostPerimeterRecord{
+		found = append(found, runtime.HostPerimeterRecord{
 			Record:           "perimeter",
 			ConnectionRef:    ref,
 			FirewallUnit:     cmp.Or(reading.FirewallUnit, "unknown"),

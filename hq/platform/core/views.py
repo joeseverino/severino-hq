@@ -2,7 +2,6 @@
 
 import re
 from datetime import timedelta
-from types import MappingProxyType
 from typing import Any, ClassVar, override
 
 from django import forms
@@ -740,7 +739,7 @@ class AddressLookUpView(CommandPress):
     then back to the page it was asked from."""
 
     submits = LOOK_UP_ADDRESS
-    fixed = MappingProxyType({"refresh": "true"})
+    fixed = frozendict({"refresh": "true"})
     success_url_name = "connection"
 
 

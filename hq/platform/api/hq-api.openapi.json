@@ -115,6 +115,7 @@
       },
       "AddressIdentifier": {
         "description": "The record's `address`, as each item of the list carries it.",
+        "example": "docker-host-01:jellyfin",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -209,6 +210,26 @@
         },
         "style": "form"
       },
+      "AppUpdatesKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "example:homelab:58:home-automation",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ApprovalsIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "example": "dd98d8b4-f6a2-5938-b0ce-4dd21534a343",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "AssetRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -282,6 +303,16 @@
         },
         "style": "form"
       },
+      "AssetsSlugIdentifier": {
+        "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "usb-microphone",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "AuditItemFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -353,6 +384,7 @@
       },
       "CommitIdentifier": {
         "description": "The record's `commit`, as each item of the list carries it.",
+        "example": "95ff09e85485d91b7604d6a7286151f907d01ede",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -362,6 +394,7 @@
       },
       "ConnectionRefIdentifier": {
         "description": "The record's `connection_ref`, as each item of the list carries it.",
+        "example": "adguard",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -757,6 +790,16 @@
         },
         "style": "form"
       },
+      "ContentSlugIdentifier": {
+        "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "restored-backups",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "CredentialRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -810,6 +853,7 @@
       },
       "DocIdIdentifier": {
         "description": "The record's `doc_id`, as each item of the list carries it.",
+        "example": "rb-upgrade-containers",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1029,6 +1073,7 @@
       },
       "ErrorIdIdentifier": {
         "description": "The record's `error_id`, as each item of the list carries it.",
+        "example": "c53d1f241bb09d9fa8cd94b824d6b58c",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1112,7 +1157,7 @@
         "required": false,
         "schema": {
           "items": {
-            "pattern": "^(?:\\*|[^.,*\\s]+(?:\\.[^.,*\\s]+)*)$",
+            "pattern": "^(?:\\*|[^.,*\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(?:\\.[^.,*\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+)*)$",
             "type": "string"
           },
           "minItems": 1,
@@ -1295,6 +1340,7 @@
       },
       "HostnameIdentifier": {
         "description": "The record's `hostname`, as each item of the list carries it.",
+        "example": "docs.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1304,6 +1350,7 @@
       },
       "HostnameLookup": {
         "description": "The `hostname` to read it for.",
+        "example": "docs.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1313,6 +1360,7 @@
       },
       "IdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
+        "example": 1,
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1324,6 +1372,7 @@
       },
       "IdLookup": {
         "description": "The `id` to read it for.",
+        "example": "ce95e75a-c9b7-502f-9d9c-244f9f733b66",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1368,6 +1417,16 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "InfrastructureKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "hq-dns",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       },
       "InstanceAnswerFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -1436,6 +1495,7 @@
       },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
+        "example": "example.photo-library.42",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1445,6 +1505,7 @@
       },
       "KindIdentifier": {
         "description": "The record's `kind`, as each item of the list carries it.",
+        "example": "npm.certificate",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1556,6 +1617,16 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "MachinesNameIdentifier": {
+        "description": "The record's `name`, as each item of the list carries it.",
+        "example": "docker-host-01",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       },
       "ManagedResourceListedPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -1771,6 +1842,7 @@
       },
       "NameIdentifier": {
         "description": "The record's `name`, as each item of the list carries it.",
+        "example": "example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1780,6 +1852,7 @@
       },
       "NodeLookup": {
         "description": "The `node` to read it for.",
+        "example": "zone:example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1994,6 +2067,18 @@
         },
         "style": "form"
       },
+      "PlaybookScansIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "example": 3,
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
       "ProblemPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2121,6 +2206,7 @@
       },
       "ProviderIdentifier": {
         "description": "The record's `provider`, as each item of the list carries it.",
+        "example": "adguard",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -2693,6 +2779,16 @@
         },
         "style": "form"
       },
+      "SequencesKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "certificate_renewal:wildcard-example-com",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "ServerErrorItemPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2984,6 +3080,7 @@
       },
       "SlugIdentifier": {
         "description": "The record's `slug`, as each item of the list carries it.",
+        "example": "media-server",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -3195,6 +3292,7 @@
       },
       "UidIdentifier": {
         "description": "The record's `uid`, as each item of the list carries it.",
+        "example": "56dc5110-ad23-5065-99b5-333a5badeb5b",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -3273,6 +3371,7 @@
       },
       "WorkIdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
+        "example": "ce95e75a-c9b7-502f-9d9c-244f9f733b66",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -9035,8 +9134,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -9865,7 +9963,7 @@
             ],
             "properties": {
               "content": {
-                "pattern": "^\\s*(\\d{1,3})\\s+(issue|issuewild|iodef)\\s+\"([^\"]*)\"\\s*$"
+                "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*([0-9]{1,3})[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(issue|issuewild|iodef)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+\"([^\"]*)\"[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
               },
               "priority": {
                 "type": "null"
@@ -10179,8 +10277,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 1
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -11420,7 +11517,7 @@
               "address": {
                 "description": "The container, as `machine:container`.",
                 "maxLength": 200,
-                "pattern": "^[^:\\s]+:[^:\\s]+$",
+                "pattern": "^[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+:[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$",
                 "type": "string"
               },
               "check": {
@@ -13019,7 +13116,7 @@
               "weather_point": {
                 "description": "Where the weather is read for, as latitude, longitude; blank hides it.",
                 "maxLength": 64,
-                "pattern": "^\\s*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)\\s*,\\s*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)\\s*)?$",
+                "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*,[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)?$",
                 "title": "Weather location",
                 "type": "string"
               }
@@ -16803,8 +16900,7 @@
             "description": "The rule the read was narrowed to; null for every rule's."
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -20446,7 +20542,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A name to ask a public resolver about.",
+            "description": "A name to ask a public resolver about, refused here unless it is one,\nso the provider never sees whatever else was typed.",
             "properties": {
               "name": {
                 "description": "The hostname to resolve.",
@@ -22423,7 +22519,7 @@
       },
       "ManifestSiteDocId": {
         "description": "The doc's ID in the vault.",
-        "pattern": "\\S",
+        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
         "type": "string"
       },
       "ManifestSiteSlug": {
@@ -22458,7 +22554,7 @@
       },
       "ManifestVaultDocId": {
         "description": "The doc's ID in the vault.",
-        "pattern": "^\\s*(?:rb-|infra-|report-|project-|note-|task-|queue-)",
+        "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:rb-|infra-|report-|project-|note-|task-|queue-)",
         "type": "string"
       },
       "Match": {
@@ -23286,7 +23382,7 @@
         "properties": {
           "openapi": {
             "description": "The OpenAPI version the document is written in.",
-            "pattern": "^3\\.2\\.\\d+$",
+            "pattern": "^3\\.2\\.[0-9]+$",
             "type": "string"
           }
         },
@@ -24397,7 +24493,7 @@
               "key": {
                 "description": "Which pin.",
                 "maxLength": 255,
-                "pattern": "\\S",
+                "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                 "type": "string"
               },
               "kind": {
@@ -24511,7 +24607,7 @@
               "key": {
                 "description": "The one to pin or unpin.",
                 "maxLength": 255,
-                "pattern": "\\S",
+                "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                 "type": "string"
               },
               "kind": {
@@ -25131,7 +25227,7 @@
         "properties": {
           "by_design": {
             "additionalProperties": {
-              "pattern": "\\S",
+              "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
               "type": "string"
             },
             "description": "Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.",
@@ -25227,15 +25323,29 @@
         "additionalProperties": false,
         "properties": {
           "advertised_routes": {
-            "description": "The routes it offers the tailnet.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The routes it offers the tailnet; null where Tailscale did not say."
           },
           "authorized": {
-            "description": "Whether the tailnet has authorized it; one it has not reaches nothing.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the tailnet has authorized it; one it has not reaches nothing. Null where Tailscale did not say."
           },
           "auto_update": {
             "anyOf": [
@@ -25249,8 +25359,15 @@
             "description": "Whether its client updates itself; null where Tailscale did not say."
           },
           "blocks_incoming": {
-            "description": "Whether it accepts no inbound connection at all.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it accepts no inbound connection at all; null where Tailscale did not say."
           },
           "client_version": {
             "description": "The version of the tailnet client it runs.",
@@ -25261,19 +25378,33 @@
             "type": "string"
           },
           "enabled_routes": {
-            "description": "Those of its routes the tailnet has approved, which alone work.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those of its routes the tailnet has approved, which alone work; null where Tailscale did not say."
           },
           "exit_node_approved": {
             "description": "Whether the tailnet has approved it as an exit node.",
             "type": "boolean"
           },
           "external": {
-            "description": "Whether it belongs to another tailnet, shared into this one.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it belongs to another tailnet, shared into this one; null where Tailscale did not say."
           },
           "key_expires": {
             "anyOf": [
@@ -25302,8 +25433,15 @@
             "description": "When the tailnet last saw it, as reported; null when not said."
           },
           "lock_error": {
-            "description": "Why tailnet lock has not signed it; empty when signed or lock is off.",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why tailnet lock has not signed it; empty when signed or lock is off, null where Tailscale did not say."
           },
           "observed_at": {
             "anyOf": [
@@ -25320,8 +25458,15 @@
             "type": "boolean"
           },
           "offers_exit_node": {
-            "description": "Whether it offers to be an exit node.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it offers to be an exit node; null where Tailscale did not say."
           },
           "online": {
             "description": "Whether the tailnet says it is online now.",
@@ -25367,15 +25512,29 @@
             "type": "boolean"
           },
           "ssh_enabled": {
-            "description": "Whether Tailscale SSH is on for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether Tailscale SSH is on for it; null where Tailscale did not say."
           },
           "tags": {
-            "description": "The tags it carries.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tags it carries; null where Tailscale did not say."
           },
           "tailnet_address": {
             "description": "Its address on the tailnet.",
@@ -25393,8 +25552,15 @@
             "type": "array"
           },
           "update_available": {
-            "description": "Whether a newer client is published for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a newer client is published for it; null where Tailscale did not say."
           }
         },
         "required": [
@@ -30093,8 +30259,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -30543,26 +30708,32 @@
         "description": "The path of each of the API's reads on this host.",
         "properties": {
           "capabilities": {
+            "const": "/api/v2/capabilities/",
             "description": "Every capability, each flagged by whether your token may run it.",
             "type": "string"
           },
           "connections": {
+            "const": "/api/v2/connections/",
             "description": "The connection contracts, and whether your token may use each.",
             "type": "string"
           },
           "findings": {
+            "const": "/api/v2/findings/",
             "description": "The open problems HQ found that your token can read, each with its evidence and a remedy.",
             "type": "string"
           },
           "openapi": {
+            "const": "/api/v2/openapi.json",
             "description": "This API as an OpenAPI 3.2 document, derived from its routes and registries.",
             "type": "string"
           },
           "resources": {
+            "const": "/api/v2/resources/",
             "description": "Every readable resource, with the operations your token may use.",
             "type": "string"
           },
           "topology": {
+            "const": "/api/v2/topology/",
             "description": "The live infrastructure graph your token may read, with each node's safe actions.",
             "type": "string"
           }
@@ -34409,8 +34580,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/TopologySummary"
@@ -43499,9 +43669,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43587,9 +43754,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43673,9 +43837,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43709,7 +43870,7 @@
         "operationId": "getAppUpdatesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/AppUpdatesKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/AppUpdateRecordFields"
@@ -43729,7 +43890,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -43815,9 +43976,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -43851,7 +44009,7 @@
         "operationId": "getApprovalsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/WorkIdIdentifier"
+            "$ref": "#/components/parameters/ApprovalsIdIdentifier"
           },
           {
             "$ref": "#/components/parameters/HeldRequestRecordFields"
@@ -43891,7 +44049,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44109,9 +44267,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44145,7 +44300,7 @@
         "operationId": "getAssetsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SlugIdentifier"
+            "$ref": "#/components/parameters/AssetsSlugIdentifier"
           },
           {
             "$ref": "#/components/parameters/AssetRecordFields"
@@ -44193,7 +44348,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44333,7 +44488,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^[\\w.:-]{0,128}$",
+              "pattern": "^[A-Za-z0-9_.:-]{0,128}$",
               "title": "Chain",
               "type": "string"
             },
@@ -44477,9 +44632,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44533,7 +44685,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44654,9 +44806,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44758,7 +44907,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -44844,9 +44993,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -44900,7 +45046,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45030,9 +45176,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45112,7 +45255,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45198,9 +45341,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45254,7 +45394,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45446,9 +45586,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45482,7 +45619,7 @@
         "operationId": "getContentV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SlugIdentifier"
+            "$ref": "#/components/parameters/ContentSlugIdentifier"
           },
           {
             "$ref": "#/components/parameters/ContentRecordFields"
@@ -45530,7 +45667,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45616,9 +45753,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -45672,7 +45806,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45751,9 +45885,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -45990,9 +46121,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46074,7 +46202,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46160,9 +46288,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46216,7 +46341,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46296,9 +46421,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46373,7 +46495,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^\\d{1,4}(?:,\\d{1,4})*$",
+              "pattern": "^[0-9]{1,4}(?:,[0-9]{1,4})*$",
               "title": "Year",
               "type": "string"
             },
@@ -46489,9 +46611,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46573,7 +46692,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46653,9 +46772,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -46732,9 +46848,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -46968,9 +47081,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47024,7 +47134,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47319,9 +47429,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47355,7 +47462,7 @@
         "operationId": "getInfrastructureV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/InfrastructureKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/ManagedResourceRecordFields"
@@ -47516,7 +47623,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47602,9 +47709,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47638,7 +47742,7 @@
         "operationId": "getMachinesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/NameIdentifier"
+            "$ref": "#/components/parameters/MachinesNameIdentifier"
           },
           {
             "$ref": "#/components/parameters/MachineRecordFields"
@@ -47658,7 +47762,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47744,9 +47848,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47780,7 +47881,7 @@
         "operationId": "getPlaybookScansV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/IdIdentifier"
+            "$ref": "#/components/parameters/PlaybookScansIdIdentifier"
           },
           {
             "$ref": "#/components/parameters/ScanResultFields"
@@ -47800,7 +47901,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -47886,9 +47987,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -47942,7 +48040,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -48195,9 +48293,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48292,7 +48387,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -48378,9 +48473,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -48434,7 +48526,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -48608,7 +48700,6 @@
                   "conclusion",
                   "condition",
                   "condition_at",
-                  "config_files",
                   "config_source",
                   "connection_ref",
                   "container",
@@ -48899,9 +48990,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49017,9 +49105,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49073,7 +49158,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49215,9 +49300,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49299,7 +49381,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49355,7 +49437,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49441,9 +49523,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49497,7 +49576,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49577,9 +49656,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49653,7 +49729,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49720,9 +49796,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49807,9 +49880,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -49843,7 +49913,7 @@
         "operationId": "getSequencesV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/KeyIdentifier"
+            "$ref": "#/components/parameters/SequencesKeyIdentifier"
           },
           {
             "$ref": "#/components/parameters/InstanceAnswerFields"
@@ -49863,7 +49933,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -49969,9 +50039,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50025,7 +50092,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50081,7 +50148,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50167,9 +50234,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50223,7 +50287,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50302,9 +50366,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50389,9 +50450,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50445,7 +50503,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50640,9 +50698,6 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
-          },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
           },
@@ -50696,7 +50751,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/NotFound"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
@@ -50798,7 +50853,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/ResourceReadNotFound"
+            "$ref": "#/components/responses/UnknownResource"
           },
           "405": {
             "$ref": "#/components/responses/ResourceReadMethodNotAllowed"

@@ -78,9 +78,8 @@ sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
-`audit:css-usage` and `audit:refusals` write as they measure, so they run
-outside it.
+directory. `audit:memory` also writes `var/perf`. `audit:mcp` and
+`audit:refusals` write as they measure, so they run outside it.
 
 ### Watching a resource
 
@@ -713,9 +712,7 @@ would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
 `hq/platform/core/plain_words.py` hands Vale the template attributes and tag
 literals it cannot read. `uv run python -m hq.platform.core.plain_words
 <paths>` prints every finding in those paths at its line, on the text and the
-attributes; `vale --output=line` alone sees only the text. `mise run
-audit:prose-strings` prints every line of text the rules read, at its file
-and line (`--by-file` counts them).
+attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
 one file is turned off for that file in that `.vale.ini`, with the reason
@@ -779,7 +776,7 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp`, `audit:memory` and `audit:registry --composed`)
+`image:compose`, `audit:mcp` and `audit:memory`)
 loads the set as one host tree can load it, picked in one
 place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
@@ -1292,19 +1289,19 @@ host name outside the reserved and shared ranges it names.
 | one browser test | `mise run test <label>`, which installs the engine first |
 | a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 
-`browser:webkit` runs every browser test but the catalog walk in WebKit,
+`browser:webkit` runs every browser test but the catalog's walks in WebKit,
 which judges, since HQ is read in Safari. Chromium is a second opinion,
 `browser:chromium`, which `mise run browser` leaves to CI: the catalog of
-shared parts, the example estate at a phone and a laptop, and the layout
-shifts only Chromium records. Every test it runs is also run in WebKit.
+shared parts as the server drew it, the example estate at a phone and a
+laptop, and the layout shifts only Chromium records.
 
 An engine draws in its system's fonts, and macOS's monospace face is wider
-than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So the
-catalog walk (the classes tagged `catalog`) runs once per engine: in WebKit
-on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE` names
-another), its findings joining the other legs' in Browser verdict, and in
-Chromium on Linux (`browser:chromium`). On a Mac, `mise run browser` runs
-`browser:catalog` in the Mac's own fonts.
+than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So each
+state of the catalog is walked in one engine: once HQ's scripts have run, in
+WebKit on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE`
+names another), its findings joining the other legs' in Browser verdict, and
+before any script, in Chromium on Linux (`browser:chromium`). On a Mac,
+`mise run browser` runs `browser:catalog` in the Mac's own fonts.
 
 CI splits each engine's gate into shares that run side by side, `i/n` in
 the browser jobs' matrices. A sweep marked `@sweep` runs in every share and reads
@@ -1575,9 +1572,9 @@ either side. A change to a script or a face reaches every entry.
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. Nothing waits for it, and it
-fails nothing, since a change may mean to move a layout; a page it could not
-draw is said in its log, and the Browser job judges it. Before
+the `layout-changes` artifact the summary links. Nothing waits for it, and a
+shot that differs fails nothing, since a change may mean to move a layout. A
+page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists
 is opened before and after, and one that got worse (a line wrapped under its
 figure, a card stretched alone across a row, a band stacked one to a row) is
@@ -1706,8 +1703,6 @@ as the change's. Its closing line says why.
 
 With `--base`, one page takes about 40 s (under 30 with the base kept) and
 every page about two and a half minutes (two with the base kept).
-`mise run perf:note <label> <value> [unit]` keeps a measurement made by hand
-for the session log.
 
 ### Debug toolbar
 
@@ -1768,7 +1763,7 @@ hq/
   domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
-hq_bridge/                what HQ and the worker share of the bridge between them, in both images
+hq_bridge/                what HQ and the worker share, in both images
 controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape

@@ -39,7 +39,10 @@ class InProcessAPITestCase(TestCase):
         )
         # Schemathesis asks for Flask on every call (transport/wsgi.py, _capture_server_exception), and Python
         # searches the whole path each time for a module it does not have. None answers that it is not there.
-        self.enterContext(patch.dict(sys.modules, {"flask": None}))
+        # Set alone: `patch.dict` would also forget every module a test is the first to import, which the next
+        # imports again as another.
+        sys.modules["flask"] = None  # type: ignore[assignment]
+        self.addCleanup(sys.modules.pop, "flask", None)
         # Match Django's ClientHandler: WSGI request signals must keep the test
         # runner's transaction rather than close its SQLite connection.
         for signal in (signals.request_started, signals.request_finished):

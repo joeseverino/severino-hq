@@ -803,12 +803,14 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
 
 @dataclass(frozen=True, slots=True)
 class DetailRead:
-    """A resource's read of one record: the reader that answers it, and the
-    TypedDict it answers, where it types one."""
+    """A resource's read of one record: the reader that answers it, the
+    TypedDict it answers, where it types one, and the identifier of a record
+    the showcase holds, which the API document gives as its example."""
 
     # Like a list's handler, checked at the call.
     reader: Callable[..., object]
     record: type | None = None
+    example: str | int | None = None
 
 
 @dataclass(frozen=True, slots=True)

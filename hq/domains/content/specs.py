@@ -92,7 +92,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 toggles=(NO_DOCS,),
             ),
-            detail=DetailRead(content.get_content, ContentRecord),
+            detail=DetailRead(content.get_content, ContentRecord, example="restored-backups"),
             identifier="slug",
             search=SearchDefinition.of(
                 ContentItem,

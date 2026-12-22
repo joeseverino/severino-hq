@@ -362,6 +362,16 @@ func refuseAt(ctx context.Context, part runtime.ReadingPartName, ref, scope, add
 	})
 }
 
+// said is a value whose zero is a service's way of saying nothing, as a record
+// carries it: nil, which is unread, for that zero.
+func said[T comparable](value T) *T {
+	var nothing T
+	if value == nothing {
+		return nil
+	}
+	return &value
+}
+
 // decodePayload decodes a resource's opaque spec or observed payload into its kind's type.
 func decodePayload[T any](src Object) (T, error) {
 	var target T

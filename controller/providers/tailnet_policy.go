@@ -452,15 +452,15 @@ type tailnetPreview struct {
 func (r *Registry) reachByDevice(ctx context.Context, devices []TailscaleDeviceRecord) map[string][]TailnetReach {
 	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	document, err := client.tailnetPolicy(ctx)
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	view, err := document.view()
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	members := view.Groups
 	flatten := func(names []string) []string {

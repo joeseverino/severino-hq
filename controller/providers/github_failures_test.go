@@ -93,7 +93,7 @@ func TestAFailingJobSaysWhereThroughItsAnnotations(t *testing.T) {
 	record, _ := readRepository(t, h)
 
 	got := record.Checks.Failures["lint"].Annotations
-	want := []GitHubAnnotation{{Path: "README.md", Line: 2, Level: "warning", Message: "Check your spelling for 'banaas'. More details."}}
+	want := []runtime.Annotation{{Path: "README.md", Line: 2, Level: "warning", Message: "Check your spelling for 'banaas'. More details."}}
 	if !slices.Equal(got, want) {
 		t.Errorf("annotations %+v", got)
 	}
