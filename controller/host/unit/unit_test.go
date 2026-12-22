@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -17,6 +16,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/joeseverino/severino-hq/controller/host"
 )
 
 // container is one container as docker would list it.
@@ -29,8 +30,8 @@ type container struct {
 type machine struct {
 	t          *testing.T
 	containers []container
-	// units holds what `systemctl show` prints for each loaded unit.
-	units map[string]string
+	// units holds each loaded unit as systemd states it.
+	units map[string]host.Unit
 	// projects holds what `docker compose <options> config --format json`
 	// prints for each set of project options.
 	projects map[string]string
@@ -38,16 +39,28 @@ type machine struct {
 	calls    []string
 }
 
-// show is what systemctl show prints for a unit with these commands.
-func show(id string, commands ...string) string {
-	lines := []string{"Id=" + id, "LoadState=loaded"}
+// show is a loaded unit with these commands.
+func show(id string, commands ...string) host.Unit {
+	unit := host.Unit{ID: id, LoadState: "loaded"}
 	for _, command := range commands {
 		property, argv, _ := strings.Cut(command, " ")
-		lines = append(lines, fmt.Sprintf("%s={ path=%s ; argv[]=%s ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
-			property, strings.Fields(argv)[0], argv))
+		if property == "ExecStartPre" {
+			unit.ExecStartPre = append(unit.ExecStartPre, strings.Fields(argv))
+		} else {
+			unit.ExecStart = append(unit.ExecStart, strings.Fields(argv))
+		}
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return unit
 }
+
+func (m *machine) Unit(_ context.Context, name string) (host.Unit, error) {
+	if unit, held := m.units[name]; held {
+		return unit, nil
+	}
+	return host.Unit{ID: name, LoadState: "not-found"}, nil
+}
+
+func (*machine) Loaded(context.Context, string) ([]string, error) { return nil, nil }
 
 func answer(ctx context.Context, out string, code int) *exec.Cmd {
 	return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
@@ -79,12 +92,6 @@ func (m *machine) command(ctx context.Context, name string, args ...string) *exe
 			return answer(ctx, config, 0)
 		}
 		return answer(ctx, "", 1)
-	case name == "systemctl" && args[0] == "show":
-		unit := args[len(args)-1]
-		if shown, ok := m.units[unit]; ok {
-			return answer(ctx, shown, 0)
-		}
-		return answer(ctx, "Id="+unit+"\nLoadState=not-found\n", 0)
 	case name == "systemctl" && slices.Contains(Verbs, args[0]):
 		if m.fails {
 			return answer(ctx, "Job for hermes.service failed.", 1)
@@ -98,7 +105,7 @@ func (m *machine) command(ctx context.Context, name string, args ...string) *exe
 // ask sends one request line as the euid given and reads the answer.
 func (m *machine) ask(euid int, line string) Result {
 	m.t.Helper()
-	runner := &Runner{EUID: euid, Command: m.command}
+	runner := &Runner{EUID: euid, Units: m, Command: m.command}
 	return runner.Serve(context.Background(), strings.NewReader(line))
 }
 
@@ -125,7 +132,7 @@ func estate(t *testing.T) *machine {
 			"--project-directory /opt/apps/pocket-id":    `{"name":"pocket-id","services":{"pocket-id":{"container_name":"pocket-id","image":"example/pocket-id"}}}`,
 			"--project-directory=/opt/apps/oauth2-proxy": `{"name":"oauth2-proxy","services":{"oauth2-proxy":{"image":"example/oauth2-proxy"}}}`,
 		},
-		units: map[string]string{
+		units: map[string]host.Unit{
 			"hermes.service": show("hermes.service",
 				"ExecStartPre /usr/bin/test -s /run/hermes/identity.json",
 				"ExecStartPre /usr/bin/docker compose -f /opt/apps/hermes/docker-compose.yml create --no-build hermes",
@@ -246,20 +253,14 @@ func TestASystemdFailureIsReportedWithItsLine(t *testing.T) {
 	}
 }
 
-func TestServeAnswersOneLineOfJSONAndOnlyServes(t *testing.T) {
+func TestServeAnswersOneLineOfJSON(t *testing.T) {
 	var out strings.Builder
-	if code := Main(t.Context(), []string{"--serve"}, 1000, strings.NewReader("stop hermes.service\n"), &out); code != 0 {
+	if code := Main(t.Context(), 1000, strings.NewReader("stop hermes.service\n"), &out, nil); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	var result Result
 	if lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"); len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &result) != nil || result.Outcome != Refused {
 		t.Fatalf("answered %q", out.String())
-	}
-	for _, args := range [][]string{{}, {"stop", "hermes.service"}, {"--serve", "--stdio"}} {
-		out.Reset()
-		if code := Main(t.Context(), args, 0, strings.NewReader(""), &out); code != 2 {
-			t.Errorf("%v: exit %d", args, code)
-		}
 	}
 }
 
@@ -331,7 +332,7 @@ func TestAdmittingASocketLeavesItBlockingForTheRequest(t *testing.T) {
 	in := &firstRead{File: stdin, started: make(chan struct{})}
 	served := make(chan Result)
 	go func() {
-		runner := &Runner{EUID: 0, Command: m.command}
+		runner := &Runner{EUID: 0, Units: m, Command: m.command}
 		served <- runner.Serve(t.Context(), in)
 	}()
 	<-in.started

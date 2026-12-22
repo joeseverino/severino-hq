@@ -105,8 +105,8 @@ func TestPortainerInspectsRunConcurrentlyInOrder(t *testing.T) {
 			t.Fatalf("%d records, %v", len(found), err)
 		}
 		for i, record := range found {
-			if want := fmt.Sprintf("n%02d", i); record.(runtime.PortainerRuntimeRecord).Container != want {
-				t.Fatalf("record %d is %s, want %s", i, record.(runtime.PortainerRuntimeRecord).Container, want)
+			if want := fmt.Sprintf("n%02d", i); record.Container != want {
+				t.Fatalf("record %d is %s, want %s", i, record.Container, want)
 			}
 		}
 		if peak := h.peak.Load(); peak != portainerInspectLimit {

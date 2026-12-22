@@ -14,13 +14,14 @@ from typing import Any
 
 from .tone import Urgency
 lazy from .action_links import read_link, revived, with_lead
-lazy from .entity_links import EntityLink, web_url
+lazy from .entity_links import EntityLink
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .labels import restates
 lazy from .moments import moment
 lazy from .routes import reverse
 lazy from .ui import ended
+lazy from .web_addresses import web_url
 lazy from .workflow_contracts import ActionLink
 
 
@@ -80,7 +81,7 @@ def _identity(action: ActionLink) -> tuple[str, str]:
 def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool) -> tuple[list[ActionLink], str]:
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
-    a press it leads with is (``dashboard._queue_item``), nor, drawn on its
+    a press it leads with is (``dashboard._queue_item``), its title opens it, nor, drawn on its
     subject's own page (``here``), the list of every record of its kind."""
 
     said = str(item.get("action") or "").strip()
@@ -88,6 +89,7 @@ def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool
     if (
         not said
         or (here and item.get("lists_its_kind"))
+        or (url and url == item.get("opens"))
         or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions)
     ):
         return [], ""
@@ -230,7 +232,12 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
     title = " ".join(str(item.get(field) or "") for field in ("label", "claim", "detail"))
     return {
         **item,
-        "href": subject.get("url") or item.get("url") or "",
+        # A request that waits is decided on its own page; any other work's is its workflow's.
+        "href": (item["standing"]["url"] if item.get("asked") and item.get("standing") else "")
+        or item.get("opens")
+        or subject.get("url")
+        or item.get("url")
+        or "",
         "anchor": anchor,
         "page": _own_page(item, subject, anchor),
         "urgency": Urgency.of(item["status"], notice=bool(item.get("notice"))),

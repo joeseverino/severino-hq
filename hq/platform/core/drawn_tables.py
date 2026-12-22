@@ -15,7 +15,7 @@ from hq.platform.application.absence import Absent
 from hq.platform.application.labels import DOT_MARKUP, Listed
 from hq.platform.application.linked import Linked
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.printable import format_html, printed
+from hq.platform.application.printable import format_html, name_html, printed
 from hq.platform.application.table_layout import (
     GIST,
     SAYS_NOTHING,
@@ -770,7 +770,8 @@ def _text(value: Cell) -> SafeString:
         said = code_spans(value.quoted)
     elif _in_code(value):
         # The words a box of their own, the one the row's line cuts (cuts.css).
-        said = format_html('<code><span class="status-words">{}</span></code>', value.text)
+        said = format_html('<code><span class="status-words">{}</span></code>', name_html(value.text))
     else:
-        said = printed(value.text)
+        names = value.url or value.name or reads_as_code(str(value.text))
+        said = name_html(value.text) if names else printed(value.text)
     return _safe(said, printed(value.after))

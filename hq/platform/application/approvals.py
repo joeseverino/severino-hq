@@ -53,7 +53,7 @@ from .security import (
 )
 from .titled import Titled
 from .workflow_contracts import ActionLink
-lazy from . import agent_access, capabilities, resources, roles, sequences
+lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action, held_back
 lazy from .approval_review import asked, ends, work
 lazy from .automation_runs import CHECK
@@ -61,7 +61,8 @@ lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
-lazy from .instances import file_in, filed_in
+lazy from .instance_rows import close_ended, newest
+lazy from .instances import file_in, flow_of, workflow_of
 lazy from .integration_specs import capability_fields, kept_by
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
@@ -71,7 +72,7 @@ lazy from .ui import counted, ended
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
-    from .sequences import Flow
+    from .sequence_steps import Flow
 
 # How many outstanding requests one actor may hold. A caller that has already
 # asked for ten decisions and been answered none does not need an eleventh: it
@@ -156,7 +157,7 @@ def hold_for_approval(
     target: Any,
     *,
     principal: Principal,
-    filed: Callable[[], Iterable[Flow]] = tuple,
+    filed: Callable[[], Flow | None] = lambda: None,
 ) -> HeldCall | RefusalEnvelope | None:
     """Hold this call for a person, or return nothing if it needs no holding.
 
@@ -165,7 +166,7 @@ def hold_for_approval(
     caller that may not do this at all is told so, and a malformed request is
     still malformed, rather than either becoming a decision for somebody to read.
     What it is about is read from ``command``; ``payload`` is kept to replay.
-    It is filed under each instance ``filed`` answers as it is held, never
+    It is a step of the instance ``filed`` answers as it is held, never
     later, and that is asked only of a new request: a repeat is the request
     already waiting, whose instance may offer no second one.
     """
@@ -187,7 +188,7 @@ def hold_for_approval(
         # that is already waiting, so a caller that retries learns nothing new
         # and creates nothing new.
         return _awaiting(existing, repeated=True)
-    flows = filed()
+    flow = filed()
     # A call its command would refuse now is refused now, as its handler
     # would refuse it, rather than held for an Approve that could not run.
     named = capabilities.named_by(spec, command, target)
@@ -227,7 +228,7 @@ def hold_for_approval(
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
-                file_in(held, flows)
+                file_in(held, flow)
         except IntegrityError:
             # The same caller's identical ask, written between the read above
             # and this one: answered as the repeat it is.
@@ -347,7 +348,7 @@ def lapse_expired() -> int:
     principal = internal_principal("approvals")
     lapsed = 0
     now = timezone.now()
-    for held in ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).prefetch_related("filings"):
+    for held in ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).select_related("instance"):
         if APPROVAL_LAPSE.holds(held, now):
             settled = _settle(held, ApprovalRequest.State.EXPIRED, _LAPSED_NOTE, operation=LAPSE, principal=principal)
         else:
@@ -402,6 +403,7 @@ def _record(row: ApprovalRequest, state: str, **fields: Any) -> None:
     for name, value in fields.items():
         setattr(row, name, value)
     row.save(update_fields=("state", "decided_at", *fields, "updated_at"))
+    close_ended(row)
 
 
 def _decidable(approval_id: str, principal: Principal) -> ApprovalRequest:
@@ -656,14 +658,14 @@ class Approved(Sealed):
 class Approval:
     """What an ``Approved`` carries: the change a person approved, who it
     runs as (its asker, with ``approved_by`` naming the person), and the
-    workflow instances it was filed under as it was asked."""
+    workflow instance it was asked in."""
 
     spec: CapabilitySpec
     command: Any
     target: str | int | None
     acting: Principal
     sent: frozenset[str]
-    filed: tuple[Flow, ...] = ()
+    filed: Flow | None = None
 
 
 _seal, approval = sealer(Approved, Approval)
@@ -706,7 +708,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
         # operation: the approver agreed, and the change is the requester's.
         with own_operation(held, operation=spec.name, principal=acting):
             result = execute_approved(
-                _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload), filed_of(held)))
+                _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload), flow_of(held)))
             )
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
     # Work it queued is said as it stands now, the word its card draws.
@@ -812,34 +814,23 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     return _record_subject(spec, target)
 
 
-def overtake(
-    capability: str, command: Any, filed: Iterable[sequences.Flow], result: Mapping[str, Any], *, by: Principal
-) -> None:
-    """Settle stale every other request held for ``capability`` in a
-    workflow instance of ``filed``, now that a call of it ran there (a
+def overtake(capability: str, command: Any, filed: Flow | None, result: Mapping[str, Any], *, by: Principal) -> None:
+    """Settle stale every other request held for ``capability`` in the
+    workflow instance ``filed`` names, now that a call of it ran there (a
     person's own press, or another request approved, ``by``): what each asks
     is under way without it, so nobody is asked to decide it. Its note names
     the work that overtook it, and its asker hears ``stale``. A preview
     (``CHECK``) does nothing a request asked for, so it overtakes none."""
 
-    instances = [(flow.sequence, key) for flow in filed for key in flow.keys]
-    if not instances or not result.get("ok", True) or getattr(command, CHECK, False):
+    if filed is None or not result.get("ok", True) or getattr(command, CHECK, False):
         return
-    overtaken = (
-        ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)
-        .filter(
-            filings__sequence__in={name for name, _key in instances}, filings__key__in={key for _name, key in instances}
-        )
-        .exclude(pk__in=[by.approval] if by.approval else [])
-        .distinct()
-    )
+    row = newest(filed.sequence, filed.key)
+    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)
+    overtaken = waiting.filter(instance=row).exclude(pk__in=[by.approval] if by.approval else []) if row else ()
     work = (result.get("operation") or {}).get("url") or ""
     note = ended(dotted("Its step's work started without it", work))
     for held in overtaken:
-        if set(held.filings.values_list("sequence", "key")) & set(instances):
-            _settle(
-                held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals")
-            )
+        _settle(held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals"))
 
 
 def moved(held: ApprovalRequest, spec, command: Any) -> bool:
@@ -898,22 +889,9 @@ def _record_subject(spec, target: Any) -> ApprovalSubject | None:
     return ApprovalSubject(kind, str(target), baseline)
 
 
-def filed_of(held: ApprovalRequest) -> tuple[Flow, ...]:
-    """The workflow instances ``held`` was filed under as it was asked."""
-
-    return tuple(sequences.Flow(name, (key,)) for name, key in held.filings.values_list("sequence", "key"))
-
-
 def leads(approval_id: str) -> str:
-    """Where the approved request ``approval_id`` leads a person who approved
-    it: the page of the workflow instance it is filed in, as the work it queued
-    moves it (``SequenceSpec.page``); "" where it queued nothing or is filed in
-    none, which leaves them on the request's own page."""
+    """Where the request ``approval_id`` leads whoever decided it: the page of its workflow (``instances.workflow_of``)."""
 
     held = ApprovalRequest.objects.filter(pk=approval_id).first()
-    if held is None or held.queued is None or (name := filed_in(held)) is None:
-        return ""
-    workflow, _, key = name.partition(":")
-    spec = sequences.named(workflow)
-    found = spec.subject_of(key) if spec is not None else None
-    return spec.page(found[0]).url if spec is not None and found is not None else ""
+    link = workflow_of(held) if held is not None else None
+    return link.url if link is not None else ""

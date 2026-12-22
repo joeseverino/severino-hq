@@ -41,7 +41,6 @@ from hq.platform.application.calendar import CalendarEvent, CalendarSource, Subs
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
 from hq.platform.application.derivations import reached
-from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.projection import projected
 from hq.platform.application.record_errors import PolicyError
@@ -50,6 +49,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.sealed_secrets import sealed_slots, set_secret
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.web_addresses import web_url
 from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
 lazy from hq.platform.application.cadence import ask

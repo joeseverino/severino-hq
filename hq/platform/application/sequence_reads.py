@@ -4,20 +4,25 @@ instance is on Needs you as its reader reads it (``instances``): the one
 answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Mapping
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from . import run_reads
 from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe
+from .instance_rows import by_id, newest, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery
 from .security import Capability, Principal
+from .sequence_steps import Sequence
 from .sequences import SequenceSpec, declared, named
 lazy from .dashboard import readable_queue
 lazy from .decisions import doing
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import WorkflowInstance
 
 # The resource that reads one workflow instance, and the field an answer names one by.
 SEQUENCES = "sequences"
@@ -27,8 +32,8 @@ NAMES_ITS_INSTANCE = "instance"
 class PartAnswer(TypedDict):
     title: Annotated[str, Describe("What it is, in the words its page shows.")]
     standing: StandingAnswer
+    ended: Annotated[str, Describe("When it finished, as ISO 8601; empty while it has not, or where nothing says.")]
     by: Annotated[str, Describe("Who moves it on: `person`, or the key of the provider HQ admits.")]
-    told: Annotated[bool, Describe("Whether an event told HQ how it stands since its record was last read.")]
 
 
 class StepAnswer(PartAnswer):
@@ -47,6 +52,7 @@ class SequenceAnswer(TypedDict):
     live: Annotated[bool, Describe("Whether a step is under way. Read again until it ends.")]
     steps: Annotated[list[StepAnswer], Describe("Each step in order, with the state its own record gives.")]
     audit: Annotated[str, Describe("The audit log narrowed to its subject's record; empty where it names none.")]
+    url: Annotated[str, Describe("Its one page in HQ, the same before it moves, while it does and once it ended.")]
 
 
 class PressCall(TypedDict):
@@ -99,17 +105,36 @@ def list_sequences(*, principal: Principal, limit: int = 50) -> dict[str, Any]:
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
-    """The way ``<workflow>:<subject>`` names, or the instance ``<workflow>:<key>`` its work is filed under."""
+    """The way ``<workflow>:<subject>`` names, the instance
+    ``<workflow>:<key>`` its work is filed under, open or the last that
+    ended, or one instance by its id."""
 
-    name, _, subject = key.partition(":")
     with projection_scope():
-        spec = named(name)
-        own = ""
-        if spec is not None:
-            own = subject if subject in spec.now(principal) else (spec.subject_of(subject, principal) or ("",))[0]
-        if spec is None or not own:
-            raise RecordNotFound("No workflow's subject answers to that key.")
-        return _answer(spec, own, _rows(principal), principal)
+        row = by_id(key)
+        name, _, own = (key if row is None else row.name).partition(":")
+        if (spec := named(name)) is not None:
+            if row is not None and row.ended_at is not None:
+                return _instance(spec, row, principal)
+            subject = own if own in spec.now(principal) else (spec.subject_of(own, principal) or ("",))[0]
+            if subject:
+                return _answer(spec, subject, _rows(principal), principal)
+            if (row := newest(spec.name, own)) is not None:
+                return _instance(spec, row, principal)
+            if spec.past is not None and (past := spec.past(own, (), principal)) is not None:
+                return _said(spec, spec.of(past, own), own, _rows(principal))
+        raise RecordNotFound(NO_WAY)
+
+
+# What a name that no instance has, and one its reader may not read, are both answered.
+NO_WAY: Final = "No workflow's subject answers to that key."
+
+
+def _instance(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal) -> InstanceAnswer:
+    """``row`` as ``reader`` may read it, refused as one HQ holds none of where they may not."""
+
+    if (found := way(spec, row, reader)) is None:
+        raise RecordNotFound(NO_WAY)
+    return _said(spec, found, row, _rows(reader))
 
 
 def _rows(principal: Principal) -> Mapping[str, Mapping[str, Any]]:
@@ -122,9 +147,13 @@ def _answer(
     spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, Any]], reader: Principal
 ) -> InstanceAnswer:
     subject = spec.now(reader)[key]
-    instance = f"{spec.name}:{spec.instance(key, subject)}"
+    filed = spec.instance(key, subject)
+    held = spec.open().get(filed)
+    told = way(spec, held, reader) if held is not None else None
+    stands = told or spec.of(subject, key)
+    instance = f"{spec.name}:{filed}"
     row = rows.get(instance)
-    pressed = next_press.capability if (next_press := spec.press(subject)) and spec.read(key, reader).next else ""
+    pressed = next_press.capability if (next_press := spec.press(subject)) and stands.next else ""
     link = next(
         (
             step["link"]
@@ -140,13 +169,25 @@ def _answer(
             "offered": offered,
             "refusal": str((link or {}).get("refusal") or ""),
             "settles": bool((link or {}).get("settles")),
-            "call": _call(next_press.target or key, spec.instance(key, subject) and instance) if offered else None,
+            "call": _call(next_press.target or key, filed and instance) if offered else None,
         }
         if next_press is not None and pressed
         else None
     )
+    return _said(spec, stands, held if held is not None and told else filed, rows, press)
+
+
+def _said(
+    spec: SequenceSpec[Any],
+    way: Sequence,
+    filed: str | WorkflowInstance,
+    listed: Mapping[str, Mapping[str, Any]],
+    press: PressAnswer | None = None,
+) -> InstanceAnswer:
+    instance = f"{spec.name}:{filed}" if isinstance(filed, str) else filed.name
+    row = listed.get(instance)
     return {
-        **spec.answer(key, reader),
+        **spec.answer(way, filed),
         "instance": instance,
         "row": str(doing(row)) if row is not None else "",
         "press": press,
@@ -185,7 +226,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Read-only.",
             Capability.READ,
             listing=ListRead(list_sequences, BoundedQuery, InstanceAnswer),
-            detail=DetailRead(get_sequence, InstanceAnswer),
+            detail=DetailRead(get_sequence, InstanceAnswer, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
             pass_principal=True,
         ),

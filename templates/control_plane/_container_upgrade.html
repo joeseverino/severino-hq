@@ -1,43 +1,20 @@
 {% comment %}
-What upgrading a running container would take (application.upgrades.Plan, the
-upgrades resource's): one line naming the update, then its steps (application.app_update_flow.UPDATE, the
-app_updates resource's steps), the press in the line of the step it takes, or
-the lead line's where no step is the person's; neither the lead line nor the
-press while the update's row heads the page (`way.listed`), which names it and
-carries the press; and what it changes in a fold. The page's part "upgrade", drawn again alone while
-its update moves.
+What moving a running container to a newer release by hand would take
+(application.upgrades.Plan, the upgrades resource's), where no repository
+moves it: what it waits on, and what it changes. An update HQ moves is its
+workflow's, whose page says this of it (jobs/workflow_detail.html).
 {% endcomment %}
-{% if plan or state %}
-{% section "Upgrade" id="upgrade" data_fragment_name="upgrade" data_fragment_live=state.flow.follows %}
-  {% if state.flow.steps %}
-  {% if not way.listed %}{% button_row %}<span><strong>{{ state.flow.about }}</strong>{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone icon="shield" %}{% endif %}</span>{% if act and not state.flow.yours %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}{% endif %}
-  {% steps of=state.flow press=act listed=way.listed %}
-  {% elif plan.waits_on %}{% list %}{% for blocker in plan.waits_on %}<li>{% muted %}{{ blocker.reason }}{% endmuted %}</li>{% endfor %}{% endlist %}
-  {% endif %}
-  {% section "What it changes" fold=True line=True %}
+{% section "Upgrade" id="upgrade" %}
+  {% if plan.waits_on %}{% list %}{% for blocker in plan.waits_on %}<li>{% muted %}{{ blocker.reason }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endif %}
   {% facts layout="band" %}
-    {% if update %}
-    {% fact "Pin" icon="deploy" %}
-      {% for pin in update.pins %}{% if pin.before %}{% include "partials/_change.html" with from=pin.before.tag to=pin.after.tag code=True only %}{% else %}<code>{{ pin.after.tag }}</code>{% endif %}{% empty %}Not read{% endfor %}
-    {% detail %}
-      {% for pin in update.pins %}<small>{% if pin.digest %}{% muted tip=pin.digest %}{{ pin.digest|truncatechars:20 }}{% endmuted %}{% else %}Exact build not read yet{% endif %}</small>{% empty %}<small>Its diff is too large to read</small>{% endfor %}
-    {% endfact %}
-    {% if item.standing.known_vulnerabilities %}{% fact "Fixes" icon="shield" value=update.fixes_said %}{% endif %}
-    {% fact "New vulnerabilities" icon="info" value=update.brings_said %}
-    {% elif plan %}
     {% fact "To" icon="deploy" %}
       {% entity plan.release.url|outside label=plan.target_tag code=True %}
     {% detail %}
-      <small>{% if plan.target_digest %}{% muted tip=plan.target_digest %}{{ plan.target_digest|truncatechars:20 }}{% endmuted %}{% else %}Exact build not read yet{% endif %}{% if plan.release.published %}{% dot %}released {{ plan.release.published|when_text }}{% endif %}</small>
+      <small>{% if plan.target_digest %}{% muted tip=plan.target_digest %}{{ plan.target_digest|truncatechars:20 }}{% endmuted %}{% else %}Exact build not read yet{% endif %}{% if plan.release.published %}{% dot %}released {{ plan.release.published|when_text:"day" }}{% endif %}</small>
     {% endfact %}
     {% if item.standing.known_vulnerabilities %}{% fact "Fixes" icon="shield" value=plan.fixes_said %}{% endif %}
-    {% endif %}
-    {% if plan %}
     {% fact "Data" icon="layers" value=plan.data_said %}
     {% fact "Checked after it by" icon="check-circle" value=plan.verified_said %}
-    {% endif %}
   {% endfacts %}
-  {% endsection %}
-{% aside %}{% if plan %}{% muted %}{{ plan.change_label }}{% dot %}{{ plan.risk }} risk{% endmuted %}{% endif %}
+{% aside %}{% muted %}{{ plan.change_label }}{% dot %}{{ plan.risk }} risk{% endmuted %}
 {% endsection %}
-{% endif %}

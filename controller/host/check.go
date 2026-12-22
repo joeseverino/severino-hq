@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
@@ -42,7 +43,9 @@ type Checker struct {
 	FreeBytes uint64
 	Free      func(path string) (uint64, error)
 	Command   func(ctx context.Context, name string, args ...string) *exec.Cmd
-	Out       io.Writer
+	// Units is this host's systemd (package systemd).
+	Units Units
+	Out   io.Writer
 	// SignKeys and SignSockets hold a directory per signer's caller
 	// (SignKeyDir, SignSocketDir). Account is an account's uid and the
 	// names of its groups, and GroupID a group's gid, from the host's
@@ -134,7 +137,7 @@ func (c *Checker) verified(ctx context.Context) {
 		c.unknown("hq-host verify needs a password here, and when this release was installed cannot be read")
 		return
 	}
-	switch outcome, _ := c.lastRun(ctx, DriftUnit, installed.ModTime().Unix()); outcome {
+	switch outcome, _ := c.lastRun(ctx, DriftUnit, installed.ModTime()); outcome {
 	case "success":
 		c.ok("the host is the release it runs, the runner's sudo rules with it (%s, since this release was installed)", DriftUnit)
 	case "failure":
@@ -149,37 +152,22 @@ func (c *Checker) verified(ctx context.Context) {
 // condition kept it from running, "missing" when the host has no such unit,
 // or "" for no such run; and the status it left (STATUS=), which systemd
 // keeps until it next starts.
-func (c *Checker) lastRun(ctx context.Context, unit string, since int64) (outcome, said string) {
-	shown, err := c.output(ctx, "systemctl", "show", "--timestamp=unix",
-		"--property=Id,LoadState,ConditionResult,ActiveState,Result,StatusText,ExecMainStartTimestamp,ExecMainExitTimestamp", "--", unit)
-	if err != nil {
-		return "", ""
-	}
-	value := map[string]string{}
-	for line := range strings.SplitSeq(shown, "\n") {
-		if key, v, ok := strings.Cut(line, "="); ok {
-			value[key] = v
-		}
-	}
+func (c *Checker) lastRun(ctx context.Context, unit string, since time.Time) (outcome, said string) {
+	state, err := c.Units.Unit(ctx, unit)
+	started, exited := state.ExecMainStart, state.ExecMainExit
 	switch {
-	case value["LoadState"] == "not-found":
-		return "missing", ""
-	case value["ConditionResult"] == "no":
-		return "skipped", ""
-	}
-	instant := func(key string) (int64, bool) {
-		seconds, err := strconv.ParseInt(strings.TrimPrefix(value[key], "@"), 10, 64)
-		return seconds, err == nil
-	}
-	started, ok := instant("ExecMainStartTimestamp")
-	exited, done := instant("ExecMainExitTimestamp")
-	if !ok || !done || started <= since || exited < started || value["ActiveState"] == "activating" {
+	case err != nil:
 		return "", ""
+	case state.LoadState == "not-found":
+		return "missing", ""
+	case !state.ConditionResult:
+		return "skipped", ""
+	case !started.After(since) || exited.Before(started) || state.ActiveState == "activating":
+		return "", ""
+	case state.Result == "success":
+		return "success", state.StatusText
 	}
-	if value["Result"] == "success" {
-		return "success", value["StatusText"]
-	}
-	return "failure", value["StatusText"]
+	return "failure", state.StatusText
 }
 
 // signers: each caller's signer account, its key's directory and its
@@ -195,7 +183,7 @@ func (c *Checker) signers(ctx context.Context) {
 	}
 	for _, caller := range SignCallers {
 		unit := SignProbeOf(caller)
-		outcome, said := c.lastRun(ctx, unit, installed.ModTime().Unix())
+		outcome, said := c.lastRun(ctx, unit, installed.ModTime())
 		if outcome == "missing" {
 			c.skip("%s is not installed yet; this release installs it, and %s's signer with it", unit, caller)
 			continue

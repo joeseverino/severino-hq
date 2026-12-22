@@ -7,6 +7,7 @@ words (``moments.when``, an ``absence.Absent``, a count, a name). How a refusal 
 answered in each setting: docs/Plugins.md#what-a-template-prints.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from enum import Enum
 from numbers import Number
@@ -68,6 +69,20 @@ def printed(value: Any) -> SafeString:
     """``value`` as a page prints it: admitted, then escaped unless it is markup."""
 
     return conditional_escape(admitted(value))
+
+
+# What ends one piece of a name (a hostname, an address, a path, a URL) with
+# another after it. No engine breaks a line there by itself.
+SEAM = re.compile(r"(?<=[^\s/.:])([/.:]+)(?=[^\s/.:])")
+
+
+def name_html(name: object) -> SafeString:
+    """A name as a page prints it, with a place for a line to break
+    (``<wbr>``) after each ``/``, ``.`` and ``:`` inside it. The shared
+    drawers of a name call it; no template does. Markup is left as it is."""
+
+    said = printed(name)
+    return said if hasattr(name, "__html__") else mark_safe(SEAM.sub(r"\1<wbr>", said))  # noqa: S308 - escaped above
 
 
 def format_html(format_string: str, *args: Any, **kwargs: Any) -> SafeString:

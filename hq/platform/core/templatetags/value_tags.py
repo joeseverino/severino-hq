@@ -28,7 +28,6 @@ from hq.platform.application.entity_links import (
     entity_link,
     kind_label as label,
     record_link,
-    web_url as _web_url,
 )
 from hq.platform.application.labels import (
     ARROW,
@@ -49,7 +48,7 @@ from hq.platform.application.moments import (
     when_exact as _when_exact,
 )
 from hq.platform.application.money import money as _money
-from hq.platform.application.printable import admitted, format_html, printed
+from hq.platform.application.printable import SEAM, admitted, format_html, name_html, printed
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
@@ -61,6 +60,7 @@ from hq.platform.application.ui import (
     no_value,
     urgencies,
 )
+from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
@@ -496,7 +496,7 @@ def _named(context: Context, given: EntityLink | Mapping[str, Any] | None, *, co
     toned = format_html(' class="toned tone-{}"', tone) if tone else ""
     if label is not None and label != "":
         link = replace(link, label=str(label))
-    name = format_html("<code>{}</code>", link.label) if code else printed(link.label)
+    name = format_html("<code>{}</code>", name_html(link.label)) if code else name_html(link.label)
     if link.url and not link.external and _is_this_page(context, link.url):
         return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, name)
     if link.url and link.external:
@@ -726,7 +726,9 @@ def code_spans(value: object) -> SafeString:
     said = printed(value)
     if hasattr(value, "__html__"):
         return said
-    return mark_safe(_CODE_SPAN.sub(r"<code>\1</code>", said))  # noqa: S308 - escaped before a span is marked
+    return mark_safe(  # noqa: S308 - escaped before a span is marked
+        _CODE_SPAN.sub(lambda span: f"<code>{SEAM.sub(r'\1<wbr>', span[1])}</code>", said)
+    )
 
 
 @register.filter
@@ -741,7 +743,7 @@ def readout(value: object) -> SafeString:
     shown = admitted(value)
     text = shown if isinstance(shown, str) else str(shown)
     if reads_as_code(text):
-        return format_html("<code>{}</code>", text)
+        return format_html("<code>{}</code>", name_html(text))
     return conditional_escape(text)
 
 

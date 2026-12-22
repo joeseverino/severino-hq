@@ -175,6 +175,8 @@ WORKDIR /app
 # Its tests ship with it, as the web image's do, so its smoke runs in it.
 COPY hq_runner/ /app/hq_runner/
 COPY hq_bridge/ /app/hq_bridge/
+# The bounds it holds a report to (hq_runner/contract.py).
+COPY controller/api/hq-controller.openapi.json /app/controller/api/
 RUN PYTHONHASHSEED=0 python -m compileall -q --invalidation-mode unchecked-hash hq_runner hq_bridge
 USER severino
 ENTRYPOINT ["python", "-m", "hq_runner"]

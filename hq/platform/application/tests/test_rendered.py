@@ -230,7 +230,7 @@ class RenderedPageTests(SignedInTestCase):
                 continue
             html = response.content.decode()
             page = _Page()
-            page.feed(html)
+            page.feed(html.replace("<wbr>", ""))  # a place a name may break parts no word
             if page.styled:
                 refused.append(f"{path}: writes a style the policy refuses: {', '.join(page.styled[:5])}")
             # A fragment fetched into another page (a deferred panel) is judged

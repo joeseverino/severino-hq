@@ -85,8 +85,9 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    them, wrapping under the column only when it cannot fit. */
 .page-head-copy.is-column { display: grid; align-content: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
 .page-head-copy.is-column > * { margin: 0; }
-.page-trail { margin: 0; color: var(--muted); font-size: var(--text-xs); }
-.page-trail a { color: var(--muted); }
+/* Each step's line is a target tall, and hangs past the room its words take, less the pixel a link's padded box can reach under its line. */
+.page-trail { --step-rise: calc((var(--target-min) - 1.5em) / 2); margin: 0; margin-block: calc(-1 * var(--step-rise)) calc(1px - var(--step-rise)); color: var(--muted); font-size: var(--text-xs); line-height: var(--target-min); }
+.page-trail a { padding-block: calc((var(--target-min) - 1.2em) / 2); color: var(--muted); }
 /* A slash between the steps of a trail, drawn here so the last step ends the
    line rather than a slash pointing at nothing. It stands outside each link,
    so a step is hit through its words alone and a short one stays spaced

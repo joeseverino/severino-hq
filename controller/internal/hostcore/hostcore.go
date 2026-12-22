@@ -5,6 +5,8 @@
 // dependencies.
 package hostcore
 
+import "time"
+
 const (
 	// WebUID and WebGID are the account the image runs HQ as. It owns the
 	// application environment and the doorbell directory.
@@ -30,4 +32,9 @@ const (
 	// rehearsal starts each so in its unit's sandbox, where a path the
 	// sandbox hides fails the release before it is installed.
 	DryRun = "dry-run"
+
+	// RequestWait bounds the wait for a request on a socket root's units answer
+	// (package unit, package sign), so a caller that connects and says nothing
+	// holds no instance of the service open.
+	RequestWait = 5 * time.Second
 )

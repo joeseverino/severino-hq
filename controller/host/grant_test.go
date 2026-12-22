@@ -2,10 +2,9 @@ package host
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -49,18 +48,12 @@ func TestADueGrantIsToldToThePassWithoutItsPath(t *testing.T) {
 
 	l.run(t, Apply)
 
-	if !slices.Contains(l.envs(), "HQ_CONTROLLER_GRANTS="+grantsTarget) {
-		t.Fatalf("the pass is not told of its grants: %v", l.envs())
+	told, err := lentHeld[GrantRequest](t, l, HeldGrants)
+	want := []GrantRequest{{Name: grant.Name, Repositories: grant.Repositories, Permissions: grant.Permissions}}
+	if err != nil || !reflect.DeepEqual(told, want) {
+		t.Fatalf("told %+v (%v)", told, err)
 	}
-	var told GrantRequests
-	if err := json.Unmarshal(l.mounted[grantsTarget], &told); err != nil {
-		t.Fatal(err)
-	}
-	if told.Version != 1 || len(told.Grants) != 1 || told.Grants[0].Name != grant.Name ||
-		!slices.Equal(told.Grants[0].Repositories, grant.Repositories) || told.Grants[0].Permissions["contents"] != "read" {
-		t.Fatalf("told %+v", told)
-	}
-	if strings.Contains(string(l.mounted[grantsTarget]), grant.Path) || strings.Contains(string(l.mounted[grantsTarget]), "github_token") {
+	if document := string(l.mounted[heldPath(heldTarget, HeldGrants)]); strings.Contains(document, grant.Path) || strings.Contains(document, "github_token") {
 		t.Error("the pass was told where the token goes")
 	}
 }

@@ -7,13 +7,14 @@ import each other, so the composition lives above both.
 """
 
 import logging
+from collections.abc import Callable
 from functools import partial
 from typing import Annotated, Any, NotRequired, Required, TypedDict
 
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import Enumeration, FailureClass, Refusal
-from hq.platform.application.json_schemas import MESSAGE, POINTER
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import bindings
 from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -44,6 +45,7 @@ lazy from . import (
 lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
+lazy from .instance_rows import close_ended
 lazy from .public_registry import registry_due
 
 logger = logging.getLogger("severino.sweep")
@@ -120,19 +122,26 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # read is read in minutes, not tomorrow.
     if (CONTAINER_KIND in payload or IMAGE_KIND in payload) and registry_due():
         serialized(partial(ask, reads=(REGISTRY_IMAGE_KIND,)))
-    _note_open_problems()
+    _settle("The open problems could not be recorded after a report.", _note_open_problems)
+    # After them: a fix has cleared its problem once a look since no longer holds it.
+    _settle("The workflows that ended could not be closed after a report.", close_ended)
     return {**result, "adopted": adopted, "confirmed": confirmed, "retired": retired}
 
 
-def _note_open_problems() -> None:
-    """Record what is open now that the report is stored, so a problem can
-    say since when. A report is stored whether or not this can be."""
+def _settle(failed: str, work: Callable[[], object]) -> None:
+    """Run ``work`` on what the report stored, which stays stored whether or not this can be done."""
 
     try:
-        if look_due():
-            problems.note_open_problems()
-    except Exception:  # a look that fails must not lose the report
-        logger.exception("The open problems could not be recorded after a report.")
+        work()
+    except Exception:
+        logger.exception(failed)
+
+
+def _note_open_problems() -> None:
+    """Record what is open now, so a problem can say since when."""
+
+    if look_due():
+        problems.note_open_problems()
 
 
 def _adoptable_kinds() -> tuple[str, ...]:
@@ -177,8 +186,8 @@ class RefusedPart(TypedDict):
 @MESSAGE
 class KindReport(TypedDict, total=False):
     ok: Required[bool]
-    connected: Annotated[bool, POINTER]
-    """False when nothing this controller holds can read the kind; absent means it was read."""
+    unconnected: bool
+    """True when nothing this controller holds can read the kind."""
     records: Required[
         list[
             Annotated[

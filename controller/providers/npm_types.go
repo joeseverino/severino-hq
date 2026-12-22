@@ -1,11 +1,5 @@
 package providers
 
-import (
-	"encoding/json"
-
-	"github.com/joeseverino/severino-hq/controller/runtime"
-)
-
 // What HQ declares for a proxy host, what it last observed, and what an action reports.
 
 type NPMProxyHostSpec struct {
@@ -42,55 +36,4 @@ type NPMProxyHostStatus struct {
 type NPMProxyHostDeleteStatus struct {
 	DomainNames []string `json:"domain_names"`
 	Removed     bool     `json:"removed"`
-}
-
-// Records the NPM readers report.
-
-type NPMCertificateSummary struct {
-	Name      string   `json:"name"`
-	Domains   []string `json:"domains"`
-	ExpiresOn string   `json:"expires_on"`
-	Provider  string   `json:"provider"`
-}
-
-// npmCertificateRef is a proxy host's certificate: its summary, or {} when
-// NPM lists none for the host.
-type npmCertificateRef struct{ *NPMCertificateSummary }
-
-func (c npmCertificateRef) MarshalJSON() ([]byte, error) {
-	if c.NPMCertificateSummary == nil {
-		return []byte("{}"), nil
-	}
-	return json.Marshal(c.NPMCertificateSummary)
-}
-
-type NPMAccessPolicy struct {
-	Name               string               `json:"name"`
-	SatisfyAny         bool                 `json:"satisfy_any"`
-	PassAuth           bool                 `json:"pass_auth"`
-	AuthorizationCount int                  `json:"authorization_count"`
-	Clients            []runtime.AccessRule `json:"clients"`
-	ImplicitDeny       bool                 `json:"implicit_deny"`
-}
-
-// NPMProxyHostRecord is a proxy host as HQ adopts it.
-type NPMProxyHostRecord struct {
-	DomainNames           []string          `json:"domain_names"`
-	ForwardScheme         string            `json:"forward_scheme"`
-	ForwardHost           string            `json:"forward_host"`
-	ForwardPort           int               `json:"forward_port"`
-	SSLForced             bool              `json:"ssl_forced"`
-	HTTP2Support          bool              `json:"http2_support"`
-	AllowWebsocketUpgrade bool              `json:"allow_websocket_upgrade"`
-	CachingEnabled        bool              `json:"caching_enabled"`
-	BlockExploits         bool              `json:"block_exploits"`
-	AccessListID          int               `json:"access_list_id"`
-	AdvancedConfig        string            `json:"advanced_config"`
-	ClientMaxBodySize     *int              `json:"client_max_body_size"`
-	HSTSEnabled           bool              `json:"hsts_enabled"`
-	HSTSSubdomains        bool              `json:"hsts_subdomains"`
-	TrustForwardedProto   bool              `json:"trust_forwarded_proto"`
-	Enabled               bool              `json:"enabled"`
-	Certificate           npmCertificateRef `json:"certificate"`
-	AccessPolicy          *NPMAccessPolicy  `json:"access_policy"`
 }

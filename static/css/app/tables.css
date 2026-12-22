@@ -41,7 +41,7 @@
   --row-lead: 0px;
   /* A column's share of its region while every column stands: the region's width over the table's count of columns, read from its headings and one spare, less a cell's padding. A column starts at no more than that share, so the table's columns together never ask more than their region, and the spare is kept for the chips a row cuts (below). */
   --columns: 1;
-  --share: calc(100cqi / (var(--columns) - var(--gone-1, 0) - var(--gone-2, 0) - var(--gone-3, 0) - var(--gone-4, 0) - var(--gone-5, 0) - var(--gone-wide, 0) + 1) - 2 * var(--cell-pad));
+  --share: calc(100cqi / max(2, var(--columns) - var(--gone-1, 0) - var(--gone-2, 0) - var(--gone-3, 0) - var(--gone-4, 0) - var(--gone-5, 0) - var(--gone-wide, 0) - var(--gone-controls, 0) + 1) - 2 * var(--cell-pad));
   /* The column that names the rows is `auto`, the one track the room left past every column's values goes to; every other is `fit-content(100%)`, which grows as `auto` does and takes none of that room. A row's tick-box leads (`--lead`), and what stands beneath a row's name starts at `name`. Sixteen tracks hold any table's columns (`table_layout.TRACKS`), and a track no cell stands in is no width. */
   display: grid; grid-template-columns: var(--lead,) [name] auto repeat(15, fit-content(100%));
   inline-size: 100%;
@@ -106,8 +106,8 @@
   font-weight: 650;
 }
 .data-table tbody tr:hover { background: var(--surface-2); }
-/* A date keeps its line, as a figure and a row's controls do. */
-.data-table .date-col { min-inline-size: auto; white-space: nowrap; }
+/* A date's column starts at its longest piece, a moment, and wraps between them, so the room goes to the names beside it. */
+.data-table .date-col { min-inline-size: auto; }
 /* A table's count of columns (`--share`, above), which the region writes (`data-columns`, table_layout): its headings, or with none its widest row, less a column with nothing in any row; one that has left its region (`--gone-N`, below) is taken off. */
 .data-table[data-columns="2"] { --columns: 2; }
 .data-table[data-columns="3"] { --columns: 3; }
@@ -118,7 +118,7 @@
 .data-table[data-columns="8"] { --columns: 8; }
 .data-table[data-columns="9"] { --columns: 9; }
 .data-table[data-columns="10"] { --columns: 10; }
-/* What a column starts at, before the room left is shared: each cell and heading whole on its line, up to its column's share, so a value breaks only where the table has no room for it. A value cut on one line (`data-chip`, cuts.css) is the one a reader loses part of, so its column starts at half the spare past its share, unless a row's controls need the spare to stand whole. A figure, a date and a row's controls keep their line. An engine without `calc-size` starts a column at its longest word. */
+/* What a column starts at, before the room left is shared: each cell and heading whole on its line, up to its column's share, so a value breaks only where the table has no room for it. A value cut on one line (`data-chip`, cuts.css) is the one a reader loses part of, so its column starts at half the spare past its share, unless a row's controls need the spare to stand whole. A figure and a row's controls keep their line. An engine without `calc-size` starts a column at its longest word. */
 :where(.data-table > * > tr:not(.row-detail)) > :not([colspan], .select-column, [data-kind="control"], [data-kind="numeric"]) { min-inline-size: calc-size(max-content, min(size, var(--shares, 1) * var(--share) + 2 * var(--cell-pad) + var(--lead-in, 0px))); }
 .data-table:not(:has(> tbody > tr > [data-kind="control"])) > tbody > tr > [data-chip] { --shares: 1.5; }
 /* Figures right-aligned on fixed digit widths compare by eye; the heading too, so the label sits over them. A cell is a figure by its heading's kind, which the region writes on it (table_tags). */
@@ -237,8 +237,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 
 /* A pill stands on its line's baseline, its words on the words' beside it, and its padding paints past its place in the line, as an inline box's does, so a row holding one is no taller than one without. */
 .data-table td .pill { margin-block: -1px; }
-/* An identifier the row is read by, among many columns, wraps with a chip on each line. */
-.data-table td code.cell-whole { display: inline; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
 /* ── Allocation ─────────────────────────────────────────────────── */
 /* Parts of one whole as a single row: a pie needs a legend and a stacked bar brings an axis; a `.series-N` slot paints `background` and `fill` from one property, so the same thing is one color here and in a chart. */
@@ -388,13 +386,14 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr:has(.cell-clamp) .row-expand { display: grid; }
   .data-table[data-marks] > * > tr > * { padding: var(--space-3) var(--space-1); }
 }
-/* A narrow table whose rows hold labeled controls (any but a glyph), or the narrowest one whose rows hold any, gives its controls a line of their own: its name's track takes the room the others leave, and a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. The table and its rows name their controls again, which weighs these rules above a column's own width and display. */
+/* A narrow table whose rows hold labeled controls (any but a glyph), or the narrowest one whose rows hold any, gives its controls a line of their own, so their column is taken off the count a share is reckoned over, and the spare goes to its chips: a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. The table and its rows name their controls again, which weighs these rules above a column's own width and display. */
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"])) { --controls: icons; }
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not(.glyph)) { --controls: labeled; }
 /* A row of three controls, of any look and kind (each child of its cell but a note), asks a line of their own sooner, as a table of more columns lets them leave sooner (above). */
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] > :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap])) { --controls: crowded; }
 @container table-region ((width < 36rem) and style(--controls: labeled)) or ((width < 48rem) and style(--controls: crowded)) or ((width < 20rem) and style(--controls: icons)) {
-  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { grid-template-columns: var(--lead,) [name] minmax(auto, 1fr) repeat(var(--columns), auto); }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { --gone-controls: 1; }
+  .data-table > tbody > tr > [data-chip] { --shares: 1.5; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > thead > tr > [data-kind="control"] { padding-inline: 0; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
     --control-rise: 0px; grid-template-rows: repeat(4, auto);

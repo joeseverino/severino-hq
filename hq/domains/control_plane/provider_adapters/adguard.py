@@ -76,7 +76,7 @@ DEFINITION = ProviderSpec(
     slot=_family,
     origin=_origin,
     _from_record=_from_record,
-    sample_record={"domain": "app.example.com", "answer": "10.0.0.10"},
+    record=readings.RewriteRecord,
     readout=_readout,
 )
 DEFINITIONS = (DEFINITION,)

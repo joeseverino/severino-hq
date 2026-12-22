@@ -260,7 +260,7 @@ def repositories():
             # and the next, recorded by its run as it waits on production's reviewer.
             record["deployments"] = [_queued(), *(_deployment(release) for release in rehearsals.RELEASES)]
             record["environments"] = [
-                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": ["main"]}
+                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": "protected"}
             ]
             # A deploy waiting on production's reviewer, approved on GitHub.
             record["waiting"] = [
@@ -469,7 +469,7 @@ def repositories():
         last_observed_at=at,
         conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
     )
-    store(delivery.KIND, {**deploys, "connection_ref": GITHUB, "extensions": []})
+    store(delivery.KIND, {**deploys, "extensions": []})
     # A run's end the events Worker refused at each attempt, its secret out
     # of step with the App's.
     attempts = [
@@ -1243,9 +1243,9 @@ def resolver_update(newer: dict[str, str]) -> dict:
     return app_update(APPS, RESOLVER_APP, 59, newer)
 
 
-def source_update() -> None:
+def source_update() -> dict:
     """Renovate's update of a module the built app's image is built from,
-    checks passing: it changes the app's sources and pins no image."""
+    checks passing: it changes the app's sources and pins no image. Returns it."""
 
     update = app_update(APPS, BUILT, 61, {BUILT: ""})
     module = {"status": "modified", "additions": 1, "deletions": 1, "app": BUILT}
@@ -1257,6 +1257,7 @@ def source_update() -> None:
         "apps": [{"app": BUILT, "read": True, "images": []}],
     }
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | update)
+    return update
 
 
 def _built() -> dict:

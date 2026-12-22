@@ -97,6 +97,8 @@ const RequestLimit = 256
 // so a test can stand in for both.
 type Runner struct {
 	EUID int
+	// Units is this host's systemd.
+	Units host.Units
 	// Command builds a program's command with the environment root's run
 	// keeps.
 	Command func(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -123,18 +125,13 @@ type Result struct {
 
 // Main serves `hq-host unit --serve`: one request on stdin, its answer on
 // stdout. It exits 0 once it has answered, whatever the answer, so a refused
-// request does not count as the socket's service failing; 2 when asked for
-// anything but --serve.
-func Main(ctx context.Context, args []string, euid int, stdin io.Reader, stdout io.Writer) int {
-	if !slices.Equal(args, []string{"--serve"}) {
-		write(stdout, Result{Outcome: Refused, Reason: "usage: hq-host unit --serve"})
-		return 2
-	}
+// request does not count as the socket's service failing.
+func Main(ctx context.Context, euid int, stdin io.Reader, stdout io.Writer, units host.Units) int {
 	var result Result
 	if err := admit(stdin); err != nil {
 		result = Result{Outcome: Refused, Reason: err.Error()}
 	} else {
-		runner := &Runner{EUID: euid, Command: rootCommand, Shipped: func() ([]string, error) {
+		runner := &Runner{EUID: euid, Units: units, Command: rootCommand, Shipped: func() ([]string, error) {
 			return host.Shipped(filepath.Join(host.Lib, "deploy", "systemd"))
 		}, DeployLock: host.DeployLock}
 		result = runner.Serve(ctx, stdin)
@@ -144,8 +141,8 @@ func Main(ctx context.Context, args []string, euid int, stdin io.Reader, stdout 
 }
 
 // admit refuses a socket peer other than root or the account the controller
-// runs as. A carrier that is not a socket, ssh's pipes or a terminal, has
-// admitted its caller already.
+// runs as, and bounds the wait for its request. A carrier that is not a
+// socket, ssh's pipes or a terminal, has admitted its caller already.
 func admit(stdin io.Reader) error {
 	file, ok := stdin.(*os.File)
 	if !ok {
@@ -171,6 +168,9 @@ func admit(stdin io.Reader) error {
 	}
 	if uid != 0 && uid != hostcore.WebUID {
 		return refusal("the request came from an account that may not ask")
+	}
+	if err := runtime.ReadTimeoutOf(raw, hostcore.RequestWait); err != nil {
+		return refusal("the wait for the request could not be bounded")
 	}
 	return nil
 }
@@ -215,7 +215,7 @@ func (r *Runner) Run(ctx context.Context, request string) Result {
 			var release func()
 			if release, err = r.unheld(ctx); err == nil {
 				defer release()
-				err = r.loaded(ctx, name)
+				_, err = r.loaded(ctx, name)
 			}
 			if verb == "start" || verb == "restart" {
 				args = []string{verb, "--no-block", "--", name}
@@ -288,16 +288,16 @@ func (r *Runner) unheld(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// loaded refuses a unit systemd does not hold loaded under exactly that name.
-func (r *Runner) loaded(ctx context.Context, name string) error {
-	out, err := r.Command(ctx, "systemctl", "show", "--property=Id", "--property=LoadState", "--", name).Output()
+// loaded is a unit systemd holds loaded under exactly that name.
+func (r *Runner) loaded(ctx context.Context, name string) (host.Unit, error) {
+	unit, err := r.Units.Unit(ctx, name)
 	if err != nil {
-		return refusal("systemd could not show " + name)
+		return unit, refusal("systemd could not show " + name)
 	}
-	if !strings.Contains(string(out), "Id="+name+"\n") || !strings.Contains(string(out), "LoadState=loaded\n") {
-		return refusal(name + " is not a loaded unit of that name")
+	if unit.ID != name || unit.LoadState != "loaded" {
+		return unit, refusal(name + " is not a loaded unit of that name")
 	}
-	return nil
+	return unit, nil
 }
 
 // Verify refuses a unit no container on this machine names, or one whose
@@ -310,12 +310,12 @@ func (r *Runner) Verify(ctx context.Context, name string) error {
 	if len(containers) == 0 {
 		return refusal("no container on this machine names " + name + " in " + Label)
 	}
-	commands, err := r.startCommands(ctx, name)
+	unit, err := r.loaded(ctx, name)
 	if err != nil {
 		return err
 	}
-	starters := make([]starter, 0, len(commands))
-	for _, argv := range commands {
+	var starters []starter
+	for _, argv := range slices.Concat(unit.ExecStartPre, unit.ExecStart) {
 		starters = append(starters, r.starter(ctx, argv))
 	}
 	for _, container := range containers {
@@ -353,46 +353,6 @@ func (r *Runner) labeled(ctx context.Context, name string) ([]string, error) {
 		}
 	}
 	return found, nil
-}
-
-// startCommands are the argument lists of the unit's ExecStartPre and
-// ExecStart, as systemd loaded them under exactly this name.
-func (r *Runner) startCommands(ctx context.Context, name string) ([][]string, error) {
-	out, err := r.Command(ctx, "systemctl", "show", "--property=Id", "--property=LoadState",
-		"--property=ExecStartPre", "--property=ExecStart", "--", name).Output()
-	if err != nil {
-		return nil, refusal("systemd could not show " + name)
-	}
-	var id, load string
-	commands := [][]string{}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		property, value, _ := strings.Cut(line, "=")
-		switch property {
-		case "Id":
-			id = value
-		case "LoadState":
-			load = value
-		case "ExecStartPre", "ExecStart":
-			if argv := execArgv(value); argv != nil {
-				commands = append(commands, argv)
-			}
-		}
-	}
-	if id != name || load != "loaded" {
-		return nil, refusal(name + " is not a loaded unit of that name")
-	}
-	return commands, nil
-}
-
-// execArgv is the argv systemctl show prints for one command:
-// `{ path=/usr/bin/docker ; argv[]=/usr/bin/docker start hermes ; ... }`.
-func execArgv(value string) []string {
-	for field := range strings.SplitSeq(strings.Trim(value, "{} "), " ; ") {
-		if argv, ok := strings.CutPrefix(strings.TrimSpace(field), "argv[]="); ok {
-			return strings.Fields(argv)
-		}
-	}
-	return nil
 }
 
 // failure is why systemctl failed: the last line it printed, else how it

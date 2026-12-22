@@ -19,56 +19,10 @@ type CloudflareDNSRecordObserved struct {
 	RecordID string `json:"record_id"`
 }
 
-// CloudflareDNSRecordStatus carries the live record: priority is null on a
-// record type that has none.
-type CloudflareDNSRecordStatus struct {
-	Zone       string `json:"zone"`
-	RecordID   string `json:"record_id"`
-	Name       string `json:"name"`
-	RecordType string `json:"record_type"`
-	Content    string `json:"content"`
-	Priority   *int   `json:"priority"`
-	Proxied    bool   `json:"proxied"`
-	TTL        int    `json:"ttl"`
-}
-
 type CloudflareDNSDeleteStatus struct {
 	Zone    string `json:"zone"`
 	Name    string `json:"name"`
 	Removed bool   `json:"removed"`
-}
-
-type CloudflareZoneRecord struct {
-	Zone          string                  `json:"zone"`
-	ConnectionRef string                  `json:"connection_ref"`
-	AccountID     string                  `json:"account_id"`
-	Status        string                  `json:"status"`
-	Plan          string                  `json:"plan"`
-	Posture       map[string]string       `json:"posture"`
-	Registration  *CloudflareRegistration `json:"registration"`
-}
-
-// CloudflareRegistration marshals as {} when the registrar holds nothing.
-type CloudflareRegistration struct {
-	ExpiresAt string `json:"expires_at,omitempty"`
-	AutoRenew bool   `json:"auto_renew,omitempty"`
-	Locked    bool   `json:"locked,omitempty"`
-	Status    string `json:"status,omitempty"`
-	Registrar string `json:"registrar,omitempty"`
-	known     bool
-}
-
-func (c CloudflareRegistration) MarshalJSON() ([]byte, error) {
-	if !c.known {
-		return []byte("{}"), nil
-	}
-	return json.Marshal(struct {
-		ExpiresAt string `json:"expires_at"`
-		AutoRenew bool   `json:"auto_renew"`
-		Locked    bool   `json:"locked"`
-		Status    string `json:"status"`
-		Registrar string `json:"registrar"`
-	}{c.ExpiresAt, c.AutoRenew, c.Locked, c.Status, c.Registrar})
 }
 
 type CloudflareAnalyticsSite struct {

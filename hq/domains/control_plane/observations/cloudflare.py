@@ -16,7 +16,7 @@ from ..certificate_authorities import authority_name
 from ..consoles import cloudflare_dashboard, cloudflare_zero_trust
 from ..names import normalized_hostname
 from ..permissions import Cloudflare
-from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 
 CONTACT_SUBMISSION_KIND = "cloudflare.contact_submission"
 WORKER_KIND = "cloudflare.worker"
@@ -38,6 +38,44 @@ def _present(*values: Any) -> tuple[str, ...]:
             if text and text not in found:
                 found.append(text)
     return tuple(found)
+
+
+class DomainRegistration(ObservationRecord):
+    """What the registrar holds of a domain on the account."""
+
+    expires_at: Instant = ""
+    auto_renew: bool = False
+    locked: bool = False
+    status: str = ""
+    registrar: str = ""
+
+
+class ZoneRecord(ObservationRecord):
+    """One domain the credential can see."""
+
+    zone: str
+    connection_ref: str = ""
+    account_id: str = ""
+    status: str = ""
+    plan: str = ""
+    # How it answers over TLS, by Cloudflare's id of each setting read.
+    posture: dict[str, str] = {}
+    # None for a domain registered elsewhere, or one the registrar was not read for.
+    registration: DomainRegistration | None = None
+
+
+class DnsRecordRecord(ObservationRecord):
+    """One DNS record as Cloudflare holds it."""
+
+    zone: str
+    record_id: str = ""
+    name: str
+    record_type: str
+    content: str = ""
+    # None on a type that has none.
+    priority: int | None = None
+    proxied: bool = False
+    ttl: int = 1
 
 
 class D1DatabaseRecord(ObservationRecord):

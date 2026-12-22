@@ -47,7 +47,7 @@ const (
 const emptyPayload = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 func (r *Registry) admitR2() {
-	r.reader(runtime.ResourceKindR2Backup, r.r2Backups)
+	read(r, runtime.ResourceKindR2Backup, r.r2Backups)
 	r.probe(runtime.ConnectionProviderR2, r.r2Probe)
 }
 
@@ -113,8 +113,8 @@ func (r *Registry) r2Bucket(ref string) (r2Bucket, error) {
 // r2Backups uploads the archive root lent this pass to each bucket that lacks
 // it, through a connection that manages, and reports each bucket's newest
 // archive as its listing states it after.
-func (r *Registry) r2Backups(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) r2Backups(ctx context.Context) ([]runtime.R2BackupRecord, error) {
+	found := []runtime.R2BackupRecord{}
 	for _, ref := range r.refs(runtime.ConnectionProviderR2) {
 		bucket, err := r.r2Bucket(ref)
 		if err != nil {

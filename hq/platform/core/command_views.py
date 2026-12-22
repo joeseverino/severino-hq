@@ -51,8 +51,8 @@ from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
-lazy from hq.platform.application.instances import opened, taken_by
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.instances import opened, started, taken_by
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 
 def _json_value(value):
@@ -133,9 +133,9 @@ _QUEUED_WORK = OperationAsked.__required_keys__ | OperationAsked.__optional_keys
 
 
 def _started(payload: dict) -> str:
-    """The page of the work a result says was queued, "" for any other result."""
+    """The page of the work a result says was queued (``instances.started``), "" for any other result."""
 
-    return payload["operation"].get("url", "") if "operation" in payload and set(payload) <= _QUEUED_WORK else ""
+    return started(payload) if set(payload) <= _QUEUED_WORK else ""
 
 
 def _is_flat_records(value: object) -> bool:

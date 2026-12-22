@@ -38,7 +38,7 @@ import (
 
 // githubWithheldKept is the most logs one job's sealed artifact is read for,
 // from the record's schema.
-var githubWithheldKept = api.MustLimit("GitHubOpenPullRequestJobFailure", "properties", "withheld", "maxItems")
+var githubWithheldKept = api.MustLimit("JobFailure", "properties", "withheld", "maxItems")
 
 // The bounds of a sealed read: the bytes of the artifact's zip, and the bytes
 // of logs read out of its tarball.

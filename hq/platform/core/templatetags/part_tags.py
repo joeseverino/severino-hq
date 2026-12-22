@@ -155,6 +155,7 @@ def _section() -> Part:
             "section-fold",
             "section-head",
             "section-lede",
+            "section-arrow",
             "section-line",
             "section-tracks",
         ),

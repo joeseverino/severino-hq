@@ -25,25 +25,9 @@ import (
 // output, so every line is bounded and stripped of terminal control codes,
 // and HQ shows it as text.
 
-// GitHubFailure is why one job failed: the step it failed at, the error
-// GitHub's log marks there, the step's last lines of output before it, the
-// annotations its check run carries, and what it sealed (github_sealed.go).
-// A log GitHub would not hand out leaves the error and lines unsaid, and is a
-// refused job_logs part. Job is the job's id once its log and sealed logs were
-// both read: a job that ended never changes, so HQ's plan hands the failure
-// back by it and no later read asks again.
-type GitHubFailure struct {
-	Step        string                `json:"step"`
-	Error       string                `json:"error"`
-	Log         []string              `json:"log"`
-	Annotations []runtime.Annotation  `json:"annotations,omitempty"`
-	Withheld    []runtime.WithheldLog `json:"withheld,omitempty"`
-	Job         int                   `json:"job,omitempty"`
-}
-
 // githubAnnotationsKept is the most annotations a failure keeps, from the
 // record's schema: one page of them, GitHub's first.
-var githubAnnotationsKept = api.MustLimit("GitHubOpenPullRequestJobFailure", "properties", "annotations", "maxItems")
+var githubAnnotationsKept = api.MustLimit("JobFailure", "properties", "annotations", "maxItems")
 
 // The bounds of what a failure keeps: lines of output before the error, each
 // said as runtime.Line, the bytes of a step's log read to find them, and of
@@ -64,20 +48,20 @@ var (
 // failure is why a workflow run's job failed, from the first step that did,
 // and the annotations its check run carries; none for a job that failed
 // before any step did.
-func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure, error) {
+func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFailure, error) {
 	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job)))
 	if err != nil {
-		return GitHubFailure{}, err
+		return runtime.JobFailure{}, err
 	}
 	annotations, err := g.annotations(ctx, job)
 	if err != nil {
-		return GitHubFailure{}, err
+		return runtime.JobFailure{}, err
 	}
 	for _, step := range answer.Steps {
 		if !githubFailed[step.Conclusion] {
 			continue
 		}
-		found := GitHubFailure{Step: step.Name, Log: []string{}, Annotations: annotations}
+		found := runtime.JobFailure{Step: step.Name, Log: []string{}, Annotations: annotations}
 		said, lines, err := g.stepLog(ctx, job, step.Number)
 		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
 			// A spent allowance ends the read, as on any other call.
@@ -99,7 +83,7 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 		found.Withheld, found.Job = withheld, job
 		return found, nil
 	}
-	return GitHubFailure{}, nil
+	return runtime.JobFailure{}, nil
 }
 
 // annotations is what a job's check run, the job's own id, says where it
@@ -226,7 +210,7 @@ const githubArtifactProblem = "Artifact update problem"
 // artifactProblem is what the newest artifact problem the updater left on
 // an update's pull request says, its fenced lines cut as a log's are, or
 // none where the updater left none or is not known.
-func (g *githubRepository) artifactProblem(ctx context.Context, pull GitHubOpenPullRequestRecord) ([]string, error) {
+func (g *githubRepository) artifactProblem(ctx context.Context, pull runtime.GitHubOpenPullRequestRecord) ([]string, error) {
 	updater, err := g.updater()
 	if err != nil || updater == "" || pull.Author != updater {
 		return nil, nil

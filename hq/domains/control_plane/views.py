@@ -11,7 +11,6 @@ from django.utils.text import Truncator
 from django.views import View
 from django.views.generic import TemplateView
 
-from hq.platform.application import fragments
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
@@ -19,7 +18,7 @@ from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
-from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
+from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
@@ -59,10 +58,10 @@ from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
+from hq.platform.application.web_addresses import web_url
 from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
-lazy from hq.platform.application.derivations import every_revision
 lazy from hq.platform.application.page_relations import for_container
 lazy from hq.platform.application.projection import iso
 
@@ -334,27 +333,10 @@ def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
     )
 
 
-# The part of a record's page drawn alone while it moves: a container's Upgrade card.
-UPGRADE = "upgrade"
-
-
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
     template_name = "control_plane/resource_detail.html"
     resource = INFRASTRUCTURE
     context_object_name = "resource"
-
-    @override
-    def get(self, request, *args, **kwargs):
-        if fragments.requested(request) != UPGRADE:
-            return super().get(request, *args, **kwargs)
-
-        def drawn():
-            self.read(request, kwargs)
-            return self.get_context_data(**kwargs)
-
-        # A part alone while it moves, or 304
-        # while nothing it reads was written.
-        return fragments.render(request, self.template_name, drawn, revision=every_revision())
 
     @cached_property
     def row(self) -> ManagedResource:

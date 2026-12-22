@@ -106,8 +106,8 @@ type workerSettings struct {
 // cloudflareWorkers reads every Worker on each account the API credential
 // sees. A Worker whose reading is refused is a refused part on that Worker;
 // every Worker on every account refused is a refused read.
-func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareWorkerRecord, error) {
+	found := []runtime.CloudflareWorkerRecord{}
 	named := 0
 	var refused []error
 	for _, ref := range r.cloudflareAPIRefs() {

@@ -37,10 +37,6 @@ const (
 	// its life, so a pass that fails still leaves the next one time to.
 	TokenRefresh = TokenLife / 2
 	clockSkew    = 2 * time.Minute
-	// grantsTarget is where a pass finds the placed grants due this pass, and
-	// grantsEnv the variable that names it.
-	grantsTarget = hostcore.RunDir + "/grants.json"
-	grantsEnv    = "HQ_CONTROLLER_GRANTS"
 	// SpoolName is the handoff in root's spool, which the path unit watches.
 	SpoolName  = "handoff.json"
 	handoffV1  = 1

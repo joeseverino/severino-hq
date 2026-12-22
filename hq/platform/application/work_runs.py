@@ -684,7 +684,16 @@ def standing_of(run: WorkRun) -> Standing:
             note = str(dotted(note, *ours))
         stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
     word = Phrase(run.word.label, run.tone)
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url, stated=stated)
+    return Standing(
+        state,
+        note,
+        since=run.created_at,
+        percent=run.percent,
+        word=word,
+        url=run.url,
+        stated=stated,
+        ended=run.finished,
+    )
 
 
 @dataclass(frozen=True, slots=True)

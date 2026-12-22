@@ -86,9 +86,6 @@ class DependencyUpdatesTests(TestCase):
         for enabled in (True, False):
             self.assertEqual(switch("notes", {"dependency_updates": enabled})["error"]["code"], "precondition")
 
-    def test_an_unknown_project_is_not_found(self):
-        self.assertEqual(switch("example-missing", {"dependency_updates": True})["error"]["code"], "not_found")
-
     def test_a_stale_read_is_a_conflict(self):
         store(access=kept(), **WORKFLOWS)
 

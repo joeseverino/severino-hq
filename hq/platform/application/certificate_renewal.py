@@ -24,7 +24,7 @@ from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Does, Yours
 from .labels import capfirst, dotted, lower_first
-from .moments import expiry_words, moment, when_day
+from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 lazy from .work_runs import run_url, standings
@@ -112,7 +112,7 @@ def _issued(certificate: Certificate) -> Read:
     renewal = certificate.renewal if certificate.renewed else None
     said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
     url = run_url(str(renewal.pk)) if renewal else ""
-    return Read(Standing(DONE, said, word=when_day(issued) if issued else "Done", url=url))
+    return Read(Standing(DONE, said, word="Issued", url=url, ended=issued))
 
 
 def _renewal(certificate: Certificate) -> Read | None:

@@ -20,7 +20,7 @@ from hq.domains.control_plane.names import certificate_covers, in_zone, normaliz
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec
+from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec, record_type
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -534,9 +534,9 @@ def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ..
 
     if snapshot is None:
         return ()
-    declared = OBSERVATIONS[snapshot.kind].record
-    if not issubclass(declared, shape):
-        raise TypeError(f"{snapshot.kind!r} is read as {declared.__name__}, not {shape.__name__}.")
+    declared = record_type(snapshot.kind)
+    if declared is None or not issubclass(declared, shape):
+        raise TypeError(f"{snapshot.kind!r} is read as {declared and declared.__name__}, not {shape.__name__}.")
     return snapshot.loaded
 
 

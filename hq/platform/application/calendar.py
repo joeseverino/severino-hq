@@ -20,8 +20,8 @@ from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.routes import reverse
 
 from .display_words import refused
-from .entity_links import link_url
 from .tone import Phrase, Tone
+from .web_addresses import link_url
 lazy from . import domains
 lazy from .moments import clock, month as month_name, weekday
 lazy from .pages import PageAction

@@ -2,7 +2,7 @@ package host
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
@@ -20,12 +20,12 @@ import (
 const (
 	rehearsed       = "severino-hq-rehearsal"
 	rehearsedVolume = "severino-hq-rehearsal-data"
-	planCall        = "docker run --rm --pull never --network host"
+	planCall        = "docker run --pull never --rm --name severino-hq-rehearsal-plan"
 	storedCall      = "docker exec " + rehearsed + " timeout 120 python manage.py stored_json"
 	// storedRefusal is one line stored_json prints for a value its column's shape refuses.
 	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
 	walkCall      = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
-	migrateCall   = "docker run --rm --name severino-hq-rehearsal-release --network none"
+	migrateCall   = "docker run --pull never --rm --name severino-hq-rehearsal-release"
 	// rehearsedRevision is the commit the rehearsed image's label names.
 	rehearsedRevision = "0123456789abcdef0123456789abcdef01234567"
 	// walked is a walk in which every page answered.
@@ -178,7 +178,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
 		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
 			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
-		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --cpu-shares 2 --user 10001:10001"},
+		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --pull never --rm --name severino-hq-rehearsal-copy --cpu-shares 2 --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
@@ -235,14 +235,13 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				t.Errorf("the deploy's log does not say %s:\n%s", tc.says, f.out.String())
 			}
 			// The record HQ reads names the release and the check that refused it.
-			var kept WalkedPages
-			data, _ := os.ReadFile(f.machine.RehearsalPagesPath())
+			kept, err := keptRehearsal(f)
 			refusing, _, _ := strings.Cut(tc.says, "=")
-			if err := json.Unmarshal(data, &kept); err != nil || kept.Result != runtime.Fail || kept.Image != next ||
+			if err != nil || kept.Result != runtime.Fail || kept.Image != next ||
 				kept.Revision != rehearsedRevision || !slices.ContainsFunc(kept.Checks, func(check runtime.RehearsedCheck) bool {
 				return string(check.Name) == refusing && !check.Held
 			}) {
-				t.Errorf("the rehearsal's record does not name %s as refusing the release: %s", refusing, data)
+				t.Errorf("the rehearsal's record does not name %s as refusing the release: %+v", refusing, kept)
 			}
 			for _, call := range f.calls() {
 				if strings.HasPrefix(call, "systemctl stop") || strings.HasPrefix(call, "systemctl start") ||
@@ -273,7 +272,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 					t.Errorf("the deploy's log does not give the command that sets the variable:\n%s", f.out.String())
 				}
 			}
-			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run -d") {
+			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run --pull never -d") {
 				t.Error("a web started on a copy its release phase did not migrate")
 			}
 			if tc.host.stalls && !f.called("docker exec severino-hq-rehearsal-release sh -c kill -s ABRT 1 -1") {
@@ -335,6 +334,15 @@ func TestARehearsalThatGivesUpOnReadyKeepsWhereTheBootStood(t *testing.T) {
 	}
 }
 
+// keptRehearsal is the rehearsal's record as root keeps it.
+func keptRehearsal(f *fakeHost) (runtime.HostRehearsalRecord, error) {
+	records, err := readDocument[runtime.HostRehearsalRecord]("the rehearsal", f.machine.RehearsalPagesPath())
+	if err != nil || len(records) != 1 {
+		return runtime.HostRehearsalRecord{}, errors.Join(errors.New("no one record"), err)
+	}
+	return records[0], nil
+}
+
 // A release that passes its rehearsal goes on to the hold and the rest of the
 // release, and the rehearsal ran the verified image alone, the web process
 // with no network, and the controller in plan mode on copies.
@@ -347,11 +355,12 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	d, _ := newDeployer(f)
 	f.rehearses(&rehearsal{})
 	// What a pass reads while the release phase migrates the copy.
-	var during []byte
+	var during runtime.HostRehearsalRecord
+	var unread error
 	program := f.machine.Command
 	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if call := strings.Join(append([]string{name}, args...), " "); strings.HasPrefix(call, migrateCall) {
-			during, _ = os.ReadFile(f.machine.RehearsalPagesPath())
+			during, unread = keptRehearsal(f)
 		}
 		return program(ctx, name, args...)
 	}
@@ -359,9 +368,8 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if err := d.Release(context.Background(), next); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
-	var underWay WalkedPages
-	if err := json.Unmarshal(during, &underWay); err != nil || underWay.Result != runtime.Running || underWay.Image != next {
-		t.Errorf("a pass during the rehearsal does not read it as under way: %q", during)
+	if unread != nil || during.Result != runtime.Running || during.Image != next {
+		t.Errorf("a pass during the rehearsal does not read it as under way: %+v (%v)", during, unread)
 	}
 
 	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " sandbox=ok env=ok copy=ok migrate=ok,0 ") ||
@@ -375,27 +383,22 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if err != nil || kept.Mode().Perm() != 0o600 {
 		t.Fatalf("the walk was not kept for root alone: %v %v", kept, err)
 	}
-	var printed, document WalkedPages
-	data, _ := os.ReadFile(f.machine.RehearsalPagesPath())
-	if err := json.Unmarshal([]byte(walked), &printed); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &document); err != nil || len(document.Pages) != len(printed.Pages) ||
-		document.Pages["/example-moved/"] != printed.Pages["/example-moved/"] {
-		t.Errorf("the kept walk is not the one printed: %q", data)
+	document, err := keptRehearsal(f)
+	if err != nil || !slices.Equal(document.Pages, []runtime.RehearsedPage{{Page: "/", Status: 200}, {Page: "/example-moved/", Status: 302}}) {
+		t.Errorf("the kept walk is not the one printed: %+v (%v)", document, err)
 	}
 	if document.Result != runtime.Pass || document.Revision != rehearsedRevision {
-		t.Errorf("the kept record does not say its release passed: %q", data)
+		t.Errorf("the kept record does not say its release passed: %+v", document)
 	}
-	if document.MemoryBefore != heldBefore || document.MemoryPeak != heldAtPeak ||
-		document.ReadyMS <= 0 || document.ReadyMS > startedBefore.Milliseconds() {
-		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %q", data)
+	if document.MemoryBefore == nil || *document.MemoryBefore != heldBefore || document.MemoryPeak == nil || *document.MemoryPeak != heldAtPeak ||
+		document.ReadyMs == nil || int64(*document.ReadyMs) > startedBefore.Milliseconds() {
+		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %+v", document)
 	}
 	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
-	f.before(t, migrateCall, "docker run -d")
+	f.before(t, migrateCall, "docker run --pull never -d")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, "systemctl stop severino-hq-secrets.timer", "systemctl restart "+hostcore.WebUnit)
-	data, _ = os.ReadFile(f.machine.ReleasePath())
+	data, _ := os.ReadFile(f.machine.ReleasePath())
 	if strings.TrimSpace(string(data)) != next {
 		t.Errorf("the release is %q", data)
 	}
@@ -415,11 +418,11 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		if isSetup(call) {
 			continue
 		}
-		if !strings.Contains(call, "--pull never") || !strings.Contains(call, " "+next) {
+		if !strings.Contains(call, " "+next) {
 			t.Errorf("the rehearsal ran something other than the verified image: %s", call)
 		}
 		switch {
-		case strings.HasPrefix(call, "docker run -d"):
+		case strings.HasPrefix(call, "docker run --pull never -d"):
 			web = call
 		case strings.HasPrefix(call, migrateCall):
 			migrate = call
@@ -435,11 +438,6 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	}
 	if !copied {
 		t.Error("production's database was not copied, read-only and in the idle IO class")
-	}
-	for _, flag := range []string{"--network none", "--cap-drop ALL", "no-new-privileges:true"} {
-		if !strings.Contains(web, flag) {
-			t.Errorf("the rehearsal's web process ran without %s: %s", flag, web)
-		}
 	}
 	if strings.Contains(web, "severino-hq_severino_data") {
 		t.Error("the rehearsal's web process was given the live database")

@@ -15,7 +15,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.labels import Listed
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.printable import format_html, printed
+from hq.platform.application.printable import format_html, name_html
 from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import Example, Option, Part, Purpose, enclosed, slotted
 from hq.platform.core.templatetags.action_tags import button
@@ -171,7 +171,7 @@ LIST = Part(
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
         '{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}'
         '{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li>'
-        "<li><span>Example IPv6</span> <code>2001:db8:1001:2002:3003:4004:5005:6006</code></li>"
+        '<li><span>Example IPv6</span> {{ "2001:db8:1001:2002:3003:4004:5005:6006"|readout }}</li>'
         "<li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}",
         context=lambda: {"high": Severity.HIGH},
     ),
@@ -352,7 +352,7 @@ def _item(context: Context, link: Any, *, code: bool, mark: str = "") -> str:
 
     if isinstance(link, (EntityLink, Mapping)):
         return entity(context, link, code=code, mark=mark)
-    drawn = format_html("<code>{}</code>", link) if code else printed(link)
+    drawn = format_html("<code>{}</code>", name_html(link)) if code else name_html(link)
     if isinstance(link, Phrase) and link.tone:
         drawn = format_html('<span class="toned {}">{}</span>', tone_class(link.tone), drawn)
     return format_html("{}{}", drawn, punctuation(mark))

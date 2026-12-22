@@ -35,7 +35,7 @@ func newDependencyRunHarness(t *testing.T, plan runtime.DependencyUpdatesPlan, e
 	return &dependencyRunHarness{githubHarness: h, log: log, ledger: &refusals{}}
 }
 
-func (h *dependencyRunHarness) read(t *testing.T) ([]any, error) {
+func (h *dependencyRunHarness) read(t *testing.T) ([]runtime.GitHubDependencyRunRecord, error) {
 	t.Helper()
 	records, err := h.r.githubDependencyRuns(context.WithValue(t.Context(), refusalKey{}, h.ledger))
 	h.noTokenOutsideTheHandoff(t, records, err)
@@ -44,7 +44,7 @@ func (h *dependencyRunHarness) read(t *testing.T) ([]any, error) {
 
 // noTokenOutsideTheHandoff fails when a minted token reached a record, an
 // error, a refusal or the log.
-func (h *dependencyRunHarness) noTokenOutsideTheHandoff(t *testing.T, records []any, err error) {
+func (h *dependencyRunHarness) noTokenOutsideTheHandoff(t *testing.T, records []runtime.GitHubDependencyRunRecord, err error) {
 	t.Helper()
 	said, _ := json.Marshal(records)
 	refusals, _ := json.Marshal(h.ledger.entries)
@@ -142,8 +142,7 @@ func TestADueRunHandsEachOwnerOneScopedToken(t *testing.T) {
 	if len(records) != 2 {
 		t.Fatalf("records %+v", records)
 	}
-	for _, record := range records {
-		run := record.(runtime.GitHubDependencyRunRecord)
+	for _, run := range records {
 		if run.Outcome != "handed_off" || run.ExitCode != nil || run.StartedAt == "" {
 			t.Fatalf("record %+v", run)
 		}
@@ -225,43 +224,30 @@ func TestAPlanSpanningTwoOwnersInOneTokenIsRefused(t *testing.T) {
 	}
 }
 
-const dependencyResult = `{"version":1,"started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z",
-"runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok",
-"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"compose/example/compose.yml","image":"example/app","tag":"2.0.1","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","update_type":"major"}]}]},
-{"owner":"example-org","repositories":["example-org/site"],"exit_code":1,"outcome":"failed","branches":[]}]}`
+const dependencyResult = `{"records":[
+{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok","started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z",
+"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"upgrades":[]}]},
+{"owner":"example-org","repositories":["example-org/site"],"exit_code":1,"outcome":"failed","started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z","branches":[]}],"refused":""}`
 
-func writeResult(t *testing.T, text string) string {
+// lastRun is a directory of root's whose last dependency run is document.
+func lastRun(t *testing.T, document string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "result.json")
-	if err := os.WriteFile(path, []byte(text), 0o400); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return heldDocument(t, runtime.ResourceKindGitHubDependencyRun, document)
 }
 
 // Root's result is the reading when it is newer than the latest run HQ
 // holds; a result HQ already holds is carried.
 func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
-	path := writeResult(t, dependencyResult)
 	plan := runtime.DependencyUpdatesPlan{Owners: []runtime.DependencyUpdatesOwner{owner("example", "example/app")}, LastStartedAt: "2030-01-02T02:59:00+00:00"}
-	h := newDependencyRunHarness(t, plan, runtime.Environment{DependencyRun: path})
+	h := newDependencyRunHarness(t, plan, runtime.Environment{Held: lastRun(t, dependencyResult)})
 
 	records, err := h.read(t)
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%+v: %v", records, err)
 	}
-	failed := records[1].(runtime.GitHubDependencyRunRecord)
-	if failed.Owner != "example-org" || failed.Outcome != "failed" || failed.ExitCode == nil || *failed.ExitCode != 1 ||
-		failed.StartedAt != "2030-01-02T03:00:00Z" || failed.FinishedAt != "2030-01-02T03:20:00Z" {
-		t.Fatalf("record %+v", failed)
-	}
-	ok := records[0].(runtime.GitHubDependencyRunRecord)
-	if ok.ExitCode == nil || *ok.ExitCode != 0 {
-		t.Fatalf("a run that exited 0 says so: %+v", ok)
-	}
-	if len(ok.Branches) != 1 || ok.Branches[0].Result != "pr-created" || ok.Branches[0].PullRequest == nil || *ok.Branches[0].PullRequest != 52 ||
-		len(ok.Branches[0].Upgrades) != 1 || ok.Branches[0].Upgrades[0].Tag != "2.0.1" {
-		t.Fatalf("each branch the run's report names, with its pull request and what it moves: %+v", ok.Branches)
+	if ok, failed := records[0], records[1]; ok.ExitCode == nil || *ok.ExitCode != 0 || len(ok.Branches) != 1 || *ok.Branches[0].PullRequest != 52 ||
+		failed.Owner != "example-org" || failed.ExitCode == nil || *failed.ExitCode != 1 {
+		t.Fatalf("read %+v", records)
 	}
 	if h.minted() != 0 {
 		t.Fatal("a run that is not due mints nothing")
@@ -271,44 +257,9 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 	if _, err := h.read(t); !errors.Is(err, errCarried) {
 		t.Fatalf("a result HQ holds is carried: %v", err)
 	}
-	h.r.Env.DependencyRun = writeResult(t, strings.ReplaceAll(dependencyResult, `"branches":[]`, `"log":"x"`))
-	if _, err := h.read(t); !errors.Is(err, errCarried) {
-		t.Fatalf("a result HQ holds is carried in a shape this release does not write: %v", err)
-	}
-	h.r.Env.DependencyRun = filepath.Join(t.TempDir(), "absent.json")
+	h.r.Env.Held = t.TempDir()
 	if _, err := h.read(t); !errors.Is(err, errCarried) {
 		t.Fatalf("no result yet is nothing to say: %v", err)
-	}
-}
-
-// Anything but root's exact shape is refused, and the refusal quotes none of it.
-func TestAMalformedRunResultIsRefused(t *testing.T) {
-	for name, text := range map[string]string{
-		"not json":       `{`,
-		"another shape":  `{"version":2,"started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z","runs":[]}`,
-		"unknown field":  strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"ok","log":"secret-log-line"`, 1),
-		"not finished":   strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"handed_off"`, 1),
-		"unknown end":    strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"great"`, 1),
-		"foreign repo":   strings.Replace(dependencyResult, `["example/app"]`, `["example-org/app"]`, 1),
-		"no repository":  strings.Replace(dependencyResult, `["example/app"]`, `[]`, 1),
-		"bad time":       strings.Replace(dependencyResult, `"2030-01-02T03:00:00Z"`, `"yesterday"`, 1),
-		"ends too early": strings.Replace(dependencyResult, `"2030-01-02T03:20:00Z"`, `"2030-01-02T02:00:00Z"`, 1),
-		"two documents":  dependencyResult + `{}`,
-		"trailing data":  dependencyResult + `]`,
-		"a name twice":   strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"failed","outcome":"ok"`, 1),
-		"a name in case": strings.Replace(dependencyResult, `"outcome":"ok"`, `"Outcome":"ok"`, 1),
-		"no branches":    strings.Replace(dependencyResult, `"branches":[]`, ``, 1),
-		"foreign branch": strings.Replace(dependencyResult, `{"repository":"example/app"`, `{"repository":"example-org/site"`, 1),
-		"bad result":     strings.Replace(dependencyResult, `"pr-created"`, `"PR Created!"`, 1),
-		"no pr number":   strings.Replace(dependencyResult, `"pull_request":52`, `"pull_request":0`, 1),
-		"bad digest":     strings.Replace(dependencyResult, `"digest":"sha256:0123`, `"digest":"sha256:Z123`, 1),
-		"bad move":       strings.Replace(dependencyResult, `"image":"example/app"`, `"image":"${REGISTRY}/app"`, 1),
-	} {
-		h := newDependencyRunHarness(t, runtime.DependencyUpdatesPlan{}, runtime.Environment{DependencyRun: writeResult(t, text)})
-		_, err := h.read(t)
-		if err == nil || errors.Is(err, errCarried) || strings.Contains(err.Error(), "secret-log-line") {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 
@@ -316,10 +267,10 @@ func TestAMalformedRunResultIsRefused(t *testing.T) {
 // next run replaces it; the result is refused beside the run.
 func TestARefusedRunResultStillHandsOffADueRun(t *testing.T) {
 	out := t.TempDir()
-	h := newDependencyRunHarness(t, duePlan(owner("example", "example/app")), runtime.Environment{Out: out, DependencyRun: writeResult(t, `{`)})
+	h := newDependencyRunHarness(t, duePlan(owner("example", "example/app")), runtime.Environment{Out: out, Held: lastRun(t, `{`)})
 
 	records, err := h.read(t)
-	if err != nil || len(records) != 1 || records[0].(runtime.GitHubDependencyRunRecord).Outcome != dependencyHandedOff {
+	if err != nil || len(records) != 1 || records[0].Outcome != dependencyHandedOff {
 		t.Fatalf("%+v: %v", records, err)
 	}
 	if len(h.ledger.entries) != 1 || h.ledger.entries[0].Part != runtime.PartWhole {

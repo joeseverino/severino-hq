@@ -21,7 +21,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -611,30 +610,23 @@ func githubRepositoryRoutes() map[string]string {
 
 // readPass is one pass over every repository, as each of its kinds reports
 // it: the repository's record, its workflow runs and its pull requests.
-func readPass(t *testing.T, h *githubHarness) (GitHubRepositoryRecord, []GitHubWorkflowRunRecord, []GitHubOpenPullRequestRecord, []runtime.RefusedPart) {
+func readPass(t *testing.T, h *githubHarness) (runtime.GitHubRepositoryRecord, []runtime.GitHubWorkflowRunRecord, []runtime.GitHubOpenPullRequestRecord, []runtime.RefusedPart) {
 	t.Helper()
 	pass := h.r.githubRepositories(t.Context())
 	if pass.err != nil || len(pass.repositories) != 1 {
 		t.Fatalf("pass %+v", pass)
 	}
-	runs, pulls := []GitHubWorkflowRunRecord{}, []GitHubOpenPullRequestRecord{}
-	for _, run := range pass.runs {
-		runs = append(runs, run.(GitHubWorkflowRunRecord))
-	}
-	for _, pull := range pass.pulls {
-		pulls = append(pulls, pull.(GitHubOpenPullRequestRecord))
-	}
-	return pass.repositories[0].(GitHubRepositoryRecord), runs, pulls, pass.refused
+	return pass.repositories[0], pass.runs, pass.pulls, pass.refused
 }
 
-func readRepository(t *testing.T, h *githubHarness) (GitHubRepositoryRecord, []runtime.RefusedPart) {
+func readRepository(t *testing.T, h *githubHarness) (runtime.GitHubRepositoryRecord, []runtime.RefusedPart) {
 	t.Helper()
 	controller := NewController(h.r, runtime.ControllerRegistry{})
 	report := controller.readKind(t.Context(), h.r.readers[string(runtime.ResourceKindGitHubRepository)])
 	if !report.OK || len(report.Records) != 1 {
 		t.Fatalf("report %+v", report)
 	}
-	return report.Records[0].(GitHubRepositoryRecord), report.RefusedParts
+	return report.Records[0].(runtime.GitHubRepositoryRecord), report.RefusedParts
 }
 
 // A release live with a check after its deploy failed is a success on GitHub,
@@ -697,9 +689,6 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	h.stepLog(61, 2, githubLog("FAIL example.test", "##[error]Process completed with exit code 1."))
 	record, runs, pulls, refused := readPass(t, h)
 
-	got, _ := json.Marshal(record)
-	var view map[string]any
-	_ = json.Unmarshal(got, &view)
 	for _, test := range []struct {
 		name string
 		got  any
@@ -739,9 +728,7 @@ func TestGitHubRepositoryReading(t *testing.T) {
 		{"images only for the composition's own repository", record.Images, `[]`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got, want := asJSON(test.got), asJSON(json.RawMessage(test.want)); !reflect.DeepEqual(got, want) {
-				t.Fatalf("got  %v\nwant %v", got, want)
-			}
+			sentAs(t, test.got, test.want)
 		})
 	}
 	if record.ConnectionRef != "hq-app" || record.Repository != "example/app" || !record.Private || record.Archived || record.DefaultBranch != "main" {
@@ -788,7 +775,7 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	held.Runs, _ = recast[[]runtime.GitHubRunHeld](runs)
 	held.Releases, _ = recast[[]runtime.GitHubReleaseHeld](record.Deployments)
 	kept := []string{"/check-suites/60/check-runs", "/commits/aaaa", "/commits/aaaa/pulls", "/actions/runs/3/approvals", "/commits/9999", "/commits/9999/pulls"}
-	asked := func(held runtime.GitHubRepositoryHeld) ([]string, GitHubRepositoryRecord, []GitHubWorkflowRunRecord) {
+	asked := func(held runtime.GitHubRepositoryHeld) ([]string, runtime.GitHubRepositoryRecord, []runtime.GitHubWorkflowRunRecord) {
 		h.r.Repositories.Held = []runtime.GitHubRepositoryHeld{held}
 		before := len(h.recorded())
 		again, runsAgain, _, _ := readPass(t, h)
@@ -808,7 +795,7 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	keptRuns := slices.Clone(runs)
 	for i, run := range keptRuns {
 		if run.Status == "completed" {
-			keptRuns[i].Jobs, keptRuns[i].Failures, keptRuns[i].Kept = []GitHubCheckRun{}, nil, true
+			keptRuns[i].Jobs, keptRuns[i].Failures, keptRuns[i].Kept = nil, nil, true
 		}
 	}
 	for name, pair := range map[string][2]any{"deployments": {record.Deployments, again.Deployments}, "runs": {keptRuns, runsAgain}} {
@@ -863,7 +850,7 @@ func TestRunsAndPullRequestsAreReadWithTheirRepository(t *testing.T) {
 			t.Errorf("the repository's reading holds the pull requests' refusal: %+v", refused)
 		}
 	}
-	if pull := pulls.Records[0].(GitHubOpenPullRequestRecord); pull.MergeableState != "" || len(pull.CheckRuns) != 0 {
+	if pull := pulls.Records[0].(runtime.GitHubOpenPullRequestRecord); pull.MergeableState != "" || len(pull.CheckRuns) != 0 {
 		t.Errorf("a refused part read %+v", pull)
 	}
 
@@ -995,32 +982,32 @@ func TestGitHubRepositoryParts(t *testing.T) {
 		name    string
 		status  map[string]int
 		part    runtime.ReadingPartName
-		check   func(GitHubRepositoryRecord) bool
+		check   func(runtime.GitHubRepositoryRecord) bool
 		failure runtime.FailureClass
 	}{
 		{"workflows it may not read are that part refused, not no pins",
 			map[string]int{"/pins": 500}, runtime.PartWorkflowPins,
-			func(r GitHubRepositoryRecord) bool { return r.Pins == nil && r.CalledWorkflows == nil }, runtime.FailureClassUnclassified},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Pins == nil && r.CalledWorkflows == nil }, runtime.FailureClassUnclassified},
 		{"a repository without workflows has nothing to pin",
 			map[string]int{"/pins": 404}, "",
-			func(r GitHubRepositoryRecord) bool { return r.Pins != nil && len(*r.Pins) == 0 }, ""},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Pins != nil && len(*r.Pins) == 0 }, ""},
 		{"rules a plan does not offer", map[string]int{"/rules/branches/main": 403}, runtime.PartBranchRules,
-			func(r GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnoffered},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Rules == nil }, runtime.FailureClassUnoffered},
 		{"environments refused read as none", map[string]int{"/environments": 403}, runtime.PartEnvironments,
-			func(r GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnoffered},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Environments != nil && len(r.Environments) == 0 }, runtime.FailureClassUnoffered},
 		{"vulnerability alerts answering 404 are off, not refused", map[string]int{"/vulnerability-alerts": 404}, "",
-			func(r GitHubRepositoryRecord) bool { return r.Access != nil && !r.Access.VulnerabilityAlerts }, ""},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Access != nil && !r.Access.VulnerabilityAlerts }, ""},
 		{"a vulnerability alerts answer that is neither is access refused", map[string]int{"/vulnerability-alerts": 500}, runtime.PartAccess,
-			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnclassified},
 		{"access refused whole", map[string]int{"/keys?per_page=100": 404}, runtime.PartAccess,
-			func(r GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnoffered},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Access == nil }, runtime.FailureClassUnoffered},
 		{"Dependabot alerts refused are no rows and no count, not none", map[string]int{"/dependabot/alerts?state=open&per_page=100": 403}, runtime.PartDependabot,
-			func(r GitHubRepositoryRecord) bool {
+			func(r runtime.GitHubRepositoryRecord) bool {
 				_, counted := r.Alerts["dependabot"]
 				return r.DependabotAlerts == nil && !counted
 			}, runtime.FailureClassUnoffered},
 		{"a refused credential keeps its class", map[string]int{"/actions/variables?per_page=100": 401}, runtime.PartVariables,
-			func(r GitHubRepositoryRecord) bool { return r.Variables == nil }, runtime.FailureClassCredential},
+			func(r runtime.GitHubRepositoryRecord) bool { return r.Variables == nil }, runtime.FailureClassCredential},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
@@ -1067,7 +1054,7 @@ func TestARepositoryThatCannotBeReadIsRefusedAlone(t *testing.T) {
 	h := newGitHubHarness(t, withSecondRepository(githubRepositoryRoutes()), runtime.Environment{})
 	h.refuse(githubFakeAPI, "/repos/example/other/commits/main", 502)
 	report := NewController(h.r, runtime.ControllerRegistry{}).readKind(t.Context(), h.r.readers[string(runtime.ResourceKindGitHubRepository)])
-	if !report.OK || len(report.Records) != 1 || report.Records[0].(GitHubRepositoryRecord).Repository != "example/app" {
+	if !report.OK || len(report.Records) != 1 || report.Records[0].(runtime.GitHubRepositoryRecord).Repository != "example/app" {
 		t.Fatalf("the repository that reads is reported: %+v", report)
 	}
 	whole := []runtime.RefusedPart{}
@@ -1166,9 +1153,7 @@ func TestGitHubImagesOfTheComposition(t *testing.T) {
 	h := newGitHubHarness(t, routes, runtime.Environment{SourceRepository: "example/app", Image: "ghcr.io/example/app-composed:v9@sha256:0000"})
 	h.refuse(githubFakeRegistry, "/token?scope=repository%3Aexample%2Fapp-composed%3Apull&service=ghcr.io", 403)
 	record, refused := readRepository(t, h)
-	if encoded, _ := json.Marshal(record.Images); string(encoded) != `[{"name":"example/app","tags":2,"signed":["012","345","abc"]}]` {
-		t.Fatalf("images %s", encoded)
-	}
+	sentAs(t, record.Images, `[{"name":"example/app","tags":2,"signed":["012","345","abc"]}]`)
 	if len(refused) != 1 || refused[0].Part != runtime.PartImages || refused[0].Scope != "example/app:example/app-composed" || refused[0].Reason != "GitHub's registry takes no app token for a private image" || refused[0].Refusal != runtime.FailureClassUnoffered {
 		t.Fatalf("an image the registry denies the app is refused alone, as private and unoffered: %+v", refused)
 	}
@@ -1272,7 +1257,7 @@ func TestGitHubDelivery(t *testing.T) {
 			if result.Conditions[0].Reason != test.reason || plan.Conditions[0].Reason != test.reason {
 				t.Errorf("conditions %+v", result.Conditions)
 			}
-			status := result.Status.(GitHubDeliveryRecord)
+			status := result.Status.(runtime.GitHubDeliveryRecord)
 			if status.Extensions[0].Stage != test.stage {
 				t.Errorf("stage %q", status.Extensions[0].Stage)
 			}
@@ -1312,7 +1297,7 @@ func TestGitHubDeliveryRunBeforeTheAdmissionDoesNotCarryIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := records[0].(GitHubDeliveryRecord)
+	record := records[0]
 	want := "ext: 2222222 is approved, production still runs 1111111. Compose run 64 is running."
 	if record.Production != want || record.Extensions[0].Admitted != admitted || record.Workflow != githubCompose {
 		t.Fatalf("%+v", record)
@@ -1351,7 +1336,7 @@ func TestGitHubDeliveryLatestAdmissionIsTheNewestListed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			status := result.Status.(GitHubDeliveryRecord)
+			status := result.Status.(runtime.GitHubDeliveryRecord)
 			if status.Extensions[0].Admitted != running || status.Extensions[0].Stage != "live" || result.Conditions[0].Reason != "Current" {
 				t.Fatalf("production runs the newest admission: %+v %+v", status, result.Conditions)
 			}
@@ -1376,7 +1361,7 @@ func TestGitHubDeliveryResultNeverReadsAsDoneWhileNotDeployed(t *testing.T) {
 	if result.Message != "Not deployed." || result.Conditions[0].Message != want {
 		t.Fatalf("%q %q", result.Message, result.Conditions[0].Message)
 	}
-	if status := result.Status.(GitHubDeliveryRecord); status.Extensions[0].RunURL != "https://github.com/example/host/actions/runs/63" || status.Extensions[0].StageState != stageFailed {
+	if status := result.Status.(runtime.GitHubDeliveryRecord); status.Extensions[0].RunURL != "https://github.com/example/host/actions/runs/63" || status.Extensions[0].StageState == nil || *status.Extensions[0].StageState != stageFailed {
 		t.Fatalf("the run to re-run is named: %+v", status.Extensions[0])
 	}
 }
@@ -1516,7 +1501,7 @@ func TestAnArchivedRepositoryReadsNoParts(t *testing.T) {
 	routes[at] = strings.Replace(routes[at], `"archived":false`, `"archived":true`, 1)
 	h := leaveOff(t, routes)
 	record, refused := readRepository(t, h)
-	if !record.Archived || record.Head.SHA == "" || len(refused) != 0 {
+	if !record.Archived || record.Head.Sha == "" || len(refused) != 0 {
 		t.Fatalf("record %+v refused %+v", record, refused)
 	}
 	for _, call := range h.recorded() {

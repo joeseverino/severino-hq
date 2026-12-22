@@ -10,7 +10,7 @@ from unittest import skipUnless
 
 from django.test import SimpleTestCase
 
-from ..entity_links import web_url
+from ..web_addresses import web_url
 
 try:
     from hypothesis import example, given, strategies as st

@@ -109,10 +109,6 @@
    stays here is the queue's alone: the urgency's word, what a row holds
    beneath, and a row dismissed in place. */
 
-/* How old the reading behind it is: quiet while current, in the attention
-   tone once out of date. */
-/* The reason it cannot be done from here, in a row's opened line. */
-[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
@@ -183,7 +179,11 @@
 /* A workflow's step leads with its mark in place of a number, the order
    being the list's own; a step not reached yet is its title alone, quiet. */
 .step-list.is-sequence > li::before { content: none; }
-.step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; }
+.step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+/* Every step's line is a target tall, one whose parts fold or not, so the
+   steps stand evenly; its sentence and its open parts each take a line under it. */
+.step-list.is-sequence .step-head { min-block-size: var(--target-min); line-height: var(--target-min); }
+.step-list.is-sequence > li > div > .muted { flex: 1 0 100%; order: 1; margin-top: 0; }
 /* Its title, what it says beyond its mark and its press share a line, and
    wrap whole where the room ends. */
 .step-list .step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }

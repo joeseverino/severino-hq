@@ -83,6 +83,14 @@ to their jobs:
   `tools/pipeline/tool_advisories.py` drops what the root `osv-scanner.toml`
   ignores, until each entry's expiry.
 
+An advisory is published on its own day, so CI reads them daily on `main`
+([`advisories.yml`](../.github/workflows/advisories.yml)), whose run fails when
+one is found, and on a pull request only where its change moves a lock, a pin
+or what the audit is set by (`lint:audit`'s `sources`). GitHub's dependency
+review reads every pull request. `mise run lint` and `mise run check` run the
+audit, and `mise run check --release` does with `--remote` too, so a release
+reads the day's advisories.
+
 Each queries its advisory service, so the gate fails offline.
 `mise run lint:govulncheck` runs govulncheck over the controller, its tests
 included, and queries vuln.go.dev, so it too is left to `mise run check` and

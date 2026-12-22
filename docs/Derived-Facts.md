@@ -47,8 +47,16 @@ and read by one Go reader in the controller (`controller/providers/`),
 registered in its provider's `admit…` function:
 
 ```go
-r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
+read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 ```
+
+`r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
+generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
+record, its `ObservationSpec` and its reader, and a member is added in the
+record alone. `read` refuses, as the controller starts, a reader that returns
+any other type. A resource kind HQ also reads names its record the same way
+(`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
+and no record describes.
 
 The contract's `SweptKind` is derived from the registry: every reading a
 controller takes, and every resource kind that does not say why nothing reads
@@ -59,11 +67,15 @@ provider's connections (`r.Supplied.Refs`) and stamps each record with its
 Rules:
 
 - **The schema is the allowlist.** Only fields the record model names are
-  stored (`ObservationSpec.admitted`). A provider response is never stored
-  whole, and fields carrying secret material (tokens, client secrets,
-  environment values, private keys) are never named.
+  stored, at every depth (`ObservationRecord.clean`). A provider response is
+  never stored whole, and fields carrying secret material (tokens, client
+  secrets, environment values, private keys) are never named.
+- **A member the reader could not read says so.** It is declared `| None`,
+  which the Go type holds as a pointer, and arrives absent. Every other member
+  is always sent, an empty list or a zero included, so "read, and there is
+  none" and "not read" never look alike.
 - **A release that changes what a record may hold reads it again.** A kind's
-  `ObservationSpec.fingerprint` hashes its schema and which of its names the
+  `providers.record_fingerprint` hashes its schema and which of its names the
   bridge declares. HQ's start (`cadence.request_boot_reads`) asks a read of each
   kind HQ holds whose fingerprint moved since the last start, or of every held
   kind when none is stored. So records stored under an older contract are
@@ -213,22 +225,26 @@ credential and a 403 a missing permission (`runtime.StatusFailure`).
 
 ### The controller's own machine
 
-Six readings are of the machine a controller runs on and need no credential:
+Some readings are of the machine a controller runs on and need no credential:
 root reads a fact on the host and `hq-host controller` mounts the answer into
-the controller read-only, naming it in an environment variable. The controller
-never holds the ruleset or directory the fact came from. A fact the launcher
-does not name is a kind that reads `Not connected` (`hasSource` in
-`controller/providers/controller.go`). Each is a kind of its own, never a field
+the controller read-only. The controller never holds the ruleset, bus or
+directory the fact came from. `Readings` in `controller/host/held.go` declares them, a
+row each: the kind, and the function that takes it as the contract's records.
+Each pass gets one directory (`HQ_CONTROLLER_HELD`) with a document per row,
+holding the records or root's reason for none, which is a failed read that
+keeps the last one. A row the host has nothing for has no document, and its
+kind reads `Not connected` (`hasSource` in
+`controller/providers/controller.go`). The tailnet daemon's status alone is a
+file of its own (`SEVERINO_TAILNET_STATUS`). Each is a kind of its own, never a field
 of another kind's record, so a run not handed it cannot store an empty value
-over the last reading (`TestEveryHostReadingIsAHeldSource`).
+over the last reading (`TestEveryReadingOfRootsIsItsKindsReport`).
 
 `host.firewall` is whether HQ's port must arrive on the tailnet interface, one
-distilled record (`SEVERINO_HOST_FIREWALL`).
+distilled record.
 
 `host.tailnet_lock` is tailnet lock as the machine's own daemon states it:
 whether it is on, whether this node is signed, each key it trusts to sign
-(its key, kind, votes and labels) and which machines it filters out
-(`SEVERINO_TAILNET_LOCK`). A key is written as `tailscale lock remove` takes
+(its key, kind, votes and labels) and which machines it filters out. A key is written as `tailscale lock remove` takes
 it, `tlpub:<hex>`, as each device's `lock_key` is, so a signer joins the
 machine whose device holds it by its key (`ObservationSpec.keys`).
 `tailnet_signers.signers()` names each signer's machine, or an unknown signer
@@ -236,25 +252,23 @@ where no device holds the key, for the tailnet page's "Signing devices" and the
 machine page's tailnet card. `tailnet-lock-server-signs` is serious for a
 signer that is a server (`Machine.is_server`: HQ runs on it, a credential opens
 it, or a declaration runs on it), since whoever takes it over can add devices
-to the tailnet. The launcher names the
-file whether or not the daemon answered, so a status it could not take is a
+to the tailnet. A daemon that does not answer is a
 failed read that keeps the last one and says why.
 
-`host.render_status` is what each secret renderer says about its own runs
-(`SEVERINO_RENDER_STATUS`). Its record, its findings and why the mount is safe
-are in [Secrets](Secrets.md#how-hq-reads-it).
+`host.render_status` is what each secret renderer says about its own runs. Its
+record and its findings are in [Secrets](Secrets.md#how-hq-reads-it).
 
-`host.unit` is the state of every systemd unit the repository ships
-(`SEVERINO_HOST_UNITS`), and of every other service systemd keeps restarting
-or holds as failed (`SEVERINO_HOST_FOREIGN_UNITS`): one record per unit. The shipped set is
+`host.unit` is the state of every systemd unit the repository ships, and of
+every other service systemd restarted on its own or holds as failed: one record
+per unit. The shipped set is
 derived, never listed: `Reported` in `controller/host/readings.go` walks
 `deploy/systemd` in the root-owned tree. It takes each shipped unit that is not
 a template, and each instance of a shipped template that a shipped file starts
 through `Unit=` or wants through `Wants=`, so a unit added to the directory is read once
-installed. The launcher asks `systemctl show` for a fixed list of properties
-(`UnitProperties` in `controller/host/layout.go`) and mounts what it printed.
-The controller keeps exactly those properties and refuses a value that is not a
-unit name, a systemd state word, a number or an instant. The one property of
+installed. Root asks systemd for each on the system bus, where every property
+has a type (`controller/host/systemd`), and `units` in
+`controller/host/unitstate.go` makes it the record. A shipped unit systemd
+states in words the contract does not admit fails the read. The one property of
 words is `Description`, the title the unit file gives it, read so a page names
 a unit as a person reads it rather than by a name systemd escapes
 (`run-severino\x2dhq\x2dsecrets.mount`). The repository writes every shipped
@@ -262,16 +276,12 @@ unit's title, and another package a foreign service's. The contract admits
 one only as bounded, printable ASCII on one line, with no slash, equals sign or
 bar. Any other is left out, and the page shows the unit's name.
 
-The second file is the same answer for each loaded service outside the shipped
-set whose `NRestarts` is above zero, so a loop in a unit HQ does not ship is
-seen. (`Restarting` in the same file asks systemd for every `*.service` it
-holds and keeps those.) systemd counts only its own restarts since the unit was
+A loaded service outside the shipped set is read when its `NRestarts` is above
+zero or it stands failed, so a loop in a unit HQ does not ship is seen. systemd
+counts only its own restarts since the unit was
 last started deliberately, and a start or `systemctl reset-failed` sets the
-count back to zero. The file is empty when nothing restarts and absent when
-systemd did not answer, which the controller reads as a failed read, never as
-none. Its records carry `foreign`, set from the file they came from. A service
-there whose name or words the contract does not admit is passed over, never a
-refusal of the shipped units.
+count back to zero. Its record carries `foreign`. One whose name or words the
+contract does not admit is passed over, never a refusal of the shipped units.
 
 `HostUnitRecord` in
 the bridge contract is emitted from the model of that name
@@ -300,17 +310,14 @@ tells HQ its job ended failed ([Deployment](Deployment.md#units)), which stores
 a read request for `host.unit` and rings the doorbell, so the next sweep reads
 that one kind.
 
-`host.filesystem` is the space on each real filesystem of the machine
-(`SEVERINO_HOST_FILESYSTEMS`), one record per filesystem: where it is mounted,
+`host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
 its free bytes (what a process other than root can still write, as `df` counts
 Avail) and its size. Root reads it, since a statfs in the container answers for
 the container's overlay: `hostcore.ReadFilesystems`
 (`controller/internal/hostcore/filesystem.go`) takes each ext4, xfs, btrfs or
 zfs mount in `/proc/self/mounts`, one per device, leaves out a mount another
 covers, and asks statfs. It sends no device, option or file name, and the
-contract admits a mount only as printable ASCII from a slash, with no bar. The
-launcher names the file whether or not it could be taken, so a table it could
-not read is a failed read that keeps the last one.
+contract admits a mount only as printable ASCII from a slash, with no bar.
 
 `hq/platform/application/findings/filesystem.py` raises
 `filesystem-nearly-full` on the same node, one finding per machine naming
@@ -323,8 +330,7 @@ plenty left, and a floor alone flags every small partition, such as a 1 GiB
 investigates it is opened on that mount (`LookInto`, [Declaring a
 playbook](Architecture.md#declaring-a-playbook)).
 
-`host.reboot` is whether the machine waits on a restart
-(`SEVERINO_HOST_REBOOT`), one record: whether `/run/reboot-required` is
+`host.reboot` is whether the machine waits on a restart, one record: whether `/run/reboot-required` is
 there, when it was created (statx's birth time), the packages
 `/run/reboot-required.pkgs` names, each once, and the shutdown logind has
 scheduled, if any. Debian's and Ubuntu's packaging writes the two files when
@@ -335,9 +341,8 @@ for it, since the container reaches neither the host's `/run` nor its system
 bus, and a `dry-` action, which does nothing when its time comes, is nothing
 scheduled. `hostcore.ReadReboot` (`controller/internal/hostcore/reboot.go`)
 reads both, sending no path or file contents beyond the package names, which
-the contract admits only as dpkg spells them, at most 64. The launcher names
-the file whether or not it could be taken, and a logind that did not answer is
-a failed read that keeps the last one.
+the contract admits only as dpkg spells them, at most 64. A logind that
+did not answer is a failed read that keeps the last one.
 
 `host.edge_reboot` is the same of each Caddy edge, one record each: its
 receiver answers the document to its `reboot` operation (`controller/edge`,
@@ -376,12 +381,14 @@ end, the finding stays as the restart's row. Verified reads the same record
 one restart: its flag's, else the newest anything was filed under.
 
 `host.rehearsal` is the last release's rehearsal on a copy of production's
-data (`SEVERINO_REHEARSAL_PAGES`): one record naming the release's commit and
+data: one record naming the release's commit and
 image, whether the rehearsal is under way, passed or failed, each check it ran
 with what it found and whether that held, and each page's status, queries,
 records and HTML bytes. Root writes it as the rehearsal starts and again as it
-ends, prints the Deploy job's `Rehearsal:` line from it, and the launcher gives
-each pass a copy. The deploy's Rehearse step reads the record of the image its
+ends and prints the Deploy job's `Rehearsal:` line from it. A record root keeps
+between passes, as this one and the dependency run's, is none when an earlier
+release wrote it in another shape, so HQ keeps what it holds until root writes
+the next. The deploy's Rehearse step reads the record of the image its
 deployment names, and a release's snapshot (`release_snapshots`) keeps the
 pages when the record names that release.
 
@@ -1057,13 +1064,8 @@ logs why. Root runs Renovate with `reportType` `file`, reads each branch's
 digest it moves to (`newValue`, `newDigest`) and Renovate's `updateType`, an
 upgrade out of shape left out alone, with a line in Renovate's log naming
 its field.
-Root gives the next pass its result read-only, named by `SEVERINO_DEPENDENCY_RUN`:
-
-```json
-{"version":1,"started_at":"…","finished_at":"…","runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok","branches":[{"repository":"example/app","branch":"renovate/example-2.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"compose/example/compose.yaml","image":"example/app","tag":"2.0.1","digest":"sha256:…","update_type":"major"}]}]}]}
-```
-
-`outcome` is `ok`, `failed` or `timeout`; any other shape is refused. The run's
+Root records each owner's result as the reading's own record, which the next
+pass is given; its `outcome` is `ok`, `failed` or `timeout`. The run's
 unit ending is told to HQ as a `dependency_run` host event, which asks the
 reading at once. The
 `github.dependency_run` reading is one record per owner: a run handed off

@@ -21,10 +21,10 @@ from hq.platform.application.images import ImageRef
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
-from .automation import numbered
+from .automation import RELEASES, numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
-from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run, held_branch
+from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update
 
 # How the app update's approval ends in each seed that draws one: its merge
 # waiting for the controller, its merge made and the apply refused, that and
@@ -68,7 +68,18 @@ def _applying(applied) -> None:
         claimed_at=claimed,
         completed_at=None,
         lease_expires_at=claimed + timedelta(seconds=1500),
-        result={},
+        result={
+            "events": [
+                {
+                    "host": MACHINE,
+                    "task": "Pull the apps and start what changed",
+                    "outcome": "started",
+                    "message": "",
+                    "warnings": [],
+                    "data": "",
+                }
+            ]
+        },
     )
 
 
@@ -115,7 +126,7 @@ def _merged_on_main(update: dict, merged: str) -> None:
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=update["number"])
     pins = [
         {"path": file["path"], "service": image["service"], "image": image["after"]}
-        for file, app in zip(update["files"], update["apps"], strict=True)
+        for file, app in zip(update["files"], update["apps"], strict=False)
         for image in app["images"]
     ]
     amend(
@@ -124,6 +135,7 @@ def _merged_on_main(update: dict, merged: str) -> None:
             **each,
             "head": {"sha": merged},
             "compose_images": [*(each.get("compose_images") or ()), *pins],
+            "builds": [{"app": app["app"], "commits": [merged]} for app in update["apps"] if not app["images"]],
         },
         repository=f"example/{APPS}",
     )
@@ -136,7 +148,7 @@ def _opened_by_last_run(update: dict) -> None:
 
     upgrades = [
         {"file": file["path"], "image": ref.name, "tag": ref.tag, "digest": ref.digest}
-        for file, app in zip(update["files"], update["apps"], strict=True)
+        for file, app in zip(update["files"], update["apps"], strict=False)
         for image in app["images"]
         if (ref := ImageRef.parse(image["after"])) is not None
     ]
@@ -176,46 +188,54 @@ def _paired(update: dict) -> dict:
     return {**update, **moved}
 
 
-def approval(owner, ended: str, *, paired: bool = False) -> None:
+def approval(owner, ended: str, *, paired: bool = False, built: bool = False) -> None:
     """The open app update approved and ended as ``ended`` says, each step
     queued as its approval queues it and ended as its worker leaves it;
-    given ``paired``, its pull request moves a second app (``_paired``)."""
+    given ``paired``, its pull request moves a second app (``_paired``);
+    given ``built``, it is the update of an image its host builds, which
+    pins none and which GitHub squashes into a commit of its own."""
 
     with numbered(_STEPS):
-        _approval(owner, ended, paired=paired)
+        _approval(owner, ended, paired=paired, built=built)
 
 
-def _approval(owner, ended: str, *, paired: bool) -> None:
+def _pull_stated(app: str, revision: str) -> dict:
+    """What the applier states once it released ``app`` at ``revision``: it, and
+    each other app its machine releases left as it ran."""
+
+    release = {"project": app, "service": app, "result": "ok", "changed": True, "health": "healthy"}
+    left = ({**each, "changed": False} for each in RELEASES if each["project"] != app)
+    receipt = {"revision": revision, "last_attempt": revision, "ok": True}
+    return {"stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release, *left]}}}}
+
+
+def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
 
     from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import APPROVE, applier, updates_of
+    from hq.platform.application.app_update_approval import APPROVE, applier
     from hq.platform.application.app_update_deployments import UNNAMED
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
+    from hq.platform.application.automation_runs import resource_key
     from hq.platform.application.controller import release_anchor
+    from hq.platform.application.instance_rows import close_ended
     from hq.platform.application.resource_operations import REFUSED, THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
 
-    update = app_update(APPS)
+    update = source_update() if built else app_update(APPS)
     if paired:
         update = _paired(update)
     repository = f"example/{APPS}"
     # The playbook the real approval applies with.
     manifest = applier()
-    # What the real approval carries for each update the pull request makes.
-    targets = [
-        [each.app, target]
-        for each in app_updates()
-        if (each.repository, each.number) == (repository, update["number"])
-        for target in each.targets
-    ]
+    updates = [each for each in app_updates() if (each.repository, each.number) == (repository, update["number"])]
     applies = {
         "operation": manifest.id,
         "revision": manifest.revision,
         "hosts": [MACHINE],
     }
-    # Each step a step of each update the pull request makes, as the real approval files them.
-    filed = updates_of(repository, targets, update["head"])
+    # The step the real approval files its merge as.
+    filed = UPDATE.flow(updates[0].pull_request)
     events = [
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
         for task, outcome, said in _REFUSED
@@ -224,13 +244,13 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     pressed = timezone.now() - timedelta(minutes=5)
     queued = {step: pressed + timedelta(minutes=step) for step in (_MERGE, _APPLY)}
 
-    def queue(resource, action, asked, step):
+    def queue(resource, action, asked, step, flow=filed):
         """``asked`` queued as the person's press of Approve on the web."""
 
         fields = asked_fields(web_principal(owner), reason="", generation=resource.generation, **asked)
         stamp = {"created_at": queued[step], "user": owner}
         with stamped(lambda *_: stamp), doors.page("command", name=APPROVE):
-            operation, _ = enqueue(action, lambda: (resource, fields), flows=(filed,))
+            operation, _ = enqueue(action, lambda: (resource, fields), flow=flow)
         return operation
 
     def dated(operation, step, **finished):
@@ -245,8 +265,19 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     merging = {
         "head_sha": update["head"],
         "apps": [app["app"] for app in update["apps"]],
-        THEN: UPDATE.then(**applies, repository=repository, targets=targets),
+        THEN: UPDATE.then(
+            **applies,
+            repository=repository,
+        ),
     }
+    if built:
+        # The release its machine runs, which an apply before this one brought.
+        before = hexed("before", APPS, length=40)
+        asked = {**applies, "parameters": {"revision": before}}
+        run = queue(ManagedResource.objects.get(key=resource_key(manifest.id)), "run", asked, _MERGE, flow=None)
+        long_ago = queued[_MERGE] - timedelta(days=9)
+        stated = {"created_at": long_ago, "completed_at": long_ago + _TOOK, "result": _pull_stated(BUILT, before)}
+        OperationRequest.objects.filter(pk=run.pk).update(state="succeeded", **stated)
     pull = ManagedResource.objects.create(
         key=f"pull-request-{APPS}-{update['number']}",
         kind=delivery.PULL_REQUEST_KIND,
@@ -276,28 +307,28 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
             state="failed" if failed else "succeeded",
             result={"message": "A task failed.", "events": events, **refused}
             if failed
-            else {
-                "stated": {
-                    "readings": {MACHINE: {"apps.receipt": [{"revision": merged, "last_attempt": merged, "ok": True}]}}
-                }
-            },
+            else _pull_stated(BUILT if built else UPDATED_APP, merged),
         )
-        _ended_as(ended, applied, update, merged, refused=bool(refused))
+        if built and ended == APPLYING:
+            _merged_on_main(update, merged)
+        _ended_as(ended, applied, update, merged, refused=bool(refused), built=built)
     # Ended as the controller's report ends it.
     with doors.controller("report"):
         release_anchor(merge)
+    with doors.controller("sweep"):
+        close_ended()
     if ended == APPLIED_UNREAD:
         # Its apply ended just now, after HQ last read its containers.
         OperationRequest.objects.filter(pk=applied.pk).update(completed_at=timezone.now(), updated_at=timezone.now())
 
 
-def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool) -> None:
+def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool, built: bool) -> None:
     """What was read after ``applied`` ended as ``ended`` says."""
 
     failed = ended in (NOT_APPLIED, MERGED_SINCE)
     if ended in _UNDER_WAY:
         _applying(applied)
-    if ended == APPLIED:
+    if ended == APPLIED and not built:
         # Read after its apply, the container runs what the pull request pins.
         (image,) = (each["after"] for app in update["apps"] for each in app["images"])
         docker.recreated(UPDATED_APP, image)
@@ -307,7 +338,7 @@ def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool) 
         _merged_on_main(update, merged)
     if ended == BESIDE_STALE:
         _stale_pull()
-    if failed:
+    if failed and not built:
         _stopped()
     if ended == MERGED_SINCE:
         _moved_on(merged)

@@ -32,7 +32,7 @@ from .observations import OBSERVATIONS
 from .observations.contract import schema_nodes
 from .provider_adapters import ADMITTED, CONNECTIONS
 from .provider_spec import ConnectionShape, Setting, SharedValue
-from .providers import STORED_KINDS
+from .providers import STORED_KINDS, record_type, registry_label
 lazy from .models import InboundSource
 
 REFERENCE = "#/components/schemas/"
@@ -257,13 +257,14 @@ def record_name(kind: str) -> str:
 def _records() -> Iterable[dict[str, dict[str, Any]]]:
     """Every record a controller or the playbook worker reports, from the model HQ validates it with."""
 
-    for kind, spec in OBSERVATIONS.items():
-        if not swept(kind) and spec.read_by != "runner":
+    for kind in sorted(STORED_KINDS):
+        reading, record = OBSERVATIONS.get(kind), record_type(kind)
+        if record is None or not (swept(kind) or (reading and reading.read_by == "runner")):
             continue
         name = record_name(kind)
-        described = " ".join((spec.record.__doc__ or "").split())
-        found = components(name, spec.record, mode="serialization", owner="")
-        found[name]["description"] = described or ended(f"One {kind} record: {spec.label}")
+        described = " ".join((record.__doc__ or "").split())
+        found = components(name, record, mode="serialization", owner="")
+        found[name]["description"] = described or ended(f"One {kind} record: {registry_label(kind)}")
         yield found
 
 

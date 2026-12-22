@@ -1,5 +1,5 @@
 <li>
-  <code>{{ record.name }}</code>
+  {{ record.name|readout }}
   {% if null_mx %}
     {% muted %}Null MX: this domain receives no mail{% endmuted %}
   {% else %}

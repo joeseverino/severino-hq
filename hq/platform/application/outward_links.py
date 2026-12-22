@@ -13,9 +13,10 @@ lazy from hq.platform.application.routes import reverse
 
 from .derivations import derivation
 lazy from .connections.rows import connection_rows
-lazy from .entity_links import provider_label, web_url
+lazy from .entity_links import provider_label
 lazy from .pins import DASHBOARD_LINK, pinned
 lazy from .published_sites import public_sites
+lazy from .web_addresses import web_url
 
 # Declared next to the domains that emit them, so a gateway can import the
 # record without importing this reader. Re-exported here as the one name

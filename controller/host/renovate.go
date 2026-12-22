@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -48,20 +50,6 @@ const (
 	renovateLogLimit = 64 << 20
 )
 
-// renovateWritable is every place the container may write, each wiped when
-// the run ends but the cache. Renovate keeps its repositories and cache under
-// baseDir, /tmp/renovate by default; containerbase installs a run's tools
-// into /opt/containerbase (ROOT_DIR, utils/v2/overrides.sh) and the user's
-// home, and keeps its state in /tmp/containerbase. The two tool trees are
-// anonymous volumes, which docker fills from the image when it makes them and
-// --rm removes with the container, so every run starts from the image's own
-// tools and nothing a run installs reaches the next.
-var renovateWritable = []string{
-	"--tmpfs", "/tmp:size=4g,exec,nosuid,nodev",
-	"--mount", "type=volume,target=/opt/containerbase",
-	"--mount", "type=volume,target=/home/ubuntu",
-}
-
 // Renovator runs the spooled dependency handoff: Renovate once per owner, in
 // a container that holds that owner's token and nothing of the host's.
 type Renovator struct {
@@ -71,28 +59,6 @@ type Renovator struct {
 	// OwnerBound is RenovateOwnerBound on a host.
 	OwnerBound time.Duration
 	Now        func() time.Time
-}
-
-// DependencyRunV1 is the version of DependencyRun root writes.
-const DependencyRunV1 = 1
-
-// DependencyRun is the outcome root gives the next controller pass, and the
-// one shape that pass reads it in (providers/github_dependency_run.go).
-type DependencyRun struct {
-	Version    int        `json:"version"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt time.Time  `json:"finished_at"`
-	Runs       []OwnerRun `json:"runs"`
-}
-
-// OwnerRun is how one owner's run ended: ok, failed or timeout, and each
-// branch its report names.
-type OwnerRun struct {
-	Owner        string           `json:"owner"`
-	Repositories []string         `json:"repositories"`
-	ExitCode     int              `json:"exit_code"`
-	Outcome      string           `json:"outcome"`
-	Branches     []runtime.Branch `json:"branches"`
 }
 
 // renovateReport is the part of Renovate's report a run's outcome keeps
@@ -139,10 +105,10 @@ var (
 	}
 )
 
-// reportLimits bound what one run's outcome keeps of its report.
-const (
-	branchesKept = 500
-	upgradesKept = 20
+// What one run's record holds of its report.
+var (
+	branchesKept = api.MustLimit("GitHubDependencyRunRecord", "properties", "branches", "maxItems")
+	upgradesKept = api.MustLimit("Branch", "properties", "upgrades", "maxItems")
 )
 
 // Run claims the spooled handoff, runs it, and records the outcome. Nothing
@@ -178,12 +144,33 @@ func (r *Renovator) Run(ctx context.Context) error {
 	}
 	defer log.Close()
 
-	outcome := DependencyRun{Version: DependencyRunV1, StartedAt: r.Now().UTC(), Runs: []OwnerRun{}}
+	r.pull(ctx, image, log)
+	started := r.Now().UTC().Format(time.RFC3339)
+	records := []runtime.GitHubDependencyRunRecord{}
 	for i, run := range handoff.Runs {
-		outcome.Runs = append(outcome.Runs, r.runOwner(ctx, work, strconv.Itoa(i), image, log, run))
+		records = append(records, r.runOwner(ctx, work, strconv.Itoa(i), image, log, run))
 	}
-	outcome.FinishedAt = r.Now().UTC()
-	return r.record(outcome)
+	finished := r.Now().UTC().Format(time.RFC3339)
+	for i := range records {
+		records[i].StartedAt, records[i].FinishedAt = started, finished
+	}
+	return r.record(records)
+}
+
+// pull has docker fetch image, a digest the release pins, where the host does
+// not hold it: no container fetches its own. One that cannot be fetched is in
+// the log, and each owner's run then records that it failed.
+func (r *Renovator) pull(ctx context.Context, image string, log io.Writer) {
+	if r.Command(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Run() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.OwnerBound)
+	defer cancel()
+	command := r.Command(ctx, "docker", "pull", "--quiet", image)
+	command.Stdout, command.Stderr = log, log
+	if err := command.Run(); err != nil {
+		fmt.Fprintf(log, "%s the image was not pulled: %v\n", r.Now().UTC().Format(time.RFC3339), err)
+	}
 }
 
 // claim moves the spooled handoff into a directory of this run's, so one
@@ -211,8 +198,8 @@ func (r *Renovator) claim() (string, []byte, error) {
 
 // runOwner runs Renovate over one owner's repositories, until it ends, its
 // token expires, or the bound passes.
-func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io.Writer, run HandoffRun) OwnerRun {
-	result := OwnerRun{Owner: run.Owner, Repositories: run.Repositories, ExitCode: -1, Outcome: "timeout", Branches: []runtime.Branch{}}
+func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io.Writer, run HandoffRun) runtime.GitHubDependencyRunRecord {
+	result := runtime.GitHubDependencyRunRecord{Owner: run.Owner, Repositories: run.Repositories, ExitCode: new(-1), Outcome: "timeout", Branches: []runtime.Branch{}}
 	deadline := r.Now().Add(r.OwnerBound)
 	if run.ExpiresAt.Before(deadline) {
 		deadline = run.ExpiresAt
@@ -231,23 +218,19 @@ func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io
 	}
 	own := r.beginRun()
 	defer own.end()
-	name := "severino-hq-renovate-" + rand.Text()
 	runCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	fmt.Fprintf(log, "%s %s: %d repositories\n", r.Now().UTC().Format(time.RFC3339), run.Owner, len(run.Repositories))
-	command := r.Command(runCtx, "docker", slices.Insert(RenovateArgs(name, image, env, r.configPath(), reports, run.Owner), 1, own.label())...)
-	command.Stdout, command.Stderr = log, log
-	err := command.Run()
-	if command.ProcessState != nil {
-		result.ExitCode = command.ProcessState.ExitCode()
+	err := r.launch(runCtx, r.renovate(image, env, reports, run.Owner, own), log, log)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		*result.ExitCode = 0
+	case errors.As(err, &exit):
+		*result.ExitCode = exit.ExitCode()
 	}
 	switch {
 	case runCtx.Err() != nil:
-		// Killing the client leaves its container running: remove it, and
-		// the tool trees with it.
-		stop, done := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		_ = r.Command(stop, "docker", "rm", "--force", "--volumes", name).Run()
-		done()
 		if !errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			result.Outcome = "failed"
 		}
@@ -259,7 +242,7 @@ func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io
 	// Whatever the run's end, the report it wrote says what became of each
 	// branch it reached.
 	result.Branches = readReport(reports, run.Repositories, log)
-	fmt.Fprintf(log, "%s %s: %s, exit %d\n", r.Now().UTC().Format(time.RFC3339), run.Owner, result.Outcome, result.ExitCode)
+	fmt.Fprintf(log, "%s %s: %s, exit %d\n", r.Now().UTC().Format(time.RFC3339), run.Owner, result.Outcome, *result.ExitCode)
 	return result
 }
 
@@ -358,42 +341,45 @@ func unshaped(upgrade runtime.Upgrade) string {
 	return ""
 }
 
-func (r *Renovator) configPath() string {
-	return filepath.Join(r.Lib, "deploy", "renovate", "config.json")
-}
+// renovateLimits bound Renovate and the package managers it runs. The smallest
+// runner Mend hosts it on has 3 GB beside its disk (docs/usage/mend-hosted/
+// overview.md), and the clones and caches in its scratch are memory here.
+var renovateLimits = limits{memory: "4g", processes: 512}
 
-// RenovateArgs is the container one owner's run is: the image's own account
-// with no capability and no way to gain one, a read-only root with only
-// renovateWritable and the owner's cache to write, its own network, from which
+// renovate is the container one owner's run is: its own network, from which
 // the egress table lets it reach public addresses alone (never the host, the
-// LAN, the tailnet or another container), public resolvers, and nothing of
-// the host's but the global configuration and the run's own report
-// directory. Its token, repositories and branches arrive in the environment
-// file, which docker reads.
-func RenovateArgs(name, image, envFile, config, reports, owner string) []string {
-	args := []string{
-		"run", "--rm", "--name", name,
-		"--user", renovateUser,
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--read-only",
-		"--network", RenovateNetwork,
+// LAN, the tailnet or another container), and nothing of the host's but the
+// global configuration and the run's own report directory. Its token,
+// repositories and branches arrive in the environment file, which docker
+// reads.
+//
+// What it writes is wiped when the run ends, but for the cache. Renovate
+// keeps its repositories and cache under baseDir, /tmp/renovate by default;
+// containerbase installs a run's tools into /opt/containerbase (ROOT_DIR,
+// utils/v2/overrides.sh) and the user's home, and keeps its state in
+// /tmp/containerbase. The two tool trees are the container's own volumes, so
+// every run starts from the image's own tools and nothing a run installs
+// reaches the next.
+func (r *Renovator) renovate(image, envFile, reports, owner string, own ownRun) container {
+	return container{
+		name: "severino-hq-renovate-" + rand.Text(), image: image, label: own.label(),
+		user: renovateUser, network: RenovateNetwork, limits: renovateLimits,
+		scratch: "4g", scratchRuns: true,
+		mounts: []mount{
+			volume("", "/opt/containerbase"),
+			volume("", "/home/ubuntu"),
+			volume(RenovateCacheVolume(owner), renovateCache),
+			readOnly(filepath.Join(r.Lib, "deploy", "renovate", "config.json"), renovateConfig),
+			writable(reports, renovateReports),
+		},
+		envFile: envFile,
+		env: []string{
+			"RENOVATE_CONFIG_FILE=" + renovateConfig,
+			"RENOVATE_CACHE_DIR=" + renovateCache,
+			"RENOVATE_REPORT_TYPE=file",
+			"RENOVATE_REPORT_PATH=" + renovateReports + "/" + reportName,
+		},
 	}
-	for _, resolver := range PublicResolvers {
-		args = append(args, "--dns", resolver)
-	}
-	args = append(args, "--pids-limit", "4096")
-	args = append(args, renovateWritable...)
-	return append(args,
-		"--mount", "type=volume,source="+RenovateCacheVolume(owner)+",target="+renovateCache,
-		"--mount", readOnly(config, renovateConfig),
-		"--mount", "type=bind,source="+reports+",target="+renovateReports,
-		"--env-file", envFile,
-		"--env", "RENOVATE_CONFIG_FILE="+renovateConfig,
-		"--env", "RENOVATE_CACHE_DIR="+renovateCache,
-		"--env", "RENOVATE_REPORT_TYPE=file",
-		"--env", "RENOVATE_REPORT_PATH="+renovateReports+"/"+reportName,
-		image)
 }
 
 // RenovateCacheVolume is one owner's cache: what Renovate keeps of one
@@ -416,9 +402,10 @@ func (r *Renovator) openLog() (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 }
 
-// record writes the outcome where the next controller pass is given it.
-func (r *Renovator) record(outcome DependencyRun) error {
-	data, err := json.Marshal(outcome)
+// record writes how each owner's run ended where the next controller pass is
+// given it (lastDependencyRun).
+func (r *Renovator) record(records []runtime.GitHubDependencyRunRecord) error {
+	data, err := jsonv2.Marshal(held[runtime.GitHubDependencyRunRecord]{Records: records})
 	if err != nil {
 		return err
 	}

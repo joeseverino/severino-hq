@@ -74,6 +74,7 @@ lazy from .. import automation_runs, cadence, capabilities, instances, playbook_
 lazy from ..domains import composition, resources_of
 lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
+lazy from ..sequence_steps import INSTANCE
 lazy from .gathered import gather_findings
 
 _CLAIM_NAMESPACE = "infrastructure.finding"
@@ -326,7 +327,7 @@ def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
     def unfiled(link: ActionLink) -> bool:
         return (
             link.effect not in (Effect.READ, Effect.READ_REQUEST)
-            and sequences.INSTANCE not in parse_qs(urlsplit(link.url).query)
+            and INSTANCE not in parse_qs(urlsplit(link.url).query)
             and instances.taken_by(link.capability) is None
         )
 

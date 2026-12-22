@@ -72,7 +72,7 @@ last done to it is read before its parts.
     together in one place rather than crowding the top of the page. One
     per line, each beside its network; a list, so on a row of its own.
     {% endcomment %}
-    {% fact "Addresses" %}{% list kind="labeled" %}{% for label, address in labeled_addresses %}<li><span>{{ label }}</span> <code>{{ address }}</code></li>{% endfor %}{% endlist %}{% endfact %}
+    {% fact "Addresses" %}{% list kind="labeled" %}{% for label, address in labeled_addresses %}<li><span>{{ label }}</span> {{ address|readout }}</li>{% endfor %}{% endlist %}{% endfact %}
     {% fact "Device" %}{% entity device_link %}{% endfact %}
     {% if magic_dns_link %}{% fact "MagicDNS" %}{% entity magic_dns_link code=True %}{% endfact %}{% endif %}
     {% fact "State" %}{% if machine.presence.online %}Connected{% else %}Not connected{% if machine.presence.last_seen %}, last seen {{ machine.presence.last_seen|when:"day" }}{% endif %}{% endif %}{% endfact %}
@@ -105,7 +105,7 @@ last done to it is read before its parts.
     {% if machine.presence.advertised_routes %}
       {% fact "Exit node" %}{% if not machine.presence.offers_exit_node %}Not offered{% elif machine.presence.exit_node_approved %}Offered and approved{% else %}<strong>Offered, not approved</strong>{% endif %}{% endfact %}
       {% fact "Routes" %}
-        {% list %}{% for route in machine.presence.advertised_routes %}<li><code>{{ route }}</code>{% if route in machine.presence.enabled_routes %} approved{% else %} <strong>not approved</strong>{% endif %}</li>{% empty %}<li>None advertised</li>{% endfor %}{% endlist %}
+        {% list %}{% for route in machine.presence.advertised_routes %}<li>{{ route|readout }}{% if route in machine.presence.enabled_routes %} approved{% else %} <strong>not approved</strong>{% endif %}</li>{% empty %}<li>None advertised</li>{% endfor %}{% endlist %}
         {% comment %}
         The verb where the fact is. Approval takes the whole advertised
         set, so there is one control rather than one per route, and it
@@ -158,7 +158,7 @@ last done to it is read before its parts.
           {% if peering.path == "direct" %}Direct{% elif peering.path == "relayed" %}Relayed{% else %}None yet{% endif %}
         {% detail %}
           {% if peering.path == "direct" %}
-            <small><code>{{ peering.direct_endpoint }}</code></small>{% if peering.relay %}<small>Fallback relay <code>{{ peering.relay }}</code></small>{% endif %}
+            <small>{{ peering.direct_endpoint|readout }}</small>{% if peering.relay %}<small>Fallback relay <code>{{ peering.relay }}</code></small>{% endif %}
           {% elif peering.path == "relayed" %}
             <small>Through <code>{{ peering.relay }}</code></small>
           {% endif %}

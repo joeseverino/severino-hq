@@ -17,7 +17,7 @@ internet, a lookup of the address it crosses from.
       {% elif connection.peer_label %}
         <strong>{{ connection.peer_label }}</strong>
       {% endif %}
-      <code>{{ connection.peer_address }}</code>
+      {{ connection.peer_address|readout }}
       {% if connection.reported_device %}
         <span class="conn-row-note">From the proxy's header</span>
       {% elif connection.identity.tailnet_user %}
@@ -38,7 +38,7 @@ internet, a lookup of the address it crosses from.
       {% else %}
         <strong>{{ connection.serves_name|default:connection.host }}</strong>
       {% endif %}
-      {% if connection.serves %}<code>{{ connection.serves.addresses.0 }}</code>{% endif %}
+      {% if connection.serves %}{{ connection.serves.addresses.0|readout }}{% endif %}
       <span class="conn-row-note">{{ connection.host }}</span>
     </div>
   </div>
@@ -49,7 +49,7 @@ internet, a lookup of the address it crosses from.
   {% if peering.public %}
     <details data-peering-detail>
       <summary>
-        About <code>{{ peering.address }}</code>
+        About {{ peering.address|readout }}
       </summary>{% url 'tool_public_address' as lookup_url %}
       <div data-fragment="{% with_query lookup_url address=peering.address %}"
            data-fragment-load

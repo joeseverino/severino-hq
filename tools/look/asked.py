@@ -53,9 +53,6 @@ lazy from hq.platform.core.tests.browser import catalog
 lazy from tools.look import reach
 lazy from tools.look.look import Look
 
-# dev:look runs perf in its share, and perf declares what it draws.
-lazy from tools.perf.report import tokens as perf_tokens
-
 # Each run's shots go to a folder of their own under here (`runs`).
 OUT = Path(settings.BASE_DIR) / "var" / "look"
 
@@ -372,8 +369,8 @@ def _reached(names: tuple[str, ...]) -> tuple[list[str], tuple[str, ...]]:
 def _checked(records: task.Records | None) -> Asked:
     """What the run was asked, or AssertionError naming what it refuses and
     what to type instead: the seed first, as a record's page is found in its
-    estate, then the pages, the rule, the probe and its argument, and the
-    operation. ``records`` is ``_pages``'."""
+    estate, then the pages, the rule, and the probe and its argument.
+    ``records`` is ``_pages``'."""
 
     given = _asked()
     try:
@@ -399,10 +396,6 @@ def _checked(records: task.Records | None) -> Asked:
     probe, probe_source = _probe(given.text("probe"))
     if given.text("arg") and not probe:
         raise AssertionError("--arg is what --probe's function takes: name the probe")
-    if given.text("operation") and not set(pages) & set(REFERENCE_PAGES):
-        raise AssertionError(
-            f"--operation opens an operation of the API reference: name {' or '.join(REFERENCE_PAGES)}"
-        )
     return Asked(pages, probe, probe_source, _argument(given.text("arg")), undrawn)
 
 
@@ -468,11 +461,11 @@ def _shooting(rule: str) -> bool:
     """Whether a run of ``rule`` takes its screenshots. A run that judges is
     read by its findings, and a shot and its bands cost more than the rule
     that reads the page, so it shoots only when asked or when what it was
-    asked reads the shots: a base's are kept beside this run's, and --eval and
-    --operation name the band that shows what they point at."""
+    asked reads the shots: a base's are kept beside this run's, and --eval
+    names the band that shows what it points at."""
 
     asked = _asked()
-    return not rule or asked.switch("shots") or any(map(asked.text, ("base", "eval", "operation", _SHOTS)))
+    return not rule or asked.switch("shots") or any(map(asked.text, ("base", "eval", _SHOTS)))
 
 
 def refuse_early() -> None:
@@ -497,36 +490,15 @@ def refuse_early() -> None:
         )
     if said:
         refuse("\n".join(said))
-    # The share of the heavy turn the task takes, on the last line: the look's, or perf's when perf
-    # follows in the same share and draws more; none for a look one process draws whatever it holds and
-    # nothing follows, which runs beside the turn. A record's page is one page, and a catalog: name or
-    # --deep finds a count of pages only as it runs, so it takes its share.
+    # The share of the heavy turn the look takes, on the last line: none for one that one process draws
+    # whatever it holds, which runs beside the turn. A record's page is one page, and a catalog: name
+    # finds a count of pages only as it runs, so it takes its share.
     names = _asked().repeated("pages")
-    measured = _measured_after()
-    sweeps = _asked().switch("deep") or any(name.startswith(task.CATALOG) for name in names)
-    if not measured and not sweeps and shares.alone(len(pages) + len(task.naming_records(names))):
+    sweeps = any(name.startswith(task.CATALOG) for name in names)
+    if not sweeps and shares.alone(len(pages) + len(task.naming_records(names))):
         print(0, flush=True)
         return
-    look = shares.tokens(_processes(len(pages), shares.capacity()))
-    print(max(look, measured), flush=True)
-
-
-def _measured_after() -> int:
-    """The tokens of the perf run that follows the look (dev:look's --perf, on by default with --base), or 0."""
-
-    asked = _asked()
-    if asked.switch("only_shots"):
-        return 0
-    if {"true": True, "false": False}.get(asked.text("perf"), bool(asked.text("base"))):
-        return perf_tokens(base=bool(asked.text("base")), image=False)
-    return 0
-
-
-def _processes(pages: int, tokens: int) -> int:
-    """How many processes look at ``pages`` pages in a share of ``tokens``:
-    one when following links, which finds its pages as it goes."""
-
-    return 1 if _asked().switch("deep") else shares.processes(pages, tokens)
+    print(shares.tokens(shares.processes(len(pages), shares.capacity())), flush=True)
 
 
 def refuse(said: str) -> NoReturn:

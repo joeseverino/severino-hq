@@ -140,10 +140,13 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    (`status-words`), never itself, since an inline box that cuts takes its
    bottom edge as its baseline. */
 .tag, .data-table > tbody > tr:not(.row-detail) > [data-chip] code:has(> .status-words) { display: inline-flex; max-inline-size: 100%; }
+.data-table > tbody > tr:not(.row-detail) > [data-chip] code:has(> .status-words) { max-inline-size: calc(100% - 2 * var(--space-2)); }
 .status-words { min-inline-size: 0; }
 .data-table > tbody > tr:not(.row-detail) > [data-chip] code > .status-words {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* Chromium breaks at a `<wbr>` in a `nowrap` box too. */
+.data-table > tbody > tr:not(.row-detail) > [data-chip] code > .status-words > wbr { display: none; }
 /* A part of a cell's run (`Cell(fit=True)`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
 .data-table > tbody > tr > td .line-list > :not(.line-rest) { min-inline-size: 0; }
 /* A target on a line of a cell's words (a link, words that open a tip) is

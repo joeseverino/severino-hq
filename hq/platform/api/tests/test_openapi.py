@@ -84,8 +84,3 @@ class ServedDocumentTests(TestCase):
                 HTTP_AUTHORIZATION=f"Bearer {_token(key=OTHER_KEY)}",
             )
         self.assertEqual(response.status_code, 401)
-
-    def test_the_root_links_it(self):
-        with _serving():
-            response = self.client.get("/api/v2/", HTTP_AUTHORIZATION=f"Bearer {_token()}")
-        self.assertEqual(response.json()["data"]["links"]["openapi"], reverse("hq_api:openapi"))

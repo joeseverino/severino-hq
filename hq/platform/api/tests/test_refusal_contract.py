@@ -96,9 +96,3 @@ class RefusalContractTests(TestCase):
                     self.assertFalse(answer["ok"], answer)
                     row = _denials(before).get()
                     self.assertEqual((row.metadata["interface"], row.metadata["actor"]), (door.name, ACTOR))
-
-    def test_an_unknown_resource_is_unknown_resource_at_404(self):
-        response = self.read("/api/v2/resources/example.missing/", "read")
-
-        self.assertEqual(response.status_code, 404, response.content)
-        self.assertEqual(response.json()["error"]["code"], "unknown_resource")

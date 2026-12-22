@@ -193,7 +193,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 toggles=(NEEDS_OUTPUT, NO_CONTENT, NO_DOCS, UPDATES_ON),
             ),
-            detail=DetailRead(projects.get_project, ProjectRecord),
+            detail=DetailRead(projects.get_project, ProjectRecord, example="media-server"),
             identifier="slug",
             search=SearchDefinition.of(
                 Project,

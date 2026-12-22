@@ -127,7 +127,8 @@ class _Page(HTMLParser):
 def _page(html: Page) -> _Page:
     page = _Page()
     body = html.content if isinstance(html, HttpResponse) else html
-    page.feed(body.decode() if isinstance(body, bytes) else body)
+    # A place a name may break at (`<wbr>`) parts no word.
+    page.feed((body.decode() if isinstance(body, bytes) else body).replace("<wbr>", ""))
     page.close()
     return page
 

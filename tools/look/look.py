@@ -36,7 +36,6 @@ from hq.platform.application.ui import counted
 from hq.platform.core import append_only, seeds
 from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
-from hq.platform.core.speculation import NOT_A_NAVIGATION
 from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -48,12 +47,7 @@ from tools.browser.stress import stress_pages
 from tools.browser.survey import (
     survey_checks,
 )
-from tools.browser.widths import (
-    WIDTHS,
-)
 from tools.look import changed, shares
-
-# dev:look runs perf in its share, and perf declares what it draws.
 from tools.look.asked import (
     _ASKED,
     _CLOCK,
@@ -63,7 +57,6 @@ from tools.look.asked import (
     _checked,
     _css,
     _listed,
-    _processes,
     _script,
     _shooting,
     _shown,
@@ -155,15 +148,14 @@ DRAWN_WITH = (
     "open_folds",
     "expand",
     "no_script",
-    "deep",
     "composed",
     "css",
 )
 
 
 # What a look of one page at one width, the one a finding names, is drawn
-# without: no base to compare with, no other width, no page followed from it.
-_ONE_PAGE = frozenset({"base", "widths", "deep"})
+# without: no base to compare with, no other width.
+_ONE_PAGE = frozenset({"base", "widths"})
 
 
 # What the console errors, uncaught errors and policy refusals a page had are
@@ -178,13 +170,6 @@ _TRANSPORT = frozenset({"host", "cookie", "content-length", "connection", "accep
 
 # The header a region asks for its page's part by, as a browser route names it.
 _REGION = fragments.HEADER.lower()
-
-
-# The links a page offers a reader to go to: same origin, a page rather than a
-# file, a dialog or a region answered in place, as speculation judges them.
-_LINKS = """(notANavigation) => [...document.querySelectorAll('main a[href]')]
-  .filter((a) => a.origin === location.origin && !a.matches(notANavigation))
-  .map((a) => a.pathname + a.search)"""
 
 
 def _flush() -> None:
@@ -250,7 +235,7 @@ class Look(States):
     pages_asked: str
     left_alike: int
     tree_store: Path
-    # Each estate page asked for by its address, the pages followed added.
+    # Each estate page asked for by its address.
     addresses: dict[str, str]
     # Where the saved demo is served, when a demo page is asked.
     demo_origin: str
@@ -301,7 +286,7 @@ class Look(States):
         cls.dealt = asked.pages
         # What the shares are asked, which a base's narrowing replaces (`unchanged_left_out`).
         cls.pages_asked, cls.left_alike = _asked().text(_ASKED), 0
-        cls.share_at = shares.this_share() or (1, _processes(len(asked.pages), shares.granted()))
+        cls.share_at = shares.this_share() or (1, shares.processes(len(asked.pages), shares.granted()))
         cls.asked = shares.mine(asked.pages, cls.share_at)
         # The base next, while nothing of this run's holds memory but Django.
         cls.base, cls.base_measured, cls.base_errors, cls.base_kept, cls.base_unfit = None, {}, {}, [], ""
@@ -567,8 +552,6 @@ class Look(States):
         self.unanswered_pages = {}
         # Each page and width the rule ran to its end on, whatever it found.
         self.judged_at = {}
-        if _asked().switch("deep"):
-            self.follow((self.widths_asked or WIDTHS)[0])
         self.measured = {}
         found = self.look_at_every_page(rule)
         looked = shares.Looked(
@@ -781,24 +764,6 @@ class Look(States):
             report.unlink(missing_ok=True)
         return said, looked(self.shots, said, rule, _shown(report), errors)
 
-    def follow(self, width):
-        """Every page the estate pages asked for link to, one per address."""
-
-        seen = {urlsplit(self.addresses[name]).path for name in self.asked if is_estate(name)}
-        for name in [name for name in self.asked if is_estate(name)]:
-            stall_watch.mark(f"dev:look following the links of {name}")
-            self.visit(self.addresses[name], width)
-            for address in self.page.evaluate(_LINKS, NOT_A_NAVIGATION):
-                path = urlsplit(address).path
-                if path in seen or path.startswith(settings.STATIC_URL):
-                    continue
-                seen.add(path)
-                followed = estate_name(address)
-                self.addresses[followed] = address
-                self.asked.append(followed)
-        # Each page followed from is looked at again at this width, and says them then.
-        self.refusals_so_far()
-
     def asked_for(self):
         """The rule the task was given, with the widths, the CSS it adds and
         what else it reads as it looks."""
@@ -825,14 +790,8 @@ class Look(States):
         if refused := self.refused(name, width):
             return self.shoot_failure(name, width, refused)
         self.draw_as_asked(name, width)
-        opened = self.open_operation(name, width) if self.on_reference and _asked().text("operation") else None
-        shows = f"with {opened.label} opened" if opened else ""
-        # After --open, --expand and --operation, so it reads the page the shot shows.
-        bands = self.take_shot(name, width, lambda: self.screenshot(name, width, shows=shows), shows=shows)
-        if opened:
-            self.say_where(opened, bands)
-        if _asked().switch("columns"):
-            self.measure_columns(name, width)
+        # After --open and --expand, so it reads the page the shot shows.
+        self.take_shot(name, width, lambda: self.screenshot(name, width))
         self.width = width
         said = self.judged(name, width, rule) if rule else []
         if rule and _asked().switch("open"):

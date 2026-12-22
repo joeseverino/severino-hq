@@ -2,13 +2,8 @@ package providers
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -27,34 +22,21 @@ import (
 // DependencyHandoffName is the file root takes from HQ_CONTROLLER_OUT.
 var DependencyHandoffName = host.DependencyUpdates.HandoffName()
 
-const (
-	// dependencyRunMaxBytes bounds the result root gives: a run per owner,
-	// each naming repositories, is far smaller.
-	dependencyRunMaxBytes = 1 << 20
-	// dependencyHandedOff is a run's outcome before root reports one.
-	dependencyHandedOff = "handed_off"
-)
+// dependencyHandedOff is a run's outcome before root reports one.
+const dependencyHandedOff = "handed_off"
 
 var (
 	githubRunOwner      = api.MustPattern("GitHubDependencyRunRecord", "properties", "owner")
 	githubRunRepository = api.MustPattern("GitHubDependencyRunRecord", "properties", "repositories", "items")
-	githubRunOutcome    = api.MustPattern("GitHubDependencyRunRecord", "properties", "outcome")
 	githubRunBranch     = api.MustPattern("Branch", "properties", "branch")
-	githubRunResult     = api.MustPattern("Branch", "properties", "result")
-	githubRunBranches   = api.MustLimit("GitHubDependencyRunRecord", "properties", "branches", "maxItems")
-	githubRunUpgrades   = api.MustLimit("Branch", "properties", "upgrades", "maxItems")
-	githubRunImageMoved = api.MustPattern("Upgrade", "properties", "image")
-	githubRunTag        = api.MustPattern("Upgrade", "properties", "tag")
-	githubRunDigest     = api.MustPattern("Upgrade", "properties", "digest")
-	githubRunUpdateType = api.MustPattern("Upgrade", "properties", "update_type")
 )
 
 func (r *Registry) admitGitHubDependencyRun() {
-	r.reader(runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
+	read(r, runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
 	// What HQ planned and what root reported are the sources, not a read of
 	// GitHub: with neither there is nothing to say.
 	r.readsOnlyHeld(runtime.ResourceKindGitHubDependencyRun, func() bool {
-		return len(r.Updates.Owners) > 0 || r.Env.DependencyRun != ""
+		return len(r.Updates.Owners) > 0 || host.Holds(r.Env.Held, string(runtime.ResourceKindGitHubDependencyRun))
 	})
 }
 
@@ -62,37 +44,25 @@ func (r *Registry) admitGitHubDependencyRun() {
 // latest run HQ holds, and hands off a run when the plan says one is due.
 // With neither, HQ keeps what it holds. A due run is handed off even past a
 // result refused, since only root's next run replaces that result.
-func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
+func (r *Registry) githubDependencyRuns(ctx context.Context) ([]runtime.GitHubDependencyRunRecord, error) {
 	plan := r.Updates
 	if err := checkDependencyPlan(plan); err != nil {
 		return nil, err
 	}
 	due := plan.Due && len(plan.Owners) > 0
-	records := []any{}
-	result, err := readDependencyRunResult(r.Env.DependencyRun, plan.LastStartedAt)
+	records, err := r.lastDependencyRun(plan.LastStartedAt)
 	if err != nil && !due {
 		return nil, err
 	}
 	if err != nil {
 		refuse(ctx, runtime.PartWhole, "", "", err)
 	}
-	if result != nil {
-		started, finished := result.StartedAt.UTC().Format(time.RFC3339), result.FinishedAt.UTC().Format(time.RFC3339)
-		for _, run := range result.Runs {
-			records = append(records, runtime.GitHubDependencyRunRecord{
-				Owner: run.Owner, Repositories: run.Repositories, Outcome: run.Outcome, ExitCode: &run.ExitCode,
-				StartedAt: started, FinishedAt: finished, Branches: run.Branches,
-			})
-		}
-	}
 	if due {
 		handed, err := r.handOffDependencyRuns(ctx, plan)
 		if err != nil {
 			return nil, err
 		}
-		for _, record := range handed {
-			records = append(records, record)
-		}
+		records = append(records, handed...)
 	}
 	if len(records) == 0 {
 		return nil, errCarried
@@ -100,13 +70,27 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 	return records, nil
 }
 
+// lastDependencyRun is root's result, once there is one and it is newer than
+// the run HQ holds as started at held.
+func (r *Registry) lastDependencyRun(held string) ([]runtime.GitHubDependencyRunRecord, error) {
+	kind := string(runtime.ResourceKindGitHubDependencyRun)
+	if !host.Holds(r.Env.Held, kind) {
+		return nil, nil
+	}
+	records, err := host.ReadHeld[runtime.GitHubDependencyRunRecord](r.Env.Held, kind)
+	return slices.DeleteFunc(records, func(record runtime.GitHubDependencyRunRecord) bool {
+		return !newerThan(record.StartedAt, held)
+	}), err
+}
+
 // newerThan is whether started is after held; nothing held is older than any run.
-func newerThan(started time.Time, held string) bool {
-	if held == "" {
+func newerThan(started, held string) bool {
+	before, err := time.Parse(time.RFC3339Nano, held)
+	if err != nil {
 		return true
 	}
-	before, err := time.Parse(time.RFC3339Nano, held)
-	return err != nil || started.After(before)
+	began, err := time.Parse(time.RFC3339Nano, started)
+	return err != nil || began.After(before)
 }
 
 // checkDependencyPlan refuses a plan naming an owner or a repository that is
@@ -172,74 +156,4 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 		records[i] = runtime.GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []runtime.Branch{}}
 	}
 	return records, nil
-}
-
-// errDependencyResult is a result file that is not root's account of a run.
-var errDependencyResult = &ProviderError{Message: "the dependency update result is not a run's result"}
-
-// readDependencyRunResult is root's result at path, or nil when root gave
-// none or HQ holds a run as new. A new one in anything but the shape root
-// writes (host.DependencyRun) is refused, naming no line of it; one HQ holds
-// is never judged again, so a release that changes the shape is not refused
-// the result an earlier release wrote.
-func readDependencyRunResult(path, held string) (*host.DependencyRun, error) {
-	if path == "" {
-		return nil, nil
-	}
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, &ProviderError{Message: "the dependency update result cannot be read", Err: err}
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, dependencyRunMaxBytes+1))
-	if err != nil {
-		return nil, &ProviderError{Message: "the dependency update result cannot be read", Err: err}
-	}
-	if len(data) > dependencyRunMaxBytes {
-		return nil, errDependencyResult
-	}
-	var begun struct {
-		StartedAt time.Time `json:"started_at"`
-	}
-	if err := jsonv2.Unmarshal(data, &begun); err != nil {
-		return nil, errDependencyResult
-	}
-	if !newerThan(begun.StartedAt, held) {
-		return nil, nil
-	}
-	var result host.DependencyRun
-	if err := jsonv2.Unmarshal(data, &result, jsonv2.RejectUnknownMembers(true)); err != nil || result.Version != host.DependencyRunV1 || result.FinishedAt.Before(result.StartedAt) {
-		return nil, errDependencyResult
-	}
-	for _, run := range result.Runs {
-		finishedRun := run.Outcome != dependencyHandedOff && githubRunOutcome.MatchString(run.Outcome)
-		if checkRunRepositories(run.Owner, run.Repositories) != nil || !finishedRun || !reportedBranches(run) {
-			return nil, errDependencyResult
-		}
-	}
-	return &result, nil
-}
-
-// reportedBranches is whether each branch run reports is one of its
-// repositories', in the shape the record holds, within the record's bounds.
-func reportedBranches(run host.OwnerRun) bool {
-	if run.Branches == nil || len(run.Branches) > githubRunBranches {
-		return false
-	}
-	for _, branch := range run.Branches {
-		ours := slices.ContainsFunc(run.Repositories, func(name string) bool { return strings.EqualFold(name, branch.Repository) })
-		shaped := githubRunBranch.MatchString(branch.Branch) && githubRunResult.MatchString(branch.Result) && branch.Upgrades != nil && len(branch.Upgrades) <= githubRunUpgrades
-		if !ours || !shaped || (branch.PullRequest != nil && *branch.PullRequest < 1) {
-			return false
-		}
-		for _, upgrade := range branch.Upgrades {
-			if !githubRunImageMoved.MatchString(upgrade.Image) || !githubRunTag.MatchString(upgrade.Tag) || !githubRunDigest.MatchString(upgrade.Digest) || !githubRunUpdateType.MatchString(upgrade.UpdateType) {
-				return false
-			}
-		}
-	}
-	return true
 }

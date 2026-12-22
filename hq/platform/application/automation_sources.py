@@ -35,7 +35,7 @@ from pydantic import (
     ValidationError,
 )
 
-from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models, playbook_models
@@ -55,7 +55,8 @@ from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted, short_commit
 from .projection import projected, read_once
 from .security import Capability, Principal, internal_principal
-from .sequences import PERSON, Example, Finds, Flow, Read, SequenceSpec, StepSpec
+from .sequence_steps import PERSON, Flow
+from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .titled import Titled
 from .ui import ended
 lazy from . import asks, automation_adoption, held_answer, pages
@@ -80,6 +81,7 @@ lazy from .command_routes import command_url
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
+lazy from .instance_rows import rows as instance_rows
 lazy from .playbook_reach import reachable
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
@@ -651,7 +653,7 @@ class HeadWay:
 
     @property
     def key(self) -> str:
-        """What its runs at the head are filed under (``head_flows``)."""
+        """What its runs at the head are filed under (``head_flow``)."""
 
         return _at(self.record.key, self.head)
 
@@ -659,7 +661,7 @@ class HeadWay:
     def asked(self) -> tuple[OperationRequest | None, OperationRequest | None]:
         """Its newest preview at the head, however asked, and the apply of that preview."""
 
-        at_head = HEAD.filed().get(self.key, ())
+        at_head = tuple(run for row in _heads() if row.key == self.key for run in row.runs)
         preview = next((each for each in at_head if (each.input or {}).get(CHECK)), None)
         once = applying(preview) if preview is not None else None
         return preview, next((each for each in at_head if each.idempotency_key == once), None)
@@ -726,9 +728,9 @@ def _approve(way: HeadWay) -> Read | None:
     if preview is None or not way.passed:
         return Read(Standing(IDLE))
     if not way.changes:
-        return Read(Standing(DONE, word="Nothing to approve"))
+        return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
     if apply is not None:
-        return Read(Standing(DONE, word="Approved"))
+        return Read(Standing(DONE, word="Approved", ended=apply.created_at))
     # Its preview's page shows what would change, beside the press that applies it.
     return Read(Standing(IDLE, way.changes, url=run_url(str(preview.pk))), yours=True)
 
@@ -739,14 +741,16 @@ def _apply(way: HeadWay) -> Read | None:
     apply = way.stands[1]
     if apply is not None:
         return Read(apply)
-    return Read(Standing(DONE, word="Nothing to apply") if way.passed and not way.changes else Standing(IDLE))
+    if way.stands[0] is None or not way.passed or way.changes:
+        return Read(Standing(IDLE))
+    return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
 
 
 def _at(key: str, revision: str) -> str:
     return f"{key}@{revision}"
 
 
-def head_flows(manifest: OperationManifest, bound: Mapping[str, Any]) -> tuple[Flow, ...]:
+def head_flow(manifest: OperationManifest, bound: Mapping[str, Any]) -> Flow | None:
     """The way a run of ``manifest`` bound as ``bound`` is a step of: its
     playbook's at the revision it runs, so each run of a playbook that
     previews each head stands on that head's way however it was asked, and
@@ -754,8 +758,15 @@ def head_flows(manifest: OperationManifest, bound: Mapping[str, Any]) -> tuple[F
 
     revision = (bound.get("parameters") or {}).get(REVISION)
     if not manifest.previews_head or not revision:
-        return ()
-    return (HEAD.flow(_at(resource_key(manifest.id), str(revision))),)
+        return None
+    return HEAD.flow(_at(resource_key(manifest.id), str(revision)))
+
+
+@projected
+def _heads() -> tuple[WorkflowInstance, ...]:
+    """Each time a playbook went to its machines at a head, the newest first."""
+
+    return tuple(instance_rows().filter(workflow=HEAD.name).order_by("-opened_at"))
 
 
 def _previewed(key: str) -> tuple[str, str]:
@@ -763,17 +774,8 @@ def _previewed(key: str) -> tuple[str, str]:
     ran at, however asked, and the playbook's revision it ran as; both ""
     before any."""
 
-    newest = max(
-        (
-            run
-            for filed, runs in HEAD.filed().items()
-            if filed.startswith(_at(key, ""))
-            for run in runs
-            if (run.input or {}).get(CHECK)
-        ),
-        key=lambda run: run.created_at,
-        default=None,
-    )
+    at_heads = (run for row in _heads() if row.key.startswith(_at(key, "")) for run in row.runs)
+    newest = next((run for run in at_heads if (run.input or {}).get(CHECK)), None)
     if newest is None:
         return "", ""
     asked = newest.input or {}

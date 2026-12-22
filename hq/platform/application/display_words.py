@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import MISSING, dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
-from types import MappingProxyType, UnionType
+from types import UnionType
 from typing import Any, Literal, Union, dataclass_transform, get_args, get_origin
 
 from django.conf import settings
@@ -34,7 +34,7 @@ MACHINE_TEXT = {
 }
 # A field's metadata when it quotes a record's own text (a search match): a
 # person or a provider wrote it, and a page shows it as they did.
-QUOTED: Mapping[str, bool | str] = MappingProxyType({"quoted": True})
+QUOTED: Mapping[str, bool | str] = frozendict({"quoted": True})
 
 
 class Code(str):
@@ -47,7 +47,7 @@ class Code(str):
 def quoted_when(flag: str) -> Mapping[str, bool | str]:
     """``QUOTED`` whenever its view's ``flag`` is set: a readout's words."""
 
-    return MappingProxyType({"quoted": flag})
+    return frozendict({"quoted": flag})
 
 
 class QuotedCharField(models.CharField):
@@ -138,7 +138,8 @@ def said_in_words(view: Any) -> None:
     A field typed ``str`` holds a str, a flag is only a field typed ``bool``
     (or ``bool | None``, a flag that may be unknown),
     and each str a field holds, in a tuple too, is words. A field named
-    ``label`` or ``…_label`` is a label. A field marked ``QUOTED``, or
+    ``label`` or ``…_label`` is a label, and one named ``url`` or ``…_url``
+    an address, which may name a moment as data does. A field marked ``QUOTED``, or
     ``quoted_when`` its flag is set, holds a record's own text, shown as it
     was written, so it is not held to words, nor is ``Quoted`` text in any
     field. A field typed by an enum holds its member (``as_members``).
@@ -202,7 +203,7 @@ def _fields_of(kind: type) -> tuple[_Field, ...]:
                 f"{kind.__name__}.{field.name}",
                 holds,
                 bool in options and str not in options,
-                field.metadata.get("quoted", False),
+                field.name.endswith("url") or field.metadata.get("quoted", False),
                 field.name.endswith("label"),
                 field.default,
             )

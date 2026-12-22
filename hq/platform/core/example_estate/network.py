@@ -75,7 +75,6 @@ SETTINGS = {
     "usersApprovalOn": True,
     "devicesAutoUpdatesOn": True,
     "devicesKeyDurationDays": 180,
-    "httpsEnabled": True,
     "aclsExternallyManagedOn": True,
 }
 # The laptop's node key, signed in to months ago, runs out inside the window
@@ -169,7 +168,6 @@ def _record(name, kind, content, priority, proxied):
         "ttl": 1 if proxied else 3600,
         "proxied": proxied,
         "priority": priority,
-        "connection_ref": CLOUDFLARE,
     }
 
 

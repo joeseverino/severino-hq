@@ -4,7 +4,8 @@ name: CI
 # also checked and composed with the extensions (compose.yml), and Ready
 # passes only when every job did: the one check the ruleset requires. Lint,
 # Test and Browser run on a pull request only where its change reaches them
-# (Legs, below); a push to main runs them all. On main,
+# (Legs, below); a push to main runs them all, less the advisories a daily
+# run reads (advisories.yml). On main,
 # Release starts Compose once the gates pass; Deploy (deploy.yml) is never
 # reached from a pull request.
 #
@@ -91,8 +92,8 @@ jobs:
             echo "Proven on #$pr: its checks passed on this exact tree, and its image is promoted." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  # Which of Lint, Test, Test's Go tests and Browser a pull request's change
-  # can affect. Each declares what it reads as the `sources` of the task it
+  # Which of Lint, Lint's audit, Test, Test's Go tests and Browser a pull
+  # request's change can affect. Each declares what it reads as the `sources` of the task it
   # runs, and tools/pipeline/legs.py asks mise's --affected which of those the
   # change touches; a changed path none declares runs every leg. A leg left out
   # is skipped, which Ready passes. A push to main skips this job, and a job
@@ -106,6 +107,7 @@ jobs:
       contents: read
     outputs:
       lint: ${{ steps.legs.outputs.lint }}
+      audit: ${{ steps.legs.outputs.audit }}
       test: ${{ steps.legs.outputs.test }}
       controller: ${{ steps.legs.outputs.controller }}
       browser: ${{ steps.legs.outputs.browser }}
@@ -139,6 +141,10 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      # An advisory is published on its own day, so it is read where a pull
+      # request moves a lock and daily on main (advisories.yml), never on a push.
+      MISE_TASK_SKIP: ${{ (github.event_name == 'push' || needs.legs.outputs.audit == 'false') && 'lint:audit' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

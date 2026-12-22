@@ -432,6 +432,7 @@ sources = [
   "mise.fast.toml",
   "mise.lock",
   "mise.toml",
+  "osv-scanner.toml",
   "pyproject.toml",
   "uv.lock",
 ]

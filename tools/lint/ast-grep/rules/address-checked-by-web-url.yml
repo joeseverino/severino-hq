@@ -1,5 +1,5 @@
 # Whether text is a web address is answered in hq/platform/application/
-# entity_links.py: web_url for an href from data HQ did not write, link_url
+# web_addresses.py: web_url for an href from data HQ did not write, link_url
 # for a page in HQ or a web address, https_url for an address HQ sends a
 # request or a credential to. A scheme checked by hand forgets what a browser
 # does with a control character, a backslash or a missing host, so the link
@@ -9,7 +9,7 @@ id: address-checked-by-web-url
 language: python
 severity: error
 message: A web address's scheme is checked by hand.
-note: Ask web_url, link_url or https_url from hq.platform.application.entity_links.
+note: Ask web_url, link_url or https_url from hq.platform.application.web_addresses.
 files:
   - "hq/**"
   - "hq_sdk/**"
@@ -18,7 +18,7 @@ ignores:
   - "**/tests/**"
   - "**/test_*.py"
   - "**/migrations/**"
-  - "hq/platform/application/entity_links.py"
+  - "hq/platform/application/web_addresses.py"
   - "hq/config/settings.py"
 rule:
   any:

@@ -17,14 +17,15 @@ from typing import Any
 
 from hq_bridge.secret_words import NAMED, NAMES, PRIVATE_KEY
 
+from . import contract
 from .connections import Target
 
 # The bridge contract's RunEvent bounds, and its report's.
-HOST_LIMIT = 253
-TASK_LIMIT = 200
-MESSAGE_LIMIT = 500
-WARNINGS_LIMIT = 10
-EVENT_LIMIT = 200
+HOST_LIMIT = contract.limit("RunEvent", "properties", "host", "maxLength")
+TASK_LIMIT = contract.limit("RunEvent", "properties", "task", "maxLength")
+MESSAGE_LIMIT = contract.limit("RunEvent", "properties", "message", "maxLength")
+WARNINGS_LIMIT = contract.limit("RunEvent", "properties", "warnings", "maxItems")
+EVENT_LIMIT = contract.limit("RunProgress", "properties", "events", "maxItems")
 
 REDACTED = "[redacted]"
 HIDDEN = "The task's output is hidden (no_log)."
@@ -277,10 +278,12 @@ READINGS_STAT = "readings"
 
 # The bridge contract's RunStated bounds: the compact JSON of all of it, the
 # records of one machine and kind, every text in it and a kind's name.
-STATED_BYTES = 65536
-RECORD_LIMIT = 200
-TEXT_LIMIT = 500
-KIND_LIMIT = 100
+STATED_BYTES = contract.limit("StatedBytes", "maxLength")
+RECORD_LIMIT = contract.limit(
+    "RunStated", "properties", "readings", "additionalProperties", "additionalProperties", "maxItems"
+)
+TEXT_LIMIT = contract.limit("StatedText", "maxLength")
+KIND_LIMIT = contract.limit("StatedKind", "maxLength")
 
 # Why a part of what a playbook stated or wrote is not reported, in the words
 # its report says it in. A part is one machine's records of one kind,

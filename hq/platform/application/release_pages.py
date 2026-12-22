@@ -9,11 +9,11 @@ from http import HTTPStatus
 from typing import Annotated, Any, TypedDict
 
 from .describe import Describe
-from .entity_links import link_url
 from .release_measures import MEASURES, ROWS, STATUS, Measure, Testbed
 from .release_snapshots import KeptRelease
 from .tables import Cell, DataTable, TableColumn
 from .tone import Tone
+from .web_addresses import link_url
 
 # Each measure a page is judged by, in the order a page lists them.
 JUDGED = tuple(each for each in MEASURES.values() if each.per_page and each.judged is not None)

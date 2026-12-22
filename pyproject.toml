@@ -410,7 +410,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 317
+modules = 315
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
@@ -667,6 +667,7 @@ files = [
     "hq/platform/core/included_queue.py",
     "hq/platform/core/template_parts.py",
     "hq/platform/application/sequences.py",
+    "hq/platform/application/sequence_steps.py",
     "hq/platform/application/*_flow.py",
     "hq/platform/application/attention.py",
     "hq/platform/application/certificate_renewal.py",

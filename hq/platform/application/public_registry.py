@@ -46,7 +46,6 @@ lazy from .app_updates import app_updates, held_of, plan_for
 lazy from .attestations import reduce
 lazy from .containers.running import containers
 lazy from .dependency_updates import ring_runs
-lazy from .entity_links import https_url
 lazy from .github_public import GitHubReadError, get
 lazy from .images import ImageRef, newer, version
 lazy from .infrastructure import declared_machines
@@ -54,6 +53,7 @@ lazy from .inventory import record_inventory
 lazy from .oci_registry import RegistryPrivate, RegistryReadError, attestations, digest_of, labels, tags
 lazy from .osv import OSVReadError, finding
 lazy from .tailnet_presence import tailnet_presence
+lazy from .web_addresses import https_url
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -627,7 +627,7 @@ def refresh(
     if _configured():
         payload.update(_registries(addresses, domains, allocations, registrations, now, force))
     else:
-        payload.update({kind: {"ok": True, "records": [], "connected": False} for kind in kinds})
+        payload.update({kind: {"ok": True, "records": [], "unconnected": True} for kind in kinds})
     recorded = _images(now, force=force)
     if not payload:
         return {"ok": True, "recorded": recorded}

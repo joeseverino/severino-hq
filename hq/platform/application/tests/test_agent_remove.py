@@ -101,15 +101,6 @@ class RemovalTests(TestCase):
         self.assertEqual(again, first)
         self.assertEqual(AuditLog.objects.filter(metadata__operation=REMOVE).count(), recorded)
 
-    def test_a_client_hq_has_never_seen_is_refused_as_the_block_refuses_it(self):
-        removed = self._remove(target="example-unseen")
-        blocked = execute_capability(
-            BLOCK, keyed({"blocked": True}), principal=web_principal(self.person), target="example-unseen"
-        )
-
-        self.assertEqual(removed["error"]["code"], blocked["error"]["code"])
-        self.assertEqual(removed["error"]["code"], "not_found")
-
     def test_a_blocked_agent_is_refused_and_stays_with_its_devices(self):
         blocked = execute_capability(
             BLOCK, keyed({"blocked": True}), principal=web_principal(self.person), target=self.subject

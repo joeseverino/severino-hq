@@ -81,7 +81,7 @@ close every one.
       {% endcomment %}
       {% fact facet.label %}{% status "Not needed" tone="neutral" %}{% detail %}
         {% for kind, label in facet.declarable %}<small>No {{ label }} needed.</small>{% endfor %}
-        {% if facet.id == runtime_facet and not record.provider_answers %}<small>Served by <strong>{{ record.origin.headline }}</strong> from <code>{{ record.origin.address }}</code></small>{% endif %}
+        {% if facet.id == runtime_facet and not record.provider_answers %}<small>Served by <strong>{{ record.origin.headline }}</strong> from {{ record.origin.address|readout }}</small>{% endif %}
         {% partial reading_lines %}
       {% endfact %}
     {% elif facet.observed %}
@@ -96,7 +96,7 @@ close every one.
         <small class="prose"><code>{{ facet.observed.name }}</code>{% if facet.machine %} on {% entity facet.machine.link %}{% else %} on {{ facet.observed.host }}{% endif %}</small>
         {% section "Running now" fold=True %}
           {% facts %}
-            {% if facet.observed.image %}{% fact "Image" %}<code>{{ facet.observed.image_label }}</code>{% endfact %}{% endif %}
+            {% if facet.observed.image %}{% fact "Image" %}{{ facet.observed.image_label|readout }}{% endfact %}{% endif %}
             {% if facet.observed.published %}{% fact "Publishes" value=facet.observed.published %}{% endif %}
             {% if facet.observed.status %}{% fact "Status" value=facet.observed.status %}{% endif %}
             {% comment %}

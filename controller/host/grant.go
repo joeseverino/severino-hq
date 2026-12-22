@@ -1,7 +1,6 @@
 package host
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -183,32 +182,15 @@ type GrantRequest struct {
 	Permissions  map[string]string `json:"permissions"`
 }
 
-// GrantRequests is the file a pass finds at grantsTarget.
-type GrantRequests struct {
-	Version int            `json:"version"`
-	Grants  []GrantRequest `json:"grants"`
-}
-
-// dueGrants gives the pass the placed grants due now, and nothing when none is.
-func (c *Controller) dueGrants(run string) ([]string, error) {
-	requests := GrantRequests{Version: handoffV1, Grants: []GrantRequest{}}
+// dueGrants is the placed grants due now.
+func (c *Controller) dueGrants() []GrantRequest {
+	var due []GrantRequest
 	for _, grant := range c.Grants {
 		if grant.Due(c.Now()) {
-			requests.Grants = append(requests.Grants, GrantRequest{Name: grant.Name, Repositories: grant.Repositories, Permissions: grant.Permissions})
+			due = append(due, GrantRequest{Name: grant.Name, Repositories: grant.Repositories, Permissions: grant.Permissions})
 		}
 	}
-	if len(requests.Grants) == 0 {
-		return nil, nil
-	}
-	data, err := json.Marshal(requests)
-	if err != nil {
-		return nil, err
-	}
-	mount, err := c.give(run, "grants.json", data, grantsTarget)
-	if err != nil {
-		return nil, err
-	}
-	return append(mount, "--env", grantsEnv+"="+grantsTarget), nil
+	return due
 }
 
 // Grants is every grant this host declares: HQ's own, then those its

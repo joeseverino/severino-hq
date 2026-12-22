@@ -132,13 +132,13 @@ def store_certificate(
     plaintext is worse than none, because the operator would believe otherwise.
     """
 
-    details = inspect(command.fullchain, command.private_key)
     try:
         resource = ManagedResource.objects.select_for_update().get(key=current_key)
     except ManagedResource.DoesNotExist as exc:
         raise RecordNotFound("That record was not found.") from exc
     if PROVIDERS[resource.kind].material_capability != UPLOAD:
         raise PolicyError("Only an uploaded certificate record holds a certificate and key.")
+    details = inspect(command.fullchain, command.private_key)
     try:
         set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
     except secrets.SecretsUnavailable as exc:

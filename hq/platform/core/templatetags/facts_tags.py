@@ -14,6 +14,7 @@ from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import Listed, capfirst, longest_run
 from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.printable import name_html
 from hq.platform.application.tone import words_and_tone
 from hq.platform.core.link_words import among_words
 from hq.platform.core.part_examples import facts
@@ -26,15 +27,21 @@ register = template.Library()
 # which a reader sees as the line, never as a link among words.
 _LONE_LINK = re.compile(r"<small>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</small>", re.DOTALL)
 
+# A value that is a hostname, a path or an address and nothing else: a letter
+# stands beside a separator in it, or it is an IPv4 address. A figure (99.9%,
+# 38.2 GB, 9:05) has a digit on both sides, and is never broken.
+_ADDRESS = re.compile(r"\S*(?:[^\W\d][/.:]+\w|\w[/.:]+[^\W\d]|(?:\d+\.){3}\d)\S*")
+
 
 @register.filter(is_safe=True)
 def fact_markup(value: object) -> object:
     """A fact's value or detail as the part draws it: a link that is the whole
     value or a whole line of its detail stands alone, and a link among words
-    is one of them (`prose`, which base.css underlines)."""
+    is one of them (`prose`, which base.css underlines). One that is an
+    address breaks where any name does."""
 
     if not hasattr(value, "__html__"):
-        return value
+        return name_html(value) if isinstance(value, str) and _ADDRESS.fullmatch(value) else value
     markup = _LONE_LINK.sub(r"\1", str(value))
     if among_words(markup):
         markup = f'<span class="prose">{markup}</span>'

@@ -60,7 +60,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% facts %}` | `heading` | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
-| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example IPv6</span> <code>2001:db8:1001:2002:3003:4004:5005:6006</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example IPv6</span> {{ "2001:db8:1001:2002:3003:4004:5005:6006"\|readout }}</li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. Its title is its `{% title %}` part, after the body. | `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` |
@@ -206,6 +206,7 @@ and those that hold across parts in [Design](Design.md).
 | `row_editor` | `verb` | required |  | Its button's words. |
 | `row_editor` | `**initial` |  |  | The row's values, each by its field's name. |
 | `section` | `heading`, first and unnamed |  |  | Plain words; with none, the moment it names is the heading. |
+| `section` | `arrow` | `False` |  | With `line`, its arrow alone, at the end of the line that already says its heading. |
 | `section` | `counts` | `None` |  | What it holds, whose number stands beside the heading. |
 | `section` | `css` |  |  | The classes of where it stands. |
 | `section` | `edge` |  | `serious`, `attention`, `neutral`, `good` | Its frame's starting edge in a status tone, while it stands out from those beside it. |
@@ -2058,26 +2059,20 @@ never the numbered steps' columns, so nothing in it moves sideways as a step ope
 line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
-step it stands at says its word where the word is more than its state, and its sentence under it,
-beside a press or not, unless its refused press's reason already says it: why a step stopped is said
-once wherever it is drawn.
+its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`), as a failed step's word is. The
+step it stands at says its word where the word is more than its state, and its sentence under it:
+why a step stopped is said once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
-its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-`Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
-does, its word after it opening its reason as a panel, never a line of the page, and beside it the
-step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
-where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
-carries the press, offered or refused, and the person's step is its mark and title alone, with no
-press, no words and no sentence. The line a page
+its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
+is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
+line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
 leads a workflow with names its subject, never the step state its steps draw. While a step of it
 is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
 two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
 line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its
 own, its mark and state in its tone, its name linked, then the step's own title linked to the page
-that holds it, where one does, since the line is the fold's toggle and holds no link. The person's
-press stands under that fold for the same reason, drawn whether the fold is open or closed. A failed
+that holds it, where one does, since the line is the fold's toggle and holds no link. A failed
 part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
 told it, until the next read replaces it.

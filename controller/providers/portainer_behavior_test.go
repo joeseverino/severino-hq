@@ -239,7 +239,7 @@ func TestPortainerContainerRecord(t *testing.T) {
 	}
 	record := containerRecord(container, "hq-node", "portainer-example", map[string]bool{"web": true}, "192.0.2.100")
 	single := 8080
-	want := PortainerContainerRecord{
+	want := runtime.PortainerContainerRecord{
 		PortainerManaged: true, Name: "web-app-1", ID: "abcdef012345", Stack: "web", WorkingDir: "/srv/web",
 		Image: "ghcr.io/example/web:1", Source: "https://example.invalid/web", State: "running", Ports: []int{8080}, Port: &single,
 		Reachable: true, Host: "hq-node", HostAddress: "192.0.2.100", ConnectionRef: "portainer-example",
@@ -530,12 +530,12 @@ func TestAContainerRecordNamesTheUnitItsLabelNames(t *testing.T) {
 	if err := json.Unmarshal([]byte(supervisedList), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "web.service" {
-		t.Errorf("unit %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; deref(got) != "web.service" {
+		t.Errorf("unit %q", deref(got))
 	}
 	listed[0].Labels[unit.Label] = "web"
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "" {
-		t.Errorf("a label naming no plain unit is recorded as %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != nil {
+		t.Errorf("a label naming no plain unit is recorded as %q", *got)
 	}
 }
 

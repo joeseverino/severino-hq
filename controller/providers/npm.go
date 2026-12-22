@@ -23,12 +23,12 @@ import (
 func (r *Registry) admitNPM() {
 	act(r, runtime.ResourceKindNPMProxyHost, "reconcile", r.npmReconcile)
 	act(r, runtime.ResourceKindNPMProxyHost, "delete", r.npmDelete)
-	r.reader(runtime.ResourceKindNPMProxyHost, r.npmInventory)
-	r.reader(runtime.ResourceKindNPMCertificate, npmEachConnection(r, r.npmCertificates, func(rec *runtime.NPMCertificateRecord, ref string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMRedirect, npmEachConnection(r, r.npmRedirects, func(rec *runtime.NPMRedirectRecord, ref string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMDeadHost, npmEachConnection(r, r.npmDeadHosts, func(rec *runtime.NPMDeadHostRecord, ref string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMStream, npmEachConnection(r, r.npmStreams, func(rec *runtime.NPMStreamRecord, ref string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMAccessList, npmEachConnection(r, r.npmAccessLists, func(rec *runtime.NPMAccessListRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMProxyHost, r.npmInventory)
+	read(r, runtime.ResourceKindNPMCertificate, npmEachConnection(r, r.npmCertificates, func(rec *runtime.NPMCertificateRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMRedirect, npmEachConnection(r, r.npmRedirects, func(rec *runtime.NPMRedirectRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMDeadHost, npmEachConnection(r, r.npmDeadHosts, func(rec *runtime.NPMDeadHostRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMStream, npmEachConnection(r, r.npmStreams, func(rec *runtime.NPMStreamRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMAccessList, npmEachConnection(r, r.npmAccessLists, func(rec *runtime.NPMAccessListRecord, ref string) { rec.ConnectionRef = ref }))
 	r.probe(runtime.ConnectionProviderNPM, func(ctx context.Context, ref string) (ProbeResult, error) {
 		if _, _, _, err := r.npmSession(ctx, ref); err != nil {
 			return ProbeResult{}, err
@@ -39,9 +39,9 @@ func (r *Registry) admitNPM() {
 
 // npmEachConnection gathers one kind across every NPM connection, stamping
 // each record with the connection it came from.
-func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, string)) Reader {
-	return func(ctx context.Context) ([]any, error) {
-		found := []any{}
+func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, string)) func(context.Context) ([]T, error) {
+	return func(ctx context.Context) ([]T, error) {
+		found := []T{}
 		for _, ref := range r.refs(runtime.ConnectionProviderNPM) {
 			records, err := read(ctx, ref)
 			if err != nil {
@@ -49,8 +49,8 @@ func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([
 			}
 			for i := range records {
 				stamp(&records[i], ref)
-				found = append(found, records[i])
 			}
+			found = append(found, records...)
 		}
 		return found, nil
 	}
@@ -441,7 +441,7 @@ func npmEnrichment[T any](ctx context.Context, r *Registry, src npmSource[T]) ([
 	return items, nil
 }
 
-func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) npmInventory(ctx context.Context) ([]runtime.NPMProxyHostRecord, error) {
 	hosts, err := npmProxyHostList(ctx, r.npm(ctx, ""))
 	if err != nil {
 		return nil, err
@@ -450,14 +450,14 @@ func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	policies := map[int]*NPMAccessPolicy{}
+	policies := map[int]*runtime.NPMAccessPolicy{}
 	for _, list := range lists {
 		id, err := npmID(list.Id, "access list")
 		if err != nil {
 			return nil, err
 		}
 		clients := npmClients(list)
-		policies[id] = &NPMAccessPolicy{
+		policies[id] = &runtime.NPMAccessPolicy{
 			Name:               list.Name,
 			SatisfyAny:         bool(list.SatisfyAny),
 			PassAuth:           bool(list.PassAuth),
@@ -470,38 +470,38 @@ func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	certificates := map[int]*NPMCertificateSummary{}
+	certificates := map[int]*runtime.NPMCertificateSummary{}
 	for _, cert := range certs {
 		id, err := npmID(cert.Id, "certificate")
 		if err != nil {
 			return nil, err
 		}
-		certificates[id] = &NPMCertificateSummary{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
+		certificates[id] = &runtime.NPMCertificateSummary{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
 	}
-	found := []any{}
+	found := []runtime.NPMProxyHostRecord{}
 	for _, host := range hosts {
 		if len(host.DomainNames) == 0 {
 			continue
 		}
 		bodyLimit, advanced := npmSplitAdvanced(host.AdvancedConfig)
-		found = append(found, NPMProxyHostRecord{
+		found = append(found, runtime.NPMProxyHostRecord{
 			DomainNames:           host.DomainNames,
 			ForwardScheme:         string(host.ForwardScheme),
 			ForwardHost:           host.ForwardHost,
 			ForwardPort:           host.ForwardPort,
-			SSLForced:             bool(host.SslForced),
-			HTTP2Support:          bool(host.Http2Support),
+			SslForced:             bool(host.SslForced),
+			Http2Support:          bool(host.Http2Support),
 			AllowWebsocketUpgrade: bool(host.AllowWebsocketUpgrade),
 			CachingEnabled:        bool(host.CachingEnabled),
 			BlockExploits:         bool(host.BlockExploits),
 			AccessListID:          int(host.AccessListId),
 			AdvancedConfig:        advanced,
 			ClientMaxBodySize:     bodyLimit,
-			HSTSEnabled:           bool(host.HstsEnabled),
-			HSTSSubdomains:        bool(host.HstsSubdomains),
+			HstsEnabled:           bool(host.HstsEnabled),
+			HstsSubdomains:        bool(host.HstsSubdomains),
 			TrustForwardedProto:   bool(host.TrustForwardedProto),
 			Enabled:               bool(host.Enabled),
-			Certificate:           npmCertificateRef{certificates[int(host.CertificateId)]},
+			Certificate:           certificates[int(host.CertificateId)],
 			AccessPolicy:          policies[int(host.AccessListId)],
 		})
 	}

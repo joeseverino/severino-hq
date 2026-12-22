@@ -1,11 +1,11 @@
 """What dev:look reads from a page's tables, run in the page: what each
-table shows a reader (`--rule tables`), and each column's widths as drawn and
-at its intrinsic sizes (`--columns`), with the line a table's columns are
-printed on."""
+table shows a reader (`--rule tables`)."""
 
-# A heading's words as a reader hears them, without the marks beside them,
-# and what a table is called.
-NAME = r"""
+# Each table as a reader finds it: which columns show, which are gone and
+# whether for being blank or for want of room, which rows offer to open and
+# have the gutter for it, the sort controls, and what each open row lists.
+TABLES = r"""() => {
+  // A heading's words as a reader hears them, without the marks beside them.
   const name = (el) => {
     if (!el) return '';
     const copy = el.cloneNode(true);
@@ -17,15 +17,6 @@ NAME = r"""
   const labelOf = (table) => table.closest('.table-scroll')?.getAttribute('aria-label')
     || table.caption?.textContent.trim()
     || name(document.getElementById(table.closest('[aria-labelledby]')?.getAttribute('aria-labelledby') || ''));
-"""
-
-# Each table as a reader finds it: which columns show, which are gone and
-# whether for being blank or for want of room, which rows offer to open and
-# have the gutter for it, the sort controls, and what each open row lists.
-TABLES = (
-    "() => {"
-    + NAME
-    + r"""
   const blank = (cell) => !cell || (/^[\s\u2013\u2014-]*$/.test(cell.textContent)
     && !cell.querySelector(':not(.empty-value, .empty-value *, br)'));
   const seen = (el) => el.checkVisibility();
@@ -76,88 +67,3 @@ TABLES = (
   });
   return out.join('\n');
 }"""
-)
-
-
-# Each shown table's columns: the width each is drawn at, and the widths it
-# would take at min-content and at max-content, read from copies laid out
-# beside the table (so its container and cascade are the table's own), off
-# screen and removed at once. The drawn table is never restyled.
-COLUMNS = (
-    "() => {"
-    + NAME
-    + r"""
-  const across = (table) => [...((table.tHead?.rows[table.tHead.rows.length - 1] || table.rows[0])?.cells || [])];
-  const width = (el) => Math.round(el.getBoundingClientRect().width);
-  const laidOut = (table, size) => {
-    const copy = table.cloneNode(true);
-    copy.setAttribute('aria-hidden', 'true');
-    copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-    // Let go of what an open row holds (tables.js), so the copy is sized by
-    // its content.
-    copy.querySelector(':scope > colgroup[data-held]')?.remove();
-    delete copy.dataset.rowsHeld;
-    const style = {
-      position: 'absolute', 'inset-inline-start': '-100000px', 'inset-block-start': '0', visibility: 'hidden',
-      'table-layout': 'auto', 'inline-size': size, 'min-inline-size': '0', 'max-inline-size': 'none',
-    };
-    Object.entries(style).forEach(([property, value]) => copy.style.setProperty(property, value, 'important'));
-    table.after(copy);
-    try {
-      return { table: width(copy), cells: across(copy).map(width) };
-    } finally {
-      copy.remove();
-    }
-  };
-  const shown = [...document.querySelectorAll('main table')].map((table, index) => ({ table, index }))
-    .filter(({ table }) => table.checkVisibility());
-  return shown.map(({ table, index }) => {
-    const region = table.closest('.table-scroll');
-    const least = laidOut(table, 'min-content');
-    const most = laidOut(table, 'max-content');
-    return {
-      index: index + 1,
-      label: labelOf(table),
-      region: region ? width(region) : null,
-      drawn: width(table),
-      // An open row holds the columns at the widths they had (tables.js).
-      held: 'rowsHeld' in table.dataset,
-      min: least.table,
-      max: most.table,
-      columns: across(table).map((cell, column) => ({
-        name: name(cell) || '(unnamed)',
-        shown: cell.checkVisibility(),
-        drawn: width(cell),
-        min: least.cells[column],
-        max: most.cells[column],
-      })),
-    };
-  });
-}"""
-)
-
-
-def columns_line(page: str, width: int, table: dict) -> str:
-    """One table's columns on one line: each drawn width, and the widths it
-    would take at min-content and at max-content; a column the table does not
-    show is named as gone. A table an open row holds says that it is drawn
-    at the held widths, which its min and max are not."""
-
-    label = f' "{table["label"]}"' if table["label"] else ""
-    region = f" in {table['region']}" if table["region"] is not None else ""
-    held = (
-        "; held by an open row: drawn at the widths it had before, min and max measured without the hold"
-        if table["held"]
-        else ""
-    )
-    head = (
-        f"{page} table {table['index']}{label} at {width}"
-        f" (drawn {table['drawn']}{region}; min {table['min']}, max {table['max']}{held})"
-    )
-    columns = [
-        f"{column['name']} {column['drawn']} (min {column['min']}, max {column['max']})"
-        if column["shown"]
-        else f"{column['name']} gone"
-        for column in table["columns"]
-    ]
-    return f"{head}: {' · '.join(columns) or '(no headings)'}"
