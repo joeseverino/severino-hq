@@ -14,7 +14,7 @@ from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
+from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide
@@ -59,7 +59,7 @@ lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
 
 if TYPE_CHECKING:
-    from .sequences import Flow
+    from .sequence_steps import Flow
 
 
 def capability_title(name: str) -> str:
@@ -254,14 +254,12 @@ def _reachable(principal: Principal, *, name: str | None = None, resource: str |
 
 # The shape describe_capabilities answers in; it moves when that shape does.
 CAPABILITIES_SCHEMA_VERSION = 2
-# That version as every door declares it: the one number the catalog carries.
-CapabilitiesVersion = Annotated[SchemaVersion, Pinned(CAPABILITIES_SCHEMA_VERSION)]
 
 
 class CapabilityCatalog(TypedDict):
     """What ``describe_capabilities`` answers."""
 
-    schema_version: CapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: Annotated[list[CapabilityDescription], Describe("Each command asked for that you can run from here.")]
 
 
@@ -487,8 +485,8 @@ def _authorized_run(
     # its workflow's instance offers since: the work it started may be what moves it.
     replay = bool(key) and first_answer(principal, key) is not None
 
-    def filed() -> tuple[Flow, ...]:
-        return () if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
+    def filed() -> Flow | None:
+        return None if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
 
     consented = _consent(spec, payload, command, target, principal, filed)
     if not isinstance(consented, Consented):
@@ -682,12 +680,12 @@ class Consented(Sealed):
 @dataclass(frozen=True, slots=True)
 class Consent:
     """What a ``Consented`` carries: who acts, whether a person approved the
-    run, and the workflow instances HQ found the call is the press of
-    (``instances.filed_for``), which the work it starts is filed under."""
+    run, and the workflow instance HQ found the call is the press of
+    (``instances.filed_for``), which the work it starts is a step of."""
 
     principal: Principal
     approved: bool = False
-    filed: tuple[Flow, ...] = ()
+    filed: Flow | None = None
 
     def admits(self, kind: str) -> bool:
         """Whether this run may write a declaration of ``kind``.
@@ -718,7 +716,7 @@ def _consent(
     command: Any,
     target: str | int | None,
     principal: Principal,
-    filed: Callable[[], tuple[Flow, ...]],
+    filed: Callable[[], Flow | None],
 ) -> HeldCall | RefusalEnvelope | Consented:
     """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
 

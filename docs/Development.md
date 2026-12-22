@@ -78,9 +78,8 @@ sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
-`audit:css-usage` and `audit:refusals` write as they measure, so they run
-outside it.
+directory. `audit:memory` also writes `var/perf`. `audit:mcp` and
+`audit:refusals` write as they measure, so they run outside it.
 
 ### Watching a resource
 
@@ -287,9 +286,10 @@ To see what a change would run, against the base it merges into:
 python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
-A push to `main` runs every leg. One whose pull request proved its tree
-promotes that image, and skips Lint, Test and Browser only when the pull
-request left none of them out ([Checked once](Deployment.md#checked-once)).
+A push to `main` whose pull request proved its tree promotes that image and
+runs no leg; any other runs every leg ([Checked
+once](Deployment.md#checked-once)). So a leg's sources are what keeps a
+change from reaching `main` past a gate that reads it.
 
 Selection by GitHub's `on.pull_request.paths` gates a whole workflow, never a
 job, and a required check whose workflow never starts holds the merge, so it
@@ -410,9 +410,9 @@ The tests it selects are:
   events the core turned off), read into the function bodies each test
   module ran, each by its module, its name and a fingerprint of its body as
   it ran, and kept as the artifact `test-record-<tree>`, named by the tree
-  the suite ran on. fast fetches the one of the newest commit within ten
-  back on first-parent history from where its base forks from the branch it
-  lands on, through `gh`, and keeps it under the common git directory for
+  the suite ran on. fast fetches the one of the newest commit among the ten
+  latest a remote branch holds on its base's first-parent history, through
+  `gh`, and keeps it under the common git directory for
   every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
   shared from CI. One worktree fetches at a time. While it downloads, other
   worktrees use a previous record or fall back to source selection.
@@ -521,13 +521,13 @@ The tests it selects are:
   left out. The imports are read as written, a `lazy` one counted when a
   statement reads its name as the module loads, so the set holds what the
   lazy start loads;
-A test tagged `tree` finds its files by walking this checkout, so whatever
-the change, it reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
-CI's `lint:source` runs it. So does the composed suite with the extensions,
-which a pull request's Composition job runs.
+- every module holding a test tagged `source` that spells a glob a changed
+  file matches (`rglob("*.html")`), or is at most two imports from one that
+  does. A check that walks the checkout names what it reads by that pattern, so one that
+  lists every file git tracks spells `":(glob)**/*"`.
 
 A run runs its selection however wide it is. `--whole` runs the whole suite
-(the tests tagged `tree` aside) with every quick gate instead, whatever
+with every quick gate instead, whatever
 changed, and its pass records the tree.
 
 Before the tests it runs each quick gate the change affects, as mise's
@@ -616,10 +616,7 @@ would outrank both.
 
 Each run goes on past a failure (`--continue-on-error`) until every task it
 holds has ended, so it names every gate and test that failed, and the
-verdict's last line names the rerun of each. The selected tests that read every browser gate module (each
-imports `browser_modules`: the probe check among them) start no browser,
-and run first as `fast:source`, ahead of the tests, which run after them
-whether or not they passed.
+verdict's last line names the rerun of each.
 
 A test run prints its failures, each with what the test printed, and nothing
 of a passing test or of its own progress: the runner sets Django's `--buffer`
@@ -708,9 +705,6 @@ outside the modules run through `apart`:
   (`hq/platform/application/tests/apart.py`), in a process that exits; the
   walk takes and answers JSON. `django_printers` is one.
 
-Each walks the tree, an ast-grep command line included, so the test carries
-the `tree` tag.
-
 The wording rules are Vale's, in `tools/lint/vale`: `.vale.ini` there says
 which files each style reads, `styles` holds the rules, and `lint:prose` runs
 them. Each rule swaps one word or character for another; a wording rule that
@@ -718,9 +712,7 @@ would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
 `hq/platform/core/plain_words.py` hands Vale the template attributes and tag
 literals it cannot read. `uv run python -m hq.platform.core.plain_words
 <paths>` prints every finding in those paths at its line, on the text and the
-attributes; `vale --output=line` alone sees only the text. `mise run
-audit:prose-strings` prints every line of text the rules read, at its file
-and line (`--by-file` counts them).
+attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
 one file is turned off for that file in that `.vale.ini`, with the reason
@@ -784,7 +776,7 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp`, `audit:memory` and `audit:registry --composed`)
+`image:compose`, `audit:mcp` and `audit:memory`)
 loads the set as one host tree can load it, picked in one
 place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
@@ -1711,8 +1703,6 @@ as the change's. Its closing line says why.
 
 With `--base`, one page takes about 40 s (under 30 with the base kept) and
 every page about two and a half minutes (two with the base kept).
-`mise run perf:note <label> <value> [unit]` keeps a measurement made by hand
-for the session log.
 
 ### Debug toolbar
 
@@ -1773,7 +1763,7 @@ hq/
   domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
-hq_bridge/                what HQ and the worker share of the bridge between them, in both images
+hq_bridge/                what HQ and the worker share, in both images
 controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape

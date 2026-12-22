@@ -57,13 +57,15 @@ lazy from .approvals import baseline_of
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .instances import file_in
+lazy from .instance_rows import close_ended
+lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, follow_on
+lazy from .sequence_steps import Flow
+lazy from .sequences import follow_on
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
@@ -307,11 +309,12 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
-    flows: Iterable[Flow] | None = (),
+    flow: Flow | None = None,
+    filed: bool = True,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits that answers it (``answering``), and once for ``once``, filed as a step of each of
-    ``flows``, or nowhere for None: work the step that queued it says. Returns it and whether this call queued it.
+    while one waits that answers it (``answering``), and once for ``once``, a step of
+    ``flow`` unless not ``filed``: work the step that queued it says. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -328,8 +331,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
-    if created and flows is not None:
-        file_in(operation, flows)
+    if created and filed:
+        file_in(operation, flow)
     return operation, created
 
 
@@ -362,6 +365,7 @@ def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: 
     operation.completed_at = now
     operation.result = dict(result)
     _save_unclaimed(operation)
+    close_ended(operation)
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
@@ -417,18 +421,18 @@ def _queue_operation(
     action: str,
     carries: dict[str, Any] | None = None,
     once: str = "",
-    flows: Iterable[Flow] = (),
+    flow: Flow | None = None,
 ) -> OperationAsked:
     """Queue ``action`` on ``resource`` under the consent of the run asking,
     with what its worker reads beside the generation in ``carries``, a step
-    of each of ``flows``."""
+    of ``flow``, else of the instance the call is the press of."""
 
     given = consent(consented)
     operation, queued = enqueue(
         action,
         partial(_prepared, resource, given, action, reason=command.reason, carries=carries),
         once=once,
-        flows=(*flows, *given.filed),
+        flow=flow or given.filed,
     )
     said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
     if not queued:
@@ -479,15 +483,6 @@ def acting_for(asked: OperationRequest) -> Principal:
     )
 
 
-def following(asked: OperationRequest, flow: Flow) -> tuple[Flow, ...]:
-    """What the work that follows ``asked`` as a step of ``flow`` is filed as:
-    of each instance ``asked`` is filed in too, since a step may rename what
-    it moved (an update no pin names is its commit) or be what a finding
-    started."""
-
-    return (flow, *(Flow(name, (key,)) for name, key in asked.filings.values_list("sequence", "key")))
-
-
 def queue_carried(
     resource: ManagedResource,
     action: str,
@@ -495,12 +490,13 @@ def queue_carried(
     asked: OperationRequest,
     once: str,
     carries: dict[str, Any] | None = None,
-    flow: Flow | None = None,
+    follows: bool = False,
 ) -> OperationRequest:
     """Queue the ``action`` on ``resource`` that ``asked`` carries as its next
     step, once for ``once``, as its requester and its approver, whose consent
     is held as a capability's is (``Consent.require``). A key naming the step
-    that carries it means a replay of that step queues nothing."""
+    that carries it means a replay of that step queues nothing. Where it
+    ``follows`` it, it is a step of its workflow (``flow_of``)."""
 
     acting = acting_for(asked)
     with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
@@ -508,7 +504,8 @@ def queue_carried(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=once,
-            flows=following(asked, flow) if flow is not None else None,
+            flow=flow_of(asked) if follows else None,
+            filed=follows,
         )
     if queued:
         ask()
@@ -905,13 +902,13 @@ def request_proposal(
     consented: Consented,
     current_key: str,
     carries: dict[str, Any],
-    flows: Iterable[Flow],
+    flow: Flow,
 ) -> OperationAsked:
-    """Open the pull request a ``github.proposal`` record names, carrying what follows it, a step of ``flows``."""
+    """Open the pull request a ``github.proposal`` record names, carrying what follows it, a step of ``flow``."""
 
     resource = _resource_for_operation(current_key)
     return _queue_operation(
-        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries, flows=flows
+        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries, flow=flow
     )
 
 
@@ -926,7 +923,7 @@ def request_merge(
         consented=consented,
         action=OperationRequest.Action.MERGE,
         carries=carries,
-        flows=(flow,),
+        flow=flow,
     )
 
 

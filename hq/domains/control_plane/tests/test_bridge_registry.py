@@ -9,6 +9,7 @@ emit.
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from io import StringIO
 from unittest.mock import patch
 
@@ -41,9 +42,10 @@ class CheckCommandTests(SimpleTestCase):
 
 
 class DeclarationTests(SimpleTestCase):
-    def test_two_declarations_under_one_name_are_refused(self):
+    def test_two_declarations_that_differ_under_one_name_are_refused(self):
+        other = replace(caddy.SHARED[0], schema=dict[str, str], description="Another.")
         with (
-            patch.object(caddy, "SHARED", (*caddy.SHARED, caddy.SHARED[0])),
+            patch.object(caddy, "SHARED", (*caddy.SHARED, other)),
             self.assertRaisesMessage(ValueError, "Two declarations"),
         ):
             bridge_registry.schemas()
@@ -58,7 +60,7 @@ class CleanTests(SimpleTestCase):
         found = bridge_registry._clean(
             {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "title": "N"}, {}
         )
-        self.assertEqual(found, {"type": ["integer", "null"], "minimum": 0})
+        self.assertEqual(found, {"type": ["integer", "null"], "minimum": 0, "x-go-type-skip-optional-pointer": False})
 
     def test_a_property_called_title_is_kept(self):
         found = bridge_registry._clean({"properties": {"title": {"type": "string", "title": "T"}}}, {})

@@ -53,13 +53,13 @@ type GitHubRunner struct {
 }
 
 type GitHubAccess struct {
-	Visibility           string               `json:"visibility"`
-	Collaborators        []GitHubCollaborator `json:"collaborators"`
-	DeployKeys           []GitHubDeployKey    `json:"deploy_keys"`
-	AllowedActions       string               `json:"allowed_actions"`
-	PinningRequired      bool                 `json:"pinning_required"`
-	Token                string               `json:"token"`
-	TokenApprovesReviews bool                 `json:"token_approves_reviews"`
+	Visibility           string                 `json:"visibility"`
+	Collaborators        []runtime.Collaborator `json:"collaborators"`
+	DeployKeys           []runtime.DeployKey    `json:"deploy_keys"`
+	AllowedActions       string                 `json:"allowed_actions"`
+	PinningRequired      bool                   `json:"pinning_required"`
+	Token                string                 `json:"token"`
+	TokenApprovesReviews bool                   `json:"token_approves_reviews"`
 	// VulnerabilityAlerts is whether GitHub raises the dependency alerts
 	// Renovate opens its security fixes from.
 	VulnerabilityAlerts bool `json:"vulnerability_alerts"`
@@ -98,18 +98,6 @@ func (f GitHubFeature) MarshalJSON() ([]byte, error) {
 		return []byte("null"), nil
 	}
 	return json.Marshal(f.Status)
-}
-
-type GitHubCollaborator struct {
-	Login string `json:"login"`
-	Role  string `json:"role"`
-}
-
-type GitHubDeployKey struct {
-	Title     string `json:"title"`
-	ReadOnly  bool   `json:"read_only"`
-	LastUsed  string `json:"last_used"`
-	CreatedAt string `json:"created_at"`
 }
 
 // alerts is open alerts by severity, and each open Dependabot alert. A kind
@@ -347,16 +335,16 @@ func (g *githubRepository) access(ctx context.Context, repo githubapi.FullReposi
 		visibility = map[bool]string{true: "private", false: "public"}[repo.Private]
 	}
 	access := GitHubAccess{
-		Visibility: visibility, Collaborators: []GitHubCollaborator{}, DeployKeys: []GitHubDeployKey{},
+		Visibility: visibility, Collaborators: []runtime.Collaborator{}, DeployKeys: []runtime.DeployKey{},
 		AllowedActions: string(actions.AllowedActions), PinningRequired: actions.ShaPinningRequired,
 		Token: string(workflow.DefaultWorkflowPermissions), TokenApprovesReviews: workflow.CanApprovePullRequestReviews,
 		VulnerabilityAlerts: alerts,
 	}
 	for _, collaborator := range collaborators {
-		access.Collaborators = append(access.Collaborators, GitHubCollaborator{Login: collaborator.Login, Role: collaborator.RoleName})
+		access.Collaborators = append(access.Collaborators, runtime.Collaborator{Login: collaborator.Login, Role: collaborator.RoleName})
 	}
 	for _, key := range keys {
-		access.DeployKeys = append(access.DeployKeys, GitHubDeployKey{Title: key.Title, ReadOnly: key.ReadOnly, LastUsed: key.LastUsed, CreatedAt: key.CreatedAt})
+		access.DeployKeys = append(access.DeployKeys, runtime.DeployKey{Title: key.Title, ReadOnly: key.ReadOnly, LastUsed: key.LastUsed, CreatedAt: key.CreatedAt})
 	}
 	if offered := security.SecurityAndAnalysis; offered != nil && *offered != (GitHubSecurity{}) {
 		access.Security = offered

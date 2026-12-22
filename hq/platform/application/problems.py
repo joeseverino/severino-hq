@@ -6,7 +6,10 @@ Nothing is detected here, and each answer is the reader's, through
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
+
+from hq.platform.core.database import serialized
 
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS, composed_variant
@@ -190,5 +193,6 @@ def note_open_problems() -> bool:
     if not look_due():
         return False
     with projection_scope():
-        note_open(tuple(finding_key(entry["finding"]) for entry in domains.domain_attention_items()))
+        open_now = tuple(finding_key(entry["finding"]) for entry in domains.domain_attention_items())
+    serialized(partial(note_open, open_now))
     return True

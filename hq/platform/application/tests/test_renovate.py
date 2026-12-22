@@ -10,7 +10,7 @@ from django.test import SimpleTestCase, tag
 from hq.platform.application.tests.test_pipeline import ROOT, WORKFLOWS, every_step
 
 
-@tag("source", "tree")
+@tag("source")
 # Each file a custom manager's pattern matches, which a pattern can match anywhere an add puts one.
 class RenovateTests(SimpleTestCase):
     def test_every_command_the_configuration_runs_is_one_the_workflow_allows(self):
@@ -37,7 +37,7 @@ class RenovateTests(SimpleTestCase):
         """A file that moves without its pattern, or a line reworded under its
         match string, leaves the pin unwatched and Renovate says nothing."""
         tracked = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/*"],
             cwd=ROOT,
             capture_output=True,
             text=True,

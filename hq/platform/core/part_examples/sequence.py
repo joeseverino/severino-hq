@@ -1,9 +1,8 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
 its end with a part that failed, one whose merge GitHub refused, one whose
-person's step is held by a run in its way, its press in that step's line, one whose
-person's step stopped, saying why beside its press, and one whose person's step folds its
-parts, its press under the fold."""
+person's step is held by a run in its way, one whose person's step stopped,
+saying why, and one whose person's step folds its parts."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -14,8 +13,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 lazy from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-lazy from hq.platform.application.pages import PageAction
-lazy from hq.platform.application.sequences import PERSON, Sequence, Step
+lazy from hq.platform.application.sequence_steps import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
 _DEPLOYMENTS = "https://github.com/example/apps/deployments/example-host"
@@ -31,13 +29,14 @@ _AFTER = ("Merge",)
 _LATER = ("Apply", "Health check")
 
 
-def _check(name: str, state: str, word: str, note: str, *, told: bool = False) -> Step:
+def _check(name: str, state: str, word: str, note: str) -> Step:
     url = f"https://github.com/example/apps/actions/runs/{len(name)}"
-    return Step(name, Standing(state, note, word=word, url=url), by=GITHUB, told=told)
+    return Step(name, Standing(state, note, word=word, url=url), by=GITHUB)
 
 
 def _opened() -> Step:
-    return Step("Pull request", Standing(DONE, "#58", word="Opened", url=_PULL), by=GITHUB)
+    opened = timezone.now() - timedelta(minutes=20)
+    return Step("Pull request", Standing(DONE, "#58", word="Opened", url=_PULL, ended=opened), by=GITHUB)
 
 
 def _checking(*checks: Step) -> dict[str, Sequence]:
@@ -57,12 +56,12 @@ def _checking(*checks: Step) -> dict[str, Sequence]:
 
 
 def _under_way() -> dict[str, Sequence]:
-    """Its checks running, folded, one told by GitHub since the read, drawn
+    """Its checks running, folded, drawn
     again alone as the estate's records commit."""
 
     drawn = _checking(
         _check("validate", DONE, "Passed", "58 s"),
-        _check("scan", RUNNING, "Running", "since 1 minute ago", told=True),
+        _check("scan", RUNNING, "Running", "since 1 minute ago"),
         _check("example-integration-suite-with-a-long-name", QUEUED, "Queued", ""),
     )
     return {"sequence": replace(drawn["sequence"], follows="estate")}
@@ -81,21 +80,21 @@ def _ended() -> dict[str, Sequence]:
     since = timezone.now() - timedelta(minutes=4)
     passed = (_check("validate", DONE, "Passed", "58 s"), _check("scan", DONE, "Passed", "1 min 12 s"))
     apps = (
-        Step("example-app", Standing(DONE, "just now", word="Healthy"), by=HOST),
-        Step("example-worker", Standing(FAILED, "just now", word="Unhealthy"), by=HOST),
+        Step("example-app", Standing(DONE, word="Healthy", ended=timezone.now()), by=HOST),
+        Step("example-worker", Standing(FAILED, word="Unhealthy", ended=timezone.now()), by=HOST),
     )
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "2 of 2 passed", word="Passed"), passed, by=GITHUB),
-        Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
-        Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
+        Step("Approve", Standing(DONE, "By casey", word="Approved", ended=since), by=PERSON),
+        Step("Merge", Standing(DONE, word="Done", url=_PULL, ended=since), by=GITHUB),
         Step(
             "Apply",
-            Standing(DONE, since=since, word="Done", url="/example/runs/2/"),
+            Standing(DONE, word="Done", url="/example/runs/2/", ended=since),
             (Step("example-host", Standing(DONE, word="Success", url=_DEPLOYMENTS), by=GITHUB),),
             by=HOST,
         ),
-        Step("Health check", Standing(FAILED, word="Unhealthy"), apps, by=HOST),
+        Step("Health check", Standing(FAILED, word="Unhealthy", ended=timezone.now()), apps, by=HOST),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
@@ -115,11 +114,8 @@ def _failed() -> dict[str, Sequence]:
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
-_REASON = "example-host is busy with a run of “Empty a cache”. Ask again once that run ends."
-
-
-def _approve(standing: Standing, reason: str) -> dict[str, object]:
-    """The person's Approve step standing as ``standing``, its press refused for ``reason``."""
+def _approve(standing: Standing) -> dict[str, Sequence]:
+    """The person's Approve step standing as ``standing``."""
 
     checks = (_check("validate", DONE, "Passed", "58 s"),)
     steps = (
@@ -128,39 +124,23 @@ def _approve(standing: Standing, reason: str) -> dict[str, object]:
         Step("Approve", standing, by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
-    press = PageAction("Approve example", "/example/approve/", refusal=reason)
-    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
-def _held() -> dict[str, object]:
-    """The person's step held by another run on its machine: the run named in
-    short and linked beside its disabled press, whose reason is its
-    description, never a line of the page."""
+def _held() -> dict[str, Sequence]:
+    """The person's step held by another run on its machine, named in short and linked."""
 
-    return _approve(Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"), _REASON)
+    return _approve(Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"))
 
 
-def _refused() -> dict[str, object]:
-    """The person's step whose press its command refuses with nothing named
-    to clear it: the reason itself drawn beside the disabled press, so a
-    refused press never stands alone."""
+def _stopped() -> dict[str, Sequence]:
+    """The person's step stopped, saying why under it."""
 
-    return _approve(Standing(IDLE), "Its pull request conflicts with its base branch.")
+    return _approve(Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped"))
 
 
-def _stopped() -> dict[str, object]:
-    """The person's step stopped, its press refused for another reason: the
-    step says why it stopped once, under it, beside the disabled press."""
-
-    return _approve(
-        Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped"),
-        "Its checks are running. Approve it once they pass.",
-    )
-
-
-def _retry() -> dict[str, object]:
-    """An apply that failed on a machine, the person's to take again: the
-    step folds its deployment, and its press stands under the fold."""
+def _retry() -> dict[str, Sequence]:
+    """An apply that failed on a machine, the person's to take again, its deployment folded."""
 
     deployment = Step("example-host", Standing(FAILED, word="Failure", url=_DEPLOYMENTS), by=GITHUB)
     steps = (
@@ -176,23 +156,19 @@ def _retry() -> dict[str, object]:
         Step("Apply", Standing(FAILED, word="Failed", url="/example/runs/2/"), (deployment,), by=PERSON),
         *_waiting(_LATER[1]),
     )
-    press = PageAction("Apply example", "/example/apply/")
-    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
-_PRESSED = '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}'
-# The held update as a record's page draws it while its card lists the
-# update's row, which carries the press: the person's step its mark and title.
-_LISTED = '{% section "Example update" %}{% steps of=sequence press=press listed=True %}{% endsection %}'
+# The held update as its page draws it while the page's head offers its press.
+_LISTED = '{% section "Example update" %}{% steps of=sequence listed=True %}{% endsection %}'
 
 STATES = {
     "sequence": Example(_DRAWN, _under_way),
     "sequence-failing": Example(_DRAWN, _failing),
     "sequence-ended": Example(_DRAWN, _ended),
     "sequence-failed": Example(_DRAWN, _failed),
-    "sequence-held": Example(_PRESSED, _held),
-    "sequence-refused": Example(_PRESSED, _refused),
-    "sequence-stopped": Example(_PRESSED, _stopped),
-    "sequence-retry": Example(_PRESSED, _retry),
+    "sequence-held": Example(_DRAWN, _held),
+    "sequence-stopped": Example(_DRAWN, _stopped),
+    "sequence-retry": Example(_DRAWN, _retry),
     "sequence-listed": Example(_LISTED, _held),
 }

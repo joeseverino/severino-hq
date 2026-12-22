@@ -21,7 +21,7 @@ def tracked(*pathspec: str) -> set[str]:
     return {name.decode() for name in listed.stdout.split(b"\0") if name}
 
 
-@tag("source", "tree")
+@tag("source")
 class GeneratedAttributeTests(SimpleTestCase):
     def test_the_attribute_marks_exactly_what_the_tasks_declare(self) -> None:
         declared = {path: tracked(f":(glob){path}") for task in mise_tasks().values() for path in writes(task)}

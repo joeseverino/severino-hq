@@ -100,18 +100,18 @@ def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDev
     running = _release(presence.client_version) or presence.client_version
     return TailnetDevice(
         key_expires=presence.key_expires,
-        unauthorized=not presence.authorized,
-        lock_error=presence.lock_error,
+        unauthorized=presence.authorized is False,
+        lock_error=presence.lock_error or "",
         # Tailscale offers an update to a device whose release another
         # device runs with none offered, so that offer is no evidence.
         # A client set to update itself settles its own offer.
-        update=presence.update_available and running not in settled and presence.auto_update is not True,
+        update=presence.update_available is True and running not in settled and presence.auto_update is not True,
         updates_itself=presence.auto_update,
         running=running,
         newest=newest,
         os=presence.os,
         unapproved=presence.unapproved_routes,
-        exit_unapproved=presence.offers_exit_node and not presence.exit_node_approved,
+        exit_unapproved=presence.offers_exit_node is True and not presence.exit_node_approved,
         console=tailscale_machine({"addresses": presence.addresses}),
     )
 

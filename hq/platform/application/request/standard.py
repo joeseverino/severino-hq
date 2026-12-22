@@ -262,8 +262,10 @@ def _device(facts: RequestFacts) -> Reading:
     if device is None:
         return Reading.unmet(detail="No device on the tailnet has this address.")
     named = facts.named(device)
+    if device.authorized is None:
+        return Reading.unavailable(evidence=named, detail=f"HQ has not read whether {named} has been approved.")
     if not device.authorized:
-        return Reading.unmet(named, detail=f"{facts.named(device)} is on the tailnet but has not been approved.")
+        return Reading.unmet(named, detail=f"{named} is on the tailnet but has not been approved.")
     expiry = (
         ended(f" Its node key {_expiry_phrase(device.key_expires)}")
         if device.key_expires
@@ -876,7 +878,7 @@ def _example(record: Mapping[str, Any]) -> RequestFacts:
     serves HQ and measured the link."""
 
     known = {
-        name: tailnet.Device(name=name, **{"observed_at": timezone.now(), **fields})
+        name: tailnet.Device(name=name, **{"observed_at": timezone.now(), "authorized": True, **fields})
         for name, fields in record["devices"].items()
     }
     return RequestFacts(

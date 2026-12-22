@@ -2,26 +2,12 @@
 # an agent that may only read. Each extends the audit template (mise.toml), so
 # mise's OS sandbox refuses every write but to temporary and cache paths,
 # whatever words the task is handed; audit:memory also keeps its run in the
-# gitignored var/perf/. audit:image and audit:mcp write as they measure and run
-# outside it, each read by what it runs. The sandbox refuses a lazy tool's
+# gitignored var/perf/. audit:mcp and audit:refusals write as they measure and
+# run outside it, each read by what it runs. The sandbox refuses a lazy tool's
 # install on first use, so a task names each lazy tool it runs to setup:sandbox
 # (depends = ["setup:sandbox ripgrep"]), which installs it first. One whose
 # body is more than a line is a file under mise-tasks/audit/.
 # test_audit_tasks.py holds every audit: task to that.
-
-["audit:imports"]
-extends = "audit"
-description = "The files that import the one given, string imports included, read-only"
-hide = true
-usage = 'arg "<path>" help="A Python file in the repository"'
-run = '''graph="$(uv run ruff analyze graph --direction dependents --detect-string-imports .)" && printf '%s' "${graph}" | jq --arg path "${usage_path}" '.[$path]' '''
-
-["audit:fact-values"]
-extends = "audit"
-description = "Every fact whose value a template writes as a sentence, and every value drawn from a domain object's wording, counted, read-only"
-hide = true
-usage = 'arg "[roots]" var=#true help="Folders of templates to read (the packages of an extension checkout); templates/ without"'
-run = 'uv run python -m tools.audit_fact_values ${usage_roots:-}'
 
 ["audit:sdk-unused"]
 extends = "audit"
@@ -37,17 +23,6 @@ description = "Where each CI run's time went: each job's and step's seconds, how
 hide = true
 usage = 'arg "<runs>" var=#true help="Run ids, as gh run list prints them (41175916328 41175858296)"'
 run = 'uv run python -m tools.pipeline.ci_timings ${usage_runs}'
-
-# tools/audit_image.py refuses any image word that is not a reference, so none
-# reaches docker as a flag; it saves the image under var/audit/image/ and
-# removes the archive once read.
-["audit:image"]
-description = "A built image's layers, each one's size, instruction and the parts of HQ its bytes hold, what a container sees by part, site-packages' largest, and dive's wasted bytes, read-only"
-hide = true
-extends = "heavy"
-depends_post = ["image:docker stop"]
-usage = 'arg "[image]" default="severino-hq:ci-local" help="The image, as docker names it; image:build tags the host image severino-hq:ci-local"'
-run = 'mise run image:docker start && uv run python -m tools.audit_image "${usage_image}"'
 
 # golangci-lint keeps its own cache in the sandbox's temporary directory.
 ["audit:go"]

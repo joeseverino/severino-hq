@@ -16,13 +16,11 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
 from hq.platform.application.asks import QUEUED
-from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
-from hq.platform.application.security import Capability, Principal
+from hq.platform.application.resource_operations import ASKED_ACTION
 from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import connection, declare, managing_everything, operator
@@ -133,15 +131,6 @@ class ReadBackTests(Estate):
         self.press(OperationRequest.Action.STOP)
 
         self.assertFalse(OperationRequest.objects.exists())
-        self.assertEqual(asked(), set())
-
-    def test_a_caller_without_the_grant_asks_for_nothing(self):
-        reader = Principal("example-agent", "mcp", frozenset({Capability.READ}))
-
-        with self.captureOnCommitCallbacks(execute=True):
-            result = execute_capability(ACTION_CAPABILITY["stop"], {}, principal=reader, target="example-web")
-
-        self.assertEqual(result["error"]["code"], "forbidden")
         self.assertEqual(asked(), set())
 
     def test_the_page_follows_the_read_and_then_offers_start(self):

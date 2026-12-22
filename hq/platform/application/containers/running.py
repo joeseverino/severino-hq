@@ -46,7 +46,7 @@ from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
 lazy from ..app_updates import builds, update_aim
 lazy from ..attestations import github_source, module_repository
-lazy from ..entity_links import EntityLink, container_link, entity_link, web_url
+lazy from ..entity_links import EntityLink, container_link, entity_link
 lazy from ..facts import inventory_records
 lazy from ..freshness import Freshness, freshness
 lazy from ..github_estate import build_of, repositories
@@ -55,6 +55,7 @@ lazy from ..inventory import record_token
 lazy from ..machines import Serving, machine as machine_named, served_by
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
+lazy from ..web_addresses import web_url
 lazy from .hardening import hardening_of, help_for
 lazy from .usage import usage_of
 

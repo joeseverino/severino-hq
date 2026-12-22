@@ -42,7 +42,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
-lazy from .instances import Evidence, evidence, instances
+lazy from .instances import Evidence, evidence, instances, page_of
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -166,6 +166,8 @@ class QueueItem(TypedDict):
     count: int
     status: str
     url: str
+    # The page of the workflow it is the row of, which its title opens (``instances.page_of``), or "".
+    opens: str
     action: str
     # Its lead is the list of every record of its subject's kind (``findings.model.opens_its_kind``).
     lists_its_kind: bool
@@ -271,6 +273,7 @@ def _queue_item(
     # never as the words of a link to somewhere it is not done.
     lead = primary or next((press for press in finding.presses if not press.refusal), None)
     action = lead.label if lead else ""
+    title = carried.title if carried else ""
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {
@@ -278,14 +281,15 @@ def _queue_item(
         "revision": item_revision(finding),
         "source_id": source_id,
         "source": source,
-        "label": finding.said,
-        "claim": finding.said_here,
-        "in_family": finding.named if finding.named and finding.claim == family else finding.said,
+        "label": title or finding.said,
+        "claim": title or finding.said_here,
+        "in_family": title or (finding.named if finding.named and finding.claim == family else finding.said),
         "detail": (carried.said if carried else "") or finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
         "action": action,
         "url": url,
+        "opens": page_of(finding),
         "lists_its_kind": primary is not None and primary.name == ITS_KIND,
         "steps": [as_written(step) for step in finding.steps],
         "no_help_reason": finding.no_help_reason,

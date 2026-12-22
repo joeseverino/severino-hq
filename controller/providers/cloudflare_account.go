@@ -54,7 +54,7 @@ func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]any, error) {
 			return nil, err
 		}
 		for _, database := range databases {
-			record := CloudflareD1DatabaseRecord{ConnectionRef: ref, AccountID: account, Name: database.Name, UUID: database.UUID, CreatedAt: database.CreatedAt, Version: database.Version}
+			record := runtime.CloudflareD1DatabaseRecord{ConnectionRef: ref, AccountID: account, Name: database.Name, UUID: database.UUID, CreatedAt: database.CreatedAt, Version: database.Version}
 			size, err := r.cloudflareD1Size(ctx, account, database.UUID, ref)
 			if err != nil {
 				refuse(ctx, runtime.PartFileSize, ref, record.Name, err)
@@ -67,13 +67,13 @@ func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]any, error) {
 }
 
 // cloudflareD1Size is a database's size in bytes; the list omits it.
-func (r *Registry) cloudflareD1Size(ctx context.Context, account, uuid, ref string) (*int64, error) {
+func (r *Registry) cloudflareD1Size(ctx context.Context, account, uuid, ref string) (*int, error) {
 	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1GetDatabaseWithResponse(ctx, account, uuid))
 	if err != nil || !present(raw) {
 		return nil, err
 	}
 	detail, err := cloudflareDecode[struct {
-		FileSize *int64 `json:"file_size"`
+		FileSize *int `json:"file_size"`
 	}](raw, "D1 database")
 	return detail.FileSize, err
 }
@@ -98,10 +98,10 @@ func accessDestinationHosts(app cfAccessApp) []string {
 	return hosts
 }
 
-func accessPolicies(app cfAccessApp) []CloudflareNamedRef {
-	found := []CloudflareNamedRef{}
+func accessPolicies(app cfAccessApp) []runtime.AccessPolicyRecord {
+	found := []runtime.AccessPolicyRecord{}
 	for _, policy := range app.Policies {
-		found = append(found, CloudflareNamedRef{ID: policy.ID, Name: policy.Name})
+		found = append(found, runtime.AccessPolicyRecord{ID: policy.ID, Name: policy.Name})
 	}
 	return found
 }
@@ -118,7 +118,7 @@ func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]any, error) {
 			return nil, err
 		}
 		for _, app := range apps {
-			found = append(found, CloudflareAccessAppRecord{
+			found = append(found, runtime.CloudflareAccessAppRecord{
 				ConnectionRef: ref, AccountID: account, ID: app.ID, Name: app.Name, Type: app.Type, Domain: app.Domain,
 				Destinations: accessDestinationHosts(app), SessionDuration: app.SessionDuration, Policies: accessPolicies(app),
 			})
@@ -128,11 +128,11 @@ func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]any, error) {
 }
 
 // appsAdmitting names the applications whose policies include the token.
-func appsAdmitting(apps []cfAccessApp, tokenID string) []CloudflareNamedRef {
-	found := []CloudflareNamedRef{}
+func appsAdmitting(apps []cfAccessApp, tokenID string) []runtime.AccessAppRef {
+	found := []runtime.AccessAppRef{}
 	for _, app := range apps {
 		if appAdmits(app, tokenID) {
-			found = append(found, CloudflareNamedRef{ID: app.ID, Name: app.Name})
+			found = append(found, runtime.AccessAppRef{ID: app.ID, Name: app.Name})
 		}
 	}
 	return found
@@ -165,7 +165,7 @@ func (r *Registry) cloudflareServiceTokens(ctx context.Context) ([]any, error) {
 			refuse(ctx, runtime.PartApps, ref, "", appsErr)
 		}
 		for _, token := range tokens {
-			record := CloudflareServiceTokenRecord{ConnectionRef: ref, ID: token.ID, Name: token.Name, ExpiresAt: token.ExpiresAt, CreatedAt: token.CreatedAt}
+			record := runtime.CloudflareAccessServiceTokenRecord{ConnectionRef: ref, ID: token.ID, Name: token.Name, ExpiresAt: token.ExpiresAt, CreatedAt: token.CreatedAt}
 			if appsErr == nil {
 				admitting := appsAdmitting(apps, token.ID)
 				record.Apps = &admitting
@@ -193,15 +193,15 @@ func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
 		}
 		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 		for _, tunnel := range tunnels {
-			record := CloudflareTunnelRecord{ConnectionRef: ref, AccountID: account, ID: tunnel.ID, Name: tunnel.Name, Status: string(tunnel.Status), CreatedAt: tunnel.CreatedAt, ConnsActiveAt: tunnel.ConnsActiveAt}
+			record := runtime.CloudflareTunnelRecord{ConnectionRef: ref, AccountID: account, ID: tunnel.ID, Name: tunnel.Name, Status: string(tunnel.Status), CreatedAt: tunnel.CreatedAt, ConnsActiveAt: tunnel.ConnsActiveAt}
 			if config, err := cloudflareOptional[cfapi.TunnelConfiguration](cloudflareResult(client.CloudflareTunnelConfigurationGetConfigurationWithResponse(ctx, account, tunnel.ID))); err != nil {
 				refuse(ctx, runtime.PartConfiguration, ref, record.Name, err)
 			} else {
 				source := string(config.Source)
-				ingress := []CloudflareTunnelIngress{}
+				ingress := []runtime.TunnelIngressRecord{}
 				for _, rule := range config.Config.Ingress {
 					if rule.Hostname != "" {
-						ingress = append(ingress, CloudflareTunnelIngress{Hostname: rule.Hostname, Service: rule.Service})
+						ingress = append(ingress, runtime.TunnelIngressRecord{Hostname: rule.Hostname, Service: rule.Service})
 					}
 				}
 				record.ConfigSource, record.Ingress = &source, &ingress
@@ -209,14 +209,14 @@ func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
 			if clients, err := cloudflareOptional[[]cfapi.TunnelTunnelClient](cloudflareResult(client.CloudflareTunnelListCloudflareTunnelConnectionsWithResponse(ctx, account, tunnel.ID))); err != nil {
 				refuse(ctx, runtime.PartConnections, ref, record.Name, err)
 			} else {
-				connections := []CloudflareTunnelConnection{}
+				connections := []runtime.TunnelConnectionRecord{}
 				for _, client := range clients {
 					for _, connection := range client.Conns {
 						version := client.Version
 						if version == "" {
 							version = connection.ClientVersion
 						}
-						connections = append(connections, CloudflareTunnelConnection{Version: version, Colo: connection.ColoName, OriginIP: connection.OriginIP})
+						connections = append(connections, runtime.TunnelConnectionRecord{Version: version, Colo: connection.ColoName, OriginIP: connection.OriginIP})
 					}
 				}
 				record.Connections = &connections
@@ -255,7 +255,7 @@ func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]any, error
 				if hosts == nil {
 					hosts = []string{}
 				}
-				found = append(found, CloudflareEdgeCertificateRecord{
+				found = append(found, runtime.CloudflareEdgeCertificateRecord{
 					ConnectionRef: ref, AccountID: zone.Account.ID, Zone: name, ID: pack.ID, Type: string(pack.Type),
 					Hosts: hosts, Status: string(pack.Status), CertificateAuthority: string(pack.CertificateAuthority), ExpiresOn: earliestExpiry(pack),
 				})

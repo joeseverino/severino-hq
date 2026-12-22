@@ -16,11 +16,15 @@
     {% section label fold=True %}<pre tabindex="0">{{ text }}</pre>{% endsection %}
   {% endfor %}
 {% endpartialdef %}
+{% partialdef unread %}
+  {% comment %}What could not be read, by its `labels`, and what that means for what is drawn (`note`).{% endcomment %}
+  {% muted element="p" %}Could not be read: {% listed labels kind="words" mark="." counted="connection" %} {% if note %}{{ note }} {% endif %}{% url 'control_plane:connections' as connections_url %}{% button "Connections" connections_url look="quiet" arrow=True %}{% endmuted %}
+{% endpartialdef %}
 {% partialdef rest %}
   {% comment %}What the page was read with, when it names that, as the card's last line.{% endcomment %}
   {% if read_with %}{% muted element="p" css="relation-source" %}Read with {% listed read_with kind="words" counted="connection" %}{% endmuted %}{% endif %}
   {% if relationships.unreadable %}
-    {% muted element="p" %}Could not be read: {% listed relationships.unreadable kind="words" mark="." counted="connection" %} This list may be incomplete. {% url 'control_plane:connections' as connections_url %}{% button "Connections" connections_url look="quiet" arrow=True %}{% endmuted %}
+    {% with labels=relationships.unreadable note="This list may be incomplete." %}{% partial unread %}{% endwith %}
   {% endif %}
   {% if relationships.readouts %}
     {% section "Raw readings" fold=True %}{% with readouts=relationships.readouts %}{% partial readouts %}{% endwith %}{% endsection %}

@@ -28,6 +28,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import workers
+from .cadence import WorkerStanding, WorkerState, heard
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
@@ -35,7 +36,6 @@ from .projection import projected
 from .record_errors import worded
 from .tone import Phrase, Tone
 lazy from . import releases
-lazy from .cadence import WorkerStanding, WorkerState, heard
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot

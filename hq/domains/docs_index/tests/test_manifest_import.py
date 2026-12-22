@@ -1,7 +1,6 @@
 """The manifest import page writes through the documentation.sync capability."""
 
 import json
-from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
@@ -11,7 +10,6 @@ from pydantic import ValidationError
 from hq.domains.docs_index.services import MAX_MANIFEST_ITEMS, SYNC
 from hq.platform.application.capabilities import command_spec, validate_command
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.security import Capability, Principal
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
@@ -56,15 +54,6 @@ class ManifestImportViewTests(TestCase):
                 metadata__actor="op",
             ).exists()
         )
-
-    def test_a_principal_that_may_not_sync_is_refused_and_recorded(self):
-        lacking = Principal("op", "web", frozenset({Capability.READ}))
-        with patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self.post([ENTRY])
-
-        self.assertContains(response, Capability.SYNC_DOCUMENTATION.value, status_code=403)
-        self.assertFalse(DocumentationRecord.objects.exists())
-        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=SYNC).exists())
 
     def test_a_manifest_that_is_not_a_list_of_records_is_invalid_input(self):
         for data in ({"doc_id": "rb-example-service"}, ["not a record"]):

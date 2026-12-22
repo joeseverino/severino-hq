@@ -5,7 +5,7 @@ package host
 // The cosign release mise.lock records for linux-x64: the verifier the host
 // installs is the release every workflow signs and verifies with.
 const (
-	CosignVersion = "v3.1.6"
-	CosignSHA256  = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
-	CosignURL     = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+	CosignVersion = "v3.1.7"
+	CosignSHA256  = "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+	CosignURL     = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64"
 )

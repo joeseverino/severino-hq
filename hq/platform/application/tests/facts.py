@@ -79,7 +79,8 @@ def scan(rules: dict[str, dict[str, Any]], *paths: str | Path, tests: bool = Tru
             " say a statement of the module itself with facts.TOP"
         )
     inline = "\n---\n".join(
-        json.dumps({"id": rule, "language": "python", "severity": "hint", "rule": body}) for rule, body in rules.items()
+        json.dumps({"id": rule, "language": "python", "files": ["**/*.py"], "severity": "hint", "rule": body})
+        for rule, body in rules.items()
     )
     # Read as it streams, one match at a time: the whole answer at once would
     # weigh more than the facts kept from it.

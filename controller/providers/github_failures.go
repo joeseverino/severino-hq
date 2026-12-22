@@ -33,21 +33,12 @@ import (
 // both read: a job that ended never changes, so HQ's plan hands the failure
 // back by it and no later read asks again.
 type GitHubFailure struct {
-	Step        string             `json:"step"`
-	Error       string             `json:"error"`
-	Log         []string           `json:"log"`
-	Annotations []GitHubAnnotation `json:"annotations,omitempty"`
-	Withheld    []GitHubWithheld   `json:"withheld,omitempty"`
-	Job         int                `json:"job,omitempty"`
-}
-
-// GitHubAnnotation is one annotation of a failing job's check run, in
-// GitHub's words: the file and line it names, its level and its message.
-type GitHubAnnotation struct {
-	Path    string `json:"path"`
-	Line    int    `json:"line"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	Step        string                `json:"step"`
+	Error       string                `json:"error"`
+	Log         []string              `json:"log"`
+	Annotations []runtime.Annotation  `json:"annotations,omitempty"`
+	Withheld    []runtime.WithheldLog `json:"withheld,omitempty"`
+	Job         int                   `json:"job,omitempty"`
 }
 
 // githubAnnotationsKept is the most annotations a failure keeps, from the
@@ -114,14 +105,14 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 // annotations is what a job's check run, the job's own id, says where it
 // failed: each annotation's path, line, level and message, one line each,
 // GitHub's first page of them.
-func (g *githubRepository) annotations(ctx context.Context, job int) ([]GitHubAnnotation, error) {
+func (g *githubRepository) annotations(ctx context.Context, job int) ([]runtime.Annotation, error) {
 	listed, err := json200(g.api.ChecksListAnnotationsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job), &githubapi.ChecksListAnnotationsParams{PerPage: new(githubAnnotationsKept)}))
 	if err != nil {
 		return nil, err
 	}
-	found := make([]GitHubAnnotation, 0, min(len(listed), githubAnnotationsKept))
+	found := make([]runtime.Annotation, 0, min(len(listed), githubAnnotationsKept))
 	for _, each := range listed[:min(len(listed), githubAnnotationsKept)] {
-		found = append(found, GitHubAnnotation{
+		found = append(found, runtime.Annotation{
 			Path:    runtime.Line(each.Path),
 			Line:    each.StartLine,
 			Level:   each.AnnotationLevel,

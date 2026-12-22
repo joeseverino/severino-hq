@@ -9,7 +9,6 @@ import json
 import re
 import subprocess
 import sys
-from collections import Counter
 from collections.abc import Iterable, Iterator
 from html.parser import HTMLParser
 from pathlib import Path
@@ -46,8 +45,6 @@ _GENERATED = ".gen.go"
 _TREE_GLOB = f"--glob=!{{{','.join(f'**/{name}/**' for name in _LEFT_OUT)},**/*{_GENERATED}}}"
 # What plain_words reads itself: the templates' pieces.
 WHOLE = ("templates", "hq", "hq_sdk")
-# Vale's listing of the text Plain reads, which no gate fails on.
-_SHOWN = ("--minAlertLevel=suggestion", '--filter=.Name == "Plain.Shown"')
 # The extension Vale reads a piece as, which the config's [formats] names.
 _EXTENSION = ".shown"
 
@@ -200,27 +197,6 @@ def tree_findings(alerts: dict) -> list[str]:
     ]
 
 
-def dump(alerts: dict, pieces: Iterable[tuple[tuple[Path, int], str]]) -> list[str]:
-    """``path:line: text`` for each line of text the rules read: Vale's, as
-    its ``Plain.Shown`` alerts give them, and the pieces read here."""
-
-    lines: dict[tuple[str, int], list[str]] = {}
-    for path, found in alerts.items():
-        for alert in sorted(found, key=lambda alert: alert["Span"][0]):
-            lines.setdefault((path, alert["Line"]), []).append(" ".join(alert["Match"].split()))
-    for (path, line), text in pieces:
-        lines.setdefault((str(path), line), []).append(" ".join(text.split()))
-    return [f"{path}:{line}: {' '.join(texts)}" for (path, line), texts in sorted(lines.items())]
-
-
-def by_file(lines: list[str]) -> str:
-    """How many of ``dump``'s lines each file holds, most first, then the total."""
-
-    counts = Counter(line.split(":", 1)[0] for line in lines)
-    rows = [f"{count:6} {path}" for path, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
-    return "\n".join([*rows, f"{len(lines):6} lines in {len(counts)} files"])
-
-
 def within(path: Path, tops: Iterable[str]) -> bool:
     """Whether the whole run reads ``path``, from the repository's root, under ``tops``."""
 
@@ -234,11 +210,9 @@ def within(path: Path, tops: Iterable[str]) -> bool:
 def main(arguments: list[str]) -> int:
     """With ``--whole``, run from the repository's root, Vale reads ``TREE``
     and plain_words ``WHOLE``; otherwise both read the ``paths`` given, with
-    ``--changed`` only those of them the whole run reads.
-    ``--dump`` prints each line of text the rules read, at its file and line,
-    and ``--by-file`` how many lines each file holds."""
+    ``--changed`` only those of them the whole run reads."""
 
-    flags = {"--whole", "--changed", "--dump", "--by-file"} & set(arguments)
+    flags = {"--whole", "--changed"} & set(arguments)
     given = [Path(path) for path in arguments if path not in flags]
     if "--whole" in flags:
         paths, tree, tree_flags = [Path(path) for path in WHOLE], TREE, (_TREE_GLOB,)
@@ -247,22 +221,11 @@ def main(arguments: list[str]) -> int:
         paths = [path for path in tree if within(path, WHOLE)]
     else:
         paths, tree, tree_flags = given, given, ()
-    if {"--dump", "--by-file"} & flags:
-        return _dumped(paths, tree, tree_flags, counted="--by-file" in flags)
     status, found, read = _found(paths, tree, tree_flags)
     if status:
         return status
     print("\n".join(found) if found else f"{read} read: no finding")
     return 1 if found else 0
-
-
-def _dumped(paths: list[Path], tree: Iterable[Path | str], tree_flags: tuple[str, ...], *, counted: bool) -> int:
-    status, alerts = _vale(files=tree, flags=(*tree_flags, *_SHOWN))
-    if status:
-        return status
-    lines = dump(alerts, _pieces(paths))
-    print(by_file(lines) if counted else "\n".join(lines))
-    return 0
 
 
 def _found(paths: list[Path], tree: Iterable[Path | str], tree_flags: tuple[str, ...]) -> tuple[int, list[str], str]:

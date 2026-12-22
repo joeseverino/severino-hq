@@ -199,7 +199,8 @@ class Cell:
     # A record's own text when the cell is a ``readout``, shown as it arrived;
     # or why there is none (``absence``).
     text: str | Absent = field(default="", metadata=quoted_when("readout"))
-    url: str = ""
+    # An address, never words: it may name a moment as data does.
+    url: str = field(default="", metadata=QUOTED)
     # Leaves HQ. Rendered so the operator knows before clicking, and so the
     # linked page cannot reach back through window.opener.
     external: bool = False

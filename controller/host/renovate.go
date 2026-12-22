@@ -17,6 +17,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // Where the Renovate container finds what it is given, and the layout of the
@@ -87,39 +88,17 @@ type DependencyRun struct {
 // OwnerRun is how one owner's run ended: ok, failed or timeout, and each
 // branch its report names.
 type OwnerRun struct {
-	Owner        string         `json:"owner"`
-	Repositories []string       `json:"repositories"`
-	ExitCode     int            `json:"exit_code"`
-	Outcome      string         `json:"outcome"`
-	Branches     []BranchReport `json:"branches"`
-}
-
-// BranchReport is one branch as Renovate's report says it ended
-// (lib/util/cache/repository/types.ts BranchCache): its result, the pull
-// request it has, and each image its upgrades move.
-type BranchReport struct {
-	Repository  string          `json:"repository"`
-	Branch      string          `json:"branch"`
-	Result      string          `json:"result"`
-	PullRequest *int            `json:"pull_request"`
-	Upgrades    []UpgradeReport `json:"upgrades"`
-}
-
-// UpgradeReport is one image a branch moves, as the branch's own upgrade
-// holds it (lib/workers/repository/finalize/repository-statistics.ts
-// filterDependencyDashboardData): the package file it changes, the image
-// (depName), the tag and digest it moves to (newValue, newDigest), and
-// Renovate's word for the move (updateType).
-type UpgradeReport struct {
-	File       string `json:"file"`
-	Image      string `json:"image"`
-	Tag        string `json:"tag"`
-	Digest     string `json:"digest"`
-	UpdateType string `json:"update_type"`
+	Owner        string           `json:"owner"`
+	Repositories []string         `json:"repositories"`
+	ExitCode     int              `json:"exit_code"`
+	Outcome      string           `json:"outcome"`
+	Branches     []runtime.Branch `json:"branches"`
 }
 
 // renovateReport is the part of Renovate's report a run's outcome keeps
-// (lib/instrumentation/types.ts Report); the rest is left unread.
+// (lib/instrumentation/types.ts Report, each branch's result as
+// lib/util/cache/repository/types.ts BranchCache holds it, and its upgrades as
+// filterDependencyDashboardData leaves them); the rest is left unread.
 type renovateReport struct {
 	Repositories map[string]struct {
 		Branches []struct {
@@ -144,19 +123,19 @@ const dockerDatasource = "docker"
 
 var (
 	// A result as Renovate words one (lib/workers/types.ts BranchResult).
-	resultShape = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
+	resultShape = api.MustPattern("Branch", "properties", "result")
 	// A package file: a path in the repository, never above it.
 	fileShape = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./ -]{0,254}$`)
 	// Each field of an upgrade as the record holds it, by its name there.
 	upgradeShapes = []struct {
 		field string
 		shape *regexp.Regexp
-		value func(UpgradeReport) string
+		value func(runtime.Upgrade) string
 	}{
-		{"image", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "image"), func(u UpgradeReport) string { return u.Image }},
-		{"tag", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag"), func(u UpgradeReport) string { return u.Tag }},
-		{"digest", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest"), func(u UpgradeReport) string { return u.Digest }},
-		{"update_type", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type"), func(u UpgradeReport) string { return u.UpdateType }},
+		{"image", api.MustPattern("Upgrade", "properties", "image"), func(u runtime.Upgrade) string { return u.Image }},
+		{"tag", api.MustPattern("Upgrade", "properties", "tag"), func(u runtime.Upgrade) string { return u.Tag }},
+		{"digest", api.MustPattern("Upgrade", "properties", "digest"), func(u runtime.Upgrade) string { return u.Digest }},
+		{"update_type", api.MustPattern("Upgrade", "properties", "update_type"), func(u runtime.Upgrade) string { return u.UpdateType }},
 	}
 )
 
@@ -233,7 +212,7 @@ func (r *Renovator) claim() (string, []byte, error) {
 // runOwner runs Renovate over one owner's repositories, until it ends, its
 // token expires, or the bound passes.
 func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io.Writer, run HandoffRun) OwnerRun {
-	result := OwnerRun{Owner: run.Owner, Repositories: run.Repositories, ExitCode: -1, Outcome: "timeout", Branches: []BranchReport{}}
+	result := OwnerRun{Owner: run.Owner, Repositories: run.Repositories, ExitCode: -1, Outcome: "timeout", Branches: []runtime.Branch{}}
 	deadline := r.Now().Add(r.OwnerBound)
 	if run.ExpiresAt.Before(deadline) {
 		deadline = run.ExpiresAt
@@ -315,8 +294,8 @@ func (r *Renovator) prepare(env, reports string, run HandoffRun) error {
 // no report. The container wrote it, so it is read as untrusted: a regular
 // file with one name, bounded, and only what fits each field's shape is kept.
 // An upgrade out of shape is left out alone, and the log names its field.
-func readReport(reports string, repositories []string, log io.Writer) []BranchReport {
-	found := []BranchReport{}
+func readReport(reports string, repositories []string, log io.Writer) []runtime.Branch {
+	found := []runtime.Branch{}
 	root, err := os.OpenRoot(reports)
 	if err != nil {
 		return found
@@ -343,13 +322,13 @@ func readReport(reports string, repositories []string, log io.Writer) []BranchRe
 				if len(found) == branchesKept || !branchShape.MatchString(branch.BranchName) || strings.Contains(branch.BranchName, "..") || !resultShape.MatchString(branch.Result) {
 					continue
 				}
-				kept := BranchReport{Repository: repository, Branch: branch.BranchName, Result: branch.Result, Upgrades: []UpgradeReport{}}
+				kept := runtime.Branch{Repository: repository, Branch: branch.BranchName, Result: branch.Result, Upgrades: []runtime.Upgrade{}}
 				if branch.PrNo != nil && *branch.PrNo > 0 {
 					kept.PullRequest = branch.PrNo
 				}
 				// An upgrade of another datasource moves no image.
 				for _, upgrade := range branch.Upgrades {
-					read := UpgradeReport{File: upgrade.PackageFile, Image: upgrade.DepName, Tag: upgrade.NewValue, Digest: upgrade.NewDigest, UpdateType: upgrade.UpdateType}
+					read := runtime.Upgrade{File: upgrade.PackageFile, Image: upgrade.DepName, Tag: upgrade.NewValue, Digest: upgrade.NewDigest, UpdateType: upgrade.UpdateType}
 					if len(kept.Upgrades) == upgradesKept || upgrade.Datasource != dockerDatasource || slices.Contains(kept.Upgrades, read) {
 						continue
 					}
@@ -367,7 +346,7 @@ func readReport(reports string, repositories []string, log io.Writer) []BranchRe
 }
 
 // unshaped is the first field of upgrade out of the shape the record holds, "" for none.
-func unshaped(upgrade UpgradeReport) string {
+func unshaped(upgrade runtime.Upgrade) string {
 	if !fileShape.MatchString(upgrade.File) || strings.Contains(upgrade.File, "..") {
 		return "file"
 	}

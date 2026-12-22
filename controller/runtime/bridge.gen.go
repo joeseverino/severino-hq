@@ -395,204 +395,6 @@ func (e GitHubPullBranch) Valid() bool {
 	}
 }
 
-// Defines values for GitHubRepositoryRepositoryAccessToken.
-const (
-	GitHubRepositoryRepositoryAccessTokenRead  GitHubRepositoryRepositoryAccessToken = "read"
-	GitHubRepositoryRepositoryAccessTokenWrite GitHubRepositoryRepositoryAccessToken = "write"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositoryRepositoryAccessToken enum.
-func (e GitHubRepositoryRepositoryAccessToken) Valid() bool {
-	switch e {
-	case GitHubRepositoryRepositoryAccessTokenRead:
-		return true
-	case GitHubRepositoryRepositoryAccessTokenWrite:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecurityAdvancedSecurity.
-const (
-	GitHubRepositorySecurityAdvancedSecurityDisabled GitHubRepositorySecurityAdvancedSecurity = "disabled"
-	GitHubRepositorySecurityAdvancedSecurityEnabled  GitHubRepositorySecurityAdvancedSecurity = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecurityAdvancedSecurity enum.
-func (e GitHubRepositorySecurityAdvancedSecurity) Valid() bool {
-	switch e {
-	case GitHubRepositorySecurityAdvancedSecurityDisabled:
-		return true
-	case GitHubRepositorySecurityAdvancedSecurityEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecurityCodeSecurity.
-const (
-	GitHubRepositorySecurityCodeSecurityDisabled GitHubRepositorySecurityCodeSecurity = "disabled"
-	GitHubRepositorySecurityCodeSecurityEnabled  GitHubRepositorySecurityCodeSecurity = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecurityCodeSecurity enum.
-func (e GitHubRepositorySecurityCodeSecurity) Valid() bool {
-	switch e {
-	case GitHubRepositorySecurityCodeSecurityDisabled:
-		return true
-	case GitHubRepositorySecurityCodeSecurityEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecurityDependabotSecurityUpdates.
-const (
-	GitHubRepositorySecurityDependabotSecurityUpdatesDisabled GitHubRepositorySecurityDependabotSecurityUpdates = "disabled"
-	GitHubRepositorySecurityDependabotSecurityUpdatesEnabled  GitHubRepositorySecurityDependabotSecurityUpdates = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecurityDependabotSecurityUpdates enum.
-func (e GitHubRepositorySecurityDependabotSecurityUpdates) Valid() bool {
-	switch e {
-	case GitHubRepositorySecurityDependabotSecurityUpdatesDisabled:
-		return true
-	case GitHubRepositorySecurityDependabotSecurityUpdatesEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanning.
-const (
-	GitHubRepositorySecuritySecretScanningDisabled GitHubRepositorySecuritySecretScanning = "disabled"
-	GitHubRepositorySecuritySecretScanningEnabled  GitHubRepositorySecuritySecretScanning = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanning enum.
-func (e GitHubRepositorySecuritySecretScanning) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningAiDetection.
-const (
-	GitHubRepositorySecuritySecretScanningAiDetectionDisabled GitHubRepositorySecuritySecretScanningAiDetection = "disabled"
-	GitHubRepositorySecuritySecretScanningAiDetectionEnabled  GitHubRepositorySecuritySecretScanningAiDetection = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningAiDetection enum.
-func (e GitHubRepositorySecuritySecretScanningAiDetection) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningAiDetectionDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningAiDetectionEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal.
-const (
-	GitHubRepositorySecuritySecretScanningDelegatedAlertDismissalDisabled GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal = "disabled"
-	GitHubRepositorySecuritySecretScanningDelegatedAlertDismissalEnabled  GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal enum.
-func (e GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningDelegatedAlertDismissalDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningDelegatedAlertDismissalEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningDelegatedBypass.
-const (
-	GitHubRepositorySecuritySecretScanningDelegatedBypassDisabled GitHubRepositorySecuritySecretScanningDelegatedBypass = "disabled"
-	GitHubRepositorySecuritySecretScanningDelegatedBypassEnabled  GitHubRepositorySecuritySecretScanningDelegatedBypass = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningDelegatedBypass enum.
-func (e GitHubRepositorySecuritySecretScanningDelegatedBypass) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningDelegatedBypassDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningDelegatedBypassEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningNonProviderPatterns.
-const (
-	GitHubRepositorySecuritySecretScanningNonProviderPatternsDisabled GitHubRepositorySecuritySecretScanningNonProviderPatterns = "disabled"
-	GitHubRepositorySecuritySecretScanningNonProviderPatternsEnabled  GitHubRepositorySecuritySecretScanningNonProviderPatterns = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningNonProviderPatterns enum.
-func (e GitHubRepositorySecuritySecretScanningNonProviderPatterns) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningNonProviderPatternsDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningNonProviderPatternsEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningPushProtection.
-const (
-	GitHubRepositorySecuritySecretScanningPushProtectionDisabled GitHubRepositorySecuritySecretScanningPushProtection = "disabled"
-	GitHubRepositorySecuritySecretScanningPushProtectionEnabled  GitHubRepositorySecuritySecretScanningPushProtection = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningPushProtection enum.
-func (e GitHubRepositorySecuritySecretScanningPushProtection) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningPushProtectionDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningPushProtectionEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GitHubRepositorySecuritySecretScanningValidityChecks.
-const (
-	GitHubRepositorySecuritySecretScanningValidityChecksDisabled GitHubRepositorySecuritySecretScanningValidityChecks = "disabled"
-	GitHubRepositorySecuritySecretScanningValidityChecksEnabled  GitHubRepositorySecuritySecretScanningValidityChecks = "enabled"
-)
-
-// Valid indicates whether the value is a known member of the GitHubRepositorySecuritySecretScanningValidityChecks enum.
-func (e GitHubRepositorySecuritySecretScanningValidityChecks) Valid() bool {
-	switch e {
-	case GitHubRepositorySecuritySecretScanningValidityChecksDisabled:
-		return true
-	case GitHubRepositorySecuritySecretScanningValidityChecksEnabled:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GlancePanelID.
 const (
 	GlancePanelIDInfrastructure GlancePanelID = "infrastructure"
@@ -680,57 +482,6 @@ func (e HostRehearsalRecordResult) Valid() bool {
 	case Pass:
 		return true
 	case Running:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for HostRehearsalRehearsedCheckName.
-const (
-	Copy      HostRehearsalRehearsedCheckName = "copy"
-	Env       HostRehearsalRehearsedCheckName = "env"
-	Integrity HostRehearsalRehearsedCheckName = "integrity"
-	Jobs      HostRehearsalRehearsedCheckName = "jobs"
-	Live      HostRehearsalRehearsedCheckName = "live"
-	Memory    HostRehearsalRehearsedCheckName = "memory"
-	Migrate   HostRehearsalRehearsedCheckName = "migrate"
-	Pages     HostRehearsalRehearsedCheckName = "pages"
-	Plan      HostRehearsalRehearsedCheckName = "plan"
-	Ready     HostRehearsalRehearsedCheckName = "ready"
-	Sandbox   HostRehearsalRehearsedCheckName = "sandbox"
-	Socket    HostRehearsalRehearsedCheckName = "socket"
-	Stored    HostRehearsalRehearsedCheckName = "stored"
-)
-
-// Valid indicates whether the value is a known member of the HostRehearsalRehearsedCheckName enum.
-func (e HostRehearsalRehearsedCheckName) Valid() bool {
-	switch e {
-	case Copy:
-		return true
-	case Env:
-		return true
-	case Integrity:
-		return true
-	case Jobs:
-		return true
-	case Live:
-		return true
-	case Memory:
-		return true
-	case Migrate:
-		return true
-	case Pages:
-		return true
-	case Plan:
-		return true
-	case Ready:
-		return true
-	case Sandbox:
-		return true
-	case Socket:
-		return true
-	case Stored:
 		return true
 	default:
 		return false
@@ -1115,6 +866,57 @@ func (e Refusal) Valid() bool {
 	}
 }
 
+// Defines values for RehearsedCheckName.
+const (
+	Copy      RehearsedCheckName = "copy"
+	Env       RehearsedCheckName = "env"
+	Integrity RehearsedCheckName = "integrity"
+	Jobs      RehearsedCheckName = "jobs"
+	Live      RehearsedCheckName = "live"
+	Memory    RehearsedCheckName = "memory"
+	Migrate   RehearsedCheckName = "migrate"
+	Pages     RehearsedCheckName = "pages"
+	Plan      RehearsedCheckName = "plan"
+	Ready     RehearsedCheckName = "ready"
+	Sandbox   RehearsedCheckName = "sandbox"
+	Socket    RehearsedCheckName = "socket"
+	Stored    RehearsedCheckName = "stored"
+)
+
+// Valid indicates whether the value is a known member of the RehearsedCheckName enum.
+func (e RehearsedCheckName) Valid() bool {
+	switch e {
+	case Copy:
+		return true
+	case Env:
+		return true
+	case Integrity:
+		return true
+	case Jobs:
+		return true
+	case Live:
+		return true
+	case Memory:
+		return true
+	case Migrate:
+		return true
+	case Pages:
+		return true
+	case Plan:
+		return true
+	case Ready:
+		return true
+	case Sandbox:
+		return true
+	case Socket:
+		return true
+	case Stored:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RenderFailure.
 const (
 	RenderFailureBusy               RenderFailure = "busy"
@@ -1184,6 +986,24 @@ func (e RenewalReason) Valid() bool {
 	case RenewalReasonEmpty:
 		return true
 	case RenewalReasonHeld:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RepositoryAccessToken.
+const (
+	RepositoryAccessTokenRead  RepositoryAccessToken = "read"
+	RepositoryAccessTokenWrite RepositoryAccessToken = "write"
+)
+
+// Valid indicates whether the value is a known member of the RepositoryAccessToken enum.
+func (e RepositoryAccessToken) Valid() bool {
+	switch e {
+	case RepositoryAccessTokenRead:
+		return true
+	case RepositoryAccessTokenWrite:
 		return true
 	default:
 		return false
@@ -1568,6 +1388,186 @@ func (e SecretRenderer) Valid() bool {
 	}
 }
 
+// Defines values for SecurityAdvancedSecurity.
+const (
+	SecurityAdvancedSecurityDisabled SecurityAdvancedSecurity = "disabled"
+	SecurityAdvancedSecurityEnabled  SecurityAdvancedSecurity = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecurityAdvancedSecurity enum.
+func (e SecurityAdvancedSecurity) Valid() bool {
+	switch e {
+	case SecurityAdvancedSecurityDisabled:
+		return true
+	case SecurityAdvancedSecurityEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityCodeSecurity.
+const (
+	SecurityCodeSecurityDisabled SecurityCodeSecurity = "disabled"
+	SecurityCodeSecurityEnabled  SecurityCodeSecurity = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecurityCodeSecurity enum.
+func (e SecurityCodeSecurity) Valid() bool {
+	switch e {
+	case SecurityCodeSecurityDisabled:
+		return true
+	case SecurityCodeSecurityEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityDependabotSecurityUpdates.
+const (
+	SecurityDependabotSecurityUpdatesDisabled SecurityDependabotSecurityUpdates = "disabled"
+	SecurityDependabotSecurityUpdatesEnabled  SecurityDependabotSecurityUpdates = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecurityDependabotSecurityUpdates enum.
+func (e SecurityDependabotSecurityUpdates) Valid() bool {
+	switch e {
+	case SecurityDependabotSecurityUpdatesDisabled:
+		return true
+	case SecurityDependabotSecurityUpdatesEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanning.
+const (
+	SecuritySecretScanningDisabled SecuritySecretScanning = "disabled"
+	SecuritySecretScanningEnabled  SecuritySecretScanning = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanning enum.
+func (e SecuritySecretScanning) Valid() bool {
+	switch e {
+	case SecuritySecretScanningDisabled:
+		return true
+	case SecuritySecretScanningEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningAiDetection.
+const (
+	SecuritySecretScanningAiDetectionDisabled SecuritySecretScanningAiDetection = "disabled"
+	SecuritySecretScanningAiDetectionEnabled  SecuritySecretScanningAiDetection = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningAiDetection enum.
+func (e SecuritySecretScanningAiDetection) Valid() bool {
+	switch e {
+	case SecuritySecretScanningAiDetectionDisabled:
+		return true
+	case SecuritySecretScanningAiDetectionEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningDelegatedAlertDismissal.
+const (
+	SecuritySecretScanningDelegatedAlertDismissalDisabled SecuritySecretScanningDelegatedAlertDismissal = "disabled"
+	SecuritySecretScanningDelegatedAlertDismissalEnabled  SecuritySecretScanningDelegatedAlertDismissal = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningDelegatedAlertDismissal enum.
+func (e SecuritySecretScanningDelegatedAlertDismissal) Valid() bool {
+	switch e {
+	case SecuritySecretScanningDelegatedAlertDismissalDisabled:
+		return true
+	case SecuritySecretScanningDelegatedAlertDismissalEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningDelegatedBypass.
+const (
+	SecuritySecretScanningDelegatedBypassDisabled SecuritySecretScanningDelegatedBypass = "disabled"
+	SecuritySecretScanningDelegatedBypassEnabled  SecuritySecretScanningDelegatedBypass = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningDelegatedBypass enum.
+func (e SecuritySecretScanningDelegatedBypass) Valid() bool {
+	switch e {
+	case SecuritySecretScanningDelegatedBypassDisabled:
+		return true
+	case SecuritySecretScanningDelegatedBypassEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningNonProviderPatterns.
+const (
+	SecuritySecretScanningNonProviderPatternsDisabled SecuritySecretScanningNonProviderPatterns = "disabled"
+	SecuritySecretScanningNonProviderPatternsEnabled  SecuritySecretScanningNonProviderPatterns = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningNonProviderPatterns enum.
+func (e SecuritySecretScanningNonProviderPatterns) Valid() bool {
+	switch e {
+	case SecuritySecretScanningNonProviderPatternsDisabled:
+		return true
+	case SecuritySecretScanningNonProviderPatternsEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningPushProtection.
+const (
+	SecuritySecretScanningPushProtectionDisabled SecuritySecretScanningPushProtection = "disabled"
+	SecuritySecretScanningPushProtectionEnabled  SecuritySecretScanningPushProtection = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningPushProtection enum.
+func (e SecuritySecretScanningPushProtection) Valid() bool {
+	switch e {
+	case SecuritySecretScanningPushProtectionDisabled:
+		return true
+	case SecuritySecretScanningPushProtectionEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecuritySecretScanningValidityChecks.
+const (
+	SecuritySecretScanningValidityChecksDisabled SecuritySecretScanningValidityChecks = "disabled"
+	SecuritySecretScanningValidityChecksEnabled  SecuritySecretScanningValidityChecks = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the SecuritySecretScanningValidityChecks enum.
+func (e SecuritySecretScanningValidityChecks) Valid() bool {
+	switch e {
+	case SecuritySecretScanningValidityChecksDisabled:
+		return true
+	case SecuritySecretScanningValidityChecksEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SweepStep.
 const (
 	SweepStepAnalytics   SweepStep = "analytics"
@@ -1889,6 +1889,24 @@ func (e WorkerAnswersDataset) Valid() bool {
 	}
 }
 
+// AccessAppRef defines model for AccessAppRef.
+type AccessAppRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// AccessPolicyRecord defines model for AccessPolicyRecord.
+type AccessPolicyRecord struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// AccessRule defines model for AccessRule.
+type AccessRule struct {
+	Address   string `json:"address"`
+	Directive string `json:"directive"`
+}
+
 // Acknowledgement Django's answer to a report; the controller reads only ok.
 type Acknowledgement struct {
 	OK                   bool           `json:"ok"`
@@ -1897,58 +1915,44 @@ type Acknowledgement struct {
 
 // AdGuardClientRecord One adguard.client record: DNS client.
 type AdGuardClientRecord struct {
-	Addresses         []string `json:"addresses,omitempty"`
-	ConnectionRef     string   `json:"connection_ref,omitempty"`
-	FilteringEnabled  bool     `json:"filtering_enabled,omitempty"`
-	Ids               []string `json:"ids,omitempty"`
-	Name              string   `json:"name,omitempty"`
+	Addresses         []string `json:"addresses"`
+	ConnectionRef     string   `json:"connection_ref"`
+	FilteringEnabled  *bool    `json:"filtering_enabled,omitempty"`
+	Ids               []string `json:"ids"`
+	Name              string   `json:"name"`
 	Source            string   `json:"source"`
-	UseGlobalSettings bool     `json:"use_global_settings,omitempty"`
+	UseGlobalSettings *bool    `json:"use_global_settings,omitempty"`
 }
 
 // AdGuardDNSRecord One adguard.dns record: DNS server.
 type AdGuardDNSRecord struct {
-	AnonymizeClientIP      bool                       `json:"anonymize_client_ip,omitempty"`
-	ConnectionRef          string                     `json:"connection_ref,omitempty"`
-	DNSAddresses           []string                   `json:"dns_addresses,omitempty"`
-	DnssecEnabled          bool                       `json:"dnssec_enabled,omitempty"`
-	FilterLists            int                        `json:"filter_lists,omitempty"`
-	FilterRules            int                        `json:"filter_rules,omitempty"`
-	FilteringEnabled       bool                       `json:"filtering_enabled,omitempty"`
-	ProtectionEnabled      bool                       `json:"protection_enabled,omitempty"`
-	QuerylogEnabled        bool                       `json:"querylog_enabled,omitempty"`
-	QuerylogRetentionHours float32                    `json:"querylog_retention_hours,omitempty"`
-	RewritesEnabled        bool                       `json:"rewrites_enabled,omitempty"`
-	Running                bool                       `json:"running,omitempty"`
-	UpstreamMode           string                     `json:"upstream_mode,omitempty"`
-	Upstreams              []AdGuardDNSUpstreamRecord `json:"upstreams,omitempty"`
-	Version                string                     `json:"version,omitempty"`
-}
-
-// AdGuardDNSUpstreamRecord defines model for AdGuardDNSUpstreamRecord.
-type AdGuardDNSUpstreamRecord struct {
-	Domains   []string `json:"domains,omitempty"`
-	Host      string   `json:"host,omitempty"`
-	Transport string   `json:"transport,omitempty"`
-}
-
-// AdGuardQuerySummaryQueryClientRecord defines model for AdGuardQuerySummaryQueryClientRecord.
-type AdGuardQuerySummaryQueryClientRecord struct {
-	Address string `json:"address"`
-	Name    string `json:"name,omitempty"`
-	Queries int    `json:"queries,omitempty"`
+	AnonymizeClientIP      *bool             `json:"anonymize_client_ip,omitempty"`
+	ConnectionRef          string            `json:"connection_ref"`
+	DNSAddresses           []string          `json:"dns_addresses"`
+	DnssecEnabled          *bool             `json:"dnssec_enabled,omitempty"`
+	FilterLists            *int              `json:"filter_lists,omitempty"`
+	FilterRules            *int              `json:"filter_rules,omitempty"`
+	FilteringEnabled       *bool             `json:"filtering_enabled,omitempty"`
+	ProtectionEnabled      *bool             `json:"protection_enabled,omitempty"`
+	QuerylogEnabled        *bool             `json:"querylog_enabled,omitempty"`
+	QuerylogRetentionHours *float64          `json:"querylog_retention_hours,omitempty"`
+	RewritesEnabled        *bool             `json:"rewrites_enabled,omitempty"`
+	Running                *bool             `json:"running,omitempty"`
+	UpstreamMode           *string           `json:"upstream_mode,omitempty"`
+	Upstreams              *[]UpstreamRecord `json:"upstreams,omitempty"`
+	Version                string            `json:"version"`
 }
 
 // AdGuardQuerySummaryRecord One rewritten name over the window: counts, never the queries.
 type AdGuardQuerySummaryRecord struct {
-	Blocked       int                                    `json:"blocked,omitempty"`
-	ClientCount   int                                    `json:"client_count,omitempty"`
-	Clients       []AdGuardQuerySummaryQueryClientRecord `json:"clients,omitempty"`
-	ConnectionRef string                                 `json:"connection_ref,omitempty"`
-	Domain        string                                 `json:"domain"`
-	LastSeen      string                                 `json:"last_seen,omitempty"`
-	Queries       int                                    `json:"queries,omitempty"`
-	WindowHours   float32                                `json:"window_hours,omitempty"`
+	Blocked       int                  `json:"blocked"`
+	ClientCount   int                  `json:"client_count"`
+	Clients       *[]QueryClientRecord `json:"clients,omitempty"`
+	ConnectionRef string               `json:"connection_ref"`
+	Domain        string               `json:"domain"`
+	LastSeen      string               `json:"last_seen"`
+	Queries       int                  `json:"queries"`
+	WindowHours   float64              `json:"window_hours"`
 }
 
 // AdmittedExtension One admitted extension's source, from the plugin lock the image carries.
@@ -2046,6 +2050,14 @@ type AnalyticsWindow struct {
 // AnalyticsWindowReason defines model for AnalyticsWindow.Reason.
 type AnalyticsWindowReason string
 
+// Annotation One annotation of a failing job's check run: the file and line it names, its level (“failure“, “warning“, “notice“) and its message, in GitHub's words.
+type Annotation struct {
+	Level   string `json:"level"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+	Path    string `json:"path"`
+}
+
 // AppliedOperationOutput The line an apply pass prints for one operation it ran.
 type AppliedOperationOutput struct {
 	Changed   bool   `json:"changed"`
@@ -2057,17 +2069,26 @@ type AppliedOperationOutput struct {
 // AutomationLoginRecord One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.
 type AutomationLoginRecord struct {
 	ConnectionRef string                       `json:"connection_ref"`
-	Key           string                       `json:"key,omitempty"`
+	Key           string                       `json:"key"`
 	Machine       string                       `json:"machine"`
 	Outcome       AutomationLoginRecordOutcome `json:"outcome"`
 	Profile       string                       `json:"profile"`
-	ReadAt        string                       `json:"read_at,omitempty"`
-	Said          string                       `json:"said,omitempty"`
-	User          string                       `json:"user,omitempty"`
+	ReadAt        string                       `json:"read_at"`
+	Said          string                       `json:"said"`
+	User          string                       `json:"user"`
 }
 
 // AutomationLoginRecordOutcome defines model for AutomationLoginRecord.Outcome.
 type AutomationLoginRecordOutcome string
+
+// Branch One branch as the run's report says Renovate left it (“controller/host/renovate.go“ readReport).
+type Branch struct {
+	Branch      string    `json:"branch"`
+	PullRequest *int      `json:"pull_request,omitempty"`
+	Repository  string    `json:"repository"`
+	Result      string    `json:"result"`
+	Upgrades    []Upgrade `json:"upgrades"`
+}
 
 // BridgeBody One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.
 type BridgeBody = string
@@ -2096,24 +2117,24 @@ type CalendarFeedEvents = int
 // CalendarFeedRecord One event of one subscribed feed, or one occurrence of a repeating one.
 type CalendarFeedRecord struct {
 	// Ends Exclusive, in the terms starts takes.
-	Ends     string `json:"ends,omitempty"`
-	Location string `json:"location,omitempty"`
+	Ends     string `json:"ends"`
+	Location string `json:"location"`
 
 	// Occurrence For one occurrence of a repeating event, when it starts as the feed wrote it; else empty.
-	Occurrence string `json:"occurrence,omitempty"`
+	Occurrence string `json:"occurrence"`
 
 	// Starts A day for an all-day event, else a moment.
 	Starts string `json:"starts"`
 
 	// Subscription The subscription's record key.
 	Subscription string `json:"subscription"`
-	Title        string `json:"title,omitempty"`
+	Title        string `json:"title"`
 
 	// UID The event's UID in the feed.
 	UID string `json:"uid"`
 
 	// URL The event's own link, http(s) or empty.
-	URL string `json:"url,omitempty"`
+	URL string `json:"url"`
 }
 
 // CalendarFeedsPlan The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
@@ -2130,6 +2151,26 @@ type Capability struct {
 	Kind ResourceKind `json:"kind"`
 }
 
+// CheckRun One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.
+type CheckRun struct {
+	CompletedAt string `json:"completed_at"`
+	Conclusion  string `json:"conclusion"`
+	Name        string `json:"name"`
+	StartedAt   string `json:"started_at"`
+	Status      string `json:"status"`
+	URL         string `json:"url"`
+}
+
+// Checks A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.
+type Checks struct {
+	Failing  []string              `json:"failing"`
+	Failures map[string]JobFailure `json:"failures"`
+	Names    []string              `json:"names"`
+	Running  int                   `json:"running"`
+	State    string                `json:"state"`
+	Total    int                   `json:"total"`
+}
+
 // ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
 type ClientAssertionSeconds = int
 
@@ -2138,26 +2179,20 @@ type CloudflareAPITokenRecord struct {
 	ConnectionRef string    `json:"connection_ref"`
 	Granted       *[]string `json:"granted"`
 	ID            string    `json:"id"`
-	Status        string    `json:"status,omitempty"`
-}
-
-// CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.
-type CloudflareAccessAppAccessPolicyRecord struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
+	Status        string    `json:"status"`
 }
 
 // CloudflareAccessAppRecord One cloudflare.access_app record: Access application.
 type CloudflareAccessAppRecord struct {
-	AccountID       string                                  `json:"account_id,omitempty"`
-	ConnectionRef   string                                  `json:"connection_ref,omitempty"`
-	Destinations    []string                                `json:"destinations,omitempty"`
-	Domain          string                                  `json:"domain,omitempty"`
-	ID              string                                  `json:"id"`
-	Name            string                                  `json:"name,omitempty"`
-	Policies        []CloudflareAccessAppAccessPolicyRecord `json:"policies,omitempty"`
-	SessionDuration string                                  `json:"session_duration,omitempty"`
-	Type            string                                  `json:"type,omitempty"`
+	AccountID       string               `json:"account_id"`
+	ConnectionRef   string               `json:"connection_ref"`
+	Destinations    []string             `json:"destinations"`
+	Domain          string               `json:"domain"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
+	Policies        []AccessPolicyRecord `json:"policies"`
+	SessionDuration string               `json:"session_duration"`
+	Type            string               `json:"type"`
 }
 
 // CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names taken off an Access application.
@@ -2178,33 +2213,27 @@ type CloudflareAccessNamesStatus struct {
 	Names []string `json:"names,omitempty"`
 }
 
-// CloudflareAccessServiceTokenAccessAppRef defines model for CloudflareAccessServiceTokenAccessAppRef.
-type CloudflareAccessServiceTokenAccessAppRef struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
-}
-
 // CloudflareAccessServiceTokenRecord One cloudflare.access_service_token record: Access service token.
 type CloudflareAccessServiceTokenRecord struct {
-	Apps          []CloudflareAccessServiceTokenAccessAppRef `json:"apps,omitempty"`
-	ConnectionRef string                                     `json:"connection_ref,omitempty"`
-	CreatedAt     string                                     `json:"created_at,omitempty"`
-	ExpiresAt     string                                     `json:"expires_at,omitempty"`
-	ID            string                                     `json:"id"`
-	Name          string                                     `json:"name,omitempty"`
+	Apps          *[]AccessAppRef `json:"apps,omitempty"`
+	ConnectionRef string          `json:"connection_ref"`
+	CreatedAt     string          `json:"created_at"`
+	ExpiresAt     string          `json:"expires_at"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
 }
 
 // CloudflareAlertRecord One notification Cloudflare sent for the account, as its alert history keeps it. Its body and the address it went to are never kept.
 type CloudflareAlertRecord struct {
-	AccountID     string `json:"account_id,omitempty"`
-	AlertType     string `json:"alert_type,omitempty"`
-	ConnectionRef string `json:"connection_ref,omitempty"`
-	Description   string `json:"description,omitempty"`
+	AccountID     string `json:"account_id"`
+	AlertType     string `json:"alert_type"`
+	ConnectionRef string `json:"connection_ref"`
+	Description   string `json:"description"`
 	ID            string `json:"id"`
-	MechanismType string `json:"mechanism_type,omitempty"`
-	Name          string `json:"name,omitempty"`
-	PolicyID      string `json:"policy_id,omitempty"`
-	Sent          string `json:"sent,omitempty"`
+	MechanismType string `json:"mechanism_type"`
+	Name          string `json:"name"`
+	PolicyID      string `json:"policy_id"`
+	Sent          string `json:"sent"`
 }
 
 // CloudflareCAAValue A CAA record's content as flags, tag and quoted value (the three groups). HQ validates a declared CAA record with it and both sides take the content apart with it.
@@ -2212,147 +2241,101 @@ type CloudflareCAAValue = string
 
 // CloudflareContactSubmissionRecord One message from a site's contact form, a row of its D1 table. The database is named on each row because the reader reads every database that holds the table, and HQ picks the inbox among them.
 type CloudflareContactSubmissionRecord struct {
-	AccountID     string `json:"account_id,omitempty"`
-	AdminNotes    string `json:"admin_notes,omitempty"`
-	AssignedTo    string `json:"assigned_to,omitempty"`
-	Browser       string `json:"browser,omitempty"`
-	ConnectionRef string `json:"connection_ref,omitempty"`
-	Country       string `json:"country,omitempty"`
-	CreatedAt     string `json:"created_at,omitempty"`
-	Database      string `json:"database,omitempty"`
-	DatabaseID    string `json:"database_id,omitempty"`
-	Device        string `json:"device,omitempty"`
-	Email         string `json:"email,omitempty"`
+	AccountID     string `json:"account_id"`
+	AdminNotes    string `json:"admin_notes"`
+	AssignedTo    string `json:"assigned_to"`
+	Browser       string `json:"browser"`
+	ConnectionRef string `json:"connection_ref"`
+	Country       string `json:"country"`
+	CreatedAt     string `json:"created_at"`
+	Database      string `json:"database"`
+	DatabaseID    string `json:"database_id"`
+	Device        string `json:"device"`
+	Email         string `json:"email"`
 	ID            int    `json:"id"`
-	IPAddress     string `json:"ip_address,omitempty"`
-	Message       string `json:"message,omitempty"`
-	Name          string `json:"name,omitempty"`
-	SourceURL     string `json:"source_url,omitempty"`
-	Status        string `json:"status,omitempty"`
-	Turnstile     string `json:"turnstile,omitempty"`
-	UpdatedAt     string `json:"updated_at,omitempty"`
-	UserAgent     string `json:"user_agent,omitempty"`
+	IPAddress     string `json:"ip_address"`
+	Message       string `json:"message"`
+	Name          string `json:"name"`
+	SourceURL     string `json:"source_url"`
+	Status        string `json:"status"`
+	Turnstile     string `json:"turnstile"`
+	UpdatedAt     string `json:"updated_at"`
+	UserAgent     string `json:"user_agent"`
 }
 
 // CloudflareD1DatabaseRecord One cloudflare.d1_database record: D1 database.
 type CloudflareD1DatabaseRecord struct {
-	AccountID     string `json:"account_id,omitempty"`
-	ConnectionRef string `json:"connection_ref,omitempty"`
-	CreatedAt     string `json:"created_at,omitempty"`
-	FileSize      int    `json:"file_size,omitempty"`
+	AccountID     string `json:"account_id"`
+	ConnectionRef string `json:"connection_ref"`
+	CreatedAt     string `json:"created_at"`
+	FileSize      *int   `json:"file_size,omitempty"`
 	Name          string `json:"name"`
 	UUID          string `json:"uuid"`
-	Version       string `json:"version,omitempty"`
+	Version       string `json:"version"`
 }
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.
 type CloudflareEdgeCertificateRecord struct {
-	AccountID            string   `json:"account_id,omitempty"`
-	CertificateAuthority string   `json:"certificate_authority,omitempty"`
-	ConnectionRef        string   `json:"connection_ref,omitempty"`
-	ExpiresOn            string   `json:"expires_on,omitempty"`
-	Hosts                []string `json:"hosts,omitempty"`
-	ID                   string   `json:"id,omitempty"`
-	Status               string   `json:"status,omitempty"`
-	Type                 string   `json:"type,omitempty"`
+	AccountID            string   `json:"account_id"`
+	CertificateAuthority string   `json:"certificate_authority"`
+	ConnectionRef        string   `json:"connection_ref"`
+	ExpiresOn            string   `json:"expires_on"`
+	Hosts                []string `json:"hosts"`
+	ID                   string   `json:"id"`
+	Status               string   `json:"status"`
+	Type                 string   `json:"type"`
 	Zone                 string   `json:"zone"`
 }
 
 // CloudflareRedirectRecord One cloudflare.redirect record: Redirect.
 type CloudflareRedirectRecord struct {
-	AccountID           string   `json:"account_id,omitempty"`
-	ConnectionRef       string   `json:"connection_ref,omitempty"`
-	Description         string   `json:"description,omitempty"`
-	Enabled             bool     `json:"enabled,omitempty"`
-	Hostnames           []string `json:"hostnames,omitempty"`
-	ID                  string   `json:"id,omitempty"`
-	PreserveQueryString bool     `json:"preserve_query_string,omitempty"`
-	Source              string   `json:"source,omitempty"`
-	StatusCode          int      `json:"status_code,omitempty"`
-	Target              string   `json:"target,omitempty"`
-	TargetHost          string   `json:"target_host,omitempty"`
+	AccountID           string   `json:"account_id"`
+	ConnectionRef       string   `json:"connection_ref"`
+	Description         *string  `json:"description,omitempty"`
+	Enabled             bool     `json:"enabled"`
+	Hostnames           []string `json:"hostnames"`
+	ID                  string   `json:"id"`
+	PreserveQueryString *bool    `json:"preserve_query_string,omitempty"`
+	Source              string   `json:"source"`
+	StatusCode          *int     `json:"status_code,omitempty"`
+	Target              string   `json:"target"`
+	TargetHost          string   `json:"target_host"`
 	Zone                string   `json:"zone"`
 }
 
 // CloudflareTunnelRecord One cloudflare.tunnel record: Tunnel.
 type CloudflareTunnelRecord struct {
-	AccountID     string                                   `json:"account_id,omitempty"`
-	ConfigSource  string                                   `json:"config_source,omitempty"`
-	ConnectionRef string                                   `json:"connection_ref,omitempty"`
-	Connections   []CloudflareTunnelTunnelConnectionRecord `json:"connections,omitempty"`
-	ConnsActiveAt string                                   `json:"conns_active_at,omitempty"`
-	CreatedAt     string                                   `json:"created_at,omitempty"`
-	ID            string                                   `json:"id"`
-	Ingress       []CloudflareTunnelTunnelIngressRecord    `json:"ingress,omitempty"`
-	Name          string                                   `json:"name,omitempty"`
-	Status        string                                   `json:"status,omitempty"`
-}
-
-// CloudflareTunnelTunnelConnectionRecord defines model for CloudflareTunnelTunnelConnectionRecord.
-type CloudflareTunnelTunnelConnectionRecord struct {
-	Colo     string `json:"colo,omitempty"`
-	OriginIP string `json:"origin_ip,omitempty"`
-	Version  string `json:"version,omitempty"`
-}
-
-// CloudflareTunnelTunnelIngressRecord defines model for CloudflareTunnelTunnelIngressRecord.
-type CloudflareTunnelTunnelIngressRecord struct {
-	Hostname string `json:"hostname"`
-	Service  string `json:"service,omitempty"`
+	AccountID     string                    `json:"account_id"`
+	ConfigSource  *string                   `json:"config_source,omitempty"`
+	ConnectionRef string                    `json:"connection_ref"`
+	Connections   *[]TunnelConnectionRecord `json:"connections,omitempty"`
+	ConnsActiveAt string                    `json:"conns_active_at"`
+	CreatedAt     string                    `json:"created_at"`
+	ID            string                    `json:"id"`
+	Ingress       *[]TunnelIngressRecord    `json:"ingress,omitempty"`
+	Name          string                    `json:"name"`
+	Status        string                    `json:"status"`
 }
 
 // CloudflareWorkerRecord One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.
 type CloudflareWorkerRecord struct {
-	AccountID     string                                   `json:"account_id,omitempty"`
-	Answers       *[]CloudflareWorkerWorkerAnswersRecord   `json:"answers,omitempty"`
-	Bindings      []CloudflareWorkerWorkerBindingRecord    `json:"bindings,omitempty"`
-	ConnectionRef string                                   `json:"connection_ref,omitempty"`
-	CPUTimeP50Us  *float32                                 `json:"cpu_time_p50_us,omitempty"`
-	CPUTimeP99Us  *float32                                 `json:"cpu_time_p99_us,omitempty"`
-	CPUTimeUs     *int                                     `json:"cpu_time_us,omitempty"`
-	Deployments   []CloudflareWorkerWorkerDeploymentRecord `json:"deployments,omitempty"`
-	Domains       []string                                 `json:"domains,omitempty"`
-	Errors        *int                                     `json:"errors,omitempty"`
-	Logs          bool                                     `json:"logs,omitempty"`
-	Name          string                                   `json:"name"`
-	OnWorkersDev  bool                                     `json:"on_workers_dev,omitempty"`
-	Previews      bool                                     `json:"previews,omitempty"`
-	Requests      *int                                     `json:"requests,omitempty"`
-	Subdomain     string                                   `json:"subdomain,omitempty"`
-	Traces        bool                                     `json:"traces,omitempty"`
-}
-
-// CloudflareWorkerWorkerAnswersRecord How many requests to one route the Worker answered with one status.
-type CloudflareWorkerWorkerAnswersRecord struct {
-	LastHour int    `json:"last_hour"`
-	Requests int    `json:"requests"`
-	Route    string `json:"route"`
-	Status   int    `json:"status"`
-}
-
-// CloudflareWorkerWorkerBindingRecord One binding of a version the Worker serves, by its type and the name the
-// code reads it by; what it points at and any value it carries are never kept.
-type CloudflareWorkerWorkerBindingRecord struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
-}
-
-// CloudflareWorkerWorkerDeploymentRecord One deployment of a Worker (List Deployments,
-// https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).
-type CloudflareWorkerWorkerDeploymentRecord struct {
-	AuthorEmail string                                `json:"author_email,omitempty"`
-	CreatedOn   string                                `json:"created_on,omitempty"`
-	ID          string                                `json:"id"`
-	Source      string                                `json:"source,omitempty"`
-	Versions    []CloudflareWorkerWorkerVersionRecord `json:"versions,omitempty"`
-}
-
-// CloudflareWorkerWorkerVersionRecord defines model for CloudflareWorkerWorkerVersionRecord.
-type CloudflareWorkerWorkerVersionRecord struct {
-	ID         string  `json:"id"`
-	Number     int     `json:"number,omitempty"`
-	Percentage float32 `json:"percentage,omitempty"`
-	Tag        string  `json:"tag,omitempty"`
+	AccountID     string                   `json:"account_id"`
+	Answers       *[]WorkerAnswersRecord   `json:"answers,omitempty"`
+	Bindings      []WorkerBindingRecord    `json:"bindings"`
+	ConnectionRef string                   `json:"connection_ref"`
+	CPUTimeP50Us  *float64                 `json:"cpu_time_p50_us,omitempty"`
+	CPUTimeP99Us  *float64                 `json:"cpu_time_p99_us,omitempty"`
+	CPUTimeUs     *int                     `json:"cpu_time_us,omitempty"`
+	Deployments   []WorkerDeploymentRecord `json:"deployments"`
+	Domains       []string                 `json:"domains"`
+	Errors        *int                     `json:"errors,omitempty"`
+	Logs          bool                     `json:"logs"`
+	Name          string                   `json:"name"`
+	OnWorkersDev  bool                     `json:"on_workers_dev"`
+	Previews      bool                     `json:"previews"`
+	Requests      *int                     `json:"requests,omitempty"`
+	Subdomain     string                   `json:"subdomain"`
+	Traces        bool                     `json:"traces"`
 }
 
 // CloudflareWorkersDevSpec A cloudflare.workers_dev declaration: the Worker kept off workers.dev.
@@ -2391,11 +2374,26 @@ type CloudflareZoneTLSSpecMinTLSVersion string
 // CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
 type CloudflareZoneTLSSpecSsl string
 
+// Collaborator defines model for Collaborator.
+type Collaborator struct {
+	Login string `json:"login"`
+	Role  string `json:"role"`
+}
+
 // CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that authored it.
 type CommitVerification struct {
 	Author   string `json:"author"`
 	Reason   string `json:"reason"`
 	Verified bool   `json:"verified"`
+}
+
+// ComposedExtension An extension a release's image composed, as its manifest names it.
+type ComposedExtension struct {
+	// ID Its id.
+	ID string `json:"id"`
+
+	// Version Its version.
+	Version string `json:"version"`
 }
 
 // Condition defines model for Condition.
@@ -2536,6 +2534,16 @@ type ControllerReport struct {
 	Success bool `json:"success"`
 }
 
+// Delivery One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.
+type Delivery struct {
+	Action      string `json:"action"`
+	DeliveredAt string `json:"delivered_at"`
+	Event       string `json:"event"`
+	GUID        string `json:"guid"`
+	Status      string `json:"status"`
+	StatusCode  int    `json:"status_code"`
+}
+
 // DependencyUpdatesOwner One account's opted-in repositories, each as owner/name under that account: what one token names.
 type DependencyUpdatesOwner struct {
 	// Branches The branches Renovate is to open, as if their boxes on the Dependency Dashboard were ticked (its checkedBranches), each as GitHubDependencyRunRecord's branches name one, in the one repository a run that names any covers; empty for a run of every repository named.
@@ -2555,19 +2563,48 @@ type DependencyUpdatesPlan struct {
 	Owners        []DependencyUpdatesOwner `json:"owners"`
 }
 
+// DeployKey defines model for DeployKey.
+type DeployKey struct {
+	CreatedAt string `json:"created_at"`
+	LastUsed  string `json:"last_used"`
+	ReadOnly  bool   `json:"read_only"`
+	Title     string `json:"title"`
+}
+
+// Deployment One deployment GitHub records, with its newest status; a release, one to production, also with who approved its run and its commit's subject and pull request. Where it stands is read from its status as the Deploy workflow wrote it, deploy/outcomes.json's standings and outcomes.
+type Deployment struct {
+	ApprovedBy  string       `json:"approved_by"`
+	CheckFailed bool         `json:"check_failed"`
+	CreatedAt   string       `json:"created_at"`
+	Description string       `json:"description"`
+	EndedAt     string       `json:"ended_at"`
+	Environment string       `json:"environment"`
+	Image       string       `json:"image"`
+	Outcome     string       `json:"outcome"`
+	PullRequest *ReleasePull `json:"pull_request,omitempty"`
+	Run         string       `json:"run"`
+	RunID       int          `json:"run_id"`
+	Sha         string       `json:"sha"`
+	State       string       `json:"state"`
+	StateAt     string       `json:"state_at"`
+	Subject     string       `json:"subject"`
+	Told        bool         `json:"told"`
+	URL         string       `json:"url"`
+}
+
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
 
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
-	Account       string `json:"account,omitempty"`
+	Account       string `json:"account"`
 	ConnectionRef string `json:"connection_ref"`
 	Installation  int    `json:"installation"`
 	Limit         int    `json:"limit"`
 	Remaining     int    `json:"remaining"`
-	ResetsAt      string `json:"resets_at,omitempty"`
+	ResetsAt      string `json:"resets_at"`
 	Spent         int    `json:"spent"`
-	StartedAt     string `json:"started_at,omitempty"`
+	StartedAt     string `json:"started_at"`
 	Used          int    `json:"used"`
 }
 
@@ -2597,35 +2634,15 @@ type GitHubDeliverySpec struct {
 	Workflow string `json:"workflow"`
 }
 
-// GitHubDependencyRunBranch One branch as the run's report says Renovate left it
-// (“controller/host/renovate.go“ readReport).
-type GitHubDependencyRunBranch struct {
-	Branch      string                       `json:"branch"`
-	PullRequest int                          `json:"pull_request,omitempty"`
-	Repository  string                       `json:"repository"`
-	Result      string                       `json:"result"`
-	Upgrades    []GitHubDependencyRunUpgrade `json:"upgrades,omitempty"`
-}
-
 // GitHubDependencyRunRecord One account's update run: what root reported of it, never its log.
 type GitHubDependencyRunRecord struct {
-	Branches     []GitHubDependencyRunBranch `json:"branches,omitempty"`
-	ExitCode     int                         `json:"exit_code"`
-	FinishedAt   string                      `json:"finished_at,omitempty"`
-	Outcome      string                      `json:"outcome"`
-	Owner        string                      `json:"owner"`
-	Repositories []string                    `json:"repositories,omitempty"`
-	StartedAt    string                      `json:"started_at,omitempty"`
-}
-
-// GitHubDependencyRunUpgrade One dependency a branch moves, as the run's report says Renovate would
-// move it (“controller/host/renovate.go“ readReport).
-type GitHubDependencyRunUpgrade struct {
-	Digest     string `json:"digest,omitempty"`
-	File       string `json:"file"`
-	Image      string `json:"image"`
-	Tag        string `json:"tag,omitempty"`
-	UpdateType string `json:"update_type,omitempty"`
+	Branches     []Branch `json:"branches"`
+	ExitCode     *int     `json:"exit_code"`
+	FinishedAt   string   `json:"finished_at"`
+	Outcome      string   `json:"outcome"`
+	Owner        string   `json:"owner"`
+	Repositories []string `json:"repositories"`
+	StartedAt    string   `json:"started_at"`
 }
 
 // GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.
@@ -2661,13 +2678,13 @@ type GitHubFailingConclusion string
 // GitHubInstallationRecord One installation of the App: the account it is on, the repositories it lets the App reach, from “GET /installation/repositories“, and the permissions it grants, from “GET /app/installations“.
 type GitHubInstallationRecord struct {
 	Account       string                            `json:"account"`
-	App           string                            `json:"app,omitempty"`
+	App           string                            `json:"app"`
 	ConnectionRef string                            `json:"connection_ref"`
 	Installation  int                               `json:"installation"`
-	Permissions   map[string]string                 `json:"permissions,omitempty"`
-	Repositories  []string                          `json:"repositories,omitempty"`
-	Selection     GitHubInstallationRecordSelection `json:"selection,omitempty"`
-	URL           string                            `json:"url,omitempty"`
+	Permissions   map[string]string                 `json:"permissions"`
+	Repositories  []string                          `json:"repositories"`
+	Selection     GitHubInstallationRecordSelection `json:"selection"`
+	URL           string                            `json:"url"`
 }
 
 // GitHubInstallationRecordSelection defines model for GitHubInstallationRecord.Selection.
@@ -2684,19 +2701,7 @@ type GitHubMergeStatus struct {
 	Refused GitHubMergeRefusal `json:"refused,omitempty"`
 }
 
-// GitHubOpenPullRequestAnnotation One annotation of a failing job's check run: the file and line it
-// names, its level (“failure“, “warning“, “notice“) and its message,
-// in GitHub's words.
-type GitHubOpenPullRequestAnnotation struct {
-	Level   string `json:"level,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message,omitempty"`
-	Path    string `json:"path,omitempty"`
-}
-
-// GitHubOpenPullRequestCheckRun One check as its last run stands: a workflow run's job, another app's
-// check, or a commit status, in GitHub's words, lower-cased, with when it
-// started and finished and its page where GitHub says them.
+// GitHubOpenPullRequestCheckRun One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.
 type GitHubOpenPullRequestCheckRun struct {
 	CompletedAt string `json:"completed_at,omitempty"`
 	Conclusion  string `json:"conclusion,omitempty"`
@@ -2706,76 +2711,43 @@ type GitHubOpenPullRequestCheckRun struct {
 	URL         string `json:"url,omitempty"`
 }
 
-// GitHubOpenPullRequestChecks A commit's checks, each standing as its last run did, and why each
-// failing job of a workflow run failed, by the job's name.
-type GitHubOpenPullRequestChecks struct {
-	Failing  []string                                   `json:"failing,omitempty"`
-	Failures map[string]GitHubOpenPullRequestJobFailure `json:"failures,omitempty"`
-	Names    []string                                   `json:"names,omitempty"`
-	Running  int                                        `json:"running,omitempty"`
-	State    string                                     `json:"state,omitempty"`
-	Total    int                                        `json:"total,omitempty"`
-}
-
-// GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, the annotations its check run carries, and what its
-// sealed failure logs say where the controller holds their identity; for
-// any other check, no step, its output's title as the error and its summary
-// as the log. Each is the check's own words, bounded (“github_failures.go“,
-// “github_checks.go“).
+// GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed at, the error GitHub's log of that step marks, the step's last lines of output before it, the annotations its check run carries, and what its sealed failure logs say where the controller holds their identity; for any other check, no step, its output's title as the error and its summary as the log. Each is the check's own words, bounded (“github_failures.go“, “github_checks.go“).
 type GitHubOpenPullRequestJobFailure struct {
-	Annotations []GitHubOpenPullRequestAnnotation  `json:"annotations,omitempty"`
-	Error       string                             `json:"error,omitempty"`
-	Job         int                                `json:"job,omitempty"`
-	Log         []string                           `json:"log,omitempty"`
-	Step        string                             `json:"step,omitempty"`
-	Withheld    []GitHubOpenPullRequestWithheldLog `json:"withheld,omitempty"`
-}
-
-// GitHubOpenPullRequestPullFile One file a pull request changes.
-type GitHubOpenPullRequestPullFile struct {
-	Additions int    `json:"additions,omitempty"`
-	App       string `json:"app,omitempty"`
-	Deletions int    `json:"deletions,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Status    string `json:"status,omitempty"`
+	Annotations []Annotation  `json:"annotations,omitempty"`
+	Error       string        `json:"error,omitempty"`
+	Job         int           `json:"job,omitempty"`
+	Log         []string      `json:"log,omitempty"`
+	Step        string        `json:"step,omitempty"`
+	Withheld    []WithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
-	Alerts          map[string]map[string]int        `json:"alerts,omitempty"`
-	Apps            *[]map[string]any                `json:"apps,omitempty"`
-	ArtifactProblem []string                         `json:"artifact_problem,omitempty"`
-	Author          string                           `json:"author,omitempty"`
-	Base            string                           `json:"base,omitempty"`
-	BaseBranch      string                           `json:"base_branch,omitempty"`
-	Branch          string                           `json:"branch,omitempty"`
-	Carried         bool                             `json:"carried,omitempty"`
-	ChangedFiles    int                              `json:"changed_files,omitempty"`
-	CheckRuns       []GitHubOpenPullRequestCheckRun  `json:"check_runs,omitempty"`
-	Checks          GitHubOpenPullRequestChecks      `json:"checks,omitempty"`
-	ConnectionRef   string                           `json:"connection_ref"`
-	CreatedAt       string                           `json:"created_at,omitempty"`
-	Draft           bool                             `json:"draft,omitempty"`
-	Files           *[]GitHubOpenPullRequestPullFile `json:"files,omitempty"`
-	Head            string                           `json:"head,omitempty"`
-	HeadRepository  string                           `json:"head_repository,omitempty"`
-	Labels          []string                         `json:"labels,omitempty"`
-	MergeableState  string                           `json:"mergeable_state,omitempty"`
-	Number          int                              `json:"number,omitempty"`
-	Repository      string                           `json:"repository"`
-	ReviewState     string                           `json:"review_state,omitempty"`
-	Title           string                           `json:"title,omitempty"`
-	UpdatedAt       string                           `json:"updated_at,omitempty"`
-	URL             string                           `json:"url,omitempty"`
-}
-
-// GitHubOpenPullRequestWithheldLog One log a failed job withheld from its public log and sealed: its file
-// name and its last lines.
-type GitHubOpenPullRequestWithheldLog struct {
-	Log  []string `json:"log,omitempty"`
-	Name string   `json:"name,omitempty"`
+	Alerts          map[string]map[string]int `json:"alerts"`
+	Apps            *[]map[string]any         `json:"apps,omitempty"`
+	ArtifactProblem []string                  `json:"artifact_problem"`
+	Author          string                    `json:"author"`
+	Base            string                    `json:"base"`
+	BaseBranch      string                    `json:"base_branch"`
+	Branch          string                    `json:"branch"`
+	Carried         bool                      `json:"carried"`
+	ChangedFiles    int                       `json:"changed_files"`
+	CheckRuns       []CheckRun                `json:"check_runs"`
+	Checks          *Checks                   `json:"checks,omitempty"`
+	ConnectionRef   string                    `json:"connection_ref"`
+	CreatedAt       string                    `json:"created_at"`
+	Draft           bool                      `json:"draft"`
+	Files           *[]PullFile               `json:"files,omitempty"`
+	Head            string                    `json:"head"`
+	HeadRepository  string                    `json:"head_repository"`
+	Labels          []string                  `json:"labels"`
+	MergeableState  string                    `json:"mergeable_state"`
+	Number          int                       `json:"number"`
+	Repository      string                    `json:"repository"`
+	ReviewState     string                    `json:"review_state"`
+	Title           string                    `json:"title"`
+	UpdatedAt       string                    `json:"updated_at"`
+	URL             string                    `json:"url"`
 }
 
 // GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
@@ -2787,23 +2759,23 @@ type GitHubProfilePlan struct {
 
 // GitHubProfileRecord One github.profile record: GitHub profile.
 type GitHubProfileRecord struct {
-	Avatar      string           `json:"avatar,omitempty"`
-	Bio         string           `json:"bio,omitempty"`
-	Company     string           `json:"company,omitempty"`
-	CreatedAt   string           `json:"created_at,omitempty"`
-	Followers   int              `json:"followers,omitempty"`
-	Following   int              `json:"following,omitempty"`
-	Hireable    bool             `json:"hireable,omitempty"`
-	Location    string           `json:"location,omitempty"`
+	Avatar      string           `json:"avatar"`
+	Bio         string           `json:"bio"`
+	Company     string           `json:"company"`
+	CreatedAt   string           `json:"created_at"`
+	Followers   int              `json:"followers"`
+	Following   int              `json:"following"`
+	Hireable    bool             `json:"hireable"`
+	Location    string           `json:"location"`
 	Login       string           `json:"login"`
-	Name        string           `json:"name,omitempty"`
-	PublicGists int              `json:"public_gists,omitempty"`
-	PublicRepos int              `json:"public_repos,omitempty"`
-	Social      string           `json:"social,omitempty"`
-	Starred     int              `json:"starred,omitempty"`
-	URL         string           `json:"url,omitempty"`
-	Watched     []map[string]any `json:"watched,omitempty"`
-	Website     string           `json:"website,omitempty"`
+	Name        string           `json:"name"`
+	PublicGists int              `json:"public_gists"`
+	PublicRepos int              `json:"public_repos"`
+	Social      string           `json:"social"`
+	Starred     int              `json:"starred"`
+	URL         string           `json:"url"`
+	Watched     []map[string]any `json:"watched"`
+	Website     string           `json:"website"`
 }
 
 // GitHubProposalRefusal Why a proposal opened no pull request, as its status says it.
@@ -2878,11 +2850,11 @@ type GitHubPullRequestSpecRepository = string
 
 // GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, empty for none, which is decided once the release's status has left the waiting standing: “approved_by“ is None while it waits, and asked again.
 type GitHubReleaseHeld struct {
-	ApprovedBy  *string        `json:"approved_by"`
-	PullRequest map[string]any `json:"pull_request"`
-	Sha         string         `json:"sha"`
-	Subject     string         `json:"subject"`
-	URL         string         `json:"url"`
+	ApprovedBy  *string         `json:"approved_by"`
+	PullRequest *map[string]any `json:"pull_request"`
+	Sha         string          `json:"sha"`
+	Subject     string          `json:"subject"`
+	URL         string          `json:"url"`
 }
 
 // GitHubRepositoriesPlan Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -2890,68 +2862,9 @@ type GitHubRepositoriesPlan struct {
 	Held []GitHubRepositoryHeld `json:"held"`
 }
 
-// GitHubRepositoryAnnotation One annotation of a failing job's check run: the file and line it
-// names, its level (“failure“, “warning“, “notice“) and its message,
-// in GitHub's words.
-type GitHubRepositoryAnnotation struct {
-	Level   string `json:"level,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message,omitempty"`
-	Path    string `json:"path,omitempty"`
-}
-
-// GitHubRepositoryChecks A commit's checks, each standing as its last run did, and why each
-// failing job of a workflow run failed, by the job's name.
-type GitHubRepositoryChecks struct {
-	Failing  []string                              `json:"failing,omitempty"`
-	Failures map[string]GitHubRepositoryJobFailure `json:"failures,omitempty"`
-	Names    []string                              `json:"names,omitempty"`
-	Running  int                                   `json:"running,omitempty"`
-	State    string                                `json:"state,omitempty"`
-	Total    int                                   `json:"total,omitempty"`
-}
-
-// GitHubRepositoryCollaborator defines model for GitHubRepositoryCollaborator.
-type GitHubRepositoryCollaborator struct {
-	Login string `json:"login"`
-	Role  string `json:"role,omitempty"`
-}
-
-// GitHubRepositoryDeployKey defines model for GitHubRepositoryDeployKey.
-type GitHubRepositoryDeployKey struct {
-	CreatedAt string `json:"created_at,omitempty"`
-	LastUsed  string `json:"last_used,omitempty"`
-	ReadOnly  bool   `json:"read_only,omitempty"`
-	Title     string `json:"title,omitempty"`
-}
-
-// GitHubRepositoryDeployment One deployment GitHub records, with its newest status; a release, one
-// to production, also with who approved its run and its commit's subject
-// and pull request. Where it stands is read from its status as the Deploy
-// workflow wrote it, deploy/outcomes.json's standings and outcomes.
-type GitHubRepositoryDeployment struct {
-	ApprovedBy  string                      `json:"approved_by,omitempty"`
-	CheckFailed bool                        `json:"check_failed,omitempty"`
-	CreatedAt   string                      `json:"created_at,omitempty"`
-	Description string                      `json:"description,omitempty"`
-	EndedAt     string                      `json:"ended_at,omitempty"`
-	Environment string                      `json:"environment,omitempty"`
-	Image       string                      `json:"image,omitempty"`
-	Outcome     string                      `json:"outcome,omitempty"`
-	PullRequest GitHubRepositoryReleasePull `json:"pull_request,omitempty"`
-	Run         string                      `json:"run,omitempty"`
-	RunID       int                         `json:"run_id,omitempty"`
-	Sha         string                      `json:"sha,omitempty"`
-	State       string                      `json:"state,omitempty"`
-	StateAt     string                      `json:"state_at,omitempty"`
-	Subject     string                      `json:"subject,omitempty"`
-	Told        bool                        `json:"told,omitempty"`
-	URL         string                      `json:"url,omitempty"`
-}
-
 // GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, each open pull request whose code scanning was read, each completed run, each release whose commit was read, and the Compose layout.
 type GitHubRepositoryHeld struct {
-	Apps        GitHubAppsHeld                    `json:"apps"`
+	Apps        *GitHubAppsHeld                   `json:"apps"`
 	Due         bool                              `json:"due"`
 	Failures    []GitHubOpenPullRequestJobFailure `json:"failures"`
 	Fingerprint string                            `json:"fingerprint"`
@@ -2963,136 +2876,41 @@ type GitHubRepositoryHeld struct {
 	Runs       []GitHubRunHeld `json:"runs"`
 }
 
-// GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, the annotations its check run carries, and what its
-// sealed failure logs say where the controller holds their identity; for
-// any other check, no step, its output's title as the error and its summary
-// as the log. Each is the check's own words, bounded (“github_failures.go“,
-// “github_checks.go“).
-type GitHubRepositoryJobFailure struct {
-	Annotations []GitHubRepositoryAnnotation  `json:"annotations,omitempty"`
-	Error       string                        `json:"error,omitempty"`
-	Job         int                           `json:"job,omitempty"`
-	Log         []string                      `json:"log,omitempty"`
-	Step        string                        `json:"step,omitempty"`
-	Withheld    []GitHubRepositoryWithheldLog `json:"withheld,omitempty"`
-}
-
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
 type GitHubRepositoryRecord struct {
-	Access          GitHubRepositoryRepositoryAccess `json:"access,omitempty"`
-	Alerts          map[string]map[string]int        `json:"alerts,omitempty"`
-	Archived        bool                             `json:"archived,omitempty"`
-	Artifacts       []map[string]any                 `json:"artifacts,omitempty"`
-	Builds          []map[string]any                 `json:"builds,omitempty"`
-	CalledWorkflows *[]string                        `json:"called_workflows,omitempty"`
-	Carried         bool                             `json:"carried,omitempty"`
+	Access          *RepositoryAccess         `json:"access,omitempty"`
+	Alerts          map[string]map[string]int `json:"alerts"`
+	Archived        bool                      `json:"archived"`
+	Artifacts       []map[string]any          `json:"artifacts"`
+	Builds          []map[string]any          `json:"builds"`
+	CalledWorkflows *[]string                 `json:"called_workflows,omitempty"`
+	Carried         bool                      `json:"carried"`
 
-	// Checks A commit's checks, each standing as its last run did, and why each
-	// failing job of a workflow run failed, by the job's name.
-	Checks            GitHubRepositoryChecks       `json:"checks,omitempty"`
-	Compose           []string                     `json:"compose,omitempty"`
-	ComposeImages     []map[string]any             `json:"compose_images,omitempty"`
-	ConnectionRef     string                       `json:"connection_ref"`
-	DefaultBranch     string                       `json:"default_branch,omitempty"`
-	DependabotAlerts  *[]map[string]any            `json:"dependabot_alerts,omitempty"`
-	Deployments       []GitHubRepositoryDeployment `json:"deployments,omitempty"`
-	Environments      []map[string]any             `json:"environments,omitempty"`
-	Fingerprint       string                       `json:"fingerprint,omitempty"`
-	Head              map[string]any               `json:"head,omitempty"`
-	Images            []map[string]any             `json:"images,omitempty"`
-	Pins              *[]map[string]any            `json:"pins,omitempty"`
-	Private           bool                         `json:"private,omitempty"`
-	PullRequestChecks []string                     `json:"pull_request_checks,omitempty"`
-	PushedAt          string                       `json:"pushed_at,omitempty"`
-	ReadAt            string                       `json:"read_at,omitempty"`
-	Release           map[string]any               `json:"release,omitempty"`
-	Repository        string                       `json:"repository"`
-	Rules             map[string]any               `json:"rules,omitempty"`
-	Runners           []map[string]any             `json:"runners,omitempty"`
-	Updater           string                       `json:"updater,omitempty"`
-	URL               string                       `json:"url,omitempty"`
-	Variables         *[]string                    `json:"variables,omitempty"`
-	Waiting           []map[string]any             `json:"waiting,omitempty"`
-}
-
-// GitHubRepositoryReleasePull The merged pull request a release's commit came from.
-type GitHubRepositoryReleasePull struct {
-	Number int    `json:"number,omitempty"`
-	Title  string `json:"title,omitempty"`
-	URL    string `json:"url,omitempty"`
-}
-
-// GitHubRepositoryRepositoryAccess Who and what can reach a repository, and how its Actions may run.
-type GitHubRepositoryRepositoryAccess struct {
-	AllowedActions       string                                `json:"allowed_actions,omitempty"`
-	Collaborators        []GitHubRepositoryCollaborator        `json:"collaborators,omitempty"`
-	DeployKeys           []GitHubRepositoryDeployKey           `json:"deploy_keys,omitempty"`
-	PinningRequired      bool                                  `json:"pinning_required,omitempty"`
-	Security             GitHubRepositorySecurity              `json:"security,omitempty"`
-	Token                GitHubRepositoryRepositoryAccessToken `json:"token"`
-	TokenApprovesReviews bool                                  `json:"token_approves_reviews,omitempty"`
-	Visibility           string                                `json:"visibility,omitempty"`
-	VulnerabilityAlerts  bool                                  `json:"vulnerability_alerts,omitempty"`
-}
-
-// GitHubRepositoryRepositoryAccessToken defines model for GitHubRepositoryRepositoryAccess.Token.
-type GitHubRepositoryRepositoryAccessToken string
-
-// GitHubRepositorySecurity Each feature of GitHub's “security_and_analysis“ HQ reads, by
-// GitHub's own name; one the plan does not offer is absent.
-//
-// Declared here so the bridge's door takes the names as the contract's own,
-// though several hold the word "secret": each holds only a status.
-type GitHubRepositorySecurity struct {
-	AdvancedSecurity                      GitHubRepositorySecurityAdvancedSecurity                      `json:"advanced_security,omitempty"`
-	CodeSecurity                          GitHubRepositorySecurityCodeSecurity                          `json:"code_security,omitempty"`
-	DependabotSecurityUpdates             GitHubRepositorySecurityDependabotSecurityUpdates             `json:"dependabot_security_updates,omitempty"`
-	SecretScanning                        GitHubRepositorySecuritySecretScanning                        `json:"secret_scanning,omitempty"`
-	SecretScanningAiDetection             GitHubRepositorySecuritySecretScanningAiDetection             `json:"secret_scanning_ai_detection,omitempty"`
-	SecretScanningDelegatedAlertDismissal GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal `json:"secret_scanning_delegated_alert_dismissal,omitempty"`
-	SecretScanningDelegatedBypass         GitHubRepositorySecuritySecretScanningDelegatedBypass         `json:"secret_scanning_delegated_bypass,omitempty"`
-	SecretScanningNonProviderPatterns     GitHubRepositorySecuritySecretScanningNonProviderPatterns     `json:"secret_scanning_non_provider_patterns,omitempty"`
-	SecretScanningPushProtection          GitHubRepositorySecuritySecretScanningPushProtection          `json:"secret_scanning_push_protection,omitempty"`
-	SecretScanningValidityChecks          GitHubRepositorySecuritySecretScanningValidityChecks          `json:"secret_scanning_validity_checks,omitempty"`
-}
-
-// GitHubRepositorySecurityAdvancedSecurity defines model for GitHubRepositorySecurity.AdvancedSecurity.
-type GitHubRepositorySecurityAdvancedSecurity string
-
-// GitHubRepositorySecurityCodeSecurity defines model for GitHubRepositorySecurity.CodeSecurity.
-type GitHubRepositorySecurityCodeSecurity string
-
-// GitHubRepositorySecurityDependabotSecurityUpdates defines model for GitHubRepositorySecurity.DependabotSecurityUpdates.
-type GitHubRepositorySecurityDependabotSecurityUpdates string
-
-// GitHubRepositorySecuritySecretScanning defines model for GitHubRepositorySecurity.SecretScanning.
-type GitHubRepositorySecuritySecretScanning string
-
-// GitHubRepositorySecuritySecretScanningAiDetection defines model for GitHubRepositorySecurity.SecretScanningAiDetection.
-type GitHubRepositorySecuritySecretScanningAiDetection string
-
-// GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal defines model for GitHubRepositorySecurity.SecretScanningDelegatedAlertDismissal.
-type GitHubRepositorySecuritySecretScanningDelegatedAlertDismissal string
-
-// GitHubRepositorySecuritySecretScanningDelegatedBypass defines model for GitHubRepositorySecurity.SecretScanningDelegatedBypass.
-type GitHubRepositorySecuritySecretScanningDelegatedBypass string
-
-// GitHubRepositorySecuritySecretScanningNonProviderPatterns defines model for GitHubRepositorySecurity.SecretScanningNonProviderPatterns.
-type GitHubRepositorySecuritySecretScanningNonProviderPatterns string
-
-// GitHubRepositorySecuritySecretScanningPushProtection defines model for GitHubRepositorySecurity.SecretScanningPushProtection.
-type GitHubRepositorySecuritySecretScanningPushProtection string
-
-// GitHubRepositorySecuritySecretScanningValidityChecks defines model for GitHubRepositorySecurity.SecretScanningValidityChecks.
-type GitHubRepositorySecuritySecretScanningValidityChecks string
-
-// GitHubRepositoryWithheldLog One log a failed job withheld from its public log and sealed: its file
-// name and its last lines.
-type GitHubRepositoryWithheldLog struct {
-	Log  []string `json:"log,omitempty"`
-	Name string   `json:"name,omitempty"`
+	// Checks A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.
+	Checks            Checks            `json:"checks"`
+	Compose           []string          `json:"compose"`
+	ComposeImages     []map[string]any  `json:"compose_images"`
+	ConnectionRef     string            `json:"connection_ref"`
+	DefaultBranch     string            `json:"default_branch"`
+	DependabotAlerts  *[]map[string]any `json:"dependabot_alerts,omitempty"`
+	Deployments       []Deployment      `json:"deployments"`
+	Environments      []map[string]any  `json:"environments"`
+	Fingerprint       string            `json:"fingerprint"`
+	Head              map[string]any    `json:"head"`
+	Images            []map[string]any  `json:"images"`
+	Pins              *[]map[string]any `json:"pins,omitempty"`
+	Private           bool              `json:"private"`
+	PullRequestChecks []string          `json:"pull_request_checks"`
+	PushedAt          string            `json:"pushed_at"`
+	ReadAt            string            `json:"read_at"`
+	Release           *map[string]any   `json:"release,omitempty"`
+	Repository        string            `json:"repository"`
+	Rules             *map[string]any   `json:"rules,omitempty"`
+	Runners           []map[string]any  `json:"runners"`
+	Updater           string            `json:"updater"`
+	URL               string            `json:"url"`
+	Variables         *[]string         `json:"variables,omitempty"`
+	Waiting           []map[string]any  `json:"waiting"`
 }
 
 // GitHubRunHeld One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ fills them in as it stores the reading.
@@ -3101,89 +2919,34 @@ type GitHubRunHeld struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-// GitHubWebhookDelivery One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.
-type GitHubWebhookDelivery struct {
-	Action      string `json:"action,omitempty"`
-	DeliveredAt string `json:"delivered_at,omitempty"`
-	Event       string `json:"event"`
-	GUID        string `json:"guid"`
-	Status      string `json:"status,omitempty"`
-	StatusCode  int    `json:"status_code,omitempty"`
-}
-
 // GitHubWebhookRecord What the App's webhook sends and what its newest attempts were: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
 type GitHubWebhookRecord struct {
-	App           string                  `json:"app"`
-	ConnectionRef string                  `json:"connection_ref"`
-	Deliveries    []GitHubWebhookDelivery `json:"deliveries,omitempty"`
-	Events        []string                `json:"events,omitempty"`
-	Organization  bool                    `json:"organization,omitempty"`
-	Owner         string                  `json:"owner"`
-}
-
-// GitHubWorkflowRunAnnotation One annotation of a failing job's check run: the file and line it
-// names, its level (“failure“, “warning“, “notice“) and its message,
-// in GitHub's words.
-type GitHubWorkflowRunAnnotation struct {
-	Level   string `json:"level,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message,omitempty"`
-	Path    string `json:"path,omitempty"`
-}
-
-// GitHubWorkflowRunCheckRun One check as its last run stands: a workflow run's job, another app's
-// check, or a commit status, in GitHub's words, lower-cased, with when it
-// started and finished and its page where GitHub says them.
-type GitHubWorkflowRunCheckRun struct {
-	CompletedAt string `json:"completed_at,omitempty"`
-	Conclusion  string `json:"conclusion,omitempty"`
-	Name        string `json:"name,omitempty"`
-	StartedAt   string `json:"started_at,omitempty"`
-	Status      string `json:"status,omitempty"`
-	URL         string `json:"url,omitempty"`
-}
-
-// GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, the annotations its check run carries, and what its
-// sealed failure logs say where the controller holds their identity; for
-// any other check, no step, its output's title as the error and its summary
-// as the log. Each is the check's own words, bounded (“github_failures.go“,
-// “github_checks.go“).
-type GitHubWorkflowRunJobFailure struct {
-	Annotations []GitHubWorkflowRunAnnotation  `json:"annotations,omitempty"`
-	Error       string                         `json:"error,omitempty"`
-	Job         int                            `json:"job,omitempty"`
-	Log         []string                       `json:"log,omitempty"`
-	Step        string                         `json:"step,omitempty"`
-	Withheld    []GitHubWorkflowRunWithheldLog `json:"withheld,omitempty"`
+	App           string     `json:"app"`
+	ConnectionRef string     `json:"connection_ref"`
+	Deliveries    []Delivery `json:"deliveries"`
+	Events        []string   `json:"events"`
+	Organization  bool       `json:"organization"`
+	Owner         string     `json:"owner"`
 }
 
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
 type GitHubWorkflowRunRecord struct {
-	Branch        string                                 `json:"branch,omitempty"`
-	Carried       bool                                   `json:"carried,omitempty"`
-	Conclusion    string                                 `json:"conclusion,omitempty"`
-	ConnectionRef string                                 `json:"connection_ref"`
-	CreatedAt     string                                 `json:"created_at,omitempty"`
-	Event         string                                 `json:"event,omitempty"`
-	Failures      map[string]GitHubWorkflowRunJobFailure `json:"failures,omitempty"`
-	ID            int                                    `json:"id,omitempty"`
-	Jobs          []GitHubWorkflowRunCheckRun            `json:"jobs,omitempty"`
-	Kept          bool                                   `json:"kept,omitempty"`
-	Name          string                                 `json:"name,omitempty"`
-	Repository    string                                 `json:"repository"`
-	Sha           string                                 `json:"sha,omitempty"`
-	Status        string                                 `json:"status,omitempty"`
-	UpdatedAt     string                                 `json:"updated_at,omitempty"`
-	URL           string                                 `json:"url,omitempty"`
-}
-
-// GitHubWorkflowRunWithheldLog One log a failed job withheld from its public log and sealed: its file
-// name and its last lines.
-type GitHubWorkflowRunWithheldLog struct {
-	Log  []string `json:"log,omitempty"`
-	Name string   `json:"name,omitempty"`
+	Branch        string                `json:"branch"`
+	Carried       bool                  `json:"carried"`
+	Conclusion    string                `json:"conclusion"`
+	ConnectionRef string                `json:"connection_ref"`
+	CreatedAt     string                `json:"created_at"`
+	Event         string                `json:"event"`
+	Failures      map[string]JobFailure `json:"failures"`
+	ID            int                   `json:"id"`
+	Jobs          []CheckRun            `json:"jobs"`
+	Kept          bool                  `json:"kept"`
+	Name          string                `json:"name"`
+	Repository    string                `json:"repository"`
+	Sha           string                `json:"sha"`
+	Status        string                `json:"status"`
+	UpdatedAt     string                `json:"updated_at"`
+	URL           string                `json:"url"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.
@@ -3306,7 +3069,7 @@ type HostEdgeRebootRecord struct {
 	ConnectionRef string `json:"connection_ref"`
 
 	// Packages The packages /run/reboot-required.pkgs names as waiting on it, each once.
-	Packages []string `json:"packages,omitempty"`
+	Packages []string `json:"packages"`
 
 	// Pending Whether /run/reboot-required is there: an update waits on a restart.
 	Pending bool `json:"pending"`
@@ -3315,13 +3078,13 @@ type HostEdgeRebootRecord struct {
 	ReadAt string `json:"read_at"`
 
 	// ScheduledAction What logind's ScheduledShutdown will do (reboot, poweroff, halt); empty when nothing is scheduled.
-	ScheduledAction string `json:"scheduled_action,omitempty"`
+	ScheduledAction string `json:"scheduled_action"`
 
 	// ScheduledAt When logind will do it; empty when nothing is scheduled.
-	ScheduledAt string `json:"scheduled_at,omitempty"`
+	ScheduledAt string `json:"scheduled_at"`
 
 	// Since When the flag was first written, when one is there; empty when none is.
-	Since string `json:"since,omitempty"`
+	Since string `json:"since"`
 }
 
 // HostEvent An event HQ's own host tells it of from the controller.
@@ -3344,10 +3107,10 @@ type HostFilesystemRecord struct {
 
 // HostFirewallRecord One host.firewall record: Host firewall.
 type HostFirewallRecord struct {
-	AcceptRequiresInterface bool   `json:"accept_requires_interface,omitempty"`
-	ForeignInterfaceDropped bool   `json:"foreign_interface_dropped,omitempty"`
-	Interface               string `json:"interface,omitempty"`
-	ReadAt                  string `json:"read_at,omitempty"`
+	AcceptRequiresInterface bool   `json:"accept_requires_interface"`
+	ForeignInterfaceDropped bool   `json:"foreign_interface_dropped"`
+	Interface               string `json:"interface"`
+	ReadAt                  string `json:"read_at"`
 	Record                  string `json:"record"`
 }
 
@@ -3356,19 +3119,19 @@ type HostJobResult string
 
 // HostPerimeterRecord One host.perimeter record: Open-port test.
 type HostPerimeterRecord struct {
-	AnsweredPublicly []int    `json:"answered_publicly,omitempty"`
+	AnsweredPublicly []int    `json:"answered_publicly"`
 	ConnectionRef    string   `json:"connection_ref"`
-	FirewallUnit     string   `json:"firewall_unit,omitempty"`
-	PortsChecked     []int    `json:"ports_checked,omitempty"`
-	PublicAddresses  []string `json:"public_addresses,omitempty"`
-	ReadAt           string   `json:"read_at,omitempty"`
+	FirewallUnit     string   `json:"firewall_unit"`
+	PortsChecked     []int    `json:"ports_checked"`
+	PublicAddresses  []string `json:"public_addresses"`
+	ReadAt           string   `json:"read_at"`
 	Record           string   `json:"record"`
 }
 
 // HostRebootRecord Whether the controller's machine waits on a restart: the host.reboot reading's one record. Root reads the flag the packaging system leaves in /run/reboot-required and the packages it lists beside it, and asks logind for the shutdown scheduled, if one is; no other file or property.
 type HostRebootRecord struct {
 	// Packages The packages /run/reboot-required.pkgs names as waiting on it, each once.
-	Packages []string `json:"packages,omitempty"`
+	Packages []string `json:"packages"`
 
 	// Pending Whether /run/reboot-required is there: an update waits on a restart.
 	Pending bool `json:"pending"`
@@ -3377,49 +3140,40 @@ type HostRebootRecord struct {
 	ReadAt string `json:"read_at"`
 
 	// ScheduledAction What logind's ScheduledShutdown will do (reboot, poweroff, halt); empty when nothing is scheduled.
-	ScheduledAction string `json:"scheduled_action,omitempty"`
+	ScheduledAction string `json:"scheduled_action"`
 
 	// ScheduledAt When logind will do it; empty when nothing is scheduled.
-	ScheduledAt string `json:"scheduled_at,omitempty"`
+	ScheduledAt string `json:"scheduled_at"`
 
 	// Since When the flag was first written, when one is there; empty when none is.
-	Since string `json:"since,omitempty"`
-}
-
-// HostRehearsalComposedExtension An extension a release's image composed, as its manifest names it.
-type HostRehearsalComposedExtension struct {
-	// ID Its id.
-	ID string `json:"id"`
-
-	// Version Its version.
-	Version string `json:"version"`
+	Since string `json:"since"`
 }
 
 // HostRehearsalRecord The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (“controller/host/rehearse.go“) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.
 type HostRehearsalRecord struct {
 	// Checks Each check it ran, in the order it ran them.
-	Checks []HostRehearsalRehearsedCheck `json:"checks,omitempty"`
+	Checks []RehearsedCheck `json:"checks"`
 
 	// Extensions Each extension its image composed.
-	Extensions []HostRehearsalComposedExtension `json:"extensions,omitempty"`
+	Extensions []ComposedExtension `json:"extensions"`
 
 	// Image The digest-pinned image it rehearsed.
 	Image string `json:"image"`
 
 	// MemoryBefore Its web container's cgroup memory.current before the walk, in bytes.
-	MemoryBefore int `json:"memory_before,omitempty"`
+	MemoryBefore *int `json:"memory_before,omitempty"`
 
 	// MemoryPeak Its web container's cgroup memory.peak after the walk, in bytes.
-	MemoryPeak int `json:"memory_peak,omitempty"`
+	MemoryPeak *int `json:"memory_peak,omitempty"`
 
 	// Pages Each page it walked, by path.
-	Pages []HostRehearsalRehearsedPage `json:"pages,omitempty"`
+	Pages []RehearsedPage `json:"pages"`
 
 	// ReadyMs Milliseconds from its web container's start to its first ready answer.
-	ReadyMs int `json:"ready_ms,omitempty"`
+	ReadyMs *int `json:"ready_ms,omitempty"`
 
 	// Reason Why the walk measured no page; empty when it measured them.
-	Reason string `json:"reason,omitempty"`
+	Reason string `json:"reason"`
 
 	// Result Whether it is under way, passed or failed.
 	Result HostRehearsalRecordResult `json:"result"`
@@ -3431,52 +3185,12 @@ type HostRehearsalRecord struct {
 // HostRehearsalRecordResult Whether it is under way, passed or failed.
 type HostRehearsalRecordResult string
 
-// HostRehearsalRehearsedCheck One check a release's rehearsal ran, and what it found.
-type HostRehearsalRehearsedCheck struct {
-	// Held Whether what it found lets the release through.
-	Held bool `json:"held"`
-
-	// Name The check, as the Deploy job's log line names it.
-	Name HostRehearsalRehearsedCheckName `json:"name"`
-
-	// Outcome What it found, such as `ok`.
-	Outcome string `json:"outcome"`
-}
-
-// HostRehearsalRehearsedCheckName The check, as the Deploy job's log line names it.
-type HostRehearsalRehearsedCheckName string
-
-// HostRehearsalRehearsedPage What one page cost to draw in a release's rehearsal, as
-// “manage.py page_costs“ measured it (“hq.platform.core.page_costs“).
-type HostRehearsalRehearsedPage struct {
-	// HTMLBytes The bytes of HTML it answered.
-	HTMLBytes int `json:"html_bytes"`
-
-	// Page The page's path.
-	Page string `json:"page"`
-
-	// Queries Every SQL statement it sent.
-	Queries int `json:"queries"`
-
-	// RepeatedQueries Each repeat of a statement it had already sent.
-	RepeatedQueries int `json:"repeated_queries"`
-
-	// RowHTMLBytes The bytes of HTML its records' rows took.
-	RowHTMLBytes int `json:"row_html_bytes"`
-
-	// Rows The records its tables drew.
-	Rows int `json:"rows"`
-
-	// Status The HTTP status it answered.
-	Status int `json:"status"`
-}
-
 // HostRenderStatusRecord One secret renderer's account of its own runs, or why it has none. It holds no secret, no vault or item name and no connection ref: times, versions, counts and short words.
 type HostRenderStatusRecord struct {
-	Reason   HostRenderStatusRecordReason       `json:"reason,omitempty"`
-	Renderer string                             `json:"renderer"`
-	State    HostRenderStatusRecordState        `json:"state"`
-	Status   HostRenderStatusSecretRenderStatus `json:"status,omitempty"`
+	Reason   HostRenderStatusRecordReason `json:"reason"`
+	Renderer string                       `json:"renderer"`
+	State    HostRenderStatusRecordState  `json:"state"`
+	Status   *SecretRenderStatus          `json:"status,omitempty"`
 }
 
 // HostRenderStatusRecordReason defines model for HostRenderStatusRecord.Reason.
@@ -3485,136 +3199,82 @@ type HostRenderStatusRecordReason string
 // HostRenderStatusRecordState defines model for HostRenderStatusRecord.State.
 type HostRenderStatusRecordState string
 
-// HostRenderStatusSecretRenderAttempt defines model for HostRenderStatusSecretRenderAttempt.
-type HostRenderStatusSecretRenderAttempt struct {
-	At      string `json:"at,omitempty"`
-	Failure string `json:"failure,omitempty"`
-	Outcome string `json:"outcome,omitempty"`
-}
-
-// HostRenderStatusSecretRenderConnect defines model for HostRenderStatusSecretRenderConnect.
-type HostRenderStatusSecretRenderConnect struct {
-	Dependencies []HostRenderStatusSecretRenderDependency `json:"dependencies,omitempty"`
-	ReadAt       string                                   `json:"read_at,omitempty"`
-	Version      string                                   `json:"version,omitempty"`
-}
-
-// HostRenderStatusSecretRenderCounts defines model for HostRenderStatusSecretRenderCounts.
-type HostRenderStatusSecretRenderCounts struct {
-	AppVariables int `json:"app_variables,omitempty"`
-	Connections  int `json:"connections,omitempty"`
-	Identities   int `json:"identities,omitempty"`
-	ItemsRead    int `json:"items_read,omitempty"`
-	SigningKeys  int `json:"signing_keys,omitempty"`
-}
-
-// HostRenderStatusSecretRenderDependency defines model for HostRenderStatusSecretRenderDependency.
-type HostRenderStatusSecretRenderDependency struct {
-	Service string `json:"service"`
-	Status  string `json:"status"`
-}
-
-// HostRenderStatusSecretRenderStatus The renderer's status document, as “secretstatus.Status“ declares it.
-type HostRenderStatusSecretRenderStatus struct {
-	Connect     HostRenderStatusSecretRenderConnect `json:"connect,omitempty"`
-	LastAttempt HostRenderStatusSecretRenderAttempt `json:"last_attempt"`
-	LastSuccess HostRenderStatusSecretRenderSuccess `json:"last_success,omitempty"`
-}
-
-// HostRenderStatusSecretRenderSuccess defines model for HostRenderStatusSecretRenderSuccess.
-type HostRenderStatusSecretRenderSuccess struct {
-	At               string                             `json:"at,omitempty"`
-	AttributeVersion int                                `json:"attribute_version,omitempty"`
-	ContentVersion   int                                `json:"content_version,omitempty"`
-	Counts           HostRenderStatusSecretRenderCounts `json:"counts,omitempty"`
-	RenderedAt       string                             `json:"rendered_at,omitempty"`
-}
-
 // HostService A unit of HQ's host that HQ tells an operator to start or read, or keeps the last run of for a release.
 type HostService string
 
 // HostTailnetLockRecord Tailnet lock as the controller's own machine sees it: `tailscale lock status`, with each key it trusts to sign.
 type HostTailnetLockRecord struct {
-	Enabled       bool                               `json:"enabled,omitempty"`
-	LockedOut     []string                           `json:"locked_out,omitempty"`
-	NodeKeySigned bool                               `json:"node_key_signed,omitempty"`
-	Record        string                             `json:"record"`
-	Signers       []HostTailnetLockTailnetLockSigner `json:"signers,omitempty"`
-}
-
-// HostTailnetLockTailnetLockSigner One key tailnet lock trusts to sign: the public half a device holds,
-// the kind of key it is, its votes and the labels it was added with.
-type HostTailnetLockTailnetLockSigner struct {
-	Key      string            `json:"key"`
-	Kind     string            `json:"kind,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty"`
-	Votes    int               `json:"votes,omitempty"`
+	Enabled       bool                `json:"enabled"`
+	LockedOut     []string            `json:"locked_out"`
+	NodeKeySigned bool                `json:"node_key_signed"`
+	Record        string              `json:"record"`
+	Signers       []TailnetLockSigner `json:"signers"`
 }
 
 // HostUnitRecord One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what HQ's own program said of a shipped unit as it failed; none is a command line or an environment, and only that last may name a path.
 type HostUnitRecord struct {
 	// Activates Unit: the unit a timer or path starts.
-	Activates string `json:"activates,omitempty"`
+	Activates string `json:"activates"`
 
 	// Active ActiveState: active, inactive, activating, deactivating, failed and the like.
 	Active string `json:"active"`
 
 	// ActiveAt ActiveEnterTimestamp: when the unit last became active, on this boot.
-	ActiveAt string `json:"active_at,omitempty"`
+	ActiveAt string `json:"active_at"`
 
 	// Condition ConditionResult: yes or no, whether the unit's conditions held when last checked. A start whose conditions do not hold is skipped without failing.
-	Condition string `json:"condition,omitempty"`
+	Condition string `json:"condition"`
 
 	// ConditionAt ConditionTimestamp: when the conditions were last checked.
-	ConditionAt string `json:"condition_at,omitempty"`
+	ConditionAt string `json:"condition_at"`
 
 	// EndedAt InactiveEnterTimestamp: when the unit last became inactive or failed, on this boot.
-	EndedAt string `json:"ended_at,omitempty"`
+	EndedAt string `json:"ended_at"`
 
 	// FileState UnitFileState: whether the unit file is enabled, static or disabled. Absent for a unit with no file.
-	FileState string `json:"file_state,omitempty"`
+	FileState string `json:"file_state"`
 
 	// Foreign A service the repository does not ship, read because systemd has restarted it on its own.
-	Foreign bool `json:"foreign,omitempty"`
+	Foreign bool `json:"foreign"`
 
 	// LastTriggerAt LastTriggerUSec: when a timer last started its unit.
-	LastTriggerAt string `json:"last_trigger_at,omitempty"`
+	LastTriggerAt string `json:"last_trigger_at"`
 
 	// Load LoadState: loaded, or why systemd holds no configuration for it (not-found, masked, error, bad-setting).
 	Load string `json:"load"`
 
 	// MainCode ExecMainCode: how the last run's main process ended, as the kernel's code (1 exited, 2 killed, 3 dumped).
-	MainCode int `json:"main_code,omitempty"`
+	MainCode int `json:"main_code"`
 
 	// MainStatus ExecMainStatus: the exit status or signal of the last run's main process.
-	MainStatus int `json:"main_status,omitempty"`
+	MainStatus int `json:"main_status"`
 
 	// NextElapseAt When a timer next elapses: the earlier of NextElapseUSecRealtime, a calendar schedule's, and NextElapseUSecMonotonic, a schedule counted from a boot or a run, as the wall clock reads it.
-	NextElapseAt string `json:"next_elapse_at,omitempty"`
+	NextElapseAt string `json:"next_elapse_at"`
 
 	// ReadAt When the launcher asked systemd.
 	ReadAt string `json:"read_at"`
 
 	// Requires Requires, and the mount unit of each path in RequiresMountsFor: the units this one cannot start without.
-	Requires []string `json:"requires,omitempty"`
+	Requires []string `json:"requires"`
 
 	// Restarts NRestarts: how often systemd restarted the service on its own since it was last started deliberately or reset.
-	Restarts int `json:"restarts,omitempty"`
+	Restarts int `json:"restarts"`
 
 	// Result Result: success, or why the last run failed (exit-code, signal, timeout and the like).
-	Result string `json:"result,omitempty"`
+	Result string `json:"result"`
 
 	// StartedAt InactiveExitTimestamp: when the last start began, on this boot.
-	StartedAt string `json:"started_at,omitempty"`
+	StartedAt string `json:"started_at"`
 
 	// Status StatusText: what a unit the repository ships last told systemd of itself, such as why its run failed. systemd keeps it until the unit next starts.
-	Status string `json:"status,omitempty"`
+	Status string `json:"status"`
 
 	// Sub SubState: the unit type's own word for the same state, such as waiting or elapsed for a timer.
 	Sub string `json:"sub"`
 
 	// Title Description: what the unit is, in the words of the unit file the repository ships. Its name when the file has none.
-	Title string `json:"title,omitempty"`
+	Title string `json:"title"`
 
 	// Unit Id: the unit's name.
 	Unit string `json:"unit"`
@@ -3630,6 +3290,13 @@ type IdlePassOutput struct {
 
 	// Phases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
 	Phases PassPhases `json:"phases"`
+}
+
+// ImageUser defines model for ImageUser.
+type ImageUser struct {
+	Container string `json:"container"`
+	Reference string `json:"reference"`
+	Service   string `json:"service"`
 }
 
 // InboundArrival One event by its names: the provider's event, and its action after a dot; what it is about; the sender's delivery ID, which a repeat keeps; when it arrived; and, for an event its declaration gives one, its fact: the text at each of the declaration's pointers into the signed body, never the body.
@@ -3676,6 +3343,16 @@ type InboundSource string
 
 // Inventory One pass's readings, by kind name.
 type Inventory map[string]KindReport
+
+// JobFailure Why one failing check failed: for a workflow's job, the step it failed at, the error GitHub's log of that step marks, the step's last lines of output before it, the annotations its check run carries, and what its sealed failure logs say where the controller holds their identity; for any other check, no step, its output's title as the error and its summary as the log. Each is the check's own words, bounded (“github_failures.go“, “github_checks.go“).
+type JobFailure struct {
+	Annotations []Annotation  `json:"annotations"`
+	Error       string        `json:"error"`
+	Job         int           `json:"job"`
+	Log         []string      `json:"log"`
+	Step        string        `json:"step"`
+	Withheld    []WithheldLog `json:"withheld"`
+}
 
 // JobOutcome How one piece of scheduled work ended. Running means a job of this kind was already live.
 type JobOutcome struct {
@@ -3743,69 +3420,70 @@ type Material struct {
 	Slots map[string]string `json:"slots"`
 }
 
-// NPMAccessListAccessRule defines model for NPMAccessListAccessRule.
-type NPMAccessListAccessRule struct {
-	Address   string `json:"address"`
-	Directive string `json:"directive"`
+// MountUser defines model for MountUser.
+type MountUser struct {
+	Container   string `json:"container"`
+	Destination string `json:"destination"`
+	ReadOnly    bool   `json:"read_only"`
 }
 
 // NPMAccessListRecord One npm.access_list record: NPM access list.
 type NPMAccessListRecord struct {
-	Clients       []NPMAccessListAccessRule `json:"clients,omitempty"`
-	ConnectionRef string                    `json:"connection_ref,omitempty"`
-	ID            int                       `json:"id"`
-	Logins        []string                  `json:"logins,omitempty"`
-	Name          string                    `json:"name,omitempty"`
-	PassAuth      bool                      `json:"pass_auth,omitempty"`
-	Protects      []string                  `json:"protects,omitempty"`
-	SatisfyAny    bool                      `json:"satisfy_any,omitempty"`
+	Clients       []AccessRule `json:"clients"`
+	ConnectionRef string       `json:"connection_ref"`
+	ID            int          `json:"id"`
+	Logins        []string     `json:"logins"`
+	Name          string       `json:"name"`
+	PassAuth      bool         `json:"pass_auth"`
+	Protects      []string     `json:"protects"`
+	SatisfyAny    bool         `json:"satisfy_any"`
 }
 
 // NPMCertificateRecord One npm.certificate record: NPM certificate.
 type NPMCertificateRecord struct {
-	ConnectionRef string   `json:"connection_ref,omitempty"`
-	Domains       []string `json:"domains,omitempty"`
-	ExpiresOn     string   `json:"expires_on,omitempty"`
+	ConnectionRef string   `json:"connection_ref"`
+	Domains       []string `json:"domains"`
+	ExpiresOn     string   `json:"expires_on"`
 	ID            int      `json:"id"`
-	Name          string   `json:"name,omitempty"`
-	Provider      string   `json:"provider,omitempty"`
-	Serves        []string `json:"serves,omitempty"`
+	Name          string   `json:"name"`
+	Provider      string   `json:"provider"`
+	Serves        []string `json:"serves"`
 }
 
 // NPMDeadHostRecord One npm.dead_host record: NPM dead host.
 type NPMDeadHostRecord struct {
-	Certificate   string   `json:"certificate,omitempty"`
-	ConnectionRef string   `json:"connection_ref,omitempty"`
-	Enabled       bool     `json:"enabled,omitempty"`
-	Hostnames     []string `json:"hostnames,omitempty"`
+	Certificate   string   `json:"certificate"`
+	ConnectionRef string   `json:"connection_ref"`
+	Enabled       bool     `json:"enabled"`
+	Hostnames     []string `json:"hostnames"`
 	ID            int      `json:"id"`
-	SslForced     bool     `json:"ssl_forced,omitempty"`
+	SslForced     bool     `json:"ssl_forced"`
 }
 
 // NPMRedirectRecord One npm.redirect record: NPM redirect.
 type NPMRedirectRecord struct {
-	Certificate   string   `json:"certificate,omitempty"`
-	ConnectionRef string   `json:"connection_ref,omitempty"`
-	Enabled       bool     `json:"enabled,omitempty"`
-	Hostnames     []string `json:"hostnames,omitempty"`
+	Certificate   string   `json:"certificate"`
+	ConnectionRef string   `json:"connection_ref"`
+	Enabled       bool     `json:"enabled"`
+	Hostnames     []string `json:"hostnames"`
 	ID            int      `json:"id"`
-	PreservePath  bool     `json:"preserve_path,omitempty"`
-	SslForced     bool     `json:"ssl_forced,omitempty"`
-	StatusCode    int      `json:"status_code,omitempty"`
-	Target        string   `json:"target,omitempty"`
-	TargetHost    string   `json:"target_host,omitempty"`
+	PreservePath  bool     `json:"preserve_path"`
+	SslForced     bool     `json:"ssl_forced"`
+	StatusCode    *int     `json:"status_code,omitempty"`
+	Target        string   `json:"target"`
+	TargetHost    string   `json:"target_host"`
 }
 
 // NPMStreamRecord One npm.stream record: NPM stream.
 type NPMStreamRecord struct {
-	ConnectionRef  string `json:"connection_ref,omitempty"`
-	Enabled        bool   `json:"enabled,omitempty"`
-	ForwardingHost string `json:"forwarding_host,omitempty"`
-	ForwardingPort int    `json:"forwarding_port,omitempty"`
+	ConnectionRef  string `json:"connection_ref"`
+	Enabled        bool   `json:"enabled"`
+	ForwardingHost string `json:"forwarding_host"`
+	ForwardingPort *int   `json:"forwarding_port,omitempty"`
 	ID             int    `json:"id"`
 	IncomingPort   int    `json:"incoming_port"`
-	TCP            bool   `json:"tcp,omitempty"`
-	UDP            bool   `json:"udp,omitempty"`
+	TCP            bool   `json:"tcp"`
+	UDP            bool   `json:"udp"`
 }
 
 // Operation The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action.
@@ -4101,144 +3779,122 @@ type PocketIDDevice string
 // PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
 type PocketIDScope string
 
+// PortBinding defines model for PortBinding.
+type PortBinding struct {
+	ContainerPort string `json:"container_port"`
+	HostIP        string `json:"host_ip"`
+	HostPort      string `json:"host_port"`
+}
+
 // PortainerComposeProjectRecord One portainer.compose_project record: Compose project.
 type PortainerComposeProjectRecord struct {
-	ConfigFiles   []string `json:"config_files,omitempty"`
-	ConnectionRef string   `json:"connection_ref"`
-	Containers    []string `json:"containers,omitempty"`
-	EntryPoint    string   `json:"entry_point,omitempty"`
-	EnvironmentID int      `json:"environment_id,omitempty"`
-	Host          string   `json:"host,omitempty"`
-	HostAddress   string   `json:"host_address,omitempty"`
-	Name          string   `json:"name,omitempty"`
-	Source        string   `json:"source,omitempty"`
-	Status        string   `json:"status,omitempty"`
-	WorkingDir    string   `json:"working_dir,omitempty"`
+	ConfigFiles   *[]string `json:"config_files,omitempty"`
+	ConnectionRef string    `json:"connection_ref"`
+	Containers    []string  `json:"containers"`
+	EntryPoint    *string   `json:"entry_point,omitempty"`
+	EnvironmentID *int      `json:"environment_id,omitempty"`
+	Host          string    `json:"host"`
+	HostAddress   string    `json:"host_address"`
+	Name          string    `json:"name"`
+	Source        string    `json:"source"`
+	Status        *string   `json:"status,omitempty"`
+	WorkingDir    string    `json:"working_dir"`
 }
 
 // PortainerEnvironmentRecord One portainer.environment record: Docker environment.
 type PortainerEnvironmentRecord struct {
-	Address       string `json:"address,omitempty"`
-	AgentVersion  string `json:"agent_version,omitempty"`
+	Address       string `json:"address"`
+	AgentVersion  string `json:"agent_version"`
 	ConnectionRef string `json:"connection_ref"`
-	DockerVersion string `json:"docker_version,omitempty"`
-	Host          string `json:"host,omitempty"`
+	DockerVersion string `json:"docker_version"`
+	Host          string `json:"host"`
 	ID            int    `json:"id"`
-	Local         bool   `json:"local,omitempty"`
-	Name          string `json:"name,omitempty"`
-	SnapshotAt    string `json:"snapshot_at,omitempty"`
-	Status        string `json:"status,omitempty"`
-	Type          string `json:"type,omitempty"`
-}
-
-// PortainerImageImageUser defines model for PortainerImageImageUser.
-type PortainerImageImageUser struct {
-	Container string `json:"container"`
-	Reference string `json:"reference,omitempty"`
-	Service   string `json:"service,omitempty"`
+	Local         bool   `json:"local"`
+	Name          string `json:"name"`
+	SnapshotAt    string `json:"snapshot_at"`
+	Status        string `json:"status"`
+	Type          string `json:"type"`
 }
 
 // PortainerImageRecord One portainer.image record: Docker image.
 type PortainerImageRecord struct {
-	ConnectionRef string                    `json:"connection_ref"`
-	Containers    []PortainerImageImageUser `json:"containers,omitempty"`
-	CreatedAt     string                    `json:"created_at,omitempty"`
-	Digests       []string                  `json:"digests,omitempty"`
-	EnvironmentID int                       `json:"environment_id,omitempty"`
-	Host          string                    `json:"host,omitempty"`
-	HostAddress   string                    `json:"host_address,omitempty"`
-	ID            string                    `json:"id,omitempty"`
-	Size          int                       `json:"size,omitempty"`
-	Tags          []string                  `json:"tags,omitempty"`
+	ConnectionRef string      `json:"connection_ref"`
+	Containers    []ImageUser `json:"containers"`
+	CreatedAt     string      `json:"created_at"`
+	Digests       []string    `json:"digests"`
+	EnvironmentID *int        `json:"environment_id,omitempty"`
+	Host          string      `json:"host"`
+	HostAddress   string      `json:"host_address"`
+	ID            string      `json:"id"`
+	Size          *int        `json:"size,omitempty"`
+	Tags          []string    `json:"tags"`
 }
 
 // PortainerNetworkRecord One portainer.network record: Docker network.
 type PortainerNetworkRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
-	Containers    []string `json:"containers,omitempty"`
-	Driver        string   `json:"driver,omitempty"`
-	EnvironmentID int      `json:"environment_id,omitempty"`
-	Host          string   `json:"host,omitempty"`
-	HostAddress   string   `json:"host_address,omitempty"`
-	ID            string   `json:"id,omitempty"`
-	Internal      bool     `json:"internal,omitempty"`
-	Name          string   `json:"name,omitempty"`
-	Scope         string   `json:"scope,omitempty"`
-	Subnets       []string `json:"subnets,omitempty"`
-}
-
-// PortainerRuntimePortBinding defines model for PortainerRuntimePortBinding.
-type PortainerRuntimePortBinding struct {
-	ContainerPort string `json:"container_port,omitempty"`
-	HostIP        string `json:"host_ip,omitempty"`
-	HostPort      string `json:"host_port,omitempty"`
+	Containers    []string `json:"containers"`
+	Driver        string   `json:"driver"`
+	EnvironmentID *int     `json:"environment_id,omitempty"`
+	Host          string   `json:"host"`
+	HostAddress   string   `json:"host_address"`
+	ID            string   `json:"id"`
+	Internal      bool     `json:"internal"`
+	Name          string   `json:"name"`
+	Scope         string   `json:"scope"`
+	Subnets       []string `json:"subnets"`
 }
 
 // PortainerRuntimeRecord How one container is run, from Docker's inspect of it. Only what decides what the container can reach or do on its machine. The inspect document also carries the environment, the command line and every label, where secrets live, and none of those is named here, so none can be stored.
 type PortainerRuntimeRecord struct {
-	CapAdd           []string                       `json:"cap_add,omitempty"`
-	CapDrop          []string                       `json:"cap_drop,omitempty"`
-	ConnectionRef    string                         `json:"connection_ref"`
-	Container        string                         `json:"container"`
-	CPULimit         float32                        `json:"cpu_limit,omitempty"`
-	CPUTime          int                            `json:"cpu_time,omitempty"`
-	Devices          []string                       `json:"devices,omitempty"`
-	EnvironmentID    int                            `json:"environment_id,omitempty"`
-	ExposedPorts     []int                          `json:"exposed_ports,omitempty"`
-	Health           string                         `json:"health,omitempty"`
-	Healthcheck      bool                           `json:"healthcheck,omitempty"`
-	Host             string                         `json:"host,omitempty"`
-	HostAddress      string                         `json:"host_address,omitempty"`
-	ImageID          string                         `json:"image_id,omitempty"`
-	IpcMode          string                         `json:"ipc_mode,omitempty"`
-	MemoryLimit      int                            `json:"memory_limit,omitempty"`
-	MemoryUsage      int                            `json:"memory_usage,omitempty"`
-	MemoryUsageBasis string                         `json:"memory_usage_basis,omitempty"`
-	Mounts           []PortainerRuntimeRuntimeMount `json:"mounts,omitempty"`
-	NetworkMode      string                         `json:"network_mode,omitempty"`
-	PidMode          string                         `json:"pid_mode,omitempty"`
-	PidsLimit        int                            `json:"pids_limit,omitempty"`
-	PortBindings     []PortainerRuntimePortBinding  `json:"port_bindings,omitempty"`
-	Privileged       bool                           `json:"privileged,omitempty"`
-	ReadOnlyRootfs   bool                           `json:"read_only_rootfs,omitempty"`
-	RestartCount     int                            `json:"restart_count,omitempty"`
-	RestartPolicy    string                         `json:"restart_policy,omitempty"`
-	SecurityOpt      []string                       `json:"security_opt,omitempty"`
-	Service          string                         `json:"service,omitempty"`
-	Stack            string                         `json:"stack,omitempty"`
-	StartedAt        string                         `json:"started_at,omitempty"`
-	UsageReadAt      string                         `json:"usage_read_at,omitempty"`
-	User             string                         `json:"user,omitempty"`
-}
-
-// PortainerRuntimeRuntimeMount defines model for PortainerRuntimeRuntimeMount.
-type PortainerRuntimeRuntimeMount struct {
-	Destination string `json:"destination,omitempty"`
-	ReadOnly    bool   `json:"read_only,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Type        string `json:"type,omitempty"`
-}
-
-// PortainerVolumeMountUser defines model for PortainerVolumeMountUser.
-type PortainerVolumeMountUser struct {
-	Container   string `json:"container"`
-	Destination string `json:"destination,omitempty"`
-	ReadOnly    bool   `json:"read_only,omitempty"`
+	CapAdd           []string       `json:"cap_add"`
+	CapDrop          []string       `json:"cap_drop"`
+	ConnectionRef    string         `json:"connection_ref"`
+	Container        string         `json:"container"`
+	CPULimit         float64        `json:"cpu_limit"`
+	CPUTime          int            `json:"cpu_time"`
+	Devices          []string       `json:"devices"`
+	EnvironmentID    *int           `json:"environment_id,omitempty"`
+	ExposedPorts     []int          `json:"exposed_ports"`
+	Health           string         `json:"health"`
+	Healthcheck      bool           `json:"healthcheck"`
+	Host             string         `json:"host"`
+	HostAddress      string         `json:"host_address"`
+	ImageID          string         `json:"image_id"`
+	IpcMode          string         `json:"ipc_mode"`
+	MemoryLimit      int            `json:"memory_limit"`
+	MemoryUsage      int            `json:"memory_usage"`
+	MemoryUsageBasis string         `json:"memory_usage_basis"`
+	Mounts           []RuntimeMount `json:"mounts"`
+	NetworkMode      string         `json:"network_mode"`
+	PidMode          string         `json:"pid_mode"`
+	PidsLimit        int            `json:"pids_limit"`
+	PortBindings     []PortBinding  `json:"port_bindings"`
+	Privileged       bool           `json:"privileged"`
+	ReadOnlyRootfs   bool           `json:"read_only_rootfs"`
+	RestartCount     int            `json:"restart_count"`
+	RestartPolicy    string         `json:"restart_policy"`
+	SecurityOpt      []string       `json:"security_opt"`
+	Service          string         `json:"service"`
+	Stack            string         `json:"stack"`
+	StartedAt        string         `json:"started_at"`
+	UsageReadAt      string         `json:"usage_read_at"`
+	User             string         `json:"user"`
 }
 
 // PortainerVolumeRecord One portainer.volume record: Volumes and mounts.
 type PortainerVolumeRecord struct {
-	ConnectionRef string                     `json:"connection_ref"`
-	CreatedAt     string                     `json:"created_at,omitempty"`
-	Driver        string                     `json:"driver,omitempty"`
-	EnvironmentID int                        `json:"environment_id,omitempty"`
-	Host          string                     `json:"host,omitempty"`
-	HostAddress   string                     `json:"host_address,omitempty"`
-	Name          string                     `json:"name,omitempty"`
-	Source        string                     `json:"source,omitempty"`
-	Stack         string                     `json:"stack,omitempty"`
-	Type          string                     `json:"type,omitempty"`
-	UsedBy        []PortainerVolumeMountUser `json:"used_by,omitempty"`
+	ConnectionRef string      `json:"connection_ref"`
+	CreatedAt     string      `json:"created_at"`
+	Driver        string      `json:"driver"`
+	EnvironmentID *int        `json:"environment_id,omitempty"`
+	Host          string      `json:"host"`
+	HostAddress   string      `json:"host_address"`
+	Name          string      `json:"name"`
+	Source        string      `json:"source"`
+	Stack         string      `json:"stack"`
+	Type          string      `json:"type"`
+	UsedBy        []MountUser `json:"used_by"`
 }
 
 // PreviewText Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.
@@ -4253,6 +3909,22 @@ type Problem struct {
 	Status int    `json:"status"`
 	Title  string `json:"title"`
 	Type   string `json:"type,omitempty"`
+}
+
+// PullFile One file a pull request changes.
+type PullFile struct {
+	Additions int    `json:"additions"`
+	App       string `json:"app"`
+	Deletions int    `json:"deletions"`
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+}
+
+// QueryClientRecord defines model for QueryClientRecord.
+type QueryClientRecord struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+	Queries int    `json:"queries"`
 }
 
 // R2BackupRecord The newest backup archive in a connection's bucket, as the bucket's own listing states it: the r2.backup reading's one record per connection. The controller uploads the host's newest archive first when the bucket lacks it, so this is the last off-site copy.
@@ -4314,6 +3986,52 @@ type RefusedPart struct {
 	Scope   string       `json:"scope"`
 }
 
+// RehearsedCheck One check a release's rehearsal ran, and what it found.
+type RehearsedCheck struct {
+	// Held Whether what it found lets the release through.
+	Held bool `json:"held"`
+
+	// Name The check, as the Deploy job's log line names it.
+	Name RehearsedCheckName `json:"name"`
+
+	// Outcome What it found, such as `ok`.
+	Outcome string `json:"outcome"`
+}
+
+// RehearsedCheckName The check, as the Deploy job's log line names it.
+type RehearsedCheckName string
+
+// RehearsedPage What one page cost to draw in a release's rehearsal, as “manage.py page_costs“ measured it (“hq.platform.core.page_costs“).
+type RehearsedPage struct {
+	// HTMLBytes The bytes of HTML it answered.
+	HTMLBytes int `json:"html_bytes"`
+
+	// Page The page's path.
+	Page string `json:"page"`
+
+	// Queries Every SQL statement it sent.
+	Queries int `json:"queries"`
+
+	// RepeatedQueries Each repeat of a statement it had already sent.
+	RepeatedQueries int `json:"repeated_queries"`
+
+	// RowHTMLBytes The bytes of HTML its records' rows took.
+	RowHTMLBytes int `json:"row_html_bytes"`
+
+	// Rows The records its tables drew.
+	Rows int `json:"rows"`
+
+	// Status The HTTP status it answered.
+	Status int `json:"status"`
+}
+
+// ReleasePull The merged pull request a release's commit came from.
+type ReleasePull struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+}
+
 // RenderFailure A word a secret renderer files a failed run under.
 type RenderFailure string
 
@@ -4335,6 +4053,22 @@ type Renewal struct {
 
 // RenewalReason Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while it goes on.
 type RenewalReason string
+
+// RepositoryAccess Who and what can reach a repository, and how its Actions may run.
+type RepositoryAccess struct {
+	AllowedActions       string                `json:"allowed_actions"`
+	Collaborators        []Collaborator        `json:"collaborators"`
+	DeployKeys           []DeployKey           `json:"deploy_keys"`
+	PinningRequired      bool                  `json:"pinning_required"`
+	Security             *Security             `json:"security,omitempty"`
+	Token                RepositoryAccessToken `json:"token"`
+	TokenApprovesReviews bool                  `json:"token_approves_reviews"`
+	Visibility           string                `json:"visibility"`
+	VulnerabilityAlerts  bool                  `json:"vulnerability_alerts"`
+}
+
+// RepositoryAccessToken defines model for RepositoryAccess.Token.
+type RepositoryAccessToken string
 
 // Resource defines model for Resource.
 type Resource struct {
@@ -4442,6 +4176,14 @@ type RunnerReach struct {
 // RunnerRole The role of an SSH transport the automation worker runs playbooks through.
 type RunnerRole string
 
+// RuntimeMount defines model for RuntimeMount.
+type RuntimeMount struct {
+	Destination string `json:"destination"`
+	ReadOnly    bool   `json:"read_only"`
+	Source      string `json:"source"`
+	Type        string `json:"type"`
+}
+
 // ScannedFile A file of the repository, by its path and the git object id that names its content.
 type ScannedFile struct {
 	Object string `json:"object"`
@@ -4451,7 +4193,7 @@ type ScannedFile struct {
 // ScannedProcedure One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.
 type ScannedProcedure struct {
 	// Declaration The sidecar as YAML read it, unjudged; null when it could not be read.
-	Declaration   any           `json:"declaration"`
+	Declaration   *any          `json:"declaration"`
 	Playbook      string        `json:"playbook"`
 	Preconditions []string      `json:"preconditions"`
 	Problems      []string      `json:"problems"`
@@ -4464,12 +4206,101 @@ type ScannedProcedure struct {
 // ScannedRole A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.
 type ScannedRole struct {
 	// ArgumentSpec Null when the role declares none or could not be found.
-	ArgumentSpec any    `json:"argument_spec"`
+	ArgumentSpec *any   `json:"argument_spec"`
 	Role         string `json:"role"`
+}
+
+// SecretRenderAttempt defines model for SecretRenderAttempt.
+type SecretRenderAttempt struct {
+	At      string `json:"at"`
+	Failure string `json:"failure"`
+	Outcome string `json:"outcome"`
+}
+
+// SecretRenderConnect defines model for SecretRenderConnect.
+type SecretRenderConnect struct {
+	Dependencies []SecretRenderDependency `json:"dependencies"`
+	ReadAt       string                   `json:"read_at"`
+	Version      string                   `json:"version"`
+}
+
+// SecretRenderCounts defines model for SecretRenderCounts.
+type SecretRenderCounts struct {
+	AppVariables int `json:"app_variables"`
+	Connections  int `json:"connections"`
+	Identities   int `json:"identities"`
+	ItemsRead    int `json:"items_read"`
+	SigningKeys  int `json:"signing_keys"`
+}
+
+// SecretRenderDependency defines model for SecretRenderDependency.
+type SecretRenderDependency struct {
+	Service string `json:"service"`
+	Status  string `json:"status"`
+}
+
+// SecretRenderStatus The renderer's status document, as “secretstatus.Status“ declares it.
+type SecretRenderStatus struct {
+	Connect     *SecretRenderConnect `json:"connect,omitempty"`
+	LastAttempt SecretRenderAttempt  `json:"last_attempt"`
+	LastSuccess *SecretRenderSuccess `json:"last_success,omitempty"`
+}
+
+// SecretRenderSuccess defines model for SecretRenderSuccess.
+type SecretRenderSuccess struct {
+	At               string             `json:"at"`
+	AttributeVersion *int               `json:"attribute_version,omitempty"`
+	ContentVersion   *int               `json:"content_version,omitempty"`
+	Counts           SecretRenderCounts `json:"counts"`
+	RenderedAt       string             `json:"rendered_at"`
 }
 
 // SecretRenderer A secret renderer the host's launcher names.
 type SecretRenderer string
+
+// Security Each feature of GitHub's “security_and_analysis“ HQ reads, by GitHub's own name; one the plan does not offer is absent. Declared here so the bridge's door takes the names as the contract's own, though several hold the word "secret": each holds only a status.
+type Security struct {
+	AdvancedSecurity                      *SecurityAdvancedSecurity                      `json:"advanced_security,omitempty"`
+	CodeSecurity                          *SecurityCodeSecurity                          `json:"code_security,omitempty"`
+	DependabotSecurityUpdates             *SecurityDependabotSecurityUpdates             `json:"dependabot_security_updates,omitempty"`
+	SecretScanning                        *SecuritySecretScanning                        `json:"secret_scanning,omitempty"`
+	SecretScanningAiDetection             *SecuritySecretScanningAiDetection             `json:"secret_scanning_ai_detection,omitempty"`
+	SecretScanningDelegatedAlertDismissal *SecuritySecretScanningDelegatedAlertDismissal `json:"secret_scanning_delegated_alert_dismissal,omitempty"`
+	SecretScanningDelegatedBypass         *SecuritySecretScanningDelegatedBypass         `json:"secret_scanning_delegated_bypass,omitempty"`
+	SecretScanningNonProviderPatterns     *SecuritySecretScanningNonProviderPatterns     `json:"secret_scanning_non_provider_patterns,omitempty"`
+	SecretScanningPushProtection          *SecuritySecretScanningPushProtection          `json:"secret_scanning_push_protection,omitempty"`
+	SecretScanningValidityChecks          *SecuritySecretScanningValidityChecks          `json:"secret_scanning_validity_checks,omitempty"`
+}
+
+// SecurityAdvancedSecurity defines model for Security.AdvancedSecurity.
+type SecurityAdvancedSecurity string
+
+// SecurityCodeSecurity defines model for Security.CodeSecurity.
+type SecurityCodeSecurity string
+
+// SecurityDependabotSecurityUpdates defines model for Security.DependabotSecurityUpdates.
+type SecurityDependabotSecurityUpdates string
+
+// SecuritySecretScanning defines model for Security.SecretScanning.
+type SecuritySecretScanning string
+
+// SecuritySecretScanningAiDetection defines model for Security.SecretScanningAiDetection.
+type SecuritySecretScanningAiDetection string
+
+// SecuritySecretScanningDelegatedAlertDismissal defines model for Security.SecretScanningDelegatedAlertDismissal.
+type SecuritySecretScanningDelegatedAlertDismissal string
+
+// SecuritySecretScanningDelegatedBypass defines model for Security.SecretScanningDelegatedBypass.
+type SecuritySecretScanningDelegatedBypass string
+
+// SecuritySecretScanningNonProviderPatterns defines model for Security.SecretScanningNonProviderPatterns.
+type SecuritySecretScanningNonProviderPatterns string
+
+// SecuritySecretScanningPushProtection defines model for Security.SecretScanningPushProtection.
+type SecuritySecretScanningPushProtection string
+
+// SecuritySecretScanningValidityChecks defines model for Security.SecretScanningValidityChecks.
+type SecuritySecretScanningValidityChecks string
 
 // SettingName A setting's name, as a vault item's projection states it.
 type SettingName = string
@@ -4562,26 +4393,34 @@ type TLSCertificateName = string
 // TLSConsumerKind Where a certificate is served from: the kinds of TLS consumer a certificate spec declares.
 type TLSConsumerKind string
 
+// TailnetLockSigner One key tailnet lock trusts to sign: the public half a device holds, the kind of key it is, its votes and the labels it was added with.
+type TailnetLockSigner struct {
+	Key      string            `json:"key"`
+	Kind     string            `json:"kind"`
+	Metadata map[string]string `json:"metadata"`
+	Votes    int               `json:"votes"`
+}
+
 // TailnetRange The address ranges Tailscale numbers a tailnet's devices from.
 type TailnetRange string
 
 // TailscaleDNSRecord One tailscale.dns record: Tailnet DNS.
 type TailscaleDNSRecord struct {
-	MagicDNS         bool                `json:"magic_dns,omitempty"`
-	Nameservers      []string            `json:"nameservers,omitempty"`
-	OverrideLocalDNS bool                `json:"override_local_dns,omitempty"`
+	MagicDNS         bool                `json:"magic_dns"`
+	Nameservers      []string            `json:"nameservers"`
+	OverrideLocalDNS bool                `json:"override_local_dns"`
 	Record           string              `json:"record"`
-	SearchPaths      []string            `json:"search_paths,omitempty"`
-	SplitDNS         map[string][]string `json:"split_dns,omitempty"`
+	SearchPaths      []string            `json:"search_paths"`
+	SplitDNS         map[string][]string `json:"split_dns"`
 }
 
 // TailscaleOAuthClientRecord The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.
 type TailscaleOAuthClientRecord struct {
 	ConnectionRef string    `json:"connection_ref"`
 	ID            string    `json:"id"`
-	KeyType       string    `json:"key_type,omitempty"`
+	KeyType       *string   `json:"key_type,omitempty"`
 	Scopes        *[]string `json:"scopes"`
-	Tags          []string  `json:"tags,omitempty"`
+	Tags          *[]string `json:"tags,omitempty"`
 }
 
 // TailscaleScope A scope a Tailscale credential is granted, which a refused read or change names.
@@ -4589,26 +4428,39 @@ type TailscaleScope string
 
 // TailscaleSettingsRecord One tailscale.settings record: Tailnet settings.
 type TailscaleSettingsRecord struct {
-	AclsExternallyManagedOn     bool   `json:"acls_externally_managed_on,omitempty"`
-	DevicesApprovalOn           bool   `json:"devices_approval_on,omitempty"`
-	DevicesAutoUpdatesOn        bool   `json:"devices_auto_updates_on,omitempty"`
-	DevicesKeyDurationDays      int    `json:"devices_key_duration_days,omitempty"`
-	HTTPSEnabled                bool   `json:"https_enabled,omitempty"`
-	PostureIdentityCollectionOn bool   `json:"posture_identity_collection_on,omitempty"`
+	AclsExternallyManagedOn     *bool  `json:"acls_externally_managed_on,omitempty"`
+	DevicesApprovalOn           *bool  `json:"devices_approval_on,omitempty"`
+	DevicesAutoUpdatesOn        *bool  `json:"devices_auto_updates_on,omitempty"`
+	DevicesKeyDurationDays      *int   `json:"devices_key_duration_days,omitempty"`
+	HTTPSEnabled                *bool  `json:"https_enabled,omitempty"`
+	PostureIdentityCollectionOn *bool  `json:"posture_identity_collection_on,omitempty"`
 	Record                      string `json:"record"`
-	RegionalRoutingOn           bool   `json:"regional_routing_on,omitempty"`
-	UsersApprovalOn             bool   `json:"users_approval_on,omitempty"`
+	RegionalRoutingOn           *bool  `json:"regional_routing_on,omitempty"`
+	UsersApprovalOn             *bool  `json:"users_approval_on,omitempty"`
 }
 
 // TailscaleUserRecord One tailscale.user record: Tailnet user.
 type TailscaleUserRecord struct {
-	Created     string `json:"created,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
+	Created     string `json:"created"`
+	DisplayName string `json:"display_name"`
 	ID          string `json:"id"`
-	LastSeen    string `json:"last_seen,omitempty"`
-	LoginName   string `json:"login_name,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Status      string `json:"status,omitempty"`
+	LastSeen    string `json:"last_seen"`
+	LoginName   string `json:"login_name"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+}
+
+// TunnelConnectionRecord defines model for TunnelConnectionRecord.
+type TunnelConnectionRecord struct {
+	Colo     string `json:"colo"`
+	OriginIP string `json:"origin_ip"`
+	Version  string `json:"version"`
+}
+
+// TunnelIngressRecord defines model for TunnelIngressRecord.
+type TunnelIngressRecord struct {
+	Hostname string `json:"hostname"`
+	Service  string `json:"service"`
 }
 
 // UnpinnedPath A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.
@@ -4619,6 +4471,22 @@ type UnpinnedPath struct {
 
 // UnpinnedPathKind defines model for UnpinnedPath.Kind.
 type UnpinnedPathKind string
+
+// Upgrade One dependency a branch moves, as the run's report says Renovate would move it (“controller/host/renovate.go“ readReport).
+type Upgrade struct {
+	Digest     string `json:"digest"`
+	File       string `json:"file"`
+	Image      string `json:"image"`
+	Tag        string `json:"tag"`
+	UpdateType string `json:"update_type"`
+}
+
+// UpstreamRecord defines model for UpstreamRecord.
+type UpstreamRecord struct {
+	Domains   []string `json:"domains"`
+	Host      string   `json:"host"`
+	Transport string   `json:"transport"`
+}
 
 // Verification How long the controller keeps checking that an applied change is actually served, declared by the action it belongs to.
 type Verification struct {
@@ -4632,8 +4500,45 @@ type Waiting struct {
 	Profiles []string `json:"profiles"`
 }
 
+// WithheldLog One log a failed job withheld from its public log and sealed: its file name and its last lines.
+type WithheldLog struct {
+	Log  []string `json:"log"`
+	Name string   `json:"name"`
+}
+
 // WorkerAnswersDataset The Analytics Engine dataset HQ's events Worker writes each request it answers to, its route's path the first blob and its status the first double. The controller counts it for a Worker whose serving version binds it.
 type WorkerAnswersDataset string
+
+// WorkerAnswersRecord How many requests to one route the Worker answered with one status.
+type WorkerAnswersRecord struct {
+	LastHour int    `json:"last_hour"`
+	Requests int    `json:"requests"`
+	Route    string `json:"route"`
+	Status   int    `json:"status"`
+}
+
+// WorkerBindingRecord One binding of a version the Worker serves, by its type and the name the code reads it by; what it points at and any value it carries are never kept.
+type WorkerBindingRecord struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// WorkerDeploymentRecord One deployment of a Worker (List Deployments, https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).
+type WorkerDeploymentRecord struct {
+	AuthorEmail string                `json:"author_email"`
+	CreatedOn   string                `json:"created_on"`
+	ID          string                `json:"id"`
+	Source      string                `json:"source"`
+	Versions    []WorkerVersionRecord `json:"versions"`
+}
+
+// WorkerVersionRecord defines model for WorkerVersionRecord.
+type WorkerVersionRecord struct {
+	ID         string  `json:"id"`
+	Number     *int    `json:"number,omitempty"`
+	Percentage float64 `json:"percentage"`
+	Tag        string  `json:"tag"`
+}
 
 // AnalyticsParams defines parameters for Analytics.
 type AnalyticsParams struct {

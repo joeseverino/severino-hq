@@ -70,9 +70,9 @@ func (r *Registry) hostTailnetLock(context.Context) ([]any, error) {
 		lockedOut = append(lockedOut, name)
 	}
 	slices.Sort(lockedOut)
-	signers := []runtime.HostTailnetLockTailnetLockSigner{}
+	signers := []runtime.TailnetLockSigner{}
 	for _, trusted := range status.TrustedKeys {
-		signers = append(signers, runtime.HostTailnetLockTailnetLockSigner{
+		signers = append(signers, runtime.TailnetLockSigner{
 			Key: lockKey(trusted.Key), Kind: trusted.Kind, Metadata: trusted.Metadata, Votes: trusted.Votes,
 		})
 	}

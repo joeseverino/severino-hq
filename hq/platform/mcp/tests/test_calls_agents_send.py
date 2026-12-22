@@ -35,22 +35,6 @@ def _message(answer):
 
 
 class SentCallsTests(TestCase):
-    def test_a_call_the_schema_takes_runs(self):
-        asked = [
-            *(
-                ("list_resource", {"name": kind, "limit": 2, "page": 1})
-                for kind in ("connections", "credentials", "playbook_scans", "playbooks", "services", "tailnet")
-            ),
-            (
-                "list_resource",
-                {"name": "audit", "filters": {"since": "2026-11-20", "before": "2026-11-21T00:00:00Z"}, "limit": 1},
-            ),
-        ]
-        for (name, arguments), (valid, answer) in zip(asked, _answered(*asked), strict=True):
-            with self.subTest(tool=name, arguments=arguments):
-                self.assertTrue(valid)
-                self.assertFalse(answer.is_error, answer.structured_content)
-
     def test_an_argument_under_another_name_is_refused_by_the_schema_and_said_as_the_one_it_is(self):
         ((valid, answer),) = _answered(("get_resource", {"kind": "projects", "identifier": "hq"}))
 

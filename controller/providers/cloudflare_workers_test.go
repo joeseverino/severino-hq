@@ -119,14 +119,14 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 		t.Errorf("window %v", window)
 	}
 	events := records[0].(runtime.CloudflareWorkerRecord)
-	want := []runtime.CloudflareWorkerWorkerDeploymentRecord{
-		{ID: "dep-new", CreatedOn: "2026-01-09T18:30:00.000000Z", Source: "wrangler", AuthorEmail: "someone@example.com", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-7", Number: 7, Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}}},
-		{ID: "dep-old", CreatedOn: "2026-01-02T00:00:00Z", Source: "dash", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-6", Number: 6, Percentage: 100}}},
+	want := []runtime.WorkerDeploymentRecord{
+		{ID: "dep-new", CreatedOn: "2026-01-09T18:30:00.000000Z", Source: "wrangler", AuthorEmail: "someone@example.com", Versions: []runtime.WorkerVersionRecord{{ID: "ver-7", Number: new(7), Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}}},
+		{ID: "dep-old", CreatedOn: "2026-01-02T00:00:00Z", Source: "dash", Versions: []runtime.WorkerVersionRecord{{ID: "ver-6", Number: new(6), Percentage: 100}}},
 	}
 	if events.Name != "example-events" || !reflect.DeepEqual(events.Deployments, want) {
 		t.Errorf("deployments %+v", events.Deployments)
 	}
-	bindings := []runtime.CloudflareWorkerWorkerBindingRecord{{Type: "durable_object_namespace", Name: "HUB"}, {Type: "plain_text", Name: "GREETING"}, {Type: "analytics_engine", Name: "ANSWERS"}}
+	bindings := []runtime.WorkerBindingRecord{{Type: "durable_object_namespace", Name: "HUB"}, {Type: "plain_text", Name: "GREETING"}, {Type: "analytics_engine", Name: "ANSWERS"}}
 	if !slices.Equal(events.Bindings, bindings) {
 		t.Errorf("bindings %+v", events.Bindings)
 	}
@@ -164,7 +164,7 @@ func TestWorkersAnswersAreCountedForAVersionBindingTheDataset(t *testing.T) {
 		t.Fatalf("%v %+v", err, records)
 	}
 	events, quiet := records[0].(runtime.CloudflareWorkerRecord), records[1].(runtime.CloudflareWorkerRecord)
-	want := []runtime.CloudflareWorkerWorkerAnswersRecord{
+	want := []runtime.WorkerAnswersRecord{
 		{Route: "/github", Status: 202, Requests: 118},
 		{Route: "/github", Status: 401, Requests: 9, LastHour: 9},
 	}

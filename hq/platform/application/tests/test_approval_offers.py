@@ -17,6 +17,7 @@ from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.agent_access import AgentAccessCommand, set_agents_paused
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.derived_reads import list_action_items
+from hq.platform.application.instances import workflow_of
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
@@ -112,19 +113,9 @@ class DecisionOfferTests(TestCase):
         self.held.refresh_from_db()
         self.assertEqual(self.held.state, ApprovalRequest.State.REJECTED)
 
-    def test_a_rejection_returns_where_the_request_was_opened_from(self):
-        """Rejected on its own page, a request leads back to the page its
-        link was opened from, a list's press stays on the list, and a page
-        opened from nowhere, or from outside HQ, leads to Needs you."""
-
+    def test_a_request_decided_on_its_page_leads_to_its_workflow_and_a_list_s_press_stays_there(self):
         self.client.force_login(self.operator)
-        needs_you = reverse("action_items")
-        for pressed_on, lands in (
-            ("{page}?next=/", "/"),
-            ("{page}", needs_you),
-            ("{page}?next=https://elsewhere.example/", needs_you),
-            ("/action-items/?status=serious", "/action-items/?status=serious"),
-        ):
+        for pressed_on in ("{page}", "/action-items/?status=serious"):
             with self.subTest(pressed_on):
                 answer = execute_capability(
                     "infrastructure.resource.update",
@@ -135,10 +126,12 @@ class DecisionOfferTests(TestCase):
                 held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
                 page = reverse("approvals:request", kwargs={"approval_id": held.pk})
                 posted = form_keyed({"next": pressed_on.format(page=page)})
-                self.assertEqual(self.client.post(_decide_urls(held)["reject"], posted)["Location"], lands)
+                lands = self.client.post(_decide_urls(held)["reject"], posted)["Location"]
+                on_its_page = "{page}" in pressed_on
+                self.assertEqual(lands, workflow_of(held).url if on_its_page else pressed_on)
 
 
-@tag("source", "tree")
+@tag("source")
 class DecisionLinkSourceTests(SimpleTestCase):
     def test_only_the_rule_makes_a_decision_s_address(self):
         """A decision's button is made only by ``approvals.offers``, which

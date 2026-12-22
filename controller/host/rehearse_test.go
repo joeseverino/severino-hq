@@ -239,7 +239,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			data, _ := os.ReadFile(f.machine.RehearsalPagesPath())
 			refusing, _, _ := strings.Cut(tc.says, "=")
 			if err := json.Unmarshal(data, &kept); err != nil || kept.Result != runtime.Fail || kept.Image != next ||
-				kept.Revision != rehearsedRevision || !slices.ContainsFunc(kept.Checks, func(check runtime.HostRehearsalRehearsedCheck) bool {
+				kept.Revision != rehearsedRevision || !slices.ContainsFunc(kept.Checks, func(check runtime.RehearsedCheck) bool {
 				return string(check.Name) == refusing && !check.Held
 			}) {
 				t.Errorf("the rehearsal's record does not name %s as refusing the release: %s", refusing, data)

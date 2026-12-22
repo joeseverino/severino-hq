@@ -8,7 +8,13 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    CapabilityRule,
+    ManagedResource,
+    OperationRequest,
+    WorkflowInstance,
+)
 from hq.platform.application.markup_testing import links, text
 from hq.platform.core.models import AgentIdentity
 from hq.platform.core.testing import AGENT, MCP_READER, operator
@@ -16,6 +22,7 @@ from hq.platform.core.testing import AGENT, MCP_READER, operator
 from ..capabilities import command_spec, run_capability
 from ..capability_policy import Rule, matrix, set_rule
 from ..controller import claim_next_operation
+from ..instance_rows import close_ended
 from ..security import Capability, Principal
 from .procedures import APP, DB, EDGE, RESTART, RESTART_KEY, RESTART_RUN, REVISION, Supply, manifest, run_payload
 
@@ -213,15 +220,13 @@ class HeldRunCardTests(RunTestCase):
         self.assertFalse(self.can_be_set_aside(asked))
 
         decided(self.held)
-        run = OperationRequest.objects.get()
 
         (card,) = self.card()
         self.assertTrue(card.under_way.live)
         self.assertFalse(self.can_be_set_aside(card))
-        # Approve and Reject are gone from it, so its own button opens the run.
-        self.assertEqual(
-            (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
-        )
+        # Approve and Reject are gone from it, so its own button opens the change.
+        workflow = reverse("jobs:workflow", kwargs={"key": self.held.instance_id})
+        self.assertEqual((card.primary.label, card.primary.url), ("Open workflow", workflow))
 
         OperationRequest.objects.update(state="failed", completed_at=timezone.now())
         (card,) = self.card()
@@ -229,7 +234,8 @@ class HeldRunCardTests(RunTestCase):
         self.assertEqual(card.severity, "serious")
         self.assertTrue(self.can_be_set_aside(card))
 
-        OperationRequest.objects.update(completed_at=timezone.now() - timedelta(hours=1))
+        close_ended()
+        WorkflowInstance.objects.update(ended_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.card(), [])
 
 
@@ -643,11 +649,10 @@ class FindingInvestigationTests(TestCase):
         queued = OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__operation=self.PLAYBOOK)
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
-        # The run is a step of the way of the finding it was started from, which its page draws.
-        filed = [f"finding_run:{key}" for key in queued.filings.values_list("key", flat=True)]
-        self.assertEqual(filed, parse_qs(urlsplit(url).query)["flow"])
+        # The run is a step of the way of the finding it was started from, which its page leads to.
+        self.assertEqual([queued.instance.name], parse_qs(urlsplit(url).query)["flow"])
         page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
-        self.assertTrue(page.context["sequences"])
+        self.assertTrue(page.context["workflow"])
 
     def test_a_finding_the_reader_cannot_see_supplies_no_inputs(self):
         from urllib.parse import parse_qs, urlsplit

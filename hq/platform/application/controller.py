@@ -45,6 +45,7 @@ from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
+from .instance_rows import close_ended
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
@@ -787,6 +788,7 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> Non
     seconds = (now - operation.claimed_at).total_seconds() if operation.claimed_at else 0
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, facets=() if ok else (failure,)))
     follow(operation)
+    close_ended(operation)
 
 
 def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:

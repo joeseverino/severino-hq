@@ -46,10 +46,17 @@ class ReaderSelectionTests(SimpleTestCase):
             labels, _ = selection.selection(["static/css/app/figures.css"], [], [reader, PROBES], "HEAD")
         self.assertEqual(labels, [selection.module_name(reader)])
 
-    def test_an_imported_helper_selects_the_checks_that_read_it(self):
-        helper = Path("hq/platform/application/tests/facts.py")
-        reached = selection.import_reach({selection.module_name(helper)}, selection.importers([helper, PROBES]))
-        self.assertIn(selection.module_name(PROBES), reached)
+    def test_a_file_selects_the_source_checks_whose_walk_reads_it(self):
+        tests = Path("hq/platform/application/tests")
+        primitives, docs = tests / "test_architecture_primitives.py", tests / "test_doc_paths.py"
+        for changed, reader, read in (
+            ("templates/example/new.html", primitives, True),
+            ("docs/AI.md", docs, True),
+            ("docs/AI.md", primitives, False),
+        ):
+            with self.subTest(changed, reader=reader.name):
+                labels, _ = selection.selection([changed], [], [tests / "source.py", reader], "HEAD")
+                self.assertEqual(labels, [selection.module_name(reader)] * read)
 
 
 # Modules across the apps and layers, the host and the SDK.
@@ -64,7 +71,7 @@ SAMPLE = (
 )
 
 
-@tag("source", "tree")
+@tag("source")
 class LoadedImportTests(SimpleTestCase):
     def test_a_change_selects_every_test_module_that_loads_it(self):
         """The walk along the imports a module runs as it loads, which a change no name carries takes, goes all

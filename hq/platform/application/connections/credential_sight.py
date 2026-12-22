@@ -22,12 +22,12 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
+from ..freshness import STALE, Freshness, freshness
 from ..labels import capfirst, lower_first, say
 from ..moments import since_when
 from ..projection import projected, projection_scope
 from ..tone import Phrase, Tally, Tone, TonedChoices
 lazy from ..facts import emptied_through, records_through, stored_snapshots
-lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
 
 if TYPE_CHECKING:

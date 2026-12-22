@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import ConfigDict, with_config
 
 from hq.platform.application.action_links import INVESTIGATIONS, READ_NOW_CAPABILITY
-from hq.platform.application.answer_fields import Pinned, SchemaVersion
+from hq.platform.application.answer_fields import SchemaVersion
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.call_envelope import InstanceName
 from hq.platform.application.capabilities import command_spec
@@ -29,7 +29,7 @@ from hq.platform.application.findings.model import Finding, SaidEvidence, said_f
 from hq.platform.application.findings.steps import ByHand, Do, Press
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
-from hq.platform.application.sequences import INSTANCE
+from hq.platform.application.sequence_steps import INSTANCE
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
@@ -164,7 +164,7 @@ class AgentFinding(FindingFacts):
 class AgentFindings(TypedDict):
     """What ``get_findings`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(AGENT_FINDINGS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     rule: Annotated[str | None, Describe("The rule the read was narrowed to; null for all rules.")]
     summary: FindingsSummary
     findings: Annotated[list[AgentFinding], Describe("The problems, most severe first.")]

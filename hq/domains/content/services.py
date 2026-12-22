@@ -10,12 +10,13 @@ from pydantic import Field
 from hq.domains.content.models import ContentItem
 from hq.platform.application.answer_fields import AddedAt, PageUrl, RecordSlug, UpdatedAt
 from hq.platform.application.command_fields import Describe, Names
-from hq.platform.application.entity_links import EntityLink, entity_link, web_url
+from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, PublishedAt, PublishedUrl, RecordId, one_of
 from hq.platform.application.records.saves import Held, Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
+from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application.published_sites import projects_by_hostname
 
 # A writeup's fields as its command writes them and its row reads them back, each said once.

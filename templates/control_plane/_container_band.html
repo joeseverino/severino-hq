@@ -34,6 +34,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% fact "Update" icon="deploy" %}
       {% if state.target %}{% entity state.plan.release.url|outside label=update code=True %}{% else %}{% status update %}{% endif %}
     {% detail %}
+      {% if container.workflow %}<small>{% entity container.workflow %}</small>{% endif %}
       {% if state.target %}
         {% if state.plan.release.published %}<small>released {{ state.plan.release.published|when_text }}</small>{% endif %}
         {% if state.later_said %}<small>{{ state.later_said }}</small>{% endif %}

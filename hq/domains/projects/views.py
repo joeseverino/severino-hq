@@ -34,7 +34,7 @@ from hq.platform.application.dependency_updates import (
     updated_by,
 )
 from hq.platform.application.domains import by_repository
-from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
+from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
 from hq.platform.application.labels import Listed
@@ -49,6 +49,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
+from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application.connections.setup import docs_url

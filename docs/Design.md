@@ -125,8 +125,8 @@ now, in the present tense; how it came to be is the commit message's.
 **No page writes a style.** A page's look comes only from HQ's own sheets.
 The policy's `style-src-elem 'self'` refuses a `<style>` element, and HQ
 writes no `style` attribute either: one would be refused once
-`style-src-attr` is `'self'` too, which waits only on a WebKit defect
-([playwright#43617](https://github.com/microsoft/playwright/issues/43617)). A value drawn to scale is
+`style-src-attr` is `'self'` too, which waits only on Safari shipping a WebKit fix
+([327212](https://webkit.org/b/327212)). A value drawn to scale is
 an element that carries it (`<meter>`, `<progress>`, an SVG mark placed in
 percent, `partials/_allocation.html`); a script that places a part writes
 through the CSSOM (`style.setProperty`), which the policy does not govern. A

@@ -43,7 +43,7 @@ lazy from hq.platform.application.controller import (
 )
 lazy from hq.platform.application.findings.derived import estate_findings
 lazy from hq.platform.application.security import web_principal
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 from . import doors, network, work
 from .names import (
@@ -384,6 +384,8 @@ def edge():
             "os": "linux",
             "online": True,
             "tags": ["tag:server"],
+            "authorized": True,
+            "lock_key": network.lock_key(EDGE),
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
             # Updated already, so Tailscale offers it nothing.

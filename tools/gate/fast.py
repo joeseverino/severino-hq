@@ -21,7 +21,7 @@ from typing import Any
 from tests.mise_tasks import HEAVY_LOCK, locks, mise_tasks
 from tools.gate import chain, shell_sources, turn as gate_turn
 from tools.gate.chain import SENT, fast_base, record_pass
-from tools.gate.selection import python_files, selection, source_first, whole_suite
+from tools.gate.selection import python_files, selection, whole_suite
 from tools.gate.turn import ONE, in_share, weighed
 from tools.gate.verdict import Gate, Step, run
 from tools.task import FAST_BASE, Usage, changed_paths, usage
@@ -197,13 +197,10 @@ def shell_files(paths: list[str], base: str | None = None) -> list[str]:
     return found
 
 
-# fast's test run, the task that runs it after fast:source
-# (mise-tasks/fast/), and the config environment of the one run of mise it shares
-# with the quick gates (mise.fast.toml), whose output is mise's summary.
+# The task that runs fast's tests (mise-tasks/fast/), and the config environment of the one run of mise it
+# shares with the quick gates (mise.fast.toml), whose output is mise's summary.
 TESTS = "fast:tests"
 ENVIRONMENT = "fast"
-# The variable fast:tests reads the labels of fast:source from, its dependency.
-SOURCE = "HQ_FAST_SOURCE"
 
 
 def heavy_gates(tasks: tuple[str, ...]) -> tuple[str, ...]:
@@ -228,21 +225,18 @@ def quick_command(tasks: tuple[str, ...], parallel: str, paths: list[str]) -> li
     return mise_run([word for task in tasks for word in (*handed(task, paths), ":::")][:-1], parallel)
 
 
-def stage_tokens(tasks: tuple[str, ...], source: list[str], labels: list[str], parallel: str) -> int:
+def stage_tokens(tasks: tuple[str, ...], labels: list[str], parallel: str) -> int:
     """The tokens of the share fast's tests and the gates beside them (``tasks``) take, side by side: what
-    tools/gate/turn.py weighs the tests at (the source checks before them run serially, in one process), and
-    one for each gate tagged HEAVY, whose one process loads the machine. A gate that takes the turn's lock
-    itself needs the whole machine, so beside one the stage takes every token."""
+    tools/gate/turn.py weighs the tests at, and one for each gate tagged HEAVY, whose one process loads the
+    machine. A gate that takes the turn's lock itself needs the whole machine, so beside one the stage takes every token."""
 
     if any(HEAVY_LOCK in locks(task) for task in tasks):
         return gate_turn.CAPACITY
     tests = weighed(["--noinput", "--parallel", parallel, *labels], chain.ROOT) if labels else 0
-    return min(max(tests, ONE if source else 0) + ONE * len(tasks), gate_turn.CAPACITY)
+    return min(tests + ONE * len(tasks), gate_turn.CAPACITY)
 
 
-def run_command(
-    tasks: tuple[str, ...], source: list[str], labels: list[str], parallel: str, paths: list[str], base: str
-) -> list[str]:
+def run_command(tasks: tuple[str, ...], labels: list[str], parallel: str, paths: list[str], base: str) -> list[str]:
     """The run of the tests beside the heavy turn's gates (``tasks``), in one
     run of mise in one share of the turn sized by ``stage_tokens``.
 
@@ -252,8 +246,8 @@ def run_command(
 
     gates = [word for task in tasks for word in (*handed(task, paths), ":::")]
     tests = [TESTS, "--parallel", parallel, *labels]
-    command = ["env", f"{SOURCE}={' '.join(source)}", f"{FAST_BASE}={base}", *mise_run([*gates, *tests], parallel)]
-    tokens = stage_tokens(tasks, source, labels, parallel)
+    command = ["env", f"{FAST_BASE}={base}", *mise_run([*gates, *tests], parallel)]
+    tokens = stage_tokens(tasks, labels, parallel)
     return [*in_share(tokens, TURN_BOUND), *command] if tokens else command
 
 
@@ -272,7 +266,6 @@ def quick_stage(tasks: tuple[str, ...], parallel: str, paths: list[str], again: 
 def gates_and_tests(
     tasks: tuple[str, ...],
     labels: list[str],
-    files: list[Path],
     parallel: str,
     paths: list[str],
     base: str,
@@ -291,11 +284,8 @@ def gates_and_tests(
     slow = heavy_gates(tasks)
     if slow:
         print(f"[fast] in the heavy turn, beside the tests: {' '.join(slow)}")
-    source, rest = source_first(labels, files)
-    if source:
-        print(f"[fast] first, the source checks that read the browser gate's modules: {' '.join(source)}")
     label = "tests and the gates in the heavy turn" if slow else "tests"
-    return [*steps, step(f"{label}{again}", run_command(slow, source, rest, parallel, paths, base))]
+    return [*steps, step(f"{label}{again}", run_command(slow, labels, parallel, paths, base))]
 
 
 def step(label: str, cmd: list[str]) -> Step:
@@ -364,7 +354,7 @@ def main(asked: Usage) -> int:
 
     tasks = quick_gates() if every_test else selected
     rest = tuple(task for task in tasks if task not in early)
-    steps = [*first, *gates_and_tests(rest, labels, files, parallel, handing, base)]
+    steps = [*first, *gates_and_tests(rest, labels, parallel, handing, base)]
     steps.append(step("patch integrity", ["git", "diff", "--check", base]))
     return judge(gate, steps, base, whole=every_test, fixed=fixed)
 

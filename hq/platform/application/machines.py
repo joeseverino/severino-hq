@@ -18,8 +18,11 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMET
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
+from .automation_adoption import generation
 from .containers.running import Running, container_watchers
 from .containers.state import ContainerCount
+from .derivations import derivation
+from .derived_inputs import CATALOG_READS, estate_variant
 from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import host_of, machines_index, observed_answers, points_at_host
@@ -135,7 +138,7 @@ class Machine:
         return Subject.of(
             machines=(self.name, *self.aliases),
             addresses=self.addresses,
-            keys=(self.presence.lock_key,) if self.presence is not None else (),
+            keys=(self.presence.lock_key or "",) if self.presence is not None else (),
         )
 
     @property
@@ -203,15 +206,11 @@ def _own(address: str) -> bool:
     return network_of(host) != "loopback" and host.lower() != "localhost"
 
 
-@projected
+# Asked where a run is let through, so never served while refreshed (``ahead``).
+@derivation("estate.machines", reads=CATALOG_READS, vary=lambda: (*estate_variant(), generation()), ahead=0)
 def machine_catalog() -> tuple[Machine, ...]:
-    """Every machine anything has reported, with what ties to it, read once
-    per projection and shared by every caller in it."""
+    """Every machine anything has reported, with what ties to it."""
 
-    return _catalog()
-
-
-def _catalog() -> tuple[Machine, ...]:
     connections = connection_rows()
     containers = _containers()
     opened = _reached(connections)

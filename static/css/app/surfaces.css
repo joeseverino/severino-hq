@@ -196,7 +196,7 @@
      column its neighbors' words start on. */
   :is(main, dialog) details:not(.ladder-rung > details) > summary { list-style: none; cursor: pointer; }
   :is(main, dialog) details:not(.ladder-rung > details, .section-line) > summary::before,
-  .section-line > summary > strong::after {
+  .section-line:not(.section-arrow) > summary > strong::after {
     content: "\203A" / ""; display: inline-block; width: 1em; margin-inline-end: var(--space-1);
     color: var(--muted); font-size: 1.05em; font-weight: 400; line-height: 1; text-align: center;
     transition: transform .12s ease;
@@ -217,6 +217,15 @@
      mark keeps a column of its own, so it never ends a line its words wrap from. */
   .section-line > .stack-list { row-gap: calc(var(--target-min) - 1lh); }
   .section-line > .stack-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); }
+  /* Its arrow alone ends the line it folds under, a flex row that says its
+     heading: the arrow is one of the row's items, and what it folds takes the
+     row's whole width under it, after the row's own sentence. */
+  .section-arrow { display: contents; }
+  .section-arrow > summary { inline-size: var(--target-min); line-height: var(--target-min); padding-block: 0; }
+  .section-arrow[open] > summary { margin-bottom: 0; }
+  .section-arrow > summary::after { content: "\203A" / ""; display: block; color: var(--muted); font-size: 1.05em; text-align: start; transform-origin: .2em center; transition: transform .12s ease; }
+  .section-arrow[open] > summary::after { transform: rotate(90deg); }
+  .section-arrow::details-content { flex: 1 0 100%; order: 2; }
   /* Among a row's buttons ({% button_row %}) it is one of their items while
      closed, and opens onto a line of its own the row's whole width. */
   .form-actions > .section-fold { flex: 0 1 auto; margin: 0; }

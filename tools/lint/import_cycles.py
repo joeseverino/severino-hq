@@ -1,7 +1,7 @@
 """The import contract that holds how many modules the image runs import one another in a cycle.
 
 import-linter's own contracts refuse any cycle (``acyclic_siblings``) or
-except one import at a time (``ignore_imports``), and the graph HQ starts from
+except one import at a time (``ignored_imports``), and the graph HQ starts from
 needs hundreds of exceptions to pass. So this contract, registered through
 import-linter's ``contract_types``, counts the modules in a cycle and holds
 the count to the one ``pyproject.toml`` declares, as ESLint's suppressions and
@@ -11,7 +11,7 @@ fails, and one that frees a module lowers the declared count with it.
 """
 
 from collections.abc import Iterable, Mapping
-from typing import override
+from typing import Any, override
 
 import grimp
 from importlinter.application import contract_utils, output
@@ -81,7 +81,7 @@ class ModulesInCycles(Contract):
     broken_contract_guidance = fields.TextField(required=False)
 
     @override
-    def check(self, graph: grimp.ImportGraph, verbose: bool) -> ContractCheck:
+    def check(self, graph: grimp.ImportGraph, verbose: bool, **kwargs: Any) -> ContractCheck:
         found = sum(map(len, cycles(served(graph, self.packages))))
         # import-linter types a field as its declaration, not as the int it reads.
         return ContractCheck(kept=found == self.modules, metadata={"found": found})  # type: ignore[comparison-overlap]

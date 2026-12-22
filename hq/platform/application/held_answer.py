@@ -6,6 +6,7 @@ door reads, and each workflow, which is handed a hold by ``held_in`` alone
 request's own read does."""
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from django.core.exceptions import ValidationError
@@ -135,14 +136,20 @@ def reads_every_hold(principal: Principal) -> bool:
     return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
 
 
+def _asker(principal: Principal) -> dict[str, str]:
+    """Who asked, as a held request keeps ``principal``."""
+
+    return {
+        "requested_actor": principal.actor,
+        "requested_interface": principal.interface,
+        "requested_person_key": principal.person_key,
+    }
+
+
 def asked_as(principal: Principal) -> Q:
     """The held requests ``principal`` itself asked for."""
 
-    return Q(
-        requested_actor=principal.actor,
-        requested_interface=principal.interface,
-        requested_person_key=principal.person_key,
-    )
+    return Q(**_asker(principal))
 
 
 def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalRequest | None:
@@ -160,7 +167,20 @@ def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalReque
 
 def pending(*, principal: Principal, limit: int | None = 50, capability: str = "") -> tuple[ApprovalRequest, ...]:
     """Every request still waiting for a person that ``principal`` may read,
-    oldest first: only those of ``capability``, when one is named.
+    oldest first: only those of ``capability``, when one is named."""
+
+    asker = {} if reads_every_hold(principal) else _asker(principal)
+    found = [
+        held
+        for held in _waiting()
+        if capability in ("", held.capability) and all(getattr(held, name) == value for name, value in asker.items())
+    ]
+    return tuple(found[:limit])
+
+
+@projected
+def _waiting() -> tuple[ApprovalRequest, ...]:
+    """Every request still waiting for a person, whoever asked, read once per projection.
 
     A read: one past its expiry is left out whether or not the sweep has
     marked it lapsed (``approvals.lapse_expired``), so it is never offered for
@@ -168,16 +188,11 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
     """
 
     waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
-    if capability:
-        waiting = waiting.filter(capability=capability)
-    if not reads_every_hold(principal):
-        waiting = waiting.filter(asked_as(principal))
     # The answer changes as the first of them expires.
     live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
     # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
     with projection_scope():
-        found = [held for held in live.prefetch_related("filings") if not ended_under(held)]
-    return tuple(found[:limit])
+        return tuple(held for held in live.select_related("instance") if not ended_under(held))
 
 
 def awaiting_ids() -> tuple[str, ...]:
@@ -187,7 +202,7 @@ def awaiting_ids() -> tuple[str, ...]:
 
 
 def ended_under(held: ApprovalRequest) -> bool:
-    """Whether a workflow instance ``held`` was filed in, as the press of a
+    """Whether the workflow instance ``held`` was asked in, as the press of a
     step of it, has ended with its subject, or no longer needs what it asks
     (``SequenceSpec.needs``), so nothing waits on it: it is stale, left out
     wherever requests are listed, judged moved by its Approve and its
@@ -195,40 +210,40 @@ def ended_under(held: ApprovalRequest) -> bool:
     so only what was read says it: while a reading that was good as it was
     asked is late or refused, a subject that is missing may only be unread."""
 
-    return any(
-        spec.presses(held.capability) and not spec.awaits(filed.key, held)
-        for filed in held.filings.all()
-        if (spec := sequences.named(filed.sequence)) is not None
-    ) and not any(_unread_since_asked(snapshot, held) for snapshot in every_snapshot())
+    row = held.instance
+    spec = sequences.named(row.workflow) if row is not None else None
+    if row is None or spec is None or not spec.presses(held.capability) or spec.awaits(row, held):
+        return False
+    return not unread_since(held.created_at, f"{row.key} {held.resource_key} {held.payload}")
 
 
-def _unread_since_asked(snapshot: ProviderInventory, held: ApprovalRequest) -> bool:
-    """Whether ``snapshot``, good when ``held`` was asked, is late or
-    unreachable now, or failed for the moment on a part that names something
-    the request does: one already lost by then hid nothing its asker saw."""
+def unread_since(since: datetime, names: str) -> bool:
+    """Whether a reading that was good at ``since`` is late or unreachable
+    now, or failed for the moment on a part that names something ``names``
+    does, so what it does not say may only be unread: one already lost by
+    then hid nothing its asker saw."""
 
+    return any(_unread(snapshot, since, names) for snapshot in every_snapshot())
+
+
+def _unread(snapshot: ProviderInventory, since: datetime, names: str) -> bool:
     read = snapshot.observed_at
-    if read is None or read + stale_after(snapshot.kind) <= held.created_at:
+    if read is None or read + stale_after(snapshot.kind) <= since:
         return False
     if not (snapshot.connected and snapshot.reachable) or freshness(snapshot.kind, read).stale:
         return True
-    names = f"{[filed.key for filed in held.filings.all()]} {held.resource_key} {held.payload}"
     return any(part.scope in names for part in refused_parts(snapshot) if part.passing)
 
 
 @projected
 def held_in(reader: Principal) -> Mapping[str, tuple[ApprovalRequest, ...]]:
     """The held requests waiting for a person that ``reader`` may read, oldest
-    first, under each workflow instance they were filed in as they were asked,
-    by its name; one filed in none, under its own id in the workflow that
-    takes such asks (``SequenceSpec.asks``)."""
+    first, under the workflow instance each was asked in, by its name."""
 
-    asking = [spec.name for spec in sequences.declared() if spec.asks]
     found: dict[str, list[ApprovalRequest]] = {}
     for held in pending(principal=reader, limit=None):
-        filed = [(each.sequence, each.key) for each in held.filings.all()]
-        for name, key in filed or [(name, str(held.pk)) for name in asking]:
-            found.setdefault(f"{name}:{key}", []).append(held)
+        if held.instance is not None:
+            found.setdefault(held.instance.name, []).append(held)
     return {name: tuple(each) for name, each in found.items()}
 
 
