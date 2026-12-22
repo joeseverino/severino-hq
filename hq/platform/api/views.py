@@ -143,7 +143,9 @@ def root_links() -> Any:
     links = cast(Any, TypedDict)(
         "RootLinks",
         {
-            name: Annotated[str, Field(description=first_line(pattern.callback.__doc__))]
+            name: Annotated[
+                str, Field(description=first_line(pattern.callback.__doc__)), Pinned(value=reverse(f"hq_api:{name}"))
+            ]
             for name, pattern in _linked().items()
         },
     )

@@ -77,7 +77,7 @@ func (r *Registry) admitPocketID() {
 }
 
 // pocketIDProblem is Pocket ID's RFC 9457 answer to a refused request
-// (backend/internal/dto/problem_dto.go at v3.0.0): code names the problem,
+// (backend/internal/dto/problem_dto.go at v3.3.0): code names the problem,
 // and errors each field it refused.
 type pocketIDProblem struct {
 	Detail string `json:"detail"`
@@ -230,10 +230,12 @@ func pocketIDPermissions(spec PocketIDAPISpec) []pocketidapi.APIPermissionInputD
 
 // pocketIDGrant is what one client is to hold on the API: as declared, never
 // the device permission, which stays where an administrator gave it. A client
-// no longer declared (nil) keeps only that. A public client is asked nothing
-// as itself: it cannot use client credentials, so Pocket ID drops that grant
-// (backend/internal/api/service.go, ChangeAPIClientAccess, at v3.0.0).
-func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketidapi.APIClientAccessDto, ids map[string]string) pocketidapi.APIClientGrantUpdateDto {
+// no longer declared (nil) keeps only that. A public client is granted nothing
+// as itself: it cannot use client credentials, so Pocket ID refuses the whole
+// request (backend/internal/api/service.go, ChangeAPIClientAccess, at v3.3.0).
+// Whether it is public is its own record's word, since held is empty for a
+// client that holds nothing on the API yet.
+func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, public bool, held pocketidapi.APIClientAccessDto, ids map[string]string) pocketidapi.APIClientGrantUpdateDto {
 	device := ids[string(runtime.PocketIDDeviceKey)]
 	delegated, machine := []string{}, []string{}
 	if slices.Contains(deref(held.UserDelegatedPermissionIds), device) {
@@ -243,8 +245,8 @@ func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketid
 		if declared.Delegated {
 			delegated = append(delegated, pocketIDAgentPermissions(ids)...)
 		}
-		for _, key := range declared.Machine {
-			if !held.Client.IsPublic {
+		if !public {
+			for _, key := range declared.Machine {
 				machine = append(machine, ids[key])
 			}
 		}
@@ -302,10 +304,10 @@ func pocketIDDocumentNames(held map[string]pocketidapi.APIClientAccessDto) map[s
 
 // pocketIDPublic is the granted clients Pocket ID holds as public, which act
 // only for a person.
-func pocketIDPublic(held map[string]pocketidapi.APIClientAccessDto, granted []string) []string {
+func pocketIDPublic(clients map[string]pocketidapi.ClientWithAllowedGroupsDto, granted []string) []string {
 	public := []string{}
 	for _, id := range granted {
-		if held[id].Client.IsPublic {
+		if clients[id].IsPublic {
 			public = append(public, id)
 		}
 	}
@@ -457,6 +459,10 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 			api = &written
 		}
 	}
+	clients, err := pocketIDClients(ctx, client)
+	if err != nil {
+		return Result{}, err
+	}
 	// Every client's grant on the API, by client id.
 	held, err := pocketIDByID("clients", func(access pocketidapi.APIClientAccessDto) string { return access.Client.ID }, func(page, limit *int) ([]pocketidapi.APIClientAccessDto, int, error) {
 		found, err := json200(client.GETApiAdminApisIDClientsWithResponse(ctx, api.ID, &pocketidapi.GETApiAdminApisIDClientsParams{PaginationPage: page, PaginationLimit: limit}))
@@ -470,7 +476,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		if grant, ok := spec.Grants[id]; ok {
 			declared = &grant
 		}
-		want := pocketIDGrant(declared, held[id], ids)
+		want := pocketIDGrant(declared, clients[id].IsPublic, held[id], ids)
 		if pocketIDHolds(held[id], want) {
 			continue
 		}
@@ -485,7 +491,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	status.Signing = api.AccessTokenSigningAlg
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
-	status.Public = pocketIDPublic(held, status.Granted)
+	status.Public = pocketIDPublic(clients, status.Granted)
 	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
 	if err != nil {
 		return Result{}, err
@@ -493,7 +499,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	if status.Allowlisted, err = pocketIDAllowlisted(settings); err != nil {
 		return Result{}, err
 	}
-	reading, err := pocketIDRead(ctx, client, spec, held, ids[string(runtime.PocketIDDeviceKey)], settings, applied)
+	reading, err := pocketIDRead(ctx, client, spec, clients, held, ids[string(runtime.PocketIDDeviceKey)], settings, applied)
 	if err != nil {
 		return Result{}, err
 	}

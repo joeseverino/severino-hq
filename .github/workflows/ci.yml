@@ -259,9 +259,8 @@ jobs:
           - { gate: webkit, shard: 5/7 }
           - { gate: webkit, shard: 6/7 }
           - { gate: webkit, shard: 7/7 }
-          - { gate: chromium, shard: 1/3 }
-          - { gate: chromium, shard: 2/3 }
-          - { gate: chromium, shard: 3/3 }
+          - { gate: chromium, shard: 1/2 }
+          - { gate: chromium, shard: 2/2 }
           - { gate: demo }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -356,7 +355,7 @@ jobs:
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser
-  # job can wrap in Safari. Chromium walks the catalog in the Browser job. A
+  # job can wrap in Safari. Chromium walks it before any script, in the Browser job. A
   # job of its own, since only an Ubuntu runner takes a container: here the
   # toolchain installs the browser. The gate is split into shares as the
   # Browser job's are. Its findings join the Browser job's in Browser
@@ -372,14 +371,11 @@ jobs:
       matrix:
         # GateReferenceTests holds these with the Browser job's to the gates
         # mise-tasks/browser.toml declares, and each engine's shares to 1/n
-        # through n/n. An account runs five macOS jobs at once, so five
-        # shares all start together.
+        # through n/n. An account runs five macOS jobs at once.
         include:
-          - { gate: catalog, shard: 1/5 }
-          - { gate: catalog, shard: 2/5 }
-          - { gate: catalog, shard: 3/5 }
-          - { gate: catalog, shard: 4/5 }
-          - { gate: catalog, shard: 5/5 }
+          - { gate: catalog, shard: 1/3 }
+          - { gate: catalog, shard: 2/3 }
+          - { gate: catalog, shard: 3/3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

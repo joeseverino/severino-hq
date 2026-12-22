@@ -135,7 +135,7 @@ def _carried() -> dict[str, WorkflowInstance]:
     update a fix HQ proposed is), by the finding's key, while it is open and
     until a reading should have said since whether it cleared."""
 
-    return {row.finding: row for row in recent_rows().exclude(finding="")}
+    return {row.finding: row for row in recent_rows() if row.finding}
 
 
 def carried_as(finding: Finding) -> str:
@@ -239,7 +239,7 @@ def _filled(manifest: OperationManifest, look_into: LookInto) -> dict[str, Any]:
 def _started() -> dict[str, WorkflowInstance]:
     """The newest instance work was started in from each finding, by its key, as ``recent_rows`` keeps them."""
 
-    return {row.key: row for row in recent_rows().filter(workflow=NAME)}
+    return {row.key: row for row in recent_rows() if row.workflow == NAME}
 
 
 def _subjects(holds: Holds) -> dict[str, FindingRun]:

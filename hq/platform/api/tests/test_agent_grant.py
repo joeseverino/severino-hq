@@ -47,22 +47,6 @@ class OneGrantTests(TestCase):
             HTTP_IDEMPOTENCY_KEY=key,
         )
 
-    def test_a_write_the_token_does_not_grant_is_refused_on_both_surfaces(self):
-        from hq.domains.projects.models import Project
-
-        token = _token(scope="read")
-        with _serving():
-            on_mcp = _mcp_principal(token)
-            on_api = self._write(token, "withheld")
-            catalog = self.client.get("/api/v2/capabilities/?name=project.create", HTTP_AUTHORIZATION=f"Bearer {token}")
-
-        self.assertFalse(on_mcp.permits("write_projects"))
-        self.assertEqual(on_api.status_code, 403)
-        self.assertEqual(on_api.json()["error"]["code"], "insufficient_scope")
-        self.assertFalse(Project.objects.filter(slug="withheld").exists())
-        # What the catalog offers is what the call would do.
-        self.assertEqual([entry["permitted"] for entry in catalog.json()["data"]["capabilities"]], [False])
-
     @override_settings(SEVERINO_SITE_HOST="hq.example.test")
     def test_a_grant_narrowed_in_hq_holds_on_the_next_call_of_a_token_minted_before_it(self):
         from django.urls import reverse

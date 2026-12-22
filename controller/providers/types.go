@@ -19,12 +19,6 @@ type AdGuardRewriteStatus struct {
 	Enabled bool   `json:"enabled"`
 }
 
-type AdGuardRewriteRecord struct {
-	Domain  string `json:"domain"`
-	Answer  string `json:"answer"`
-	Enabled bool   `json:"enabled,omitempty"`
-}
-
 type AdGuardDeleteStatus struct {
 	Domain  string `json:"domain"`
 	Removed bool   `json:"removed"`

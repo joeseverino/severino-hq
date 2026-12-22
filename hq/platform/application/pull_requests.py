@@ -125,7 +125,7 @@ def spec() -> ResourceSpec:
         "failing job failed, with each annotation's path and line. Read-only.",
         Capability.READ,
         listing=ListRead(list_pull_requests, BoundedQuery, PullRequestRow),
-        detail=DetailRead(get_pull_request, PullRequestRecord),
+        detail=DetailRead(get_pull_request, PullRequestRecord, example="example.photo-library.42"),
         identifier="key",
         web_route="projects:list",
     )

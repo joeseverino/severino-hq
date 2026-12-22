@@ -312,20 +312,36 @@ def _apply(state: UpdateState) -> Read | None:
     if not pull_applied(run.evidence.stated):
         return Read(replace(stands, state=FAILED, word="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
-    if behind := [item for item in _read_since(_items(state), apply) if _behind(state, item)]:
+    if behind := [item for item in _read_since(_scope(state).items, apply) if _behind(state, item)]:
         said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
         return Read(Standing(FAILED, said, word="Incomplete", url=run.url, ended=stands.ended), parts, yours=True)
     return Read(Standing(DONE, word="Done", url=run.url, ended=stands.ended), parts)
 
 
-def _items(state: UpdateState) -> tuple[Container, ...]:
-    """The containers ``state``'s update moves: every app's its pull request moves."""
+@dataclass(frozen=True, slots=True)
+class _Scope:
+    """What an update moves: each app by its pull request where that is
+    read, each app by name, and the containers that run them."""
+
+    pulls: tuple[AppUpdate, ...]
+    apps: tuple[str, ...]
+    items: tuple[Container, ...]
+
+
+def _scope(state: UpdateState) -> _Scope:
+    """What ``state``'s update moves, the one read of it: every app its pull
+    request moves while that is read, else those its instance carries, else
+    the one its container is of."""
 
     if (update := state.update) is not None:
-        return tuple(item for each in _pulls(update) for item in each.containers)
-    assert state.managed is not None  # noqa: S101 - an update with no pull request moved is in a repository HQ manages
-    repository = state.managed.repository
-    return tuple(item for app in _apps(state) for item in of_app(repository, app))
+        pulls = tuple(each for each in app_updates() if each.pull_request == update.pull_request)
+        apps = tuple(dict.fromkeys(each.app for each in pulls))
+        return _Scope(pulls, apps, tuple(item for each in pulls for item in each.containers))
+    if (managed := state.managed) is None:
+        return _Scope((), (), ())
+    found = [move.what for move in carried(state.row).moves] if state.row is not None else [managed.app]
+    apps = tuple(dict.fromkeys(found))
+    return _Scope((), apps, tuple(item for app in apps for item in of_app(managed.repository, app)))
 
 
 def _behind(state: UpdateState, item: Container) -> bool:
@@ -359,7 +375,7 @@ def _health(state: UpdateState) -> Read | None:
         return Read(Standing(QUEUED, since=unread.completed_at, word="Once HQ reads the merge")) if unread else WAITING
     if apply.state in UNENDED:
         return WAITING
-    items = _items(state)
+    items = _scope(state).items
     if not items and _listed_since(apply):
         return Read(Standing(FAILED, "HQ reads no container of it", word="Not found"))
     read = _read_since(items, apply)
@@ -471,19 +487,6 @@ def _moving() -> dict[tuple[str, str], str]:
     }
 
 
-def _apps(state: UpdateState) -> tuple[str, ...]:
-    """Each app the update moves: its pull request's while that is open, else
-    as its instance carries them, else the app its container is of."""
-
-    if state.update is not None:
-        found = [each.app for each in _pulls(state.update)]
-    elif state.row is not None:
-        found = [move.what for move in carried(state.row).moves]
-    else:
-        found = [state.managed.app] if state.managed else []
-    return tuple(dict.fromkeys(found))
-
-
 def moves_of(state: UpdateState) -> tuple[Move, ...]:
     """Everything the change moves, from what to what: every pin of its pull
     request, or of its app where the default branch moved it."""
@@ -492,14 +495,14 @@ def moves_of(state: UpdateState) -> tuple[Move, ...]:
         head = _merged_at(state) or update.head
         return tuple(
             move_of(each.containers[0] if each.containers else None, each.app, target, head, _released(each))
-            for each in _pulls(update)
+            for each in _scope(state).pulls
             for target in each.targets or ("",)
         )
     if state.row is not None:
         return moves_in(state.row)
     if (managed := state.managed) is None or state.kind != UpdateKind.MERGED:
         return (state.move,)
-    pins = {merged_as(item)[0]: item for item in _items(state)}
+    pins = {merged_as(item)[0]: item for item in _scope(state).items}
     return tuple(move_of(item, managed.app, pin, head_of(managed.repository)) for pin, item in pins.items())
 
 
@@ -510,20 +513,19 @@ def _released(update: AppUpdate) -> str:
     return next((str((plan.release or {}).get("url") or "") for plan in plans if plan is not None), "")
 
 
-def _weighed(items: tuple[Container, ...], update: AppUpdate | None) -> tuple[Weighed, ...]:
+def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
     """What its reader weighs before they approve it, each once: what it
     fixes and brings, the data it may rewrite and what checks it afterwards."""
 
-    pulls = _pulls(update) if update is not None else ()
     plans: dict[str, Plan] = {}
-    for item in items:
+    for item in scope.items:
         state, managed = update_state(item), managed_by(item)
         if state is not None and state.plan is not None and managed is not None:
             plans.setdefault(managed.app, state.plan)
-    fixes = {each.app: each.fixes_said for each in pulls} or {app: plan.fixes_said for app, plan in plans.items()}
+    fixes = {each.app: each.fixes_said for each in scope.pulls} or {app: plan.fixes_said for app, plan in plans.items()}
     found = (
-        ("Fixes", fixes if any(item.standing.known_vulnerabilities for item in items) else {}),
-        (BRINGS, {each.app: each.brings_said for each in pulls}),
+        ("Fixes", fixes if any(item.standing.known_vulnerabilities for item in scope.items) else {}),
+        (BRINGS, {each.app: each.brings_said for each in scope.pulls}),
         ("Upgrade", {app: Answer(plan.change_label, (plan.risk_said,)) for app, plan in plans.items()}),
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
         ("Checked after it by", {app: plan.verified_said for app, plan in plans.items()}),
@@ -544,14 +546,8 @@ def _merged_at(state: UpdateState) -> str:
     return made_in(state.row) if state.row is not None else ""
 
 
-def _pulls(update: AppUpdate) -> tuple[AppUpdate, ...]:
-    """What the pull request of ``update`` moves, app by app."""
-
-    return tuple(each for each in app_updates() if each.pull_request == update.pull_request)
-
-
 def _about(state: UpdateState) -> str:
-    return f"Update {get_text_list(list(_apps(state)), 'and')}"
+    return f"Update {get_text_list(list(_scope(state).apps), 'and')}"
 
 
 def _carries(state: UpdateState) -> Carried | None:
@@ -561,12 +557,12 @@ def _carries(state: UpdateState) -> Carried | None:
     update = state.update
     if update is None and state.row is not None:
         return carried(state.row).model_copy(update={"moves": moves_of(state)})
-    items = _items(state)
+    scope = _scope(state)
     if update is None:
         assert state.managed is not None  # noqa: S101 - an update with no pull request moved is in a repository HQ manages
-        commit = next((made for _pin, made in map(merged_as, items) if made), "")
+        commit = next((made for _pin, made in map(merged_as, scope.items) if made), "")
         names = {"repository": state.managed.repository, "commit": commit}
-        return Carried(names=names, moves=moves_of(state), on=acted_on(items), weighed=_weighed(items, None))
+        return Carried(names=names, moves=moves_of(state), on=acted_on(scope.items), weighed=_weighed(scope))
     return Carried(
         names={
             "repository": update.repository,
@@ -574,8 +570,8 @@ def _carries(state: UpdateState) -> Carried | None:
             "branch": update.branch,
         },
         moves=moves_of(state),
-        weighed=_weighed(items, update),
-        on=acted_on(items),
+        weighed=_weighed(scope),
+        on=acted_on(scope.items),
         steps=tuple(Said.of(Step(spec.title, read.standing, read.parts, spec.by)) for spec, read in _asked_on(state)),
     )
 

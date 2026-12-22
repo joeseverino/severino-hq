@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -47,20 +48,6 @@ const (
 	// one generation before it.
 	renovateLogLimit = 64 << 20
 )
-
-// renovateWritable is every place the container may write, each wiped when
-// the run ends but the cache. Renovate keeps its repositories and cache under
-// baseDir, /tmp/renovate by default; containerbase installs a run's tools
-// into /opt/containerbase (ROOT_DIR, utils/v2/overrides.sh) and the user's
-// home, and keeps its state in /tmp/containerbase. The two tool trees are
-// anonymous volumes, which docker fills from the image when it makes them and
-// --rm removes with the container, so every run starts from the image's own
-// tools and nothing a run installs reaches the next.
-var renovateWritable = []string{
-	"--tmpfs", "/tmp:size=4g,exec,nosuid,nodev",
-	"--mount", "type=volume,target=/opt/containerbase",
-	"--mount", "type=volume,target=/home/ubuntu",
-}
 
 // Renovator runs the spooled dependency handoff: Renovate once per owner, in
 // a container that holds that owner's token and nothing of the host's.
@@ -178,12 +165,29 @@ func (r *Renovator) Run(ctx context.Context) error {
 	}
 	defer log.Close()
 
+	r.pull(ctx, image, log)
 	outcome := DependencyRun{Version: DependencyRunV1, StartedAt: r.Now().UTC(), Runs: []OwnerRun{}}
 	for i, run := range handoff.Runs {
 		outcome.Runs = append(outcome.Runs, r.runOwner(ctx, work, strconv.Itoa(i), image, log, run))
 	}
 	outcome.FinishedAt = r.Now().UTC()
 	return r.record(outcome)
+}
+
+// pull has docker fetch image, a digest the release pins, where the host does
+// not hold it: no container fetches its own. One that cannot be fetched is in
+// the log, and each owner's run then records that it failed.
+func (r *Renovator) pull(ctx context.Context, image string, log io.Writer) {
+	if r.Command(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Run() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.OwnerBound)
+	defer cancel()
+	command := r.Command(ctx, "docker", "pull", "--quiet", image)
+	command.Stdout, command.Stderr = log, log
+	if err := command.Run(); err != nil {
+		fmt.Fprintf(log, "%s the image was not pulled: %v\n", r.Now().UTC().Format(time.RFC3339), err)
+	}
 }
 
 // claim moves the spooled handoff into a directory of this run's, so one
@@ -231,23 +235,19 @@ func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io
 	}
 	own := r.beginRun()
 	defer own.end()
-	name := "severino-hq-renovate-" + rand.Text()
 	runCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	fmt.Fprintf(log, "%s %s: %d repositories\n", r.Now().UTC().Format(time.RFC3339), run.Owner, len(run.Repositories))
-	command := r.Command(runCtx, "docker", slices.Insert(RenovateArgs(name, image, env, r.configPath(), reports, run.Owner), 1, own.label())...)
-	command.Stdout, command.Stderr = log, log
-	err := command.Run()
-	if command.ProcessState != nil {
-		result.ExitCode = command.ProcessState.ExitCode()
+	err := r.launch(runCtx, r.renovate(image, env, reports, run.Owner, own), log, log)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		result.ExitCode = 0
+	case errors.As(err, &exit):
+		result.ExitCode = exit.ExitCode()
 	}
 	switch {
 	case runCtx.Err() != nil:
-		// Killing the client leaves its container running: remove it, and
-		// the tool trees with it.
-		stop, done := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		_ = r.Command(stop, "docker", "rm", "--force", "--volumes", name).Run()
-		done()
 		if !errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			result.Outcome = "failed"
 		}
@@ -358,42 +358,45 @@ func unshaped(upgrade runtime.Upgrade) string {
 	return ""
 }
 
-func (r *Renovator) configPath() string {
-	return filepath.Join(r.Lib, "deploy", "renovate", "config.json")
-}
+// renovateLimits bound Renovate and the package managers it runs. The smallest
+// runner Mend hosts it on has 3 GB beside its disk (docs/usage/mend-hosted/
+// overview.md), and the clones and caches in its scratch are memory here.
+var renovateLimits = limits{memory: "4g", processes: 512}
 
-// RenovateArgs is the container one owner's run is: the image's own account
-// with no capability and no way to gain one, a read-only root with only
-// renovateWritable and the owner's cache to write, its own network, from which
+// renovate is the container one owner's run is: its own network, from which
 // the egress table lets it reach public addresses alone (never the host, the
-// LAN, the tailnet or another container), public resolvers, and nothing of
-// the host's but the global configuration and the run's own report
-// directory. Its token, repositories and branches arrive in the environment
-// file, which docker reads.
-func RenovateArgs(name, image, envFile, config, reports, owner string) []string {
-	args := []string{
-		"run", "--rm", "--name", name,
-		"--user", renovateUser,
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--read-only",
-		"--network", RenovateNetwork,
+// LAN, the tailnet or another container), and nothing of the host's but the
+// global configuration and the run's own report directory. Its token,
+// repositories and branches arrive in the environment file, which docker
+// reads.
+//
+// What it writes is wiped when the run ends, but for the cache. Renovate
+// keeps its repositories and cache under baseDir, /tmp/renovate by default;
+// containerbase installs a run's tools into /opt/containerbase (ROOT_DIR,
+// utils/v2/overrides.sh) and the user's home, and keeps its state in
+// /tmp/containerbase. The two tool trees are the container's own volumes, so
+// every run starts from the image's own tools and nothing a run installs
+// reaches the next.
+func (r *Renovator) renovate(image, envFile, reports, owner string, own ownRun) container {
+	return container{
+		name: "severino-hq-renovate-" + rand.Text(), image: image, label: own.label(),
+		user: renovateUser, network: RenovateNetwork, limits: renovateLimits,
+		scratch: "4g", scratchRuns: true,
+		mounts: []mount{
+			volume("", "/opt/containerbase"),
+			volume("", "/home/ubuntu"),
+			volume(RenovateCacheVolume(owner), renovateCache),
+			readOnly(filepath.Join(r.Lib, "deploy", "renovate", "config.json"), renovateConfig),
+			writable(reports, renovateReports),
+		},
+		envFile: envFile,
+		env: []string{
+			"RENOVATE_CONFIG_FILE=" + renovateConfig,
+			"RENOVATE_CACHE_DIR=" + renovateCache,
+			"RENOVATE_REPORT_TYPE=file",
+			"RENOVATE_REPORT_PATH=" + renovateReports + "/" + reportName,
+		},
 	}
-	for _, resolver := range PublicResolvers {
-		args = append(args, "--dns", resolver)
-	}
-	args = append(args, "--pids-limit", "4096")
-	args = append(args, renovateWritable...)
-	return append(args,
-		"--mount", "type=volume,source="+RenovateCacheVolume(owner)+",target="+renovateCache,
-		"--mount", readOnly(config, renovateConfig),
-		"--mount", "type=bind,source="+reports+",target="+renovateReports,
-		"--env-file", envFile,
-		"--env", "RENOVATE_CONFIG_FILE="+renovateConfig,
-		"--env", "RENOVATE_CACHE_DIR="+renovateCache,
-		"--env", "RENOVATE_REPORT_TYPE=file",
-		"--env", "RENOVATE_REPORT_PATH="+renovateReports+"/"+reportName,
-		image)
 }
 
 // RenovateCacheVolume is one owner's cache: what Renovate keeps of one

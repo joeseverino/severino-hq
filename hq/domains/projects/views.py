@@ -37,6 +37,7 @@ from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
+from hq.platform.application.instances import pages_of
 from hq.platform.application.labels import Listed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
@@ -556,9 +557,9 @@ class PostureView(PageMixin, TemplateView):
             if held and all(result.passes for result in held):
                 everywhere.append(check)
         principal = web_principal(self.request.user)
-        raised = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
+        raised = [resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured())]
         context["unmet"] = finding_rows(
-            "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank)
+            "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank), pages_of(raised)
         )
         context["everywhere"] = everywhere
         return context

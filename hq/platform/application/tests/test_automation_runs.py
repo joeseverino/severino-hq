@@ -205,7 +205,7 @@ class HeldRunCardTests(RunTestCase):
         from ..action_items import sortable
         from ..dashboard import finding_rows
 
-        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,))
+        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,), {})
         return sortable(dict(row))
 
     def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):

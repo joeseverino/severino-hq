@@ -9,7 +9,7 @@ the records it seeds, so the browser gate reads the page it changes.
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from hq.platform.application import cadence, first_seen, freshness, pins, problems, roles
+from hq.platform.application import cadence, denials, first_seen, freshness, pins, problems, roles
 from hq.platform.application.linked_accounts import GITHUB, record_claimed_accounts
 from hq.platform.application.references import Kind
 from hq.platform.application.worker_findings import ON_WORKERS_DEV
@@ -79,6 +79,8 @@ def seed(owner=None):
 
 
 def _seed(owner):
+    # Refusals this process counted into another database's rows count for none here.
+    denials.forget()
     with history.dated(owner):
         # The controller checked in a moment ago; a fresh install's never has.
         cadence.note_controller()

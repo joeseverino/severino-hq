@@ -1,34 +1,7 @@
 // Command hq-controller is the one-shot native controller: apply what is
 // queued, sweep when HQ says to, and report. HQ stays the owner of every
-// decision and record; this reaches it only through the bridge socket.
-//
-// "hq-controller --glance" is a pass of its own beside that one: it reads
-// only the dashboard panels HQ is waiting on, so a refresh never waits for a
-// sweep.
-//
-// "hq-controller job NAME" is the other thing a timer asks of HQ: one piece of
-// scheduled work, done by the running process. It reads no connection.
-//
-// "hq-controller events [--reconnected]" tells HQ what its host was told
-// happened: one event per line of its input. Input with no events says the
-// teller is listening.
-//
-// "hq-controller waiting PROFILE..." answers which of the playbook worker's
-// profiles HQ holds queued work for, asked on the worker's own bridge, so the
-// automation host starts only those workers.
-//
-// "hq-controller pass-due" answers whether an applying pass would find
-// anything to do, so the host starts a pass's container only when one would.
-//
-// "hq-controller listen" holds the inbound-events Worker's socket open, on
-// the events connection it is given and on this host's own Worker where it is
-// lent that socket, and tells HQ each event it hears, until it is stopped.
-// It reaches HQ only through the events bridge, which serves the events
-// action alone.
-//
-// "hq-controller ready [unix:PATH] URL" is the image's healthcheck: exit 0
-// when URL answers 200, asked on the socket at PATH when one is given, with
-// no interpreter started per probe.
+// decision and record; this reaches it only through the bridge socket. Its
+// commands are the table below, whose usage it prints for any other argument.
 package main
 
 import (
@@ -37,8 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -53,42 +24,79 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
+	"github.com/joeseverino/severino-hq/controller/internal/usage"
 	"github.com/joeseverino/severino-hq/controller/providers"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
+// commands is every command: what it takes and says it does, and what it runs
+// on the values its form gives it, printing to stdout.
+var commands = []struct {
+	usage.Form
+	run func(ctx context.Context, values []string, stdout io.Writer) int
+}{
+	{usage.Form{Words: "", Does: "run a pass that plans what is queued and changes nothing"}, passing(planned)},
+	{usage.Form{Words: "--apply", Does: "claim and execute what is queued, and sweep"}, passing(applied)},
+	{usage.Form{Words: "--glance", Does: "read only the dashboard panels HQ is waiting on, so a refresh never waits for a sweep"}, passing(glanced)},
+	{usage.Form{Words: "job NAME", Does: "ask HQ for one piece of scheduled work, done by the running process"}, func(ctx context.Context, values []string, stdout io.Writer) int {
+		return job(ctx, values[0], os.Getenv(BridgeSocket), stdout)
+	}},
+	{usage.Form{Words: "events", Does: "tell HQ what its host was told happened, one event per line of input; none says the teller is listening"}, telling(false)},
+	{usage.Form{Words: "events --reconnected", Does: "the same, from a teller that has just begun reading"}, telling(true)},
+	{usage.Form{Words: "waiting PROFILE...", Does: "answer which of the playbook worker's profiles HQ holds queued work for"}, func(ctx context.Context, values []string, stdout io.Writer) int {
+		return waiting(ctx, values, os.Getenv(AutomationBridgeSocket), stdout)
+	}},
+	{usage.Form{Words: "pass-due", Does: "answer whether an applying pass would find anything to do"}, func(ctx context.Context, _ []string, stdout io.Writer) int {
+		return asked(ctx, os.Getenv(BridgeSocket), stdout, func(ctx context.Context, bridge *runtime.SocketBridge) (any, error) {
+			return bridge.PassDue(ctx)
+		})
+	}},
+	{usage.Form{Words: "listen", Does: "hold the inbound-events Workers' sockets open and tell HQ each event, until stopped"}, func(ctx context.Context, _ []string, stdout io.Writer) int {
+		return listen(ctx, stdout)
+	}},
+	{usage.Form{Words: "ready URL", Does: "the image's healthcheck: exit 0 when URL answers 200"}, func(ctx context.Context, values []string, stdout io.Writer) int {
+		return ready(ctx, "", values[0], stdout)
+	}},
+	{usage.Form{Words: "ready unix:PATH URL", Does: "the same, asked on the socket at PATH"}, func(ctx context.Context, values []string, stdout io.Writer) int {
+		return ready(ctx, values[0], values[1], stdout)
+	}},
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := 1
-	mode := ""
-	if len(os.Args) > 1 {
-		mode = os.Args[1]
-	}
 	// What a pass prints is its launcher's account of it, so it is struck of
 	// every learned secret as its log is.
 	stdout := mask.Writer(os.Stdout)
-	switch mode {
-	case "job":
-		code = job(ctx, os.Args[2:], os.Getenv(BridgeSocket), stdout)
-	case "events":
-		code = events(ctx, os.Args[2:], os.Getenv(EventsBridgeSocket), os.Stdin, stdout, os.Stderr)
-	case "waiting":
-		code = waiting(ctx, os.Args[2:], os.Getenv(AutomationBridgeSocket), stdout)
-	case "pass-due":
-		code = passDue(ctx, os.Args[2:], os.Getenv(BridgeSocket), stdout)
-	case "listen":
-		code = listen(ctx, os.Args[2:], stdout)
-	case "ready":
-		code = ready(ctx, os.Args[2:], stdout)
-	default:
-		if env, supplied, err := load(os.Environ()); err != nil {
-			_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-		} else {
-			code = run(ctx, os.Args[1:], env, supplied, stdout, os.Stderr)
-		}
+	forms := make([]usage.Form, len(commands))
+	for i, command := range commands {
+		forms[i] = command.Form
+	}
+	code := 2
+	if at, values, err := usage.Match("hq-controller", forms, os.Args[1:]); err != nil {
+		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
+	} else {
+		code = commands[at].run(ctx, values, stdout)
 	}
 	stop()
 	os.Exit(code)
+}
+
+// passing is the run of one pass on what the launcher lent it.
+func passing(kind pass) func(context.Context, []string, io.Writer) int {
+	return func(ctx context.Context, _ []string, stdout io.Writer) int {
+		env, supplied, err := load(os.Environ())
+		if err != nil {
+			_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
+			return 1
+		}
+		return run(ctx, kind, env, supplied, stdout, os.Stderr)
+	}
+}
+
+func telling(reconnected bool) func(context.Context, []string, io.Writer) int {
+	return func(ctx context.Context, _ []string, stdout io.Writer) int {
+		return events(ctx, reconnected, os.Getenv(EventsBridgeSocket), os.Stdin, stdout, os.Stderr)
+	}
 }
 
 // load is what a pass is told: the facts in its environment, and the
@@ -125,21 +133,17 @@ type failure struct {
 // job asks HQ for one piece of scheduled work and prints how it ended. Work
 // that failed or was lost is exit 1, so the unit that asked fails with it;
 // work already running is not a failure.
-func job(ctx context.Context, args []string, socket string, stdout io.Writer) int {
+func job(ctx context.Context, name, socket string, stdout io.Writer) int {
 	fail := func(message string) int {
 		_ = json.NewEncoder(stdout).Encode(failure{Message: message})
 		return 1
-	}
-	if len(args) != 1 || args[0] == "" {
-		fail("usage: hq-controller job NAME")
-		return 2
 	}
 	bridge, err := runtime.NewSocketBridge(strings.TrimSpace(socket))
 	if err != nil {
 		return fail(err.Error())
 	}
 	bridge.Timeout = runtime.JobTimeout
-	outcome, err := bridge.Job(ctx, args[0])
+	outcome, err := bridge.Job(ctx, name)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -153,25 +157,10 @@ func job(ctx context.Context, args []string, socket string, stdout io.Writer) in
 
 // waiting prints which of the profiles named HQ holds queued work for, as the
 // bridge's Waiting answer.
-func waiting(ctx context.Context, args []string, socket string, stdout io.Writer) int {
-	if len(args) == 0 || slices.Contains(args, "") {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: "usage: hq-controller waiting PROFILE..."})
-		return 2
-	}
+func waiting(ctx context.Context, named []string, socket string, stdout io.Writer) int {
 	return asked(ctx, socket, stdout, func(ctx context.Context, bridge *runtime.SocketBridge) (any, error) {
-		profiles, err := bridge.Waiting(ctx, args)
+		profiles, err := bridge.Waiting(ctx, named)
 		return runtime.Waiting{OK: true, Profiles: profiles}, err
-	})
-}
-
-// passDue prints whether a controller pass is due, as the bridge's PassDue answer.
-func passDue(ctx context.Context, args []string, socket string, stdout io.Writer) int {
-	if len(args) != 0 {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: "usage: hq-controller pass-due"})
-		return 2
-	}
-	return asked(ctx, socket, stdout, func(ctx context.Context, bridge *runtime.SocketBridge) (any, error) {
-		return bridge.PassDue(ctx)
 	})
 }
 
@@ -193,21 +182,14 @@ func asked(ctx context.Context, socket string, stdout io.Writer, call func(conte
 
 // events posts the events of its input, one InboundArrival per line, as HQ's
 // host was told of them, in batches of the contract's bound. A line the
-// contract refuses is dropped alone, with a line on stderr. --reconnected
+// contract refuses is dropped alone, with a line on stderr. reconnected
 // says the teller has just begun reading, so HQ reads again what it may have
 // missed; input with no events says it is listening. A batch HQ refuses ends
 // it with exit 1.
-func events(ctx context.Context, args []string, socket string, stdin io.Reader, stdout, stderr io.Writer) int {
+func events(ctx context.Context, reconnected bool, socket string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fail := func(message string) int {
 		_ = json.NewEncoder(stdout).Encode(failure{Message: message})
 		return 1
-	}
-	options := flag.NewFlagSet("events", flag.ContinueOnError)
-	options.SetOutput(io.Discard)
-	reconnected := options.Bool("reconnected", false, "the teller has just begun reading")
-	if options.Parse(args) != nil || options.NArg() != 0 {
-		fail("usage: hq-controller events [--reconnected]")
-		return 2
 	}
 	bridge, err := runtime.NewSocketBridge(strings.TrimSpace(socket))
 	if err != nil {
@@ -237,7 +219,7 @@ func events(ctx context.Context, args []string, socket string, stdin io.Reader, 
 		batches = [][]runtime.InboundArrival{read}
 	}
 	for i, batch := range batches {
-		if err := bridge.Events(ctx, runtime.InboundBatch{Source: runtime.InboundSourceHost, Events: batch, Reconnected: *reconnected && i == 0}); err != nil {
+		if err := bridge.Events(ctx, runtime.InboundBatch{Source: runtime.InboundSourceHost, Events: batch, Reconnected: reconnected && i == 0}); err != nil {
 			return fail(err.Error())
 		}
 	}
@@ -250,14 +232,10 @@ func events(ctx context.Context, args []string, socket string, stdin io.Reader, 
 
 // listen runs the listener on the events connection the launcher lent, until
 // ctx ends. One that cannot start is exit 1, so its unit starts it again.
-func listen(ctx context.Context, args []string, stdout io.Writer) int {
+func listen(ctx context.Context, stdout io.Writer) int {
 	fail := func(err error) int {
 		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
 		return 1
-	}
-	if len(args) != 0 {
-		fail(errors.New("usage: hq-controller listen"))
-		return 2
 	}
 	env, supplied, err := load(os.Environ())
 	if err != nil {
@@ -322,28 +300,17 @@ const readyTimeout = 3 * time.Second
 
 // ready is exit 0 when the address answers 200 itself. A redirect is not
 // followed, no proxy is consulted, and the body is not read. Given a
-// unix:PATH first, the request goes to the socket at PATH, whatever host the
-// URL names.
-func ready(ctx context.Context, args []string, stdout io.Writer) int {
+// socket, the request goes to it, whatever host the address names.
+func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
-	if len(args) == 2 {
-		socket, ok := strings.CutPrefix(args[0], "unix:")
-		if !ok || socket == "" {
-			args = nil
-		} else {
-			args = args[1:]
-			transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-			}
+	if socket != "" {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		}
-	}
-	if len(args) != 1 || args[0] == "" {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: "usage: hq-controller ready [unix:PATH] URL"})
-		return 2
 	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, args[0], http.NoBody) //nolint:gosec // G704: the URL is the image's own HEALTHCHECK command line, a loopback address the Dockerfile fixes
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody) //nolint:gosec // G704: the URL is the image's own HEALTHCHECK command line, a loopback address the Dockerfile fixes
 	if err != nil {
 		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
 		return 2
@@ -365,19 +332,17 @@ func ready(ctx context.Context, args []string, stdout io.Writer) int {
 	return 0
 }
 
-func run(ctx context.Context, args []string, env runtime.Environment, supplied runtime.Connections, stdout, stderr io.Writer) int {
-	options := flag.NewFlagSet("hq-controller", flag.ContinueOnError)
-	options.SetOutput(stderr)
-	controllerID := options.String("controller-id", env.ControllerID(), "the controller this pass reports as")
-	apply := options.Bool("apply", false, "claim and execute queued operations; omitted means a preflight-only plan")
-	glance := options.Bool("glance", false, "read only the dashboard panels HQ is waiting on")
-	if err := options.Parse(args); err != nil {
-		return 2
-	}
-	if *apply && *glance {
-		fmt.Fprintln(stderr, "--apply and --glance are separate passes")
-		return 2
-	}
+// pass is what a run of the controller does with what HQ holds.
+type pass int
+
+const (
+	planned pass = iota
+	applied
+	glanced
+)
+
+func run(ctx context.Context, kind pass, env runtime.Environment, supplied runtime.Connections, stdout, stderr io.Writer) int {
+	controllerID := env.ControllerID()
 	log := mask.Logger(stderr)
 	slog.SetDefault(log)
 
@@ -394,8 +359,8 @@ func run(ctx context.Context, args []string, env runtime.Environment, supplied r
 	}
 	declared, err := bridge.Registry(ctx)
 	if err != nil {
-		if *apply {
-			_ = bridge.Steps(ctx, *controllerID, []runtime.StepFailure{})
+		if kind == applied {
+			_ = bridge.Steps(ctx, controllerID, []runtime.StepFailure{})
 		}
 		return fail(err)
 	}
@@ -404,16 +369,16 @@ func run(ctx context.Context, args []string, env runtime.Environment, supplied r
 		return fail(err)
 	}
 	registry := providers.New(env, supplied, transport)
-	registry.ControllerID = *controllerID
+	registry.ControllerID = controllerID
 	registry.Commands.Log = log
 	controller := providers.NewController(registry, declared)
 	controller.Log = log
-	if uncovered := controller.Uncovered(); len(uncovered) > 0 && !*glance {
+	if uncovered := controller.Uncovered(); len(uncovered) > 0 && kind != glanced {
 		log.Info("actions left for another controller", slog.String("event", "controller.uncovered"),
 			slog.String("actions", strings.Join(uncovered, ", ")))
 	}
-	worker := runtime.Worker{ID: *controllerID, Bridge: bridge, Providers: controller, Output: stdout, Log: log}
-	if *apply && env.Doorbell != "" {
+	worker := runtime.Worker{ID: controllerID, Bridge: bridge, Providers: controller, Output: stdout, Log: log}
+	if kind == applied && env.Doorbell != "" {
 		// A pass that cannot hear the doorbell claims what it rings for after
 		// its sweep, as the path unit starts the next pass for it.
 		if worker.Bell, err = runtime.Rings(ctx, env.Doorbell); err != nil {
@@ -430,15 +395,15 @@ func run(ctx context.Context, args []string, env runtime.Environment, supplied r
 	}
 	registry.Opener = worker.Opener
 	var code int
-	if *glance {
+	if kind == glanced {
 		code, err = worker.Glances(ctx)
 	} else {
-		if *apply {
+		if kind == applied {
 			// Before the queue and the sweep, so a token root is waiting on is
 			// not held up by them; a grant that fails is a step of this pass.
 			registry.HandOffGrants(ctx)
 		}
-		code, err = worker.Run(ctx, *apply)
+		code, err = worker.Run(ctx, kind == applied)
 	}
 	if err != nil {
 		return fail(err)

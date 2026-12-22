@@ -173,7 +173,7 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 		"GET /accounts": refusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1"),
 	})
 	snap, end := r.BeginSnapshot(t.Context())
-	for _, read := range []Reader{r.cloudflareD1Databases, r.cloudflareTunnels} {
+	for _, read := range []Reader{r.readers["cloudflare.d1_database"], r.readers["cloudflare.tunnel"]} {
 		_, err := read(snap)
 		failure, refusal, reason := runtime.Classify(err)
 		if failure != runtime.FailureClassCredential || refusal != runtime.RefusalCredential || !strings.Contains(reason, "from location") {
@@ -528,12 +528,12 @@ func TestRedirectsReadRulesAndPageRules(t *testing.T) {
 	text := func(s string) *string { return &s }
 	yes, no := true, false
 	code := func(n int) *int { return &n }
-	want := []any{
-		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule1", Description: text("www"),
+	want := []runtime.CloudflareRedirectRecord{
+		{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule1", Description: text("www"),
 			Hostnames: []string{"www.z000.example"}, Target: "https://z000.example/", TargetHost: "z000.example", StatusCode: code(301), PreserveQueryString: &yes, Enabled: true},
-		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule2", Description: text(""),
+		{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule2", Description: text(""),
 			Hostnames: []string{"old.z000.example"}, Target: `concat("https://new.example", http.request.uri.path)`, TargetHost: "new.example", PreserveQueryString: &no, Enabled: false},
-		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "page_rule", ID: "pr1",
+		{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "page_rule", ID: "pr1",
 			Hostnames: []string{"*.legacy.z000.example"}, Target: "https://z000.example/$2", TargetHost: "z000.example", StatusCode: code(302), Enabled: false},
 	}
 	if !reflect.DeepEqual(records, want) {
@@ -585,14 +585,14 @@ func TestAccessAppsAndServiceTokens(t *testing.T) {
 	if err != nil || len(apps) != 1 {
 		t.Fatalf("%v %+v", err, apps)
 	}
-	if got := apps[0].(runtime.CloudflareAccessAppRecord); !reflect.DeepEqual(got.Destinations, []string{"admin.example", "intra.example"}) || got.Policies[0] != (runtime.AccessPolicyRecord{ID: "p1", Name: "Tokens"}) {
+	if got := apps[0]; !reflect.DeepEqual(got.Destinations, []string{"admin.example", "intra.example"}) || got.Policies[0] != (runtime.AccessPolicyRecord{ID: "p1", Name: "Tokens"}) {
 		t.Errorf("%+v", got)
 	}
 	tokens, err := r.cloudflareServiceTokens(ctx)
 	if err != nil || len(tokens) != 2 {
 		t.Fatalf("%v %+v", err, tokens)
 	}
-	first, second := tokens[0].(runtime.CloudflareAccessServiceTokenRecord), tokens[1].(runtime.CloudflareAccessServiceTokenRecord)
+	first, second := tokens[0], tokens[1]
 	if len(*first.Apps) != 1 || (*first.Apps)[0].ID != "app1" || len(*second.Apps) != 0 {
 		t.Errorf("%+v %+v", first, second)
 	}
@@ -617,7 +617,7 @@ func TestCloudflareAccountModelsAndDetailCalls(t *testing.T) {
 		name string
 		read Reader
 	}{
-		{"databases", r.cloudflareD1Databases}, {"tunnels", r.cloudflareTunnels}, {"certificates", r.cloudflareEdgeCertificates},
+		{"databases", r.readers["cloudflare.d1_database"]}, {"tunnels", r.readers["cloudflare.tunnel"]}, {"certificates", r.readers["cloudflare.edge_certificate"]},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			records, err := test.read(ctx)
@@ -679,28 +679,13 @@ func TestZoneRegistrationIsTheRegistrarsAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]map[string]any{}
 	for _, record := range records {
-		raw, err := json.Marshal(record)
-		if err != nil {
-			t.Fatal(err)
+		want := map[string]string{
+			"example.com": `{"expires_at": "2026-01-15", "auto_renew": true, "locked": true, "status": "active", "registrar": "Cloudflare"}`,
+			"example.org": `{"status": "transfer_pending", "registrar": "Cloudflare"}`,
+			"example.net": `null`,
 		}
-		var zone struct {
-			Zone         string         `json:"zone"`
-			Registration map[string]any `json:"registration"`
-		}
-		if err := json.Unmarshal(raw, &zone); err != nil {
-			t.Fatal(err)
-		}
-		got[zone.Zone] = zone.Registration
-	}
-	want := map[string]map[string]any{
-		"example.com": {"expires_at": "2026-01-15", "auto_renew": true, "locked": true, "status": "active", "registrar": "Cloudflare"},
-		"example.org": {"expires_at": "", "auto_renew": false, "locked": false, "status": "transfer_pending", "registrar": "Cloudflare"},
-		"example.net": {},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("registrations %v, want %v", got, want)
+		sentAs(t, record.Registration, want[record.Zone])
 	}
 }
 

@@ -31,7 +31,7 @@ from hq.platform.application.routes import reverse
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
 from .names import in_zone
-from .observations.contract import ReadingPart, ServiceFacet
+from .observations.contract import ObservationRecord, ReadingPart, ServiceFacet
 from .permissions import Permission
 
 logger = logging.getLogger("severino.providers")
@@ -537,10 +537,6 @@ class ProviderSpec:
     # resource key, or "" when it names none. A covering certificate applies
     # to a name only where the ingress that serves it names that certificate.
     certificate: Callable[[dict[str, Any]], str] | None = None
-    # One record shaped exactly as this provider's sweep reports them, for the
-    # contract tests to rebuild a spec from. It lives beside the provider
-    # because a list the tests keep is a list that goes stale.
-    sample_record: dict[str, Any] | None = None
     # Whether a sweep may take on a record it found without asking. None: every
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things
@@ -588,6 +584,9 @@ class ProviderSpec:
     # Late-bound as a string, the same way domains reference their providers, so
     # this module keeps declaring and stays free of database access.
     choices: str = ""
+    # The schema of the records a sweep reports of this kind, unless a
+    # reading declares the kind too and names it (``providers.record_type``).
+    record: type[ObservationRecord] | None = None
     # Turns a record the provider already holds into the spec that would
     # reproduce it. This is what makes adoption safe: the declaration starts out
     # equal to the world, so the first reconciliation after adopting changes

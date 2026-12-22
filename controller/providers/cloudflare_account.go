@@ -42,8 +42,8 @@ func (r *Registry) cloudflareAccessAppList(ctx context.Context, ref string) ([]c
 }
 
 // cloudflareD1Databases reads each database once more: the list omits file_size.
-func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]runtime.CloudflareD1DatabaseRecord, error) {
+	found := []runtime.CloudflareD1DatabaseRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
@@ -106,8 +106,8 @@ func accessPolicies(app cfAccessApp) []runtime.AccessPolicyRecord {
 	return found
 }
 
-func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]runtime.CloudflareAccessAppRecord, error) {
+	found := []runtime.CloudflareAccessAppRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
@@ -151,8 +151,8 @@ func appAdmits(app cfAccessApp, tokenID string) bool {
 
 // cloudflareServiceTokens reads service tokens and the applications that admit
 // them. The client ID is never read into a record.
-func (r *Registry) cloudflareServiceTokens(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareServiceTokens(ctx context.Context) ([]runtime.CloudflareAccessServiceTokenRecord, error) {
+	found := []runtime.CloudflareAccessServiceTokenRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		tokens, err := cloudflareAccountItems[cfapi.AccessServiceTokens](ctx, r, ref, "service token", cloudflarePerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
 			return client.AccessServiceTokensListServiceTokensWithResponse(ctx, account, &cfapi.AccessServiceTokensListServiceTokensParams{Page: new(page), PerPage: new(cloudflarePerPage)})
@@ -178,8 +178,8 @@ func (r *Registry) cloudflareServiceTokens(ctx context.Context) ([]any, error) {
 
 // cloudflareTunnels reads tunnels, their ingress and live connections; the
 // list's connections field is deprecated and is not read.
-func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareTunnels(ctx context.Context) ([]runtime.CloudflareTunnelRecord, error) {
+	found := []runtime.CloudflareTunnelRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
@@ -230,8 +230,8 @@ func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
 // cloudflareEdgeCertificates reads certificate packs on every zone the account
 // credential sees. A zone whose packs are refused is a refused part on that
 // zone; every zone refused is a refused read.
-func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]runtime.CloudflareEdgeCertificateRecord, error) {
+	found := []runtime.CloudflareEdgeCertificateRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {

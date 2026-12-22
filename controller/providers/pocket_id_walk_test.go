@@ -322,6 +322,9 @@ func TestPocketIDWalk(t *testing.T) {
 	if kept, _ := os.ReadDir(r.Env.ACMEDir); len(kept) != 0 {
 		t.Errorf("the controller kept a key of its own: %v", kept)
 	}
+	if !slices.Equal(status.Public, []string{walkPhone, walkPublic}) {
+		t.Errorf("the first apply reported the public clients %v", status.Public)
+	}
 	step(t, started, "pocketIDReconcile applied: %s (held by %s)", applied.Message, status.HeldBy)
 
 	found := admin.do("GET", "/api/admin/apis?search="+url.QueryEscape("hq.example.com"), nil, http.StatusOK)
@@ -438,6 +441,15 @@ func TestPocketIDWalk(t *testing.T) {
 		t.Fatalf("a permission Pocket ID keeps: %v", err)
 	}
 	step(t, started, "a permission Pocket ID keeps for itself, refused in its words: %v", err)
+
+	unknown := maps.Clone(changed)
+	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
+	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"run_operation"}}
+	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held, true)
+	if err == nil || !strings.Contains(err.Error(), "example-unknown (404)") {
+		t.Fatalf("a grant to a client Pocket ID does not have: %v", err)
+	}
+	step(t, started, "a grant to a client Pocket ID does not have, refused in its words: %v", err)
 
 	minted := signer.Serve(sign.Manager, strings.NewReader(sign.Assertion+"\n")).Assertion
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {

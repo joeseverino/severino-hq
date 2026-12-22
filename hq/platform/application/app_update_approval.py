@@ -203,6 +203,8 @@ def _shown(held: Any) -> ChangePreview:
         for pin in held.baseline.get("pins") or ()
     }
     moved = changed_words({pin: was for pin, (was, _now) in pins.items()}, {pin: now for pin, (_, now) in pins.items()})
+    # A service named as its app is said once.
+    moved = tuple(replace(row, label=" ".join(dict.fromkeys(row.label.split()))) for row in moved)
     # Its subject is the pull request, `owner/name#number`, whose files GitHub shows under its address.
     update = next((each for each in app_updates() if f"{each.repository}#{each.number}" == held.resource_key), None)
     stops = {f"Interrupts {doing}": names for doing, names in interrupted(update.containers if update else ())}

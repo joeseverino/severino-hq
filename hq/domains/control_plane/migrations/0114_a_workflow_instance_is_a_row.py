@@ -164,7 +164,7 @@ def _open_as_rows(apps, _schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("control_plane", "0112_audit_leaves_hqs_own_fields_out"),
+        ("control_plane", "0113_a_deploy_environment_says_its_branches_in_a_word"),
     ]
 
     operations = [

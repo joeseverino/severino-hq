@@ -14,8 +14,6 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from django.db.models import F
-
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     ManagedResource,
@@ -27,6 +25,7 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
+from .findings.fold import finding_key
 from .findings.model import Finding, opens
 from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
@@ -36,7 +35,7 @@ from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
 from .sequence_steps import Flow, Sequence
-from .sequences import SequenceSpec, declared, named
+from .sequences import SequenceSpec, declared, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
@@ -91,7 +90,9 @@ def instances() -> dict[str, Instance]:
     """Each instance a person or an agent asked in, by its name, while it is
     open and has a step left, then until ``OUTCOME_SHOWN`` after its work ended."""
 
-    asked = recent_rows().exclude(asked_by="").order_by(F("ended_at").asc(nulls_last=True))
+    asked = [row for row in recent_rows() if row.asked_by]
+    # What ended first, and what is open last, so an open instance is the one its name finds.
+    asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
     return {row.name: found for row in asked if (found := _listed(row)) is not None}
 
 
@@ -154,6 +155,26 @@ class Evidence:
     said: str = ""
     # The instance's title, which every row of it is named by; "" before any work is filed in it.
     title: str = ""
+    # The page of that workflow, "" for none.
+    opens: str = ""
+
+
+def pages_of(findings: Iterable[Finding]) -> dict[str, Evidence]:
+    """The workflow's page of each of ``findings`` and of what follows from
+    each, by its key: what a page draws a problem with outside Needs you."""
+
+    every = (each for finding in findings for each in (finding, *finding.consequences))
+    return {finding_key(each): Evidence(opens=_page_of(each)) for each in every}
+
+
+def evidence_of(findings: Iterable[Finding]) -> dict[str, Evidence]:
+    """What each of ``findings``' rows on Needs you carries of its instance (``evidence``), by its key."""
+
+    raised = tuple(findings)
+    pages = pages_of(raised)
+    return pages | {
+        key: replace(evidence(each), opens=pages[key].opens) for each in raised for key in (finding_key(each),)
+    }
 
 
 def evidence(finding: Finding) -> Evidence:
@@ -188,11 +209,11 @@ def evidence(finding: Finding) -> Evidence:
     if (at := lines.step.standing).state == DONE:
         return replace(carried, asked_by=done.asked_by) if awaited else carried
     # A step that failed with no word of its own says where: its mark says only that it did.
-    said = _latest(at, done.who) or (lines.claim if lines.failed else "")
+    said = _latest(at, done.who) or (lines.claim if lines.failed and not at.word else "")
     return replace(carried, standing=at, asked_by=done.asked_by, said=said)
 
 
-def page_of(finding: Finding) -> str:
+def _page_of(finding: Finding) -> str:
     """The page of the workflow ``finding`` is the row of, wherever it is drawn; "" for none."""
 
     names = (f"{finding.rule}:{finding.subject}",) if named(finding.rule) is not None else names_of(finding)
@@ -410,7 +431,7 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
 
     asked = isinstance(work, ApprovalRequest) or work.requested_interface in _ASKERS
     if flow is None and asked:
-        flow = next((Flow(spec.name, str(work.pk)) for spec in declared() if spec.asks), None)
+        flow = own_flow(work)
     if flow is None:
         return
     row = opened_in(flow, work, asked_for((work,))[str(work.pk)].asked_by if asked else "")

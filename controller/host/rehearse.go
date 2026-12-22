@@ -621,19 +621,20 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 			return "failed"
 		}
 	}
+	step := container{name: rehearsalCopy, image: r.image, label: r.own.label(), limits: stepLimits, background: true}
+	// The new volume is root's to give away, whatever its directory's mode.
+	give, read := step, step
+	give.user, give.capabilities = "0:0", []string{"CHOWN", "DAC_OVERRIDE"}
+	give.mounts = []mount{volume(rehearsalData, "/data")}
+	give.program, give.args = "sh", []string{"-c", "chown -R " + user + " /data"}
+	// Production's database is read in the idle IO class (background).
+	read.mounts = []mount{volume(r.data, "/src"), volume(rehearsalData, "/data")}
+	read.program, read.args = "ionice", []string{"-c", "3", "python", "-c", backupScript}
 	for _, step := range [][]string{
 		{"docker", "volume", "create", rehearsalData},
 		{"docker", "volume", "create", rehearsalBridge},
-		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
-			"--user", "0:0", "--network", "none", "--entrypoint", "sh",
-			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
-			"-c", "chown -R " + user + " /data"}),
-		// Production's database is read in the idle IO class (background).
-		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
-			"--user", user, "--network", "none", "--entrypoint", "ionice",
-			"--mount", "type=volume,source=" + r.data + ",target=/src",
-			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
-			"-c", "3", "python", "-c", backupScript}),
+		append([]string{"docker"}, give.arguments()...),
+		append([]string{"docker"}, read.arguments()...),
 		{"chown", user, filepath.Join(r.scratch, "bell")},
 	} {
 		if _, err := r.exec(ctx, step[0], step[1:]...); err != nil {
@@ -738,32 +739,16 @@ func (r *rehearsing) plan(ctx context.Context) string {
 			return "uncopied"
 		}
 	}
-	args := slices.Concat([]string{"run", "--rm", "--pull", "never", "--network", "host"}, backgroundContainer, []string{
-		"--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), "--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--tmpfs", "/tmp:size=64m,noexec,nosuid,nodev", "--entrypoint", ControllerProgram,
-		"--mount", readOnly(filepath.Join(plan, "connections.json"), controllerConnections),
-		"--mount", readOnly(filepath.Join(plan, "ssh"), controllerSSH),
-		"--mount", "type=bind,source=" + filepath.Join(plan, "acme") + ",target=" + controllerACME,
-		"--mount", "type=volume,source=" + rehearsalBridge + ",target=" + filepath.Dir(BridgeSocket) + ",readonly",
-	})
-	if op, err := r.Rehearsal.LookPath("op"); err == nil {
-		args = append(args, "--mount", readOnly(op, "/usr/bin/op"))
-	}
-	args = append(args,
-		"--env", "HQ_CONTROLLER_CONNECTIONS="+controllerConnections,
-		"--env", "HQ_CONTROLLER_SSH_DIR="+controllerSSH,
-		"--env", "HQ_ACME_DIR="+controllerACME,
-		"--env", "HQ_CONTROLLER_IMAGE="+r.image,
-		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket)
+	// The pass's own container, on copies, yielding to the live app and with
+	// no --apply: a plan reads providers and writes to none.
+	box := passContainer(r.image, plan)
+	box.name, box.label, box.background = rehearsalPlan, r.own.label(), true
+	box.lendState(filepath.Join(plan, "acme"), r.Rehearsal.LookPath)
+	box.lendSocket("SEVERINO_BRIDGE_SOCKET", rehearsalBridge, BridgeSocket)
 	// A queued operation is planned, and Pocket ID's signs with the key its
 	// holder names, refusing a value that names none.
-	args = append(args, copyKey.lend()...)
-	args = append(args,
-		"--name", rehearsalPlan, r.own.label(),
-		// No --apply: a plan reads providers and writes to none.
-		r.image)
-	_, err := r.exec(ctx, "docker", args...)
+	copyKey.lend(&box)
+	_, err := r.exec(ctx, "docker", box.arguments()...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:

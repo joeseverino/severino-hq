@@ -102,7 +102,7 @@ func launcherReadings(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	variable := regexp.MustCompile(`^"(SEVERINO_[A-Z_]+)=`)
+	variable := regexp.MustCompile(`^"(SEVERINO_[A-Z_]+)"$`)
 	var found []string
 	for _, declaration := range parsed.Decls {
 		function, ok := declaration.(*ast.FuncDecl)

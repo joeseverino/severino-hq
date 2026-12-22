@@ -74,7 +74,7 @@ def _store(readings, *, failed: bool = False) -> None:
         records, fields = (reading.records, dict(reading.fields)) if isinstance(reading, Stored) else (reading, {})
         records = [_written(record) for record in records]
         if kind in OBSERVATIONS:
-            kept, refused = OBSERVATIONS[kind].clean(records)
+            kept, refused = OBSERVATIONS[kind].record.clean(records)
             assert not refused, f"the schema of {kind} refuses an example's record"
             records = kept
         if failed:
@@ -173,7 +173,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
         finding.notice.written if finding.notice else None,
-        doing(finding_rows("example", "Example", (finding,))[0]) if raised and raised.asks else None,
+        doing(finding_rows("example", "Example", (finding,), {})[0]) if raised and raised.asks else None,
     )
 
 

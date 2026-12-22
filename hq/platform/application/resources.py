@@ -144,10 +144,12 @@ def several_like(character: str, longest: int) -> str:
 def several_of(values: Iterable[str]) -> str:
     """The pattern of a comma-separated text whose every part is one of
     ``values``: a query field held to it lists them in its schema and refuses
-    any other part, as ``one_of`` does for one."""
+    any other part, as ``one_of`` does for one. It takes as many parts as
+    there are values, enough to ask for every one."""
 
-    either = "|".join(re.escape(value) for value in dict.fromkeys(values))
-    return rf"^(?:{either})(?:,(?:{either}))*$"
+    chosen = tuple(dict.fromkeys(values))
+    either = "|".join(re.escape(value) for value in chosen)
+    return rf"^(?:{either})(?:,(?:{either})){{0,{len(chosen) - 1}}}$"
 
 
 class EmptyQuery(ResourceQuery):

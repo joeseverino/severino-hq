@@ -40,7 +40,7 @@ var (
 // hostReboot is the one record of the launcher's reading. The launcher names
 // the file on every run, so one it could not take is a failed read, which
 // leaves the last one standing.
-func (r *Registry) hostReboot(context.Context) ([]any, error) {
+func (r *Registry) hostReboot(context.Context) ([]runtime.HostRebootRecord, error) {
 	if r.Env.HostReboot == "" {
 		return nil, &ProviderError{Message: "no restart reading was mounted"}
 	}
@@ -48,15 +48,15 @@ func (r *Registry) hostReboot(context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []any{record}, nil
+	return []runtime.HostRebootRecord{record}, nil
 }
 
 // hostEdgeReboot is one record for each edge, named by its connection. An
 // edge that does not answer is a refused part of its own, so one stale edge
 // hides no other; the read fails only when none answered.
-func (r *Registry) hostEdgeReboot(ctx context.Context) ([]any, error) {
+func (r *Registry) hostEdgeReboot(ctx context.Context) ([]runtime.HostEdgeRebootRecord, error) {
 	refs := r.Supplied.RoleRefs(caddyRole)
-	found := []any{}
+	found := []runtime.HostEdgeRebootRecord{}
 	var failures []error
 	for _, ref := range refs {
 		record, err := r.edgeReboot(ctx, ref)

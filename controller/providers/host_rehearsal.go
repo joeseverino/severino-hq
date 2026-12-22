@@ -45,7 +45,7 @@ var (
 // page whose path the contract does not admit, or whose costs no walk could
 // measure, is passed over, never a refusal of the rest, as is an extension
 // whose id or version, or a check whose name or outcome, it does not admit.
-func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
+func (r *Registry) hostRehearsal(context.Context) ([]runtime.HostRehearsalRecord, error) {
 	if r.Env.RehearsalPages == "" {
 		return nil, &ProviderError{Message: "no release's rehearsal was given"}
 	}
@@ -105,7 +105,7 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 			Rows: cost.Rows, HTMLBytes: cost.HTMLBytes, RowHTMLBytes: cost.RowHTMLBytes,
 		})
 	}
-	return []any{record}, nil
+	return []runtime.HostRehearsalRecord{record}, nil
 }
 
 // composedField says whether the contract takes a value as an extension's

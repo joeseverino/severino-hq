@@ -17,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/joeseverino/severino-hq/controller/api"
-	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
 )
@@ -45,47 +44,37 @@ type perimeterReading struct {
 }
 
 func (r *Registry) admitHostReadings() {
-	r.reader(runtime.ResourceKindHostFirewall, r.hostFirewall)
+	read(r, runtime.ResourceKindHostFirewall, r.hostFirewall)
 	r.readsHeld(runtime.ResourceKindHostFirewall, func() bool { return r.Env.HostFirewall != "" })
-	r.reader(runtime.ResourceKindHostPerimeter, r.hostPerimeter)
-	r.reader(runtime.ResourceKindHostRenderStatus, r.hostRenderStatus)
+	read(r, runtime.ResourceKindHostPerimeter, r.hostPerimeter)
+	read(r, runtime.ResourceKindHostRenderStatus, r.hostRenderStatus)
 	r.readsHeld(runtime.ResourceKindHostRenderStatus, func() bool { return r.Env.RenderStatus != "" })
-	r.reader(runtime.ResourceKindHostUnit, r.hostUnits)
+	read(r, runtime.ResourceKindHostUnit, r.hostUnits)
 	// Both answers are one reading: the shipped units and the services
 	// systemd keeps restarting.
 	r.readsHeld(runtime.ResourceKindHostUnit, func() bool { return r.Env.HostUnits != "" || r.Env.HostForeignUnits != "" })
-	r.reader(runtime.ResourceKindHostTailnetLock, r.hostTailnetLock)
+	read(r, runtime.ResourceKindHostTailnetLock, r.hostTailnetLock)
 	r.readsHeld(runtime.ResourceKindHostTailnetLock, func() bool { return r.Env.TailnetLock != "" })
-	r.reader(runtime.ResourceKindHostFilesystem, r.hostFilesystems)
+	read(r, runtime.ResourceKindHostFilesystem, r.hostFilesystems)
 	r.readsHeld(runtime.ResourceKindHostFilesystem, func() bool { return r.Env.HostFilesystems != "" })
-	r.reader(runtime.ResourceKindHostReboot, r.hostReboot)
+	read(r, runtime.ResourceKindHostReboot, r.hostReboot)
 	r.readsHeld(runtime.ResourceKindHostReboot, func() bool { return r.Env.HostReboot != "" })
-	r.reader(runtime.ResourceKindHostEdgeReboot, r.hostEdgeReboot)
-	r.reader(runtime.ResourceKindHostRehearsal, r.hostRehearsal)
+	read(r, runtime.ResourceKindHostEdgeReboot, r.hostEdgeReboot)
+	read(r, runtime.ResourceKindHostRehearsal, r.hostRehearsal)
 	r.readsHeld(runtime.ResourceKindHostRehearsal, func() bool { return r.Env.RehearsalPages != "" })
 }
 
 var rendererName = api.MustPattern("HostRenderStatusRecord", "properties", "renderer")
 
-// HostRenderStatusRecord is one renderer's status document, or why it could
-// not be read. A document that cannot be read is a record, never a refused
-// read, so HQ can say which renderer went quiet.
-type HostRenderStatusRecord struct {
-	Renderer string                               `json:"renderer"`
-	State    runtime.HostRenderStatusRecordState  `json:"state"`
-	Reason   runtime.HostRenderStatusRecordReason `json:"reason,omitempty"`
-	Status   *secretstatus.Status                 `json:"status,omitempty"`
-}
-
 // hostRenderStatus is each configured renderer's account of itself. Root
 // writes the document and the launcher mounts a copy; nothing here reads a
 // secret or the directory the secrets are in.
-func (r *Registry) hostRenderStatus(context.Context) ([]any, error) {
+func (r *Registry) hostRenderStatus(context.Context) ([]runtime.HostRenderStatusRecord, error) {
 	configured := r.Env.RenderStatus
 	if configured == "" {
 		return nil, &ProviderError{Message: "no list of HQ's secret files was configured"}
 	}
-	found, seen := []any{}, map[string]bool{}
+	found, seen := []runtime.HostRenderStatusRecord{}, map[string]bool{}
 	for entry := range strings.SplitSeq(configured, ",") {
 		name, path, ok := strings.Cut(entry, "=")
 		if !ok || !rendererName.MatchString(name) || path == "" || seen[name] {
@@ -97,9 +86,9 @@ func (r *Registry) hostRenderStatus(context.Context) ([]any, error) {
 	return found, nil
 }
 
-func renderStatusRecord(name, path string) HostRenderStatusRecord {
-	unreadable := func(reason runtime.HostRenderStatusRecordReason) HostRenderStatusRecord {
-		return HostRenderStatusRecord{Renderer: name, State: runtime.HostRenderStatusRecordStateUnreadable, Reason: reason}
+func renderStatusRecord(name, path string) runtime.HostRenderStatusRecord {
+	unreadable := func(reason runtime.HostRenderStatusRecordReason) runtime.HostRenderStatusRecord {
+		return runtime.HostRenderStatusRecord{Renderer: name, State: runtime.HostRenderStatusRecordStateUnreadable, Reason: reason}
 	}
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -120,38 +109,50 @@ func renderStatusRecord(name, path string) HostRenderStatusRecord {
 	if err != nil {
 		return unreadable(runtime.HostRenderStatusRecordReasonInvalid)
 	}
-	return HostRenderStatusRecord{Renderer: name, State: runtime.HostRenderStatusRecordStateRead, Status: &status}
+	said, err := recast[runtime.SecretRenderStatus](status)
+	if err != nil {
+		return unreadable(runtime.HostRenderStatusRecordReasonInvalid)
+	}
+	return runtime.HostRenderStatusRecord{Renderer: name, State: runtime.HostRenderStatusRecordStateRead, Status: &said}
 }
 
-// HostFirewallRecord is the distilled firewall answer the launcher mounts.
-type HostFirewallRecord = host.Firewall
+// hostFirewallMaxBytes bounds the mounted answer, five short members.
+const hostFirewallMaxBytes = 4 << 10
 
 // hostFirewall is whether HQ's port must arrive on the tailnet interface. Root
 // reads the ruleset and mounts one distilled answer; this never reads the rules.
-func (r *Registry) hostFirewall(context.Context) ([]any, error) {
+func (r *Registry) hostFirewall(context.Context) ([]runtime.HostFirewallRecord, error) {
 	path := r.Env.HostFirewall
 	if path == "" {
 		return nil, &ProviderError{Message: "no host firewall reading was mounted"}
 	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, &ProviderError{Message: "read host firewall reading", Err: err}
 	}
-	var record HostFirewallRecord
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, hostFirewallMaxBytes+1))
+	if err != nil {
+		return nil, &ProviderError{Message: "read host firewall reading", Err: err}
+	}
+	if len(data) > hostFirewallMaxBytes {
+		return nil, &ProviderError{Message: "the host firewall reading is larger than one can be"}
+	}
+	var record runtime.HostFirewallRecord
 	if err := jsonv2.Unmarshal(data, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, &ProviderError{Message: "decode host firewall reading", Err: err}
 	}
 	if record.Record == "" {
 		return nil, &ProviderError{Message: "host firewall reading names no record"}
 	}
-	return []any{record}, nil
+	return []runtime.HostFirewallRecord{record}, nil
 }
 
 // hostPerimeter asks each Caddy host for its firewall unit and public addresses,
 // then connects to those addresses from here on the ports its containers
 // publish and on SSH, which must answer only on the tailnet.
-func (r *Registry) hostPerimeter(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRecord, error) {
+	found := []runtime.HostPerimeterRecord{}
 	for _, ref := range r.Supplied.RoleRefs(caddyRole) {
 		output, err := r.Commands.SSH(ctx, ref, "perimeter", nil)
 		if err != nil {

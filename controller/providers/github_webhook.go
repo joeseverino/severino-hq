@@ -15,7 +15,7 @@ import (
 
 // githubWebhook is the App's webhook: its subscribed events, and its delivery
 // log's newest page, newest first as GitHub orders it.
-func (r *Registry) githubWebhook(ctx context.Context) ([]any, error) {
+func (r *Registry) githubWebhook(ctx context.Context) ([]runtime.GitHubWebhookRecord, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
 		return nil, err
@@ -36,5 +36,5 @@ func (r *Registry) githubWebhook(ctx context.Context) ([]any, error) {
 	for _, item := range deliveries {
 		record.Deliveries = append(record.Deliveries, runtime.Delivery{GUID: item.GUID, Event: item.Event, Action: item.Action, Status: item.Status, StatusCode: item.StatusCode, DeliveredAt: item.DeliveredAt})
 	}
-	return []any{record}, nil
+	return []runtime.GitHubWebhookRecord{record}, nil
 }

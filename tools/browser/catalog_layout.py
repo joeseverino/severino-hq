@@ -20,9 +20,9 @@ _MAP_ENTRY = "part/topology-map"
 _NO_MAP = "part/modal"
 
 
-# The catalog walk, which CI runs once per engine: WebKit on macOS
-# (browser:catalog), Chromium on Linux (browser:chromium). browser:webkit
-# leaves it out by this tag.
+# The catalog's two walks, each run in one engine: scripted in WebKit on macOS
+# (browser:catalog), unscripted in Chromium on Linux (browser:chromium).
+# browser:webkit leaves both out by this tag.
 @tag("catalog")
 class EntryLayoutTests(LayoutBrowserTests):
     """Every catalog entry under the whole survey, in one of the two states

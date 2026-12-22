@@ -105,7 +105,7 @@ func TestARestartReadingNotTakenIsNeverAnEmptyOne(t *testing.T) {
 		})
 	}
 	unnamed := rebootInventory(t, "")
-	if unnamed.Connected == nil || *unnamed.Connected || len(unnamed.Records) != 0 {
+	if !unnamed.Unconnected || len(unnamed.Records) != 0 {
 		t.Errorf("a run handed no restart reading: %+v", unnamed)
 	}
 }

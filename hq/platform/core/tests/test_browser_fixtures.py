@@ -206,7 +206,9 @@ def _urgent_dashboard():
     )
     queue = [
         {**row, "actions": [asdict(action) for action in actions], "aside": False}
-        for row, actions in zip(finding_rows("example.urgent", "Example", (approval, finding)), offered, strict=True)
+        for row, actions in zip(
+            finding_rows("example.urgent", "Example", (approval, finding), {}), offered, strict=True
+        )
     ]
     with (
         _dashboard(populated=False),
@@ -250,7 +252,7 @@ def _rechecks():
             ],
             "aside": False,
         }
-        for place, row in enumerate(finding_rows("example.rechecks", "Example", found))
+        for place, row in enumerate(finding_rows("example.rechecks", "Example", found, {}))
     ]
     with (
         _dashboard(populated=False),

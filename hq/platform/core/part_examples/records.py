@@ -103,6 +103,7 @@ def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = 
                 )
                 for claim in claims
             ),
+            {},
         )
     )
 
@@ -991,6 +992,7 @@ def opened_problems() -> list[QueueItem]:
                     remedy=Yours(renew, "HQ cannot renew this certificate."),
                 ),
             ),
+            {},
         )
     )
 
@@ -1010,7 +1012,7 @@ def _on_its_page() -> tuple[QueueItem, ...]:
         asked_by="operator",
     )
     alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
-    return finding_rows("example", "Example", (work, alone))
+    return finding_rows("example", "Example", (work, alone), {})
 
 
 def _wrapping() -> dict[str, Any]:
@@ -1038,7 +1040,7 @@ def _wrapping() -> dict[str, Any]:
         subject_link=page,
         primary=press,
     )
-    return {"items": list(finding_rows("example", "Example area", (urgent, late))), "triage": True}
+    return {"items": list(finding_rows("example", "Example area", (urgent, late), {})), "triage": True}
 
 
 def _opened(key: str) -> Callable[[], dict[str, Any]]:
@@ -1125,7 +1127,7 @@ def _glance() -> dict[str, Any]:
         Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run, under_way=standing)
         for n, standing in (("example-app", again), ("example-site", None))
     ]
-    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing))
+    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), {})
     blocked = Refusal(RUN_IN_THE_WAY, now=True)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
@@ -1159,7 +1161,7 @@ def _unreadable() -> dict[str, Any]:
     gathered = gather_attention(
         (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
     )
-    return {"items": gathered_rows(gathered), "grouped": True}
+    return {"items": gathered_rows(gathered, {}), "grouped": True}
 
 
 WORK_QUEUE_STATES = {

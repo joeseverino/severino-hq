@@ -190,6 +190,12 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         data={"origin": dialog},
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
+    # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
+    said_by_title = (
+        standing is not None
+        and item["claim"] != item["label"]
+        and item["claim"].casefold().endswith(standing.label.casefold())
+    )
     work = _of_work(item)
     # What raised it opens from its urgency, drawn on its line and never seen
     # there. A row of work's latest word is cut to the room its line leaves,
@@ -197,7 +203,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     line = [
         mark,
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
-        *((_mark_of(standing),) if standing else ()),
+        *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None

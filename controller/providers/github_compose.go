@@ -30,24 +30,6 @@ const githubApps = "compose"
 
 var githubComposeKept = api.MustLimit("GitHubRepositoryRecord", "properties", "compose", "maxItems")
 
-// GitHubAppChange is one app an update's pull request changes the Compose
-// files of. Read is whether its files at base and head both loaded and each
-// image resolved without the host's environment; an app read false moves
-// nothing HQ can say.
-type GitHubAppChange struct {
-	App    string            `json:"app"`
-	Read   bool              `json:"read"`
-	Images []GitHubImageMove `json:"images"`
-}
-
-// GitHubImageMove is one service whose image the pull request changes:
-// Before is "" for a service it adds.
-type GitHubImageMove struct {
-	Service string `json:"service"`
-	Before  string `json:"before"`
-	After   string `json:"after"`
-}
-
 // optedIn is whether a project opts the repository in to dependency updates,
 // as HQ's update plan names it.
 func (g *githubRepository) optedIn() bool {
@@ -56,31 +38,12 @@ func (g *githubRepository) optedIn() bool {
 	})
 }
 
-// GitHubComposeImage is one service's image in an app's Compose files at the
-// default branch's head: what a merge pins. Path is the app's first file.
-// Build is whether the service builds its image on its host, where Image,
-// when written, is the name the build tags and no registry holds.
-type GitHubComposeImage struct {
-	Path    string `json:"path"`
-	Service string `json:"service"`
-	Image   string `json:"image"`
-	Build   bool   `json:"build"`
-}
-
-// GitHubBuild is an app with a service that builds its image on its host,
-// and each commit from the newest that changed its directory to the head,
-// newest first: a host that applied one of them builds what a merge does.
-type GitHubBuild struct {
-	App     string   `json:"app"`
-	Commits []string `json:"commits"`
-}
-
 // githubLayout is the apps part: the Compose files, the images they pin and
 // the apps built on their host.
 type githubLayout struct {
 	compose []string
-	images  []GitHubComposeImage
-	builds  []GitHubBuild
+	images  []runtime.ComposeImage
+	builds  []runtime.HostBuild
 	updater string
 }
 
@@ -101,12 +64,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // never one a transient failure cut short.
 func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
 	if held := g.laidOut; held != nil && held.Head == head {
-		images, err := recast[[]GitHubComposeImage](held.ComposeImages)
-		if err != nil {
-			return githubLayout{}, err
-		}
-		builds, err := recast[[]GitHubBuild](held.Builds)
-		return githubLayout{compose: held.Compose, images: images, builds: builds}, err
+		return githubLayout{compose: held.Compose, images: held.ComposeImages, builds: held.Builds}, nil
 	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
@@ -117,7 +75,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 		app, _ := composeApp(file)
 		files[app] = append(files[app], file)
 	}
-	layout := githubLayout{compose: compose, images: []GitHubComposeImage{}}
+	layout := githubLayout{compose: compose, images: []runtime.ComposeImage{}}
 	built := []string{}
 	for _, app := range sortedKeys(files) {
 		// An app whose files do not load pins nothing HQ can say.
@@ -130,7 +88,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 		}
 		for _, name := range sortedKeys(services) {
 			service := services[name]
-			layout.images = append(layout.images, GitHubComposeImage{Path: files[app][0], Service: name, Image: service.image, Build: service.build})
+			layout.images = append(layout.images, runtime.ComposeImage{Path: files[app][0], Service: name, Image: service.image, Build: service.build})
 			if service.build && !slices.Contains(built, app) {
 				built = append(built, app)
 			}
@@ -148,8 +106,8 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 // line and those commits are exactly the revisions that build what the head
 // builds. An app whose last change is past that page is left out, since HQ
 // could not say which revisions build it.
-func (g *githubRepository) builds(ctx context.Context, head string, built []string) ([]GitHubBuild, error) {
-	found := []GitHubBuild{}
+func (g *githubRepository) builds(ctx context.Context, head string, built []string) ([]runtime.HostBuild, error) {
+	found := []runtime.HostBuild{}
 	if len(built) == 0 {
 		return found, nil
 	}
@@ -166,7 +124,7 @@ func (g *githubRepository) builds(ctx context.Context, head string, built []stri
 		if at < 0 {
 			continue
 		}
-		build := GitHubBuild{App: app, Commits: []string{}}
+		build := runtime.HostBuild{App: app, Commits: []string{}}
 		for _, commit := range history[:at+1] {
 			build.Commits = append(build.Commits, commit.Sha)
 		}
@@ -231,7 +189,7 @@ func appDirectory(file string) (string, bool) {
 // to an app's build inputs alone (its Dockerfile, its lock file) moves no
 // image and is still that app's change. layout is the default branch's
 // Compose files, which name the files an app keeps unchanged.
-func (g *githubRepository) appChanges(ctx context.Context, pull GitHubOpenPullRequestRecord, layout []string) []GitHubAppChange {
+func (g *githubRepository) appChanges(ctx context.Context, pull runtime.GitHubOpenPullRequestRecord, layout []string) []runtime.AppChange {
 	files := map[string][]string{}
 	for _, file := range *pull.Files {
 		if app, ok := appDirectory(file.Path); ok && files[app] == nil {
@@ -246,14 +204,14 @@ func (g *githubRepository) appChanges(ctx context.Context, pull GitHubOpenPullRe
 			files[app] = append(files[app], file)
 		}
 	}
-	found := []GitHubAppChange{}
+	found := []runtime.AppChange{}
 	for _, app := range sortedKeys(files) {
 		before, errBefore := g.composedServices(ctx, app, files[app], pull.Base)
 		after, errAfter := g.composedServices(ctx, app, files[app], pull.Head)
-		change := GitHubAppChange{App: app, Read: errBefore == nil && errAfter == nil, Images: []GitHubImageMove{}}
+		change := runtime.AppChange{App: app, Read: errBefore == nil && errAfter == nil, Images: []runtime.ImageMove{}}
 		for _, service := range sortedKeys(after) {
 			if change.Read && after[service].image != "" && after[service].image != before[service].image {
-				change.Images = append(change.Images, GitHubImageMove{Service: service, Before: before[service].image, After: after[service].image})
+				change.Images = append(change.Images, runtime.ImageMove{Service: service, Before: before[service].image, After: after[service].image})
 			}
 		}
 		found = append(found, change)

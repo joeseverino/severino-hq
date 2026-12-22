@@ -50,7 +50,7 @@ var (
 )
 
 func (r *Registry) admitGitHubDependencyRun() {
-	r.reader(runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
+	read(r, runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
 	// What HQ planned and what root reported are the sources, not a read of
 	// GitHub: with neither there is nothing to say.
 	r.readsOnlyHeld(runtime.ResourceKindGitHubDependencyRun, func() bool {
@@ -62,13 +62,13 @@ func (r *Registry) admitGitHubDependencyRun() {
 // latest run HQ holds, and hands off a run when the plan says one is due.
 // With neither, HQ keeps what it holds. A due run is handed off even past a
 // result refused, since only root's next run replaces that result.
-func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
+func (r *Registry) githubDependencyRuns(ctx context.Context) ([]runtime.GitHubDependencyRunRecord, error) {
 	plan := r.Updates
 	if err := checkDependencyPlan(plan); err != nil {
 		return nil, err
 	}
 	due := plan.Due && len(plan.Owners) > 0
-	records := []any{}
+	records := []runtime.GitHubDependencyRunRecord{}
 	result, err := readDependencyRunResult(r.Env.DependencyRun, plan.LastStartedAt)
 	if err != nil && !due {
 		return nil, err
@@ -90,9 +90,7 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, record := range handed {
-			records = append(records, record)
-		}
+		records = append(records, handed...)
 	}
 	if len(records) == 0 {
 		return nil, errCarried

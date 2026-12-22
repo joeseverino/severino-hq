@@ -41,7 +41,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	record := records[0].(runtime.CloudflareAPITokenRecord)
+	record := records[0]
 	want := []string{"API Tokens Read (user)", "D1 Write (account)", "Zone Read (zone)"}
 	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || record.Granted == nil || !slices.Equal(*record.Granted, want) {
 		t.Errorf("%+v", record)

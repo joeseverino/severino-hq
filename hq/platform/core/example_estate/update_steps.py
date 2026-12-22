@@ -21,7 +21,7 @@ from hq.platform.application.images import ImageRef
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
-from .automation import numbered
+from .automation import RELEASES, numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
 from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update
@@ -200,11 +200,13 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
 
 
 def _pull_stated(app: str, revision: str) -> dict:
-    """What the applier states once it released ``app`` at ``revision``."""
+    """What the applier states once it released ``app`` at ``revision``: it, and
+    each other app its machine releases left as it ran."""
 
     release = {"project": app, "service": app, "result": "ok", "changed": True, "health": "healthy"}
+    left = ({**each, "changed": False} for each in RELEASES if each["project"] != app)
     receipt = {"revision": revision, "last_attempt": revision, "ok": True}
-    return {"stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release]}}}}
+    return {"stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release, *left]}}}}
 
 
 def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:

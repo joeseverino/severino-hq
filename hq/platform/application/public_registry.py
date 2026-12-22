@@ -627,7 +627,7 @@ def refresh(
     if _configured():
         payload.update(_registries(addresses, domains, allocations, registrations, now, force))
     else:
-        payload.update({kind: {"ok": True, "records": [], "connected": False} for kind in kinds})
+        payload.update({kind: {"ok": True, "records": [], "unconnected": True} for kind in kinds})
     recorded = _images(now, force=force)
     if not payload:
         return {"ok": True, "recorded": recorded}

@@ -260,7 +260,7 @@ def repositories():
             # and the next, recorded by its run as it waits on production's reviewer.
             record["deployments"] = [_queued(), *(_deployment(release) for release in rehearsals.RELEASES)]
             record["environments"] = [
-                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": ["main"]}
+                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": "protected"}
             ]
             # A deploy waiting on production's reviewer, approved on GitHub.
             record["waiting"] = [
@@ -469,7 +469,7 @@ def repositories():
         last_observed_at=at,
         conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
     )
-    store(delivery.KIND, {**deploys, "connection_ref": GITHUB, "extensions": []})
+    store(delivery.KIND, {**deploys, "extensions": []})
     # A run's end the events Worker refused at each attempt, its secret out
     # of step with the App's.
     attempts = [

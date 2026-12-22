@@ -47,8 +47,16 @@ and read by one Go reader in the controller (`controller/providers/`),
 registered in its provider's `admit…` function:
 
 ```go
-r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
+read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 ```
+
+`r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
+generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
+record, its `ObservationSpec` and its reader, and a member is added in the
+record alone. `read` refuses, as the controller starts, a reader that returns
+any other type. A resource kind HQ also reads names its record the same way
+(`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
+and no record describes.
 
 The contract's `SweptKind` is derived from the registry: every reading a
 controller takes, and every resource kind that does not say why nothing reads
@@ -59,11 +67,15 @@ provider's connections (`r.Supplied.Refs`) and stamps each record with its
 Rules:
 
 - **The schema is the allowlist.** Only fields the record model names are
-  stored (`ObservationSpec.admitted`). A provider response is never stored
-  whole, and fields carrying secret material (tokens, client secrets,
-  environment values, private keys) are never named.
+  stored, at every depth (`ObservationRecord.clean`). A provider response is
+  never stored whole, and fields carrying secret material (tokens, client
+  secrets, environment values, private keys) are never named.
+- **A member the reader could not read says so.** It is declared `| None`,
+  which the Go type holds as a pointer, and arrives absent. Every other member
+  is always sent, an empty list or a zero included, so "read, and there is
+  none" and "not read" never look alike.
 - **A release that changes what a record may hold reads it again.** A kind's
-  `ObservationSpec.fingerprint` hashes its schema and which of its names the
+  `providers.record_fingerprint` hashes its schema and which of its names the
   bridge declares. HQ's start (`cadence.request_boot_reads`) asks a read of each
   kind HQ holds whose fingerprint moved since the last start, or of every held
   kind when none is stored. So records stored under an older contract are
@@ -563,9 +575,10 @@ config" is decided next to the deploy, recreate or edit that likely caused it.
 A read is held to every field of the declaration but those
 `ProviderSpec.uncompared_fields` names: the ones no sweep reports back, and
 each naming the connection HQ reads through, which HQ chooses, so a read through
-another connection is never a drift. Keeping the live version copies the last
-read and holds the declaration to that read at once
-(`inventory.observe_last_read`), as adopting does, so the press settles it.
+another connection is never a drift. Every write of a declaration holds it to
+the last read at once (`inventory.observe_last_read`): keeping the live version
+or adopting settles it on the press, and a record switched on is judged by the
+read that lists it, never by when it was last seen before it was off.
 
 ## Contradictions
 

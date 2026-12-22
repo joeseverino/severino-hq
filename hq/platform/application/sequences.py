@@ -712,6 +712,12 @@ def named(name: str) -> SequenceSpec[Any] | None:
     return found[0] if found else None
 
 
+def own_flow(work: OperationRequest | ApprovalRequest) -> Flow | None:
+    """The instance of its own that work no other workflow takes is (``SequenceSpec.asks``)."""
+
+    return next((Flow(spec.name, str(work.pk)) for spec in declared() if spec.asks), None)
+
+
 def declared() -> tuple[SequenceSpec[Any], ...]:
     """Every workflow the host's domains and the installed extensions declare."""
 

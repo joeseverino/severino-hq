@@ -226,7 +226,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Read-only.",
             Capability.READ,
             listing=ListRead(list_sequences, BoundedQuery, InstanceAnswer),
-            detail=DetailRead(get_sequence, InstanceAnswer),
+            detail=DetailRead(get_sequence, InstanceAnswer, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
             pass_principal=True,
         ),

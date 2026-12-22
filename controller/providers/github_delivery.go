@@ -87,25 +87,6 @@ func (r *Registry) composition() Composition {
 // GitHubDeliverySpec is a github.delivery declaration.
 type GitHubDeliverySpec = runtime.GitHubDeliverySpec
 
-// GitHubDeliveryRecord is the delivery record and a reconcile's status.
-type GitHubDeliveryRecord struct {
-	Repository string                    `json:"repository"`
-	Workflow   string                    `json:"workflow"`
-	Branch     string                    `json:"branch"`
-	Production string                    `json:"production"`
-	Extensions []GitHubDeliveryExtension `json:"extensions"`
-}
-
-type GitHubDeliveryExtension struct {
-	Plugin   string `json:"plugin"`
-	Running  string `json:"running"`
-	Admitted string `json:"admitted"`
-	Stage    string `json:"stage"`
-	// StageState is the stage as HQ reads it, for an extension behind production.
-	StageState string `json:"stage_state,omitempty"`
-	RunURL     string `json:"run_url"`
-}
-
 // extensionDelivery is how far one extension's latest admission is from production.
 type extensionDelivery struct {
 	plugin, repository, workflow, running string
@@ -310,8 +291,8 @@ func production(extensions []extensionDelivery) string {
 	return strings.Join(pending, " ")
 }
 
-func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) GitHubDeliveryRecord {
-	record := GitHubDeliveryRecord{Repository: spec.Repository, Workflow: spec.Workflow, Branch: spec.Branch, Production: production(extensions), Extensions: []GitHubDeliveryExtension{}}
+func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) runtime.GitHubDeliveryRecord {
+	record := runtime.GitHubDeliveryRecord{Repository: spec.Repository, Workflow: spec.Workflow, Branch: spec.Branch, Production: production(extensions), Extensions: []runtime.DeliveredExtension{}}
 	for _, extension := range extensions {
 		stage, state := "live", ""
 		if extension.behind() {
@@ -321,8 +302,8 @@ func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) Git
 		if extension.run != nil {
 			runURL = extension.run.HTMLURL
 		}
-		record.Extensions = append(record.Extensions, GitHubDeliveryExtension{
-			Plugin: extension.plugin, Running: extension.running, Admitted: extension.admitted, Stage: stage, StageState: state, RunURL: runURL,
+		record.Extensions = append(record.Extensions, runtime.DeliveredExtension{
+			Plugin: extension.plugin, Running: extension.running, Admitted: extension.admitted, Stage: stage, StageState: said(state), RunURL: runURL,
 		})
 	}
 	return record
@@ -330,10 +311,10 @@ func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) Git
 
 // githubDeliveryInventory is the host's delivery record, when the image says
 // which repository delivers it.
-func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]runtime.GitHubDeliveryRecord, error) {
 	repository := r.composition().Repository
 	if repository == "" {
-		return []any{}, nil
+		return []runtime.GitHubDeliveryRecord{}, nil
 	}
 	c, err := r.githubConnection("")
 	if err != nil {
@@ -344,7 +325,7 @@ func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []any{deliveryRecord(spec, extensions)}, nil
+	return []runtime.GitHubDeliveryRecord{deliveryRecord(spec, extensions)}, nil
 }
 
 // githubCheckReport is the check run for one extension's admitted or live commit.

@@ -105,7 +105,7 @@ def omission_schema(kind: Any) -> Schema:
 # What a field of each type holds when it says nothing: the default an answer
 # leaves it out for. A number is a figure, so a zero is said.
 _ZEROS: Mapping[str, Any] = frozendict({"string": "", "boolean": False, "array": [], "object": {}})
-_NONE = object()
+_NONE = sentinel("_NONE")
 
 
 def _same(value: Any, default: Any) -> bool:

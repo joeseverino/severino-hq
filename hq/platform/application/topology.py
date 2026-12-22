@@ -667,7 +667,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Relationships",
             "One machine, service, domain or record and everything related to it.",
             Capability.READ,
-            detail=DetailRead(derived_reads.get_relationships, RelationshipsRecord),
+            detail=DetailRead(derived_reads.get_relationships, RelationshipsRecord, example="zone:example.com"),
             identifier="node",
             web_route="control_plane:topology",
             pass_principal=True,

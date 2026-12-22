@@ -99,44 +99,40 @@ def _ended() -> dict[str, Sequence]:
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
+def _at_approve(*after: Step, standing: Standing | None = None) -> dict[str, Sequence]:
+    """Its checks passed, the person's Approve step standing as ``standing``, and ``after`` it."""
+
+    checks = (_check("validate", DONE, "Passed", "58 s"),)
+    steps = (
+        _opened(),
+        Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
+        Step("Approve", standing or Standing(IDLE), by=PERSON),
+        *after,
+    )
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
+
+
 def _failed() -> dict[str, Sequence]:
     """Its merge refused by GitHub, said why, the approval the person's again."""
 
     refused = "GitHub says it cannot merge it as it stands"
-    checks = (_check("validate", DONE, "Passed", "58 s"),)
-    steps = (
-        _opened(),
-        Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", Standing(IDLE), by=PERSON),
-        Step("Merge", Standing(FAILED, refused, word="Merge refused", url=_PULL), by=GITHUB),
-        *_waiting(*_LATER),
-    )
-    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
-
-
-def _approve(standing: Standing) -> dict[str, Sequence]:
-    """The person's Approve step standing as ``standing``."""
-
-    checks = (_check("validate", DONE, "Passed", "58 s"),)
-    steps = (
-        _opened(),
-        Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", standing, by=PERSON),
-        *_waiting(*_AFTER, *_LATER),
-    )
-    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
+    merge = Step("Merge", Standing(FAILED, refused, word="Merge refused", url=_PULL), by=GITHUB)
+    return _at_approve(merge, *_waiting(*_LATER))
 
 
 def _held() -> dict[str, Sequence]:
     """The person's step held by another run on its machine, named in short and linked."""
 
-    return _approve(Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"))
+    return _at_approve(
+        *_waiting(*_AFTER, *_LATER), standing=Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/")
+    )
 
 
 def _stopped() -> dict[str, Sequence]:
     """The person's step stopped, saying why under it."""
 
-    return _approve(Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped"))
+    stopped = Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped")
+    return _at_approve(*_waiting(*_AFTER, *_LATER), standing=stopped)
 
 
 def _retry() -> dict[str, Sequence]:

@@ -238,12 +238,13 @@ def _unread(snapshot: ProviderInventory, since: datetime, names: str) -> bool:
 @projected
 def held_in(reader: Principal) -> Mapping[str, tuple[ApprovalRequest, ...]]:
     """The held requests waiting for a person that ``reader`` may read, oldest
-    first, under the workflow instance each was asked in, by its name."""
+    first, under the workflow instance each was asked in, by its name; one
+    in none under the name of its own (``sequences.own_flow``), so none waits unseen."""
 
     found: dict[str, list[ApprovalRequest]] = {}
     for held in pending(principal=reader, limit=None):
-        if held.instance is not None:
-            found.setdefault(held.instance.name, []).append(held)
+        if (within := held.instance or sequences.own_flow(held)) is not None:
+            found.setdefault(within.name, []).append(held)
     return {name: tuple(each) for name, each in found.items()}
 
 

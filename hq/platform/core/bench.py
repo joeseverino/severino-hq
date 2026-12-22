@@ -103,7 +103,7 @@ def unchanged_sweep() -> None:
     """
 
     by_name = {action.name: action for action in ACTIONS}
-    inventory = {row.kind: {"ok": True, "connected": True, "records": row.records} for row in every_snapshot()}
+    inventory = {row.kind: {"ok": True, "records": row.records} for row in every_snapshot()}
     connections = [
         {
             "connection_ref": row.connection_ref,

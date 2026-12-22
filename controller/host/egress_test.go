@@ -73,14 +73,14 @@ func TestAMissingNetworkIsMadeAndTheTableLoadedBeforeTheContainerRuns(t *testing
 	create := []string{"docker", "network", "create", "--driver", "bridge", "--ipv6=false",
 		"--subnet", "10.231.0.0/24", "--opt", "com.docker.network.bridge.name=hq-renovate0", "severino-hq-renovate"}
 	inspect := []string{"docker", "network", "inspect", "--format", "{{json .}}", "severino-hq-renovate"}
-	if len(v.calls) < 5 || !slices.Equal(v.calls[0], inspect) || !slices.Equal(v.calls[1], create) || !slices.Equal(v.calls[2], inspect) ||
-		!slices.Equal(v.calls[3], []string{"nft", "-f", "-"}) || !runsContainer(v.calls[4]) {
+	if len(v.calls) < 6 || !slices.Equal(v.calls[0], inspect) || !slices.Equal(v.calls[1], create) || !slices.Equal(v.calls[2], inspect) ||
+		!slices.Equal(v.calls[3], []string{"nft", "-f", "-"}) || !runsContainer(v.calls[5]) {
 		t.Fatalf("ran %q", v.calls)
 	}
 	if loaded, _ := os.ReadFile(v.loaded); string(loaded) != renovateEgress.load() {
 		t.Errorf("nft was given %q", loaded)
 	}
-	run := v.calls[4]
+	run := v.calls[5]
 	if network := run[slices.Index(run, "--network")+1]; network != RenovateNetwork {
 		t.Errorf("the container runs on %s", network)
 	}

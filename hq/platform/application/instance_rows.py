@@ -176,10 +176,11 @@ def rows() -> QuerySet[WorkflowInstance]:
     return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
 
 
-def recent_rows() -> QuerySet[WorkflowInstance]:
-    """Each instance that is open or ended today or the day before."""
+@projected
+def recent_rows() -> tuple[WorkflowInstance, ...]:
+    """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
 
-    return rows().filter(Q(ended_at=None) | Q(ended_at__date__gte=today() - timedelta(days=1)))
+    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__date__gte=today() - timedelta(days=1))))
 
 
 @projected
@@ -187,8 +188,9 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
     """Each open instance, by its workflow and key."""
 
     found: dict[str, dict[str, WorkflowInstance]] = {}
-    for row in rows().filter(ended_at=None):
-        found.setdefault(row.workflow, {})[row.key] = row
+    for row in recent_rows():
+        if row.ended_at is None:
+            found.setdefault(row.workflow, {})[row.key] = row
     return found
 
 

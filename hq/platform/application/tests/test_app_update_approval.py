@@ -238,7 +238,7 @@ class ApproveUpdateTests(TestCase):
         shown = preview(ApprovalRequest.objects.get())
         self.assertEqual(
             [(row.label, row.before, row.after, row.change) for row in shown.rows],
-            [("app app", "v1.2.0", "v1.2.1", "changed")],
+            [("app", "v1.2.0", "v1.2.1", "changed")],
         )
         self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
 

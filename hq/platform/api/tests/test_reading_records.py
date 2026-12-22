@@ -30,7 +30,7 @@ REDIRECTS = (
 
 
 def _store(kind, records):
-    kept, refused = OBSERVATIONS[kind].clean(records)
+    kept, refused = OBSERVATIONS[kind].record.clean(records)
     assert not refused
     ProviderInventory.objects.create(kind=kind, records=kept, reachable=True, observed_at=timezone.now())
 

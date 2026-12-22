@@ -648,7 +648,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every domain HQ manages or has read, its services and registration.",
             Capability.READ,
             listing=ListRead(derived_reads.list_domains, BoundedQuery, DomainRow),
-            detail=DetailRead(derived_reads.get_domain, DomainRecord),
+            detail=DetailRead(derived_reads.get_domain, DomainRecord, example="example.com"),
             identifier="name",
             web_route="zones:index",
         ),

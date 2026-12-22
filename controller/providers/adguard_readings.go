@@ -21,8 +21,8 @@ func address(value string) string {
 	return parsed.String()
 }
 
-func clientRecords(payload adguardapi.Clients, ref string) []any {
-	found := []any{}
+func clientRecords(payload adguardapi.Clients, ref string) []runtime.AdGuardClientRecord {
+	found := []runtime.AdGuardClientRecord{}
 	claimed := map[string]bool{}
 	for _, client := range deref(payload.Clients) {
 		ids := []string{}
@@ -48,8 +48,8 @@ func clientRecords(payload adguardapi.Clients, ref string) []any {
 	return found
 }
 
-func (r *Registry) adguardClients(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) adguardClients(ctx context.Context) ([]runtime.AdGuardClientRecord, error) {
+	found := []runtime.AdGuardClientRecord{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
 		client := r.adguard(ref)
 		payload, err := json200(client.ClientsStatusWithResponse(ctx))
@@ -100,8 +100,8 @@ func upstream(value string) (runtime.UpstreamRecord, bool) {
 
 // adguardDNS reads each server's posture, each part from its own endpoint. A part
 // whose read is refused is left out of the record.
-func (r *Registry) adguardDNS(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) adguardDNS(ctx context.Context) ([]runtime.AdGuardDNSRecord, error) {
+	found := []runtime.AdGuardDNSRecord{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
 		client := r.adguard(ref)
 		status, err := json200(client.StatusWithResponse(ctx))

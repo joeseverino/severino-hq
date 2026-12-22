@@ -296,6 +296,12 @@ class Flow:
     # The finding its work is started from, by key; "" for none.
     finding: str = ""
 
+    @property
+    def name(self) -> str:
+        """The instance's name, as its row says it (``WorkflowInstance.name``)."""
+
+        return f"{self.sequence}:{self.key}"
+
 
 # The query a link HQ built names the workflow instance its press belongs to
 # by, as ``<workflow>:<key>`` (``SequenceSpec.press_url``).
