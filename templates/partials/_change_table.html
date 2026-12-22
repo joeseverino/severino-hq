@@ -31,6 +31,6 @@ stand in the section around them, and its foot says the more link too.
 {% endsection %}
 {% else %}
   {% partial rows %}
-  {% if preview.unchanged or preview.more_url %}<p class="section-foot">{% partial unchanged %}{% if preview.unchanged and preview.more_url %}{% dot %}{% endif %}{% if preview.more_url %}<a href="{{ preview.more_url }}">{{ preview.more_label }}</a>{% endif %}</p>{% endif %}
+  {% if preview.unchanged or preview.more_url %}<p class="section-foot">{% partial unchanged %}{% if preview.unchanged and preview.more_url %}{% dot %}{% endif %}{% if preview.more_url %}{% button preview.more_label preview.more_url look="quiet" %}{% endif %}</p>{% endif %}
 {% endif %}
 {% endif %}

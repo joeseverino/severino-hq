@@ -269,6 +269,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         # what that device looks up.
         hostnames=lambda record: (str(record.get("domain", "")),),
         title=_query_title,
+        counts=True,
         relation="DNS lookups",
         facts=_query_facts,
         parts=(CLIENTS_PART,),

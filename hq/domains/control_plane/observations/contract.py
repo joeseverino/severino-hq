@@ -152,6 +152,10 @@ class ObservationSpec:
     # words beside that name ("bridge · 172.21.0.0/16").
     title: Callable[[Mapping[str, Any]], str] = lambda _record: ""
     describe: Callable[[Mapping[str, Any]], str] = _blank
+    # Whether that title is a sentence counting something about a name ("220
+    # lookups in 1 day") rather than a name: it is led by the name it counts
+    # where it is read beside others, and several stand one to a line.
+    counts: bool = False
     # What a record is to the subject it joins, as a short present-tense
     # phrase shown beside its title: "Runs on Worker".
     relation: str = ""

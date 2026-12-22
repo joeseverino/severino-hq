@@ -505,7 +505,7 @@ def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
         (BRINGS, {each.app: each.brings_said for each in scope.pulls}),
         ("Upgrade", {app: Answer(plan.change_label, (plan.risk_said,)) for app, plan in plans.items()}),
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
-        ("Checked after it by", {app: plan.verified_said for app, plan in plans.items()}),
+        ("Checks after", {app: plan.verified_said for app, plan in plans.items()}),
     )
     return tuple(Weighed.of(label, _together(answers)) for label, answers in found if answers)
 

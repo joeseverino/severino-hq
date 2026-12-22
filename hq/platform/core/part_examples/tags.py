@@ -168,7 +168,11 @@ def _approval(
         settled(
             compare({}, _RUN_SENDS, label="Asked with")
             if runs
-            else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+            else replace(
+                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+                more_label="Example changes",
+                more_url="/example/changes/",
+            ),
             held,
             work,
         ),
