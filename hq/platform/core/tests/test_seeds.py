@@ -25,6 +25,7 @@ from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.automation_runs import capability_name, operation_registry
 from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing
+from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.held_answer import pending
 from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
@@ -34,6 +35,7 @@ from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
 from hq.platform.application.sequences import declared
+from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
@@ -120,6 +122,10 @@ class BuiltTests(TestCase):
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
                 filed = [(each.spec.name, work.pk) for each in instances().values() for work in each.row.runs]
+                raised = raised_findings(principal=web_principal(owner))
+                with self.subTest(seed=seed):
+                    for finding in raised:
+                        every_door_offers_one_answer(self, finding)
             # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(

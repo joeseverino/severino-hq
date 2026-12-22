@@ -102,8 +102,8 @@ type InstanceName = Annotated[
             "pattern": f"^{_INSTANCE}$",
             "description": (
                 "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read "
-                "names it in `instance` and its `press.call` carries. A press its instance no longer offers is "
-                "refused `precondition`, and an instance HQ holds none of `not_found`; without it the call is filed "
+                "names it in `instance` and its `press.call` carries. A press its instance does not offer now is "
+                "refused `precondition`, and a workflow HQ has none of `not_found`; without it the call is filed "
                 "under the one instance that offers it."
             ),
         }

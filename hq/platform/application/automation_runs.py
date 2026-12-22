@@ -560,12 +560,6 @@ def _apply_spec() -> CapabilitySpec:
     )
 
 
-def run_here_url(operation_id: str, hosts: tuple[str, ...]) -> str:
-    """The Run page of the playbook ``operation_id`` with ``hosts`` chosen."""
-
-    return command_url(capability_name(operation_id), hosts=hosts)
-
-
 class PlaybookHere(NamedTuple):
     """A playbook that may run on one machine: its title, its command, its
     Run page with the machine chosen, and the run in the way of one asked now."""
@@ -585,7 +579,7 @@ def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]
         PlaybookHere(
             run_title(manifest.id, titles),
             capability_name(manifest.id),
-            run_here_url(manifest.id, (machine,)),
+            command_url(capability_name(manifest.id), hosts=(machine,)),
             run_in_way(manifest, (machine,)),
         )
         for manifest in operation_registry().values()

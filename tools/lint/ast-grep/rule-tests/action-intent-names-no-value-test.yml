@@ -1,10 +1,10 @@
 id: action-intent-names-no-value
 valid:
-  - 'Does(UPDATE, key, intent="Change where it points")'
-  - 'command_action("gate", UPDATE, url, target=key, intent="Add an access list")'
-  - 'Does(UPDATE, intent=remedy.intent)'
+  - 'Press(UPDATE, key, intent="Change where it points")'
+  - 'Press(UPDATE, key, name="gate", intent="Add an access list")'
+  - 'Press(UPDATE, intent=remedy.intent)'
   - 'Finding(title=f"{name} points nowhere")'
 invalid:
-  - 'Does(UPDATE, key, intent=f"Change where {name} points")'
-  - 'command_action("gate", UPDATE, url, target=key, intent="Install " + key)'
-  - 'command_action("gate", UPDATE, url, intent="Mark {} as kept".format(name))'
+  - 'Press(UPDATE, key, intent=f"Change where {name} points")'
+  - 'Press(UPDATE, key, name="gate", intent="Install " + key)'
+  - 'Press(UPDATE, name="gate", intent="Mark {} as kept".format(name))'

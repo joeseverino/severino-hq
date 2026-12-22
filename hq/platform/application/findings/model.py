@@ -10,9 +10,10 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict, cast
 
 from .. import references
-from ..action_links import ActionLink, read_link
+from ..action_links import ActionLink, Press, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
+from ..effects import Effect
 from ..entity_links import EntityLink
 from ..labels import say, short_digests
 from ..moments import moment
@@ -21,7 +22,7 @@ from ..references import Kind, Reference
 from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from ..web_addresses import link_url
-from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
+from .steps import Advice, Do, OfferedPress, Plays, Remedy, Runs, Step
 
 if TYPE_CHECKING:
     from ..cadence import ControllerSweepCommand
@@ -124,10 +125,6 @@ def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
     return {**said_fact(label, value), "url": "" if isinstance(value, str) else link_url(value.url)}
 
 
-# Why a finding HQ settles by a command offers this reader no press.
-NOT_YOURS_TO_RUN = "The command that settles it is not one you are granted."
-
-
 @dataclass(frozen=True, slots=True)
 class Finding:
     """One claim, the evidence for it, and what could be done about it."""
@@ -147,13 +144,13 @@ class Finding:
     gist: str = ""
     evidence: tuple[Fact, ...] = ()
     # What to do about it, in order, as its detector says: a command HQ runs
-    # (``Does``), one a person runs by hand and why (``ByHand``), or what to
-    # do in words (``Do``). Derivation resolves it into ``steps`` and empties it.
+    # (``Press``), one a person runs by hand and why (``ByHand``), or what to
+    # do in words (``Do``). Derivation adds its remedy's and what HQ adopted for it.
     fixes: tuple[Advice, ...] = ()
     # Safe reads that help with it: the detector's own (a container's upgrade
-    # plan), then the subject node's. Delivery adapters render these; they do
-    # not rediscover or filter them.
-    offers: tuple[ActionLink, ...] = ()
+    # plan), an investigation HQ runs, then the subject node's. Delivery
+    # adapters render these; they do not rediscover or filter them.
+    offers: tuple[ActionLink | Press, ...] = ()
     # Canonical graph investigations derived once from the finding subject.
     investigations: tuple[ActionLink, ...] = ()
     # A kind rather than a node, for a claim about a whole class. The estate
@@ -162,10 +159,10 @@ class Finding:
     # Kinds this higher-order claim explains. They remain exact machine facts,
     # while a page can lead with the shared cause once.
     affected_scopes: tuple[str, ...] = ()
-    # What a reader is shown to do about it, from ``fixes``: derivation writes
-    # each ``Does`` as a press for a reader who may run it, else its
-    # ``by_hand``, adding its remedy's step where it leaves none.
-    steps: tuple[Step, ...] = ()
+    # What to do about it, from ``fixes``: as derived, and as every stored
+    # answer keeps it, each command HQ runs a ``Press`` no reader is asked
+    # about; as one reader is shown it (``derived.offered_finding``), what they are offered of each.
+    steps: tuple[Step | Press, ...] = ()
     # When this was first seen open: when its condition began, where the
     # detector read it, else where a look recorded it (application.first_seen).
     since: datetime | None = None
@@ -256,12 +253,12 @@ class Finding:
         holds_something(self)
         if self.about is not None and self.about.kind not in references.targets():
             raise ValueError(f"A finding is about a referable record; no model answers to {self.about.kind!r}.")
+        if any(isinstance(fix, Press) and fix.spec.effect is Effect.DESTRUCTIVE for fix in self.fixes):
+            raise ValueError("A command that destroys is never offered as a finding's press.")
         if self.fixes and not self.steps:
             # Before derivation, or where none comes (a page's own check), a
-            # reader is shown what needs no one's authority: each command HQ
-            # runs said by its by_hand, and the rest as written.
-            shown = tuple(fix.by_hand if isinstance(fix, Does) else fix for fix in self.fixes)
-            object.__setattr__(self, "steps", tuple(step for step in shown if step is not None))
+            # reader is shown what needs no one's authority.
+            object.__setattr__(self, "steps", tuple(fix for fix in self.fixes if not isinstance(fix, Press)))
         # The reading it rests on already saw it open, so it stood by then
         # whenever a look first recorded it.
         if self.since is not None and self.observed_at is not None and self.observed_at < self.since:
@@ -320,16 +317,22 @@ class Finding:
 
     @property
     def one_press(self) -> bool:
-        """Whether HQ does what it asks in one press: the first command it offers would run now."""
+        """Whether HQ does what it asks in one press: the first command it holds would run now."""
 
         lead = self.presses[0] if self.presses else None
-        return lead is not None and bool(lead.capability) and not lead.refusal
+        return lead is not None and lead.page is None and lead.refused is None
 
     @property
-    def presses(self) -> tuple[ActionLink, ...]:
-        """The commands HQ runs for it, in the order offered."""
+    def presses(self) -> tuple[Press, ...]:
+        """The commands HQ runs for it, in order, as no reader is asked about them."""
 
-        return tuple(step.link for step in self.steps if isinstance(step, Press))
+        return tuple(step for step in self.steps if isinstance(step, Press))
+
+    @property
+    def offered(self) -> tuple[ActionLink, ...]:
+        """The presses its reader is offered, in order (``derived.offered_finding``)."""
+
+        return tuple(step.link for step in self.steps if isinstance(step, OfferedPress))
 
     @property
     def no_help_reason(self) -> str:
@@ -337,26 +340,27 @@ class Finding:
         refusal, said beside it; else, where its steps are words alone, why its
         remedy is a person's. A command or a value to set says itself."""
 
-        if presses := self.presses:
-            return "" if any(not link.refusal for link in presses) else presses[0].refusal
+        if offered := self.offered:
+            return "" if any(not link.refusal for link in offered) else offered[0].refusal
         remedy = self.remedy
+        if isinstance(remedy, Runs):
+            # An operator's to press, its step says so; only what is done otherwise has a why.
+            remedy = otherwise if (otherwise := remedy.otherwise) and otherwise.step in self.steps else None
         if remedy is None or isinstance(remedy, Plays):
             return ""
-        # A command no press offers is one this reader is not granted: a
-        # press its record refuses is drawn, with its refusal.
-        if isinstance(remedy, Runs):
-            why = remedy.otherwise.why if remedy.otherwise else NOT_YOURS_TO_RUN
-        else:
-            why = remedy.why
-        if any(not isinstance(step, Do) or step.value or step.text == why for step in self.steps):
+        if any(not isinstance(step, Do) or step.value or step.text == remedy.why for step in self.steps):
             return ""
-        return why
+        return remedy.why
 
     @property
     def pages(self) -> tuple[ActionLink, ...]:
         """The pages that help look into it, each once by its label: its investigations, then its offers."""
 
-        return _once(*self.investigations, *self.offers)
+        return _once(*self.investigations, *self._links)
+
+    @property
+    def _links(self) -> tuple[ActionLink, ...]:
+        return tuple(each for each in self.offers if isinstance(each, ActionLink))
 
     @property
     def own_pages(self) -> tuple[ActionLink, ...]:
@@ -364,7 +368,7 @@ class Finding:
         own reads and the list of its subject's kind, beside a title that
         opens its subject's page, which draws those and its investigations."""
 
-        return _once(*(link for link in self.offers if link not in self.subject_reads and link.name != ITS_KIND))
+        return _once(*(link for link in self._links if link not in self.subject_reads and link.name != ITS_KIND))
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,7 +520,7 @@ class FindingEstate:
         return {Kind.RESOURCE.identity_in(held.record.id): held for held in self.records()}
 
 
-def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
+def open_the_path(node: TopologyNode) -> tuple[Press, ...]:
     """Amend the policy, and look again once it is amended.
 
     The capability is handed the resource, not a path: which one to open is
@@ -526,7 +530,7 @@ def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
     """
 
     return (
-        Does("tailnet.reach.allow", node.label),
+        Press("tailnet.reach.allow", node.label),
         *reconcile_remedy(node),
     )
 
@@ -535,11 +539,11 @@ def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
 RECONCILE = "infrastructure.resource.reconcile"
 
 
-def reconcile_remedy(node: TopologyNode) -> tuple[Does, ...]:
+def reconcile_remedy(node: TopologyNode) -> tuple[Press, ...]:
     """The one capability that makes the live record match HQ's config: it
     creates a record that is missing and corrects one that differs."""
 
-    return (Does(RECONCILE, node.label),)
+    return (Press(RECONCILE, node.label),)
 
 
 def fact_values(node, key: str) -> tuple[str, ...]:

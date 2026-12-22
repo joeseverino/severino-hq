@@ -17,7 +17,7 @@ from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
 lazy from .attention import readable_by
-lazy from .dashboard import gathered_rows, queue_pages
+lazy from .dashboard import gathered_rows, offered_rows, queue_pages
 lazy from .findings.derived import finding_key, rule_of
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
@@ -45,7 +45,7 @@ def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]
     link it already shows for the thing.
     """
 
-    return tuple(readable_by(principal, list(_by_subject().get(url, ())))) if url else ()
+    return tuple(offered_rows(readable_by(principal, list(_by_subject().get(url, ()))), principal)) if url else ()
 
 
 def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
@@ -125,7 +125,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
         for told in readable_by(principal, [item]):
             name = next((test.name for test in tests if test.holds(entry, told)), None)
             if not told["notice"] and name is not None:
-                found.append((name, told))
+                found.extend((name, row) for row in offered_rows((told,), principal))
     return tuple(found)
 
 

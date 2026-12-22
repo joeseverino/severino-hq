@@ -414,8 +414,11 @@ fill, `--muted` on a surface, `--code-muted` beside code.
 says is declared on the command it runs ([Extensions](Plugins.md), "Capabilities")
 and read from there, so a page and the button it describes cannot disagree.
 
-- A link that runs a command is `action_links.command_action`, which takes a
-  `variant` of the declared words and no label.
+- A press is one value, `action_links.Press`: the command, the record it is
+  about and what it is given. It takes a `variant` of the declared words, no
+  label and no reader. `action_links.offer(press, reader)` is the one place it
+  becomes a link: absent where that reader may not run it, refused with why,
+  marked `held` where it waits for an approval, or usable.
 - Whether a press would succeed is its command's to say, declared once on it
   (`CapabilitySpec.refused_when`). Every press is drawn through
   `capabilities.refusal`, which asks it without effect of what the press
@@ -423,7 +426,7 @@ and read from there, so a page and the button it describes cannot disagree.
   and the runner asks it again before the handler, so a call made anyway is
   refused in the same words. A page passes no reason of its own.
 - A finding's press says its command's words too, or the `intent` of the
-  `Does` or `Runs` that names its command where the command's name would not
+  `Press` or `Runs` that names its command where the command's name would not
   say what this press does ("Add an access list")
   (`hq/platform/application/findings/steps.py`). Whether it is offered is its
   command's, as every press's is. An intent names no value: the row it stands

@@ -16,8 +16,9 @@ if TYPE_CHECKING:
 
 from hq.domains.control_plane.observations import ObservationRecord, stored_record
 
+from .action_links import READ_NOW_CAPABILITY, Press
 from .findings.model import Finding, FindingEstate, LookInto
-from .findings.steps import Advice, Remedy, read_again
+from .findings.steps import Advice, Remedy
 from .freshness import LAST_READ, freshness
 from .labels import say
 from .moments import when
@@ -268,7 +269,7 @@ class Unjudged:
             severity=Tone.ATTENTION,
             gist=self.gist,
             evidence=self.evidence,
-            fixes=() if self.refusal else (read_again(),),
+            fixes=() if self.refusal else (Press(READ_NOW_CAPABILITY),),
         )
 
 

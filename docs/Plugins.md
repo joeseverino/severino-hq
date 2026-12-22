@@ -720,11 +720,11 @@ RULES = (
 
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
 command, in the words its declaration gives. A finding that runs a command on
-its own record carries it in `fixes` as `Does(<capability>, target=<identity>)`,
+its own record carries it in `fixes` as `Press(<capability>, target=<identity>)`,
 or the fields its route takes as a mapping for a command about no one record,
 pressed for a reader who may run it, in the command's words or its `intent`,
 and drawn with the command's own refusal while it would refuse
-(`refused_when`); the rule's remedy for it becomes that command. `Does`
+(`refused_when`); the rule's remedy for it becomes that command. `Press`
 refuses a command HQ does not have and one that is destructive. A rule emits `serious` or
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
@@ -775,7 +775,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | Field | For |
 | --- | --- |
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.fixes` | what to do about it, in order: a `Does` names an HQ command, which HQ offers as a press to a reader who may run it, and a `Do` says a step in words |
+| `Finding.fixes` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |

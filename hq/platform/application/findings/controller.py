@@ -24,7 +24,7 @@ from hq.platform.core import sign_in_key
 
 from .. import agent_access
 from ..absence import NotRead
-from ..action_links import READ_NOW_CAPABILITY
+from ..action_links import READ_NOW_CAPABILITY, Press
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
 from ..entity_links import kind_label, node_link, node_name
@@ -52,7 +52,7 @@ from .model import (
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Do, Does, Fix, Runs, Why, Yours, read_again
+from .steps import ByHand, Do, Fix, Runs, Why, Yours
 lazy from ..certificates import served
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
@@ -232,13 +232,13 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
-                fixes=(read_again(), *restart),
+                fixes=(Press(READ_NOW_CAPABILITY), *restart),
             )
         )
     return tuple(found)
 
 
-def _skipped_remedies(node: TopologyNode) -> tuple[Does, ...]:
+def _skipped_remedies(node: TopologyNode) -> tuple[Press, ...]:
     """What to do about a record the last read missed, as the actions that do it.
 
     A record missing from a sweep is gone: HQ can create it again from its
@@ -249,7 +249,7 @@ def _skipped_remedies(node: TopologyNode) -> tuple[Does, ...]:
     """
 
     if node.kind_key == CONTAINER_KIND:
-        return (Does("infrastructure.resource.update", node.label, intent="Mark as occasional"),)
+        return (Press("infrastructure.resource.update", node.label, intent="Mark as occasional"),)
     provider = PROVIDERS.get(node.kind_key)
     if provider is not None and provider.declaration_only:
         return ()
@@ -360,8 +360,8 @@ def _controller(machine: str) -> LookInto:
     return LookInto(machine=machine, service_unit=CONTROLLER_UNIT)
 
 
-def _keep_live(node: TopologyNode) -> Does:
-    return Does("infrastructure.resource.accept_observed", node.label)
+def _keep_live(node: TopologyNode) -> Press:
+    return Press("infrastructure.resource.accept_observed", node.label)
 
 
 def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
@@ -438,7 +438,7 @@ def _what(node: TopologyNode, name: str) -> str:
     return f"{kind_label(node.kind_key)} {name}"
 
 
-def _fault_remedies(node: TopologyNode) -> tuple[Does, ...]:
+def _fault_remedies(node: TopologyNode) -> tuple[Press, ...]:
     """Drift has two honest answers, and reconciling alone is the destructive one.
 
     Something changed the live record outside HQ. Reconciling pushes HQ's copy
@@ -529,7 +529,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=(
                 (
                     _keep_live(node),
-                    Does("infrastructure.resource.update", node.label),
+                    Press("infrastructure.resource.update", node.label),
                 )
                 if node.status_label == DRIFT_LABEL
                 else ()

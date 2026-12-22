@@ -77,6 +77,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, Refused
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
+lazy from .action_links import Press
 lazy from .app_update_approval import applies_on, held_back, merge_fix
 lazy from .app_update_flow import UPDATE as SEQUENCE, acted_on
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
@@ -87,7 +88,6 @@ lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, request_open
 lazy from .findings.model import matter_key
-lazy from .findings.steps import Does
 lazy from .infrastructure import declare, save_managed_resource
 lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
@@ -181,7 +181,7 @@ class ProposeFixCommand:
     check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
 
 
-def fix_press(item: Any, check_id: str) -> Does | None:
+def fix_press(item: Any, check_id: str) -> Press | None:
     """The press of Fix for ``item``'s unmet ``check_id``, built only where
     ``proposal_of`` makes its proposal, so no press is offered without the
     repository it proposes in."""
@@ -190,7 +190,7 @@ def fix_press(item: Any, check_id: str) -> Does | None:
         proposal_of(item, check_id)
     except PolicyError, RecordNotFound:
         return None
-    return Does(FIX, {"address": item.address, "check": check_id}, method="POST")
+    return Press(FIX, {"address": item.address, "check": check_id})
 
 
 def _fix_refused(named: Named, _asker: object) -> Refused | None:

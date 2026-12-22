@@ -1,12 +1,11 @@
 """One item per cause, each saying why: what follows from a standing finding is said beneath it."""
 
 from datetime import timedelta
-from urllib.parse import parse_qs, urlsplit
 
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from hq.platform.core.testing import OPERATOR, READER
+from hq.platform.core.testing import READER
 
 from ..attention import readable_by
 from ..dashboard import finding_rows
@@ -138,10 +137,10 @@ class OneStepForAllTests(TestCase):
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all(self):
         from hq.platform.application.contracts import Closed
 
-        from ..automation_runs import capability_name, run_here_url
-        from ..findings.derived import offered
+        from ..action_links import Press
+        from ..automation_runs import capability_name
         from ..findings.fold import one_per_cause
-        from ..findings.steps import Does, Plays
+        from ..findings.steps import Plays
         from .procedures import APP, DB, Supply, manifest
 
         class Asks(Closed):
@@ -152,7 +151,7 @@ class OneStepForAllTests(TestCase):
         members = [
             self.alike(
                 host,
-                offered((Does(name, url=run_here_url("example.update", (host,))),), OPERATOR),
+                (Press(name, given={"hosts": (host,)}),),
                 remedy=Plays(Do("Example update.", label="Example update")),
             )
             for host in (APP, DB)
@@ -162,7 +161,7 @@ class OneStepForAllTests(TestCase):
 
         (press,) = cause.presses
         self.assertEqual(press.capability, name)
-        self.assertEqual(parse_qs(urlsplit(press.url).query)["hosts"], [APP, DB])
+        self.assertEqual(press.given["hosts"], (APP, DB))
 
     def test_machines_whose_steps_differ_each_take_their_own(self):
         from ..findings.fold import one_per_cause

@@ -7,7 +7,7 @@ page worded by ``dashboard.finding_rows``.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
@@ -16,7 +16,8 @@ from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.routes import reverse
 
 from . import instances
-from .findings.derived import estate_findings
+from .action_links import Press
+from .findings.derived import raised_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, declared_resources, resource_health
@@ -157,7 +158,7 @@ def queue_findings() -> tuple[Finding, ...]:
     they are derived once in its request, asked at its top level, where they
     may be served while refreshed."""
 
-    return estate_findings(principal=cli_principal())
+    return raised_findings(principal=cli_principal())
 
 
 def approval_queue() -> str:
@@ -279,11 +280,14 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
             "instance": item["instance"] or instances.filed_in(row) or "",
             "action": "",
             "actions": actions,
-            "steps": [
-                step
-                for step in item.get("steps", ())
-                if not (step["kind"] == "press" and step["link"]["capability"] == row.capability)
-            ],
+            "finding": replace(
+                finding := item["finding"],
+                steps=tuple(
+                    step
+                    for step in finding.steps
+                    if not (isinstance(step, Press) and step.capability == row.capability)
+                ),
+            ),
             "facts": [*facts, written_fact("Asked", entry)],
         },
     )

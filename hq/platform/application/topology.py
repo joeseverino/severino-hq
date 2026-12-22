@@ -25,9 +25,9 @@ from .absence import Unreadable
 from .action_links import (
     READ_NOW_CAPABILITY,
     ActionLink as TopologyAction,
-    capability_action_link,
-    command_action,
+    Press,
     connection_action_links,
+    offer,
     open_link,
     read_link,
     topology_url,
@@ -98,26 +98,27 @@ def _resource_actions(
     resource: ManagedResource, name: str, principal: Principal, *, removal_pending: bool, manages
 ) -> tuple[TopologyAction, ...]:
     key = resource.key
-    actions = [*open_link(name, resource.get_absolute_url())]
+    page = open_link(name, resource.get_absolute_url())
     if not principal.permits(Capability.MANAGE_INFRASTRUCTURE) or removal_pending:
-        return tuple(actions)
+        return page
+    presses = []
     capabilities = resource_capabilities(resource, running=(), removal_pending=removal_pending, manages=manages)
     if capabilities.offered.edits:
-        actions.append(command_action("edit", UPDATE_CAPABILITY, target=key))
+        presses.append(Press(UPDATE_CAPABILITY, key, name="edit"))
     drifted = bool(holding(resource.conditions, DRIFTED))
     if drifted:
         # Something changed it outside HQ: keeping that is the choice that
         # loses nothing, so it is offered, and first.
-        actions.append(command_action("keep_live", "infrastructure.resource.accept_observed", target=key))
+        presses.append(Press("infrastructure.resource.accept_observed", key, name="keep_live"))
     reconcile = capabilities.actions.get("reconcile")
     if reconcile and reconcile.enabled:
-        actions.append(command_action("reconcile", "infrastructure.resource.reconcile", target=key))
+        presses.append(Press("infrastructure.resource.reconcile", key, name="reconcile"))
     renew = capabilities.actions.get("renew")
-    if renew and renew.enabled and principal.permits(Capability.REQUEST_CERTIFICATE_RENEWAL):
-        actions.append(command_action("renew", "certificate.renew", target=key))
+    if renew and renew.enabled:
+        presses.append(Press("certificate.renew", key, name="renew"))
     if capabilities.offered.removes:
-        actions.append(command_action("remove", REMOVAL_CAPABILITY, target=key, variant=capabilities.removal_variant))
-    return tuple(actions)
+        presses.append(Press(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant, name="remove"))
+    return (*page, *(link for press in presses if (link := offer(press, principal))))
 
 
 def _link_node(
@@ -233,7 +234,7 @@ def _merge_controller_node(
     Its observed time is the newest of the connections it reports.
     """
 
-    refresh = capability_action_link(READ_NOW_CAPABILITY, principal=principal)
+    refresh = offer(Press(READ_NOW_CAPABILITY, name="command"), principal)
     emitted = (*open_link(group_label, url), *((refresh,) if refresh is not None else ()))
     current = nodes.get(node_id)
     if current is None:
@@ -313,7 +314,7 @@ def _declared_ability_nodes(group, nodes, principal, read: Mapping[str, datetime
     for ability, node in _ability_nodes(held_graph())[group.spec.name]:
         if node.id in nodes:
             continue
-        command = capability_action_link(ability.capability, principal=principal)
+        command = offer(Press(ability.capability, name="command"), principal) if ability.capability else None
         observed_at = iso(read.get(read_kind(node.id))) or ""
         if command is not None or observed_at:
             actions = node.actions if command is None else (*node.actions, command)

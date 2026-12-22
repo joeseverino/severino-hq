@@ -22,7 +22,6 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     WorkflowInstance,
 )
-from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.core.database import ROWS, serialized
 
 from .asks import DONE, FAILED, IDLE, Standing, decided
@@ -38,7 +37,6 @@ from .tone import Phrase, words_and_tone
 lazy from .derivations import as_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
 lazy from .moments import today
-lazy from .work_runs import standing as work_standing
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -375,8 +373,6 @@ def _ending(spec: SequenceSpec[Any], row: WorkflowInstance) -> tuple[tuple[Step,
         at = next((step for step in steps if not step.done), None)
         asked = Step(at.title if at else spec.steps[0].title, decided(held), held=str(held.pk))
         return tuple(asked if step is at else step for step in steps) or (asked,), asked
-    if sequence is None or not sequence.steps:
-        # Nothing HQ reads says it any more (its record is gone), so its work alone does.
-        steps = tuple(Step(each.title, work_standing(each), by=HOST) for each in reversed(row.runs))
-        return steps, next((step for step in steps if not step.done), None)
+    if sequence is None:
+        return (), None
     return (sequence.steps, sequence.at) if over(sequence) else (None, None)

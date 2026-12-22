@@ -397,8 +397,8 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
 # What a press is refused with when the instance its link names no longer offers it.
 STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
-# What a call is refused with that names a workflow instance HQ holds none of.
-NO_INSTANCE: Final = "No workflow instance answers to that name. The `sequences` read names each."
+# What a call is refused with that names a workflow HQ has none of.
+NO_WORKFLOW: Final = "No workflow answers to that name. The `sequences` read names each instance."
 # What a press of a workflow whose instances are its offers is refused with where none offers it.
 NOT_OFFERED: Final = "No workflow offers this press now."
 
@@ -468,8 +468,8 @@ def _offered(instance: str, capability: str, reader: Principal) -> tuple[Sequenc
 
     name, _, key = instance.partition(":")
     spec = named(name)
-    if spec is None or (spec.offering is None and spec.subject_of(key) is None):
-        raise RecordNotFound(NO_INSTANCE)
+    if spec is None:
+        raise RecordNotFound(NO_WORKFLOW)
     offers = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
     if not offers:
         if spec.presses(capability):

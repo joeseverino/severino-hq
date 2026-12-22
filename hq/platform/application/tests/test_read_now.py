@@ -80,7 +80,7 @@ class UnansweredTests(TestCase):
         from django.utils import timezone
 
         from .. import cadence
-        from ..action_links import read_now_link
+        from ..action_links import read_now
         from ..asks import read_now_standing
         from ..read_requests import read_request_lifetime
 
@@ -88,7 +88,7 @@ class UnansweredTests(TestCase):
         cadence.note_controller()
         answer = execute_capability(READ_NOW, {"connection_refs": ["example-tailnet"]}, principal=cli_principal())
         self.assertTrue(answer["ok"], answer)
-        url = read_now_link(cli_principal(), connection_refs=("example-tailnet",)).url
+        url = read_now(cadence.ControllerSweepCommand(connection_refs=("example-tailnet",))).reach[0]
         waiting = read_now_standing(url)
         self.assertTrue(waiting.live)
         self.assertIsNotNone(waiting.until)
