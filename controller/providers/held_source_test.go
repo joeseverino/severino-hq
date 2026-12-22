@@ -33,7 +33,7 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 		want      bool
 	}{
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{}, nil, false},
-		{runtime.ResourceKindTailscaleDevice, runtime.Environment{TailnetStatus: "/run/status.json"}, nil, true},
+		{runtime.ResourceKindTailscaleDevice, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindTailscaleDevice, `{"records":[],"refused":""}`)}, nil, true},
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, true},
 		{runtime.ResourceKindHostFirewall, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, false},
 		{runtime.ResourceKindHostFirewall, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindHostFirewall, `{"records":[],"refused":""}`)}, nil, true},
@@ -105,7 +105,7 @@ func TestAHeldSourceIsDeclaredOncePerKind(t *testing.T) {
 			t.Error("a second held source for one kind was accepted")
 		}
 	}()
-	r.readsHeld(runtime.ResourceKindHostFirewall, func() bool { return true })
+	r.readsHeld(runtime.ResourceKindHostFirewall)
 }
 
 // The dispatcher asks what each provider declared beside its reader; it names

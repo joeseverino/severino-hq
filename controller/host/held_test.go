@@ -176,6 +176,79 @@ func TestALockNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	}
 }
 
+// tailnetStatus is the daemon's status as its local API answers it
+// (ipnstate.Status at v1.106.7), with invented machines and people.
+const tailnetStatus = `{
+  "Version": "1.106.7",
+  "Self": {"ID": "nSELF", "PublicKey": "key-aa", "HostName": "this-node", "DNSName": "this-node.example.ts.net.", "OS": "linux", "UserID": 1,
+    "TailscaleIPs": ["192.0.2.1"], "Addrs": ["198.51.100.1:41641"], "Relay": "nyc", "LastSeen": "0001-01-01T00:00:00Z",
+    "LastHandshake": "0001-01-01T00:00:00Z", "Online": true, "PeerAPIURL": ["http://192.0.2.1:1234"], "sshHostKeys": ["ssh-ed25519 sentinel-host-key"]},
+  "Peer": {
+    "key-cc": {"ID": "nPHONE", "HostName": "a-phone", "UserID": 9, "TailscaleIPs": null, "Addrs": null},
+    "key-bb": {"ID": "nEDGE", "HostName": "an-edge", "UserID": 2, "Tags": ["tag:web", "tag:server"], "CurAddr": "198.51.100.2:41641",
+      "RxBytes": 5, "TxBytes": 7, "LastSeen": "2026-01-02T12:00:00+01:00", "LastHandshake": "2026-01-02T12:00:00.5+01:00",
+      "ExitNode": true, "ExitNodeOption": true, "Active": true, "KeyExpiry": "2026-11-04T00:00:00Z"},
+    "key-dd": {"ID": "nNAMELESS", "HostName": ""}
+  },
+  "User": {"1": {"LoginName": "owner@example.com", "DisplayName": "Owner"}, "2": {"LoginName": "tagged-devices"}}
+}`
+
+// A device's record holds what the daemon said of it: an untagged machine has
+// no tags and a tagged one no user, where one the daemon says neither of
+// leaves both unread. Nothing else of the status is lent.
+func TestTheTailnetIsReadFromTheDaemonsStatus(t *testing.T) {
+	l := newLaunch(t)
+	l.controller.Tailscaled = tailnetDaemon(t, []byte(tailnetStatus))
+
+	l.run(t, Plan)
+
+	found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice)
+	exit := &[]string{"0.0.0.0/0", "::/0"}
+	want := []runtime.TailscaleDeviceRecord{
+		{Name: "this-node", NodeID: "nSELF", PublicKey: "key-aa", DNSName: "this-node.example.ts.net", Os: "linux", Self: true, Online: true,
+			Addresses: []string{"192.0.2.1"}, Endpoints: []string{"198.51.100.1:41641"}, Relay: "nyc", User: new("owner@example.com"), Tags: &[]string{}},
+		{Name: "an-edge", NodeID: "nEDGE", Addresses: []string{}, Endpoints: []string{}, DirectEndpoint: "198.51.100.2:41641", RxBytes: 5, TxBytes: 7,
+			LastSeen: "2026-01-02T11:00:00Z", LastHandshake: "2026-01-02T11:00:00Z", KeyExpires: "2026-11-04T00:00:00Z", Active: true, ExitNodeInUse: true,
+			AdvertisedRoutes: exit, EnabledRoutes: exit, User: new(""), Tags: &[]string{"tag:server", "tag:web"}},
+		{Name: "a-phone", NodeID: "nPHONE", Addresses: []string{}, Endpoints: []string{}},
+	}
+	if err != nil || !reflect.DeepEqual(found, want) {
+		t.Errorf("read %+v (%v), want %+v", found, err, want)
+	}
+	for path, data := range l.mounted {
+		if strings.Contains(string(data), "sentinel-host-key") {
+			t.Errorf("%s holds what no record declares", path)
+		}
+	}
+}
+
+// A host with no daemon has no local tailnet. One whose daemon answers
+// anything but a whole status is a failed read that says why.
+func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
+	document := heldPath(heldTarget, string(runtime.ResourceKindTailscaleDevice))
+	none := newLaunch(t)
+	none.controller.Tailscaled = filepath.Join(t.TempDir(), "absent.sock")
+	none.run(t, Plan)
+	if data, given := none.mounted[document]; given {
+		t.Errorf("a host with no daemon is given %s", data)
+	}
+	for name, answer := range map[string]string{
+		"not json":            "not json",
+		"no machine":          `{}`,
+		"a node of no shape":  `{"Self": "not a node"}`,
+		"more than its bound": tailnetStatus + strings.Repeat(" ", tailnetLimit),
+	} {
+		l := newLaunch(t)
+		l.controller.Tailscaled = tailnetDaemon(t, []byte(answer))
+
+		l.run(t, Plan)
+
+		if found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
+			t.Errorf("%s reads as %+v (%v)", name, found, err)
+		}
+	}
+}
+
 // The renderer's document is what HQ reads, less its own version, and never
 // the file or the directory the secrets are in.
 func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {

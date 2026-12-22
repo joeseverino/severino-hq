@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -88,12 +89,9 @@ func template(instance string) string {
 	return name + "@." + unitType
 }
 
-// tailnetLimit is far more than one local API answer of any tailnet, and
-// errTailnetLimit one past it, which is refused whole: cut, it would read as
-// a damaged one.
+// tailnetLimit is far more than one local API answer of any tailnet. One past
+// it is refused whole: cut, it would read as a damaged one.
 const tailnetLimit = 16 << 20
-
-var errTailnetLimit = errors.New("tailscaled's answer is larger than one can be")
 
 // Tailnet asks the tailscale daemon this machine is a peer of for one local
 // API path. The socket is read and write, so the controller is handed what
@@ -119,7 +117,7 @@ func Tailnet(ctx context.Context, socket, path string) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, tailnetLimit+1))
 	if err == nil && len(data) > tailnetLimit {
-		return nil, fmt.Errorf("%s: %w", path, errTailnetLimit)
+		return nil, errors.New("tailscaled's answer is larger than one can be")
 	}
 	return data, err
 }
@@ -179,6 +177,103 @@ func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLock
 		})
 	}
 	return []runtime.HostTailnetLockRecord{lock}, nil
+}
+
+// tailnetNode is a machine in the daemon's status: of ipnstate.PeerStatus
+// (tailscale.com/ipn/ipnstate/ipnstate.go), what a device's record holds.
+type tailnetNode struct {
+	ID             string    `json:"ID"`
+	PublicKey      string    `json:"PublicKey"`
+	HostName       string    `json:"HostName"`
+	DNSName        string    `json:"DNSName"`
+	OS             string    `json:"OS"`
+	UserID         int64     `json:"UserID"`
+	TailscaleIPs   []string  `json:"TailscaleIPs"`
+	Tags           []string  `json:"Tags"`
+	Addrs          []string  `json:"Addrs"`
+	CurAddr        string    `json:"CurAddr"`
+	Relay          string    `json:"Relay"`
+	RxBytes        int       `json:"RxBytes"`
+	TxBytes        int       `json:"TxBytes"`
+	LastSeen       time.Time `json:"LastSeen"`
+	LastHandshake  time.Time `json:"LastHandshake"`
+	KeyExpiry      time.Time `json:"KeyExpiry"`
+	Online         bool      `json:"Online"`
+	ExitNode       bool      `json:"ExitNode"`
+	ExitNodeOption bool      `json:"ExitNodeOption"`
+	Active         bool      `json:"Active"`
+}
+
+// record is the node as HQ records it, login being its user's name, or "" for
+// a user the status does not name.
+func (node *tailnetNode) record(login string) runtime.TailscaleDeviceRecord {
+	record := runtime.TailscaleDeviceRecord{
+		Name:           strings.TrimSpace(node.HostName),
+		NodeID:         node.ID,
+		PublicKey:      node.PublicKey,
+		DNSName:        strings.TrimRight(node.DNSName, "."),
+		Os:             node.OS,
+		Addresses:      node.TailscaleIPs,
+		Online:         node.Online,
+		LastSeen:       instant(node.LastSeen),
+		KeyExpires:     instant(node.KeyExpiry),
+		Active:         node.Active,
+		ExitNodeInUse:  node.ExitNode,
+		DirectEndpoint: node.CurAddr,
+		Endpoints:      node.Addrs,
+		Relay:          node.Relay,
+		LastHandshake:  instant(node.LastHandshake),
+		RxBytes:        node.RxBytes,
+		TxBytes:        node.TxBytes,
+	}
+	// The daemon names an exit node only as one the tailnet hands out: its
+	// ExitNodeOption is both default routes among the peer's allowed IPs, so
+	// those are routes it advertises and has approved.
+	if node.ExitNodeOption {
+		routes := []string{"0.0.0.0/0", "::/0"}
+		record.AdvertisedRoutes, record.EnabledRoutes = &routes, &routes
+	}
+	// The daemon leaves Tags out of an untagged node, which its user owns; a
+	// tagged one is nobody's, and its user is Tailscale's placeholder.
+	if len(node.Tags) > 0 {
+		login = ""
+	}
+	if len(node.Tags) > 0 || login != "" {
+		slices.Sort(node.Tags)
+		record.Tags, record.User = &node.Tags, &login
+	}
+	return record
+}
+
+// tailnetDevices is the tailnet as this machine's daemon states it, this
+// machine first. A host with no daemon has none; one whose daemon does not
+// answer as it should is a failed read, never an empty tailnet.
+func (c *Controller) tailnetDevices(ctx context.Context) ([]runtime.TailscaleDeviceRecord, error) {
+	answer, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/status")
+	if unreached, ok := errors.AsType[*net.OpError](err); ok && unreached.Op == "dial" {
+		return nil, errNotHere
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the tailnet daemon did not say its status: %w", err)
+	}
+	var status struct {
+		Self *tailnetNode           `json:"Self"`
+		Peer map[string]tailnetNode `json:"Peer"`
+		User map[int64]struct {
+			LoginName string `json:"LoginName"`
+		} `json:"User"`
+	}
+	if err := json.Unmarshal(answer, &status); err != nil || status.Self == nil {
+		return nil, errors.New("the tailnet daemon's answer is not tailnet status")
+	}
+	self := status.Self.record(status.User[status.Self.UserID].LoginName)
+	self.Self = true
+	devices := []runtime.TailscaleDeviceRecord{self}
+	for _, key := range slices.Sorted(maps.Keys(status.Peer)) {
+		peer := status.Peer[key]
+		devices = append(devices, peer.record(status.User[peer.UserID].LoginName))
+	}
+	return slices.DeleteFunc(devices, func(device runtime.TailscaleDeviceRecord) bool { return device.Name == "" }), nil
 }
 
 // renderStatus is each renderer's account of itself, a record for each: one

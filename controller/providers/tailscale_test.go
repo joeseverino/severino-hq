@@ -8,8 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -113,27 +111,16 @@ func tailnetRegistry(t *testing.T, api *tailnetAPIServer) *Registry {
 	return r
 }
 
-func writeTailnetStatus(t *testing.T, status string) string {
+// lentTailnet is what root read of the tailnet daemon, for a pass.
+func lentTailnet(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "tailnet.json")
-	if err := os.WriteFile(path, []byte(status), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return heldDocument(t, runtime.ResourceKindTailscaleDevice, `{"refused": "", "records": [
+	{"name": "this-node", "node_id": "nSELF", "online": true, "self": true},
+	{"name": "an-edge", "node_id": "nEDGE", "online": true, "key_expires": "2026-11-04T00:00:00Z", "user": "", "tags": ["tag:server"]},
+	{"name": "a-server", "node_id": "nSERV", "online": true, "advertised_routes": ["0.0.0.0/0", "::/0"], "enabled_routes": ["0.0.0.0/0", "::/0"]},
+	{"name": "a-phone", "node_id": "nPHONE", "user": "owner@example.com", "tags": []}
+]}`)
 }
-
-const tailnetStatus = `{
-	"Self": {"HostName": "this-node", "ID": "nSELF", "Online": true, "TailscaleIPs": ["192.0.2.1"]},
-	"Peer": {
-		"p1": {"HostName": "an-edge", "ID": "nEDGE", "Online": true, "KeyExpiry": "2026-11-04T00:00:00Z", "UserID": 2, "Tags": ["tag:server"]},
-		"p2": {"HostName": "a-server", "ID": "nSERV", "Online": true, "ExitNodeOption": true},
-		"p3": {"HostName": "a-phone", "ID": "nPHONE", "UserID": 1}
-	},
-	"User": {
-		"1": {"ID": 1, "LoginName": "owner@example.com", "DisplayName": "Owner"},
-		"2": {"ID": 2, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices"}
-	}
-}`
 
 func withLedger() (context.Context, *refusals) {
 	ledger := &refusals{}
@@ -209,7 +196,7 @@ func TestTailnetDeviceReconcile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			api := newTailnetAPI(t, map[string]tailnetAnswer{"POST /device/nEDGE/key": c.answer})
 			r := tailnetRegistry(t, api)
-			r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
+			r.Env.Held = lentTailnet(t)
 			res, err := r.runAction(t.Context(), runtime.ResourceKindTailscaleDevice, "reconcile", c.spec, nil, c.apply)
 			if c.failure != "" || c.name == "unknown device" {
 				if failure, _, _ := runtime.Classify(err); err == nil || failure != c.failure {
@@ -251,7 +238,7 @@ func TestTailscaleApproveRoutes(t *testing.T) {
 				"POST /device/nEDGE/routes": {body: `{"advertisedRoutes":["10.0.0.0/24","10.0.1.0/24"],"enabledRoutes":["10.0.0.0/24","10.0.1.0/24"]}`},
 			})
 			r := tailnetRegistry(t, api)
-			r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
+			r.Env.Held = lentTailnet(t)
 			res, err := r.runAction(t.Context(), runtime.ResourceKindTailscaleDevice, "approve-routes", Object{"name": "an-edge"}, nil, c.apply)
 			if c.read.status != 0 || c.name == "malformed routes" {
 				if failure, _, _ := runtime.Classify(err); err == nil || failure != c.failure {
@@ -637,7 +624,7 @@ func TestDeviceInventoryCarriesWhetherTheClientUpdatesItself(t *testing.T) {
 func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/devices?fields=all": {body: apiDevices}})
 	r := tailnetRegistry(t, api)
-	r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
+	r.Env.Held = lentTailnet(t)
 	records, err := r.tailscaleDeviceInventory(t.Context())
 	if err != nil || len(records) != 4 {
 		t.Fatalf("%v %#v", err, records)
@@ -650,24 +637,6 @@ func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 		server.Authorized != nil {
 		t.Fatalf("%#v\n%#v\n%#v", self, edge, server)
 	}
-	exit := []string{"0.0.0.0/0", "::/0"}
-	if !reflect.DeepEqual(*server.AdvertisedRoutes, exit) || !reflect.DeepEqual(*server.EnabledRoutes, exit) ||
-		self.AdvertisedRoutes != nil {
-		t.Fatalf("an exit node only the daemon lists carries both default routes, approved: %#v %#v", server, self)
-	}
-
-	r.Env.TailnetStatus = writeTailnetStatus(t, `{"Self": "not a node"}`)
-	if _, err := r.tailscaleDeviceInventory(t.Context()); err == nil {
-		t.Fatal("an unreadable local reading is an error")
-	}
-	r.Env.TailnetStatus = writeTailnetStatus(t, strings.Repeat(" ", tailnetStatusMaxBytes+1))
-	if _, err := r.readTailnetNodes(); err == nil || !strings.Contains(err.Error(), "larger than one can be") {
-		t.Fatalf("a status past its bound: %v", err)
-	}
-	r.Env.TailnetStatus = filepath.Join(t.TempDir(), "absent.json")
-	if _, err := r.tailscaleDeviceInventory(t.Context()); err == nil {
-		t.Fatal("a missing local reading is an error")
-	}
 }
 
 // What only the API says is a refused part, and no member of a record, when
@@ -678,7 +647,7 @@ func TestADeviceTheAPIDidNotDescribeSaysOnlyWhatTheDaemonDoes(t *testing.T) {
 	keyless := New(runtime.Environment{}, supplied(), &fakeHTTP{})
 	for name, r := range map[string]*Registry{"refused": tailnetRegistry(t, api), "no credential": keyless} {
 		t.Run(name, func(t *testing.T) {
-			r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
+			r.Env.Held = lentTailnet(t)
 			ctx, ledger := withLedger()
 			records, err := r.tailscaleDeviceInventory(ctx)
 			if err != nil || len(ledger.entries) != 1 || ledger.entries[0].Part != "settings" {

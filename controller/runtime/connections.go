@@ -61,8 +61,6 @@ type Environment struct {
 	// repository that delivers it.
 	Image            string `env:"HQ_CONTROLLER_IMAGE"`
 	SourceRepository string `env:"SEVERINO_HQ_SOURCE_REPOSITORY"`
-	// Files the launcher writes for the readings taken of this machine.
-	TailnetStatus string `env:"SEVERINO_TAILNET_STATUS"`
 	// Held is the directory of what root read on the machine for this run
 	// (host.Readings) and the grants due it, given read-only.
 	Held string `env:"HQ_CONTROLLER_HELD"`

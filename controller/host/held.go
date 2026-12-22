@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -32,6 +31,7 @@ var Readings = []Reading{
 	reading(runtime.ResourceKindHostRenderStatus, (*Controller).renderStatus),
 	reading(runtime.ResourceKindHostRehearsal, (*Controller).lastRehearsal),
 	joined(reading(runtime.ResourceKindGitHubDependencyRun, (*Controller).lastDependencyRun)),
+	joined(reading(runtime.ResourceKindTailscaleDevice, (*Controller).tailnetDevices)),
 }
 
 // Reading is one row of Readings.
@@ -210,8 +210,10 @@ func (c *Controller) lendHeld(ctx context.Context, run string, to *container) er
 	return nil
 }
 
+// writeHeld writes a document as HQ receives a payload, so a member said to be
+// empty is written and one left unread is not.
 func writeHeld(dir, name string, document any) error {
-	data, err := jsonv2.Marshal(document, jsontext.AllowInvalidUTF8(true))
+	data, err := runtime.EncodePayload(document)
 	if err != nil {
 		return err
 	}
