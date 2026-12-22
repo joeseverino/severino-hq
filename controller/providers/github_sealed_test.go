@@ -69,9 +69,9 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 		name    string
 		to      []age.Recipient
 		refused int
-		want    []GitHubWithheld
+		want    []runtime.WithheldLog
 	}{
-		{"sealed to the controller and the operator", []age.Recipient{operator.Recipient(), controller.Recipient()}, 0, []GitHubWithheld{
+		{"sealed to the controller and the operator", []age.Recipient{operator.Recipient(), controller.Recipient()}, 0, []runtime.WithheldLog{
 			{Name: "composed-suite.log", Log: append(
 				slices.Collect(func(yield func(string) bool) {
 					for i := githubLogLines + 2; i < githubLogLines*2; i++ {
@@ -106,7 +106,7 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 			record, refused := readRepository(t, h)
 
 			failure := record.Checks.Failures["Build HQ"]
-			if !slices.EqualFunc(failure.Withheld, test.want, func(a, b GitHubWithheld) bool {
+			if !slices.EqualFunc(failure.Withheld, test.want, func(a, b runtime.WithheldLog) bool {
 				return a.Name == b.Name && slices.Equal(a.Log, b.Log)
 			}) {
 				t.Errorf("withheld %q", failure.Withheld)

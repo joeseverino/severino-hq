@@ -384,6 +384,8 @@ def edge():
             "os": "linux",
             "online": True,
             "tags": ["tag:server"],
+            "authorized": True,
+            "lock_key": network.lock_key(EDGE),
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
             # Updated already, so Tailscale offers it nothing.

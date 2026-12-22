@@ -6,9 +6,11 @@ import (
 	jsonv2 "encoding/json/v2"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -276,12 +278,13 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 	if v.envs[0] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES=example/app\nRENOVATE_CHECKED_BRANCHES=[\"renovate/postgres-16.x\"]\n" {
 		t.Errorf("environment %q", v.envs[0])
 	}
-	got, _ := json.Marshal(v.outcome(t).Runs[0].Branches)
-	want := `[{"repository":"example/app","branch":"renovate/mixed","result":"needs-approval","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"example/cache","tag":"7","digest":"","update_type":"major"}]},` +
-		`{"repository":"example/app","branch":"renovate/postgres-16.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"16.16","digest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a","update_type":"minor"}]},` +
-		`{"repository":"example/app","branch":"renovate/postgres-19.x","result":"not-scheduled","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"19.0","digest":"sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e","update_type":"major"}]}]`
-	if string(got) != want {
-		t.Errorf("branches\n%s\nwant\n%s", got, want)
+	want := []runtime.Branch{
+		{Repository: "example/app", Branch: "renovate/mixed", Result: "needs-approval", Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "example/cache", Tag: "7", UpdateType: "major"}}},
+		{Repository: "example/app", Branch: "renovate/postgres-16.x", Result: "pr-created", PullRequest: new(52), Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "postgres", Tag: "16.16", Digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", UpdateType: "minor"}}},
+		{Repository: "example/app", Branch: "renovate/postgres-19.x", Result: "not-scheduled", Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "postgres", Tag: "19.0", Digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e", UpdateType: "major"}}},
+	}
+	if got := v.outcome(t).Runs[0].Branches; !reflect.DeepEqual(got, want) {
+		t.Errorf("branches\n%+v\nwant\n%+v", got, want)
 	}
 	// The one upgrade out of shape is left out alone, and the log says which field.
 	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {

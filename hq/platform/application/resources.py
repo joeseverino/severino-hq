@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic_core import to_json
 
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
+from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .contracts import Closed
 from .describe import Describe
 from .field_masks import FieldMaskRefusal, Fields, field_paths, kept_fields, selected
@@ -297,7 +297,7 @@ RESOURCES_SCHEMA_VERSION = 6
 class ResourceCatalog(TypedDict):
     """What ``describe_resources`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(RESOURCES_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     resources: Annotated[list[ResourceDescription], Describe("Each resource asked for: every one, or the one named.")]
 
 

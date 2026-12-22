@@ -78,9 +78,8 @@ sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
-`audit:css-usage` and `audit:refusals` write as they measure, so they run
-outside it.
+directory. `audit:memory` also writes `var/perf`. `audit:mcp` and
+`audit:refusals` write as they measure, so they run outside it.
 
 ### Watching a resource
 
@@ -713,9 +712,7 @@ would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
 `hq/platform/core/plain_words.py` hands Vale the template attributes and tag
 literals it cannot read. `uv run python -m hq.platform.core.plain_words
 <paths>` prints every finding in those paths at its line, on the text and the
-attributes; `vale --output=line` alone sees only the text. `mise run
-audit:prose-strings` prints every line of text the rules read, at its file
-and line (`--by-file` counts them).
+attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
 one file is turned off for that file in that `.vale.ini`, with the reason
@@ -779,7 +776,7 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp`, `audit:memory` and `audit:registry --composed`)
+`image:compose`, `audit:mcp` and `audit:memory`)
 loads the set as one host tree can load it, picked in one
 place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
@@ -1706,8 +1703,6 @@ as the change's. Its closing line says why.
 
 With `--base`, one page takes about 40 s (under 30 with the base kept) and
 every page about two and a half minutes (two with the base kept).
-`mise run perf:note <label> <value> [unit]` keeps a measurement made by hand
-for the session log.
 
 ### Debug toolbar
 
@@ -1768,7 +1763,7 @@ hq/
   domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
-hq_bridge/                what HQ and the worker share of the bridge between them, in both images
+hq_bridge/                what HQ and the worker share, in both images
 controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape

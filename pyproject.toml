@@ -125,7 +125,7 @@ source_modules = ["hq", "hq_sdk"]
 forbidden_modules = ["hq_runner"]
 
 [[tool.importlinter.contracts]]
-name = "What HQ and the automation worker share of their bridge imports neither, since it ships in both images"
+name = "What HQ and the automation worker share imports neither, since it ships in both images"
 type = "forbidden"
 source_modules = ["hq_bridge"]
 forbidden_modules = ["hq", "hq_sdk", "hq_runner"]

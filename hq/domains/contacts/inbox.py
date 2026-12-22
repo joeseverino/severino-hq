@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 
 from hq.domains.control_plane.models import Applied, ManagedResource
-from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND
+from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND, ContactSubmissionRecord
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
 from hq.platform.application.projection import projected
 from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
-lazy from hq.platform.application.facts import stored_snapshot
+lazy from hq.platform.application.facts import loaded, stored_snapshot
 lazy from hq.platform.application.references import Kind
 
 if TYPE_CHECKING:
@@ -165,7 +165,10 @@ def current() -> Inbox:
     stored = _stored()
     if stored is None:
         return Inbox(NOT_READ)
-    records = [record for record in stored.records or () if isinstance(record, dict) and record.get("id")]
+    # What a row says, however its read put it: a held change is measured by it.
+    records = [
+        row.model_dump(mode="json", exclude_defaults=True) for row in loaded(stored, ContactSubmissionRecord) if row.id
+    ]
     database, problem = choose_database(records)
     if problem:
         return Inbox(UNAVAILABLE, problem=problem, observed_at=stored.observed_at)

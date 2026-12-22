@@ -65,7 +65,7 @@ def _is_health_probe(request) -> bool:
 
 
 # A request slower than this is logged as a warning, so it is found without
-# reading every line. Pages answer in a tenth of it (`manage.py bench_pages`).
+# reading every line. Pages answer in a tenth of it (`mise run perf`).
 SLOW_REQUEST_MS = 1000
 
 

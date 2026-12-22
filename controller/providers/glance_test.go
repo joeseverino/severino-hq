@@ -426,7 +426,7 @@ func TestHostPerimeterChecksPublishedPortsAndSSH(t *testing.T) {
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
 			}
-			record := records[0].(HostPerimeterRecord)
+			record := records[0].(runtime.HostPerimeterRecord)
 			answered := []int{}
 			if len(c.addresses) > 0 {
 				answered = []int{443}

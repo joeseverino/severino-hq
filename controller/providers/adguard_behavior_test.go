@@ -55,7 +55,7 @@ func TestAdGuardNullDNSAddressesMeansNoneListening(t *testing.T) {
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
 			}
-			if got := records[0].(AdGuardDNSRecord).DNSAddresses; got == nil || len(got) != 0 {
+			if got := records[0].(runtime.AdGuardDNSRecord).DNSAddresses; got == nil || len(got) != 0 {
 				t.Errorf("dns_addresses = %#v, want []", got)
 			}
 		})
@@ -129,15 +129,15 @@ func TestAdGuardQueryLogRetentionIsHours(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := records[0].(AdGuardDNSRecord)
+	record := records[0].(runtime.AdGuardDNSRecord)
 	if got := record.QuerylogRetentionHours; got == nil || *got != 1.5 {
 		t.Errorf("retention %v", got)
 	}
-	if record.FilterLists != 1 || record.FilterRules != 10 {
-		t.Errorf("%+v", record.AdGuardFilteringPart)
+	if *record.FilterLists != 1 || *record.FilterRules != 10 {
+		t.Errorf("%d lists, %d rules", *record.FilterLists, *record.FilterRules)
 	}
-	if !reflect.DeepEqual(record.Upstreams, []AdGuardUpstream{{Host: "dns.example", Transport: "tls", Domains: []string{}}}) {
-		t.Errorf("%+v", record.Upstreams)
+	if !reflect.DeepEqual(*record.Upstreams, []runtime.UpstreamRecord{{Host: "dns.example", Transport: "tls", Domains: []string{}}}) {
+		t.Errorf("%+v", *record.Upstreams)
 	}
 }
 

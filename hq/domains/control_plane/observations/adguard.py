@@ -73,7 +73,7 @@ class AdGuardQuerySummaryRecord(ObservationRecord):
     blocked: int = 0
     client_count: int = 0
     # The busiest clients, at most ``CLIENTS_KEPT``.
-    clients: tuple[QueryClientRecord, ...] = ()
+    clients: tuple[QueryClientRecord, ...] | None = None
     last_seen: Stamp = None
     # The span the aggregate covers, in hours.
     window_hours: float = 0.0
@@ -93,8 +93,8 @@ class AdGuardDnsRecord(ObservationRecord):
     running: bool | None = None
     protection_enabled: bool | None = None
     dns_addresses: tuple[str, ...] = ()
-    upstreams: tuple[UpstreamRecord, ...] = ()
-    upstream_mode: str = ""
+    upstreams: tuple[UpstreamRecord, ...] | None = None
+    upstream_mode: str | None = None
     dnssec_enabled: bool | None = None
     filtering_enabled: bool | None = None
     filter_lists: int | None = None

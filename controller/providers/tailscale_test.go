@@ -125,8 +125,13 @@ func writeTailnetStatus(t *testing.T, status string) string {
 const tailnetStatus = `{
 	"Self": {"HostName": "this-node", "ID": "nSELF", "Online": true, "TailscaleIPs": ["192.0.2.1"]},
 	"Peer": {
-		"p1": {"HostName": "an-edge", "ID": "nEDGE", "Online": true, "KeyExpiry": "2026-11-04T00:00:00Z"},
-		"p2": {"HostName": "a-server", "ID": "nSERV", "Online": true, "ExitNodeOption": true}
+		"p1": {"HostName": "an-edge", "ID": "nEDGE", "Online": true, "KeyExpiry": "2026-11-04T00:00:00Z", "UserID": 2, "Tags": ["tag:server"]},
+		"p2": {"HostName": "a-server", "ID": "nSERV", "Online": true, "ExitNodeOption": true},
+		"p3": {"HostName": "a-phone", "ID": "nPHONE", "UserID": 1}
+	},
+	"User": {
+		"1": {"ID": 1, "LoginName": "owner@example.com", "DisplayName": "Owner"},
+		"2": {"ID": 2, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices"}
 	}
 }`
 
@@ -482,7 +487,7 @@ func TestTailscaleDNSResolversTakeEitherShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := TailscaleDNSRecord{Record: "dns", Nameservers: []string{"198.51.100.53", "192.0.2.53"}, OverrideLocalDNS: true, MagicDNS: true,
+	want := runtime.TailscaleDNSRecord{Record: "dns", Nameservers: []string{"198.51.100.53", "192.0.2.53"}, OverrideLocalDNS: true, MagicDNS: true,
 		SearchPaths: []string{"example.com"}, SplitDNS: map[string][]string{"corp.example.com": {"192.0.2.54"}}}
 	if !reflect.DeepEqual(records[0], want) {
 		t.Fatalf("%#v", records[0])
@@ -502,7 +507,7 @@ func TestTailscaleUsersFromTheOfficialModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{TailscaleUserRecord{ID: "u1", DisplayName: "Test User", LoginName: "user@example.com", Role: "owner", Status: "active",
+	want := []any{runtime.TailscaleUserRecord{ID: "u1", DisplayName: "Test User", LoginName: "user@example.com", Role: "owner", Status: "active",
 		Created: "2026-01-01T00:00:00Z", LastSeen: "2026-09-01T10:30:00Z"}}
 	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("%#v", records)
@@ -523,7 +528,7 @@ func TestTailscaleOAuthClientIsReadFromItsOwnKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{runtime.TailscaleOAuthClientRecord{ConnectionRef: "example-tailnet", ID: "client-id", KeyType: "client", Scopes: &[]string{"devices:core", "dns:read"}, Tags: []string{"tag:hq"}}}
+	want := []any{runtime.TailscaleOAuthClientRecord{ConnectionRef: "example-tailnet", ID: "client-id", KeyType: new("client"), Scopes: &[]string{"devices:core", "dns:read"}, Tags: &[]string{"tag:hq"}}}
 	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("%#v", records)
 	}
@@ -580,11 +585,11 @@ func TestDeviceInventoryFromTheAPI(t *testing.T) {
 	if edge.Name != "an-edge" || !edge.Online || edge.KeyExpires != "2027-01-01T00:00:00Z" || !edge.Authorized ||
 		!reflect.DeepEqual(edge.Tags, []string{"tag:edge", "tag:server"}) ||
 		!reflect.DeepEqual(edge.AdvertisedRoutes, []string{"0.0.0.0/0", "::/0"}) || !reflect.DeepEqual(edge.EnabledRoutes, []string{"0.0.0.0/0"}) ||
-		!reflect.DeepEqual(edge.Endpoints, []string{"192.0.2.10:41641"}) || edge.KeyExpiryDisabled == nil || *edge.KeyExpiryDisabled {
+		!reflect.DeepEqual(edge.Endpoints, []string{"192.0.2.10:41641"}) || edge.KeyExpiryDisabled {
 		t.Fatalf("%#v", edge)
 	}
 	if laptop.DNSName != "a-laptop.example.ts.net" || laptop.KeyExpires != "" || laptop.LastSeen != "2026-09-01T00:00:00Z" || laptop.Authorized ||
-		!reflect.DeepEqual(laptop.Endpoints, []string{}) || laptop.KeyExpiryDisabled == nil || !*laptop.KeyExpiryDisabled {
+		!reflect.DeepEqual(laptop.Endpoints, []string{}) || !laptop.KeyExpiryDisabled {
 		t.Fatalf("%#v", laptop)
 	}
 	api.answer("GET /tailnet/-/devices?fields=all", tailnetAnswer{body: `{"devices": [{"hostname": "x", "authorized": "yes"}]}`})
@@ -634,20 +639,20 @@ func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 	r := tailnetRegistry(t, api)
 	r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
 	records, err := r.tailscaleDeviceInventory(t.Context())
-	if err != nil || len(records) != 3 {
+	if err != nil || len(records) != 4 {
 		t.Fatalf("%v %#v", err, records)
 	}
 	self, edge, server := records[0].(TailscaleDeviceRecord), records[1].(TailscaleDeviceRecord), records[2].(TailscaleDeviceRecord)
 	if self.NodeID != "nSELF" || edge.NodeID != "nEDGE" || server.NodeID != "nSERV" {
 		t.Fatalf("each device carries the daemon's stable id: %q %q %q", self.NodeID, edge.NodeID, server.NodeID)
 	}
-	if !self.Self || edge.Self || edge.User != "ops@example.com" || !reflect.DeepEqual(edge.EnabledRoutes, []string{"0.0.0.0/0"}) ||
-		server.KeyExpiryDisabled != nil || !server.Authorized {
+	if !self.Self || edge.Self || *edge.User != "ops@example.com" || !reflect.DeepEqual(edge.EnabledRoutes, []string{"0.0.0.0/0"}) ||
+		server.TailnetSettings != nil {
 		t.Fatalf("%#v\n%#v\n%#v", self, edge, server)
 	}
 	exit := []string{"0.0.0.0/0", "::/0"}
 	if !reflect.DeepEqual(server.AdvertisedRoutes, exit) || !reflect.DeepEqual(server.EnabledRoutes, exit) ||
-		!reflect.DeepEqual(self.AdvertisedRoutes, []string{}) {
+		self.AdvertisedRoutes != nil {
 		t.Fatalf("an exit node only the daemon lists carries both default routes, approved: %#v %#v", server, self)
 	}
 
@@ -658,6 +663,44 @@ func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 	r.Env.TailnetStatus = filepath.Join(t.TempDir(), "absent.json")
 	if _, err := r.tailscaleDeviceInventory(t.Context()); err == nil {
 		t.Fatal("a missing local reading is an error")
+	}
+}
+
+// What only the API says is a refused part, and no member of a record, when
+// it does not answer: refused, or never asked for want of a credential. The
+// daemon's own word on a device's tags and owner stands.
+func TestADeviceTheAPIDidNotDescribeSaysOnlyWhatTheDaemonDoes(t *testing.T) {
+	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/devices?fields=all": {status: http.StatusForbidden}})
+	keyless := New(runtime.Environment{}, supplied(), &fakeHTTP{})
+	for name, r := range map[string]*Registry{"refused": tailnetRegistry(t, api), "no credential": keyless} {
+		t.Run(name, func(t *testing.T) {
+			r.Env.TailnetStatus = writeTailnetStatus(t, tailnetStatus)
+			ctx, ledger := withLedger()
+			records, err := r.tailscaleDeviceInventory(ctx)
+			if err != nil || len(ledger.entries) != 1 || ledger.entries[0].Part != "settings" {
+				t.Fatalf("%v %+v", err, ledger.entries)
+			}
+			sent, _ := runtime.EncodePayload(records)
+			var devices []map[string]any
+			if err := json.Unmarshal(sent, &devices); err != nil {
+				t.Fatal(err)
+			}
+			for i, said := range []map[string]any{
+				{"online": true},
+				{"online": true, "tags": []any{"tag:server"}, "user": ""},
+				{"online": true, "advertised_routes": []any{"0.0.0.0/0", "::/0"}, "enabled_routes": []any{"0.0.0.0/0", "::/0"}},
+				{"online": false, "tags": []any{}, "user": "owner@example.com"},
+			} {
+				for _, member := range []string{
+					"online", "user", "tags", "advertised_routes", "enabled_routes", "authorized", "lock_error", "lock_key", "update_available",
+					"client_version", "auto_update", "ssh_enabled", "blocks_incoming", "external", "key_expiry_disabled", "reach",
+				} {
+					if got := devices[i][member]; !reflect.DeepEqual(got, said[member]) {
+						t.Errorf("%s of %v is %v, want %v", member, devices[i]["name"], got, said[member])
+					}
+				}
+			}
+		})
 	}
 }
 

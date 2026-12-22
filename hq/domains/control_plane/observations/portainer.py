@@ -110,11 +110,12 @@ class StackRecord(_OnMachine):
     # "portainer" for a stack Portainer deployed, "compose" for a project
     # found only through its containers' labels.
     source: str = "compose"
-    # "active" or "inactive" for a Portainer stack.
-    status: str = ""
+    # "active" or "inactive" for a Portainer stack, which alone has one.
+    status: str | None = None
     working_dir: str = ""
-    config_files: tuple[str, ...] = ()
-    entry_point: str = ""
+    # A compose project's, from its labels, and a Portainer stack's own file.
+    config_files: tuple[str, ...] | None = None
+    entry_point: str | None = None
     containers: tuple[str, ...] = ()
 
 

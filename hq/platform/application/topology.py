@@ -7,7 +7,6 @@ link to an existing application capability or web use case, never a graph-only
 mutation that could drift from the thing it claims to represent.
 """
 
-import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -17,7 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StringConstraints, create_model
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -404,13 +403,6 @@ def _ability_edges(group, connection, connection_id, edges) -> None:
         edges[relation.id] = relation
 
 
-# A label is a candidate hostname when it looks like one. Deliberately a shape
-# test rather than a list of kinds: a target is a hostname, a resource key
-# sometimes is, and an extension may emit a node kind this module has never
-# heard of. Asking what the label *is* keeps that open.
-_HOSTNAME_SHAPE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+\.?$")
-
-
 def _measure(nodes: dict[str, TopologyNode]) -> None:
     """Give every node named like a host what that host actually served.
 
@@ -420,12 +412,10 @@ def _measure(nodes: dict[str, TopologyNode]) -> None:
     nothing.
     """
 
-    # One query for the whole graph, and none when nothing is named like a host.
-    candidates = {
-        node.id: normalized_hostname(node.label)
-        for node in nodes.values()
-        if _HOSTNAME_SHAPE.match(node.label.strip().lower())
-    }
+    # One query for the whole graph, and none when nothing is named like a
+    # host. Its label is asked, never its kind: a target is a hostname, a
+    # resource key sometimes is, and an extension may emit a kind of its own.
+    candidates = {node.id: normalized_hostname(node.label) for node in nodes.values() if is_hostname(node.label)}
     if not candidates:
         return
     measured = host_traffic(candidates.values())

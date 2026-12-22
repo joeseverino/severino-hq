@@ -9,8 +9,6 @@ stored as a part refusal, never in a record.
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import Field
-
 from hq.platform.application.labels import field_label
 from hq.platform.application.tone import Phrase, Tone
 
@@ -106,11 +104,6 @@ class WorkerAnswersRecord(ObservationRecord):
     last_hour: int
 
 
-# A count a part reads: the controller holds it behind a pointer, so a part
-# refused or not read sends none and a zero is a zero.
-_INVOCATIONS = Field(default=None, json_schema_extra={"x-go-type-skip-optional-pointer": False})
-
-
 class WorkerDeploymentRecord(ObservationRecord):
     """One deployment of a Worker (List Deployments,
     https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/)."""
@@ -164,12 +157,12 @@ class WorkerRecord(ObservationRecord):
     # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/).
     logs: bool = False
     traces: bool = False
-    requests: int | None = _INVOCATIONS
-    errors: int | None = _INVOCATIONS
+    requests: int | None = None
+    errors: int | None = None
     # CPU time over the month, and per invocation, in microseconds.
-    cpu_time_us: int | None = _INVOCATIONS
-    cpu_time_p50_us: float | None = _INVOCATIONS
-    cpu_time_p99_us: float | None = _INVOCATIONS
+    cpu_time_us: int | None = None
+    cpu_time_p50_us: float | None = None
+    cpu_time_p99_us: float | None = None
     answers: tuple[WorkerAnswersRecord, ...] | None = None
 
     @property
@@ -291,7 +284,7 @@ class AccessServiceTokenRecord(ObservationRecord):
     expires_at: Stamp = None
     created_at: Stamp = None
     # Applications with a policy whose include rules admit this token.
-    apps: tuple[AccessAppRef, ...] = ()
+    apps: tuple[AccessAppRef, ...] | None = None
 
 
 class TunnelIngressRecord(ObservationRecord):
@@ -315,9 +308,9 @@ class TunnelRecord(ObservationRecord):
     conns_active_at: Stamp = None
     # "cloudflare" when the ingress is managed remotely, "local" when it lives
     # in the connector's own file and the API does not hold it.
-    config_source: str = ""
-    ingress: tuple[TunnelIngressRecord, ...] = ()
-    connections: tuple[TunnelConnectionRecord, ...] = ()
+    config_source: str | None = None
+    ingress: tuple[TunnelIngressRecord, ...] | None = None
+    connections: tuple[TunnelConnectionRecord, ...] | None = None
 
 
 class EdgeCertificateRecord(ObservationRecord):
@@ -340,7 +333,8 @@ class RedirectRecord(ObservationRecord):
     # "rule" for a zone redirect rule, "page_rule" for a forwarding page rule.
     source: str = ""
     id: str = ""
-    description: str = ""
+    # Rules alone have a description, and say whether they keep the query string.
+    description: str | None = None
     # The hostnames the rule matches, read from its expression or target.
     hostnames: tuple[str, ...] = ()
     # The destination: a static URL, or the expression that builds one.
@@ -348,7 +342,7 @@ class RedirectRecord(ObservationRecord):
     # The host the destination names, when it names one.
     target_host: str = ""
     status_code: int | None = None
-    preserve_query_string: bool = False
+    preserve_query_string: bool | None = None
     enabled: bool = True
 
 

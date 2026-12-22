@@ -37,7 +37,7 @@ class SweepTests(TestCase):
         # The first sweep of a seeded estate adopts what it finds; every one
         # after it changes nothing but when it was read. Run from the shell's
         # door, as a bench command runs it.
-        with from_the_shell("manage.bench_pages"):
+        with from_the_shell("manage.bench_contention"):
             unchanged_sweep()
 
     def setUp(self):
@@ -78,8 +78,9 @@ class SweepTests(TestCase):
         self._swept()
 
         for name in self.PAGES:
-            with self.subTest(page=name), counting() as (ran, _served):
-                self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+            with self.subTest(page=name):
+                with counting() as (ran, _served):
+                    self.assertEqual(self.client.get(reverse(name)).status_code, 200)
                 self.assertEqual(dict(ran), {})
 
     def test_without_deriving_ahead_that_request_pays_for_the_estate(self):

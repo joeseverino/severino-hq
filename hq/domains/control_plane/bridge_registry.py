@@ -143,16 +143,22 @@ def _enumerations() -> dict[str, dict[str, Any]]:
     }
 
 
-def _nullable(members: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """``X | null`` as one schema with a type list, where X states one type.
-    The controller holds a nullable list behind a pointer, as oapi-codegen does
-    any nullable member by default, since the bridge sends a nil slice as ``[]``."""
+def _nullable(members: list[dict[str, Any]]) -> dict[str, Any]:
+    """``X | null``, as one schema with a type list where X states one type.
+    The controller holds it behind a pointer and leaves an unread one out, so
+    nothing is said of it: a zero, or the ``[]`` the bridge sends for a nil
+    slice, is what was read."""
 
+    pointer = {"x-go-type-skip-optional-pointer": False}
     others = [member for member in members if member != {"type": "null"}]
-    if len(others) != 1 or len(members) != 2 or not isinstance(kind := others[0].get("type"), str):
-        return None
-    pointer = {"x-go-type-skip-optional-pointer": False} if kind == "array" else {}
-    return {**others[0], "type": [kind, "null"], **pointer}
+    if len(others) == 1 and isinstance(kind := others[0].get("type"), str):
+        return {**others[0], "type": [kind, "null"], **pointer}
+    return {"anyOf": members, **pointer}
+
+
+def _types(schema: Mapping[str, Any]) -> list[str]:
+    said = schema.get("type")
+    return [said] if isinstance(said, str) else said if isinstance(said, list) else []
 
 
 def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | None = None) -> Any:
@@ -181,11 +187,11 @@ def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | Non
             found = {**_clean(inline[target], rename), **found}
         else:
             found["$ref"] = REFERENCE + rename.get(target, target)
-    if "anyOf" in found:
-        nullable = _nullable(found["anyOf"])
-        if nullable is not None:
-            del found["anyOf"]
-            found = {**nullable, **found}
+    if {"type": "null"} in found.get("anyOf", ()):
+        found = {**_nullable(found.pop("anyOf")), **found}
+    if "number" in _types(found):
+        # Go's own float; the generator's default holds half the digits.
+        found.setdefault("format", "double")
     return found
 
 
@@ -219,8 +225,13 @@ def components(
         found[rename[inner]] = _clean(definition, rename, inline)
     for schema in found.values():
         if mode == "serialization" and "properties" in schema:
-            # What HQ sends is a validated model written out: every field is there.
-            schema["required"] = list(schema["properties"])
+            # A model written out holds every field; one that may be null is
+            # left out instead, so unread is never a value.
+            schema["required"] = [
+                member
+                for member, said in schema["properties"].items()
+                if member in schema.get("required", ()) or "x-go-type-skip-optional-pointer" not in said
+            ]
         if not prefix and "description" in schema:
             schema["description"] = " ".join(schema["description"].split())
     return found
@@ -251,7 +262,7 @@ def _records() -> Iterable[dict[str, dict[str, Any]]]:
             continue
         name = record_name(kind)
         described = " ".join((spec.record.__doc__ or "").split())
-        found = components(name, spec.record, owner=name.removesuffix("Record"))
+        found = components(name, spec.record, mode="serialization", owner="")
         found[name]["description"] = described or ended(f"One {kind} record: {spec.label}")
         yield found
 
@@ -296,13 +307,14 @@ def _declared() -> Iterable[dict[str, dict[str, Any]]]:
 def schemas() -> dict[str, dict[str, Any]]:
     """Every component schema the registry owns, by name.
 
-    Two declarations under one name are an error, whichever came first.
+    A type two records are built from is one component. Two that differ
+    under one name are an error, whichever came first.
     """
 
     found: dict[str, dict[str, Any]] = {}
     for group in _declared():
         for name, schema in group.items():
-            if name in found:
+            if found.get(name, schema) != schema:
                 raise ValueError(f"Two declarations emit the bridge schema {name!r}.")
             found[name] = schema
     return dict(sorted(found.items()))

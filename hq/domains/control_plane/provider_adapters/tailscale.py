@@ -158,6 +158,15 @@ DEVICE = ProviderSpec(
     label="Tailnet device",
     # Each device with its advertised and approved routes.
     requires=(Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
+    # The local daemon gives the rest, with no credential.
+    parts=(
+        ReadingPart(
+            "settings",
+            "Device approval, routes and client settings",
+            (Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
+            "tailscale",
+        ),
+    ),
     # The tailnet's name for the machine, which the machine catalog knows it by.
     stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     connection_providers=("tailscale",),

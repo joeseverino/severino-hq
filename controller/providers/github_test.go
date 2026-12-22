@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -738,9 +739,8 @@ func TestGitHubRepositoryReading(t *testing.T) {
 		{"images only for the composition's own repository", record.Images, `[]`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			encoded, _ := json.Marshal(test.got)
-			if string(encoded) != test.want {
-				t.Fatalf("got  %s\nwant %s", encoded, test.want)
+			if got, want := asJSON(test.got), asJSON(json.RawMessage(test.want)); !reflect.DeepEqual(got, want) {
+				t.Fatalf("got  %v\nwant %v", got, want)
 			}
 		})
 	}

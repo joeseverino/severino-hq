@@ -13,6 +13,7 @@ from hq.domains.contacts.services import (
     ContactReviewCommand,
     execute_contact_delete,
     execute_contact_review,
+    get_contact_submission,
     list_contact_submissions,
 )
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -94,6 +95,13 @@ class InboxReadingTests(TestCase):
             [3, 2, 1],
         )
         self.assertEqual([row["id"] for row in list_contact_submissions(status="read")["items"]], [2])
+
+    def test_a_message_reads_the_same_whether_its_empty_fields_were_sent(self):
+        # A deletion held for approval is measured against the whole message.
+        _read(_row(1))
+        before = get_contact_submission(1)
+        _read(_row(1, assigned_to="", admin_notes="", browser=""))
+        self.assertEqual(get_contact_submission(1), before)
 
     def test_a_failed_read_keeps_the_rows_and_says_so(self):
         _read(_row(1), reachable=False, error="cloudflare refused the request")

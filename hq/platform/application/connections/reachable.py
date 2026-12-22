@@ -20,7 +20,7 @@ from hq.domains.control_plane.provider_adapters import USES
 from hq.domains.control_plane.providers import PROVIDERS, registry_label, resource_home
 lazy from hq.domains.control_plane.names import normalized_hostname
 
-from ..answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion, WebRoute
+from ..answer_fields import Permitted, RequiredPermissions, SchemaVersion, WebRoute
 from ..cadence import CONTROLLER_REFRESH
 from ..contracts import Effect
 from ..describe import Describe, listed
@@ -481,7 +481,7 @@ class ConnectionDescription(TypedDict):
 class ConnectionCatalog(TypedDict):
     """What ``describe_connections`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(CONNECTIONS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     connections: Annotated[
         list[ConnectionDescription],
         Describe("Each type of connection asked for: every one HQ knows, or the one named."),

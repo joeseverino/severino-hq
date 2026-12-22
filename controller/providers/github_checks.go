@@ -126,7 +126,7 @@ func (g *githubRepository) branchChecks(ctx context.Context, head string, newest
 
 // githubFailuresKept is the most failing jobs a commit's checks say why of,
 // which is the most job logs read for them.
-var githubFailuresKept = api.MustLimit("GitHubRepositoryChecks", "properties", "failures", "maxProperties")
+var githubFailuresKept = api.MustLimit("Checks", "properties", "failures", "maxProperties")
 
 // failures adds why each failing check of runs failed, by its name, until
 // githubFailuresKept are read: each check run in one of the workflows' suites
@@ -347,11 +347,11 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPul
 	return pulls[0].Checks.Names, nil
 }
 
-func pullFiles(entries []githubapi.DiffEntry) []GitHubPullFile {
-	found := []GitHubPullFile{}
+func pullFiles(entries []githubapi.DiffEntry) []runtime.PullFile {
+	found := []runtime.PullFile{}
 	for _, entry := range entries {
 		app, _ := appDirectory(entry.Filename)
-		found = append(found, GitHubPullFile{Path: entry.Filename, Status: string(entry.Status), Additions: entry.Additions, Deletions: entry.Deletions, App: app})
+		found = append(found, runtime.PullFile{Path: entry.Filename, Status: string(entry.Status), Additions: entry.Additions, Deletions: entry.Deletions, App: app})
 	}
 	return found
 }

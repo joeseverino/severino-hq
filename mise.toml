@@ -39,6 +39,9 @@ min_version = "2026.12.15"
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # Here, in CI and in the images, nothing installs that mise.lock does not record.
 locked = true
+# A machine whose first DNS server is silent spends 5 seconds on a new name,
+# past mise's default wait for a tool's release list.
+fetch_remote_versions_timeout = "20s"
 
 [settings.task]
 # Gates that run together print one after another, each whole and labeled,
@@ -95,8 +98,7 @@ zizmor = "1.33.1"
 vale = "3.32.0"
 # The spelling check, American English, in _typos.toml (lint:spelling).
 typos = "1.53.0"
-# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep), and the
-# counts Ruff has no rule for (audit:ast).
+# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep).
 ast-grep = "0.51.4"
 # Hands the linters that read a file at a time only the files a change touched
 # (hk.pkl, the hk task template).
@@ -117,9 +119,6 @@ trivy = "0.77.0"
 # The secret scan over a repository's commits (scan:secrets), which CI's scan
 # job and the extensions' plugin checks run from this lock. Lazy, as age is.
 gitleaks = { version = "8.30.1", lazy = true }
-# Each image layer's bytes and the bytes a later layer leaves wasted (audit:image).
-# Lazy, as age is.
-dive = { version = "0.13.1", lazy = true }
 # Times one command against another, by hand or in a scratch script, the same
 # release in every worktree. Lazy, as age is.
 hyperfine = { version = "2.0.0", lazy = true }
@@ -149,14 +148,6 @@ lazy_bins = ["scc"]
 version = "0.7.6"
 lazy = true
 lazy_bins = ["otel-tui"]
-
-# Each Go binary's bytes by package and module, read from its own symbol and
-# line tables (audit:dependency-weight). Not in mise's registry, so named by its
-# aqua package. Lazy, as age is.
-[tools."aqua:Zxilly/go-size-analyzer"]
-version = "1.15.0"
-lazy = true
-lazy_bins = ["gsa"]
 
 # The code graph the structural bar indexes with. Linux takes the portable
 # (static) build so the runner needs no matching libc. Lazy: only

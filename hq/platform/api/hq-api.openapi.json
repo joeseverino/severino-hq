@@ -9035,8 +9035,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -10179,8 +10178,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 1
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -16803,8 +16801,7 @@
             "description": "The rule the read was narrowed to; null for every rule's."
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -20446,7 +20443,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A name to ask a public resolver about.",
+            "description": "A name to ask a public resolver about, refused here unless it is one,\nso the provider never sees whatever else was typed.",
             "properties": {
               "name": {
                 "description": "The hostname to resolve.",
@@ -25227,15 +25224,29 @@
         "additionalProperties": false,
         "properties": {
           "advertised_routes": {
-            "description": "The routes it offers the tailnet.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The routes it offers the tailnet; null where Tailscale did not say."
           },
           "authorized": {
-            "description": "Whether the tailnet has authorized it; one it has not reaches nothing.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the tailnet has authorized it; one it has not reaches nothing. Null where Tailscale did not say."
           },
           "auto_update": {
             "anyOf": [
@@ -25249,8 +25260,15 @@
             "description": "Whether its client updates itself; null where Tailscale did not say."
           },
           "blocks_incoming": {
-            "description": "Whether it accepts no inbound connection at all.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it accepts no inbound connection at all; null where Tailscale did not say."
           },
           "client_version": {
             "description": "The version of the tailnet client it runs.",
@@ -25261,19 +25279,33 @@
             "type": "string"
           },
           "enabled_routes": {
-            "description": "Those of its routes the tailnet has approved, which alone work.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those of its routes the tailnet has approved, which alone work; null where Tailscale did not say."
           },
           "exit_node_approved": {
             "description": "Whether the tailnet has approved it as an exit node.",
             "type": "boolean"
           },
           "external": {
-            "description": "Whether it belongs to another tailnet, shared into this one.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it belongs to another tailnet, shared into this one; null where Tailscale did not say."
           },
           "key_expires": {
             "anyOf": [
@@ -25302,8 +25334,15 @@
             "description": "When the tailnet last saw it, as reported; null when not said."
           },
           "lock_error": {
-            "description": "Why tailnet lock has not signed it; empty when signed or lock is off.",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why tailnet lock has not signed it; empty when signed or lock is off, null where Tailscale did not say."
           },
           "observed_at": {
             "anyOf": [
@@ -25320,8 +25359,15 @@
             "type": "boolean"
           },
           "offers_exit_node": {
-            "description": "Whether it offers to be an exit node.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it offers to be an exit node; null where Tailscale did not say."
           },
           "online": {
             "description": "Whether the tailnet says it is online now.",
@@ -25367,15 +25413,29 @@
             "type": "boolean"
           },
           "ssh_enabled": {
-            "description": "Whether Tailscale SSH is on for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether Tailscale SSH is on for it; null where Tailscale did not say."
           },
           "tags": {
-            "description": "The tags it carries.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tags it carries; null where Tailscale did not say."
           },
           "tailnet_address": {
             "description": "Its address on the tailnet.",
@@ -25393,8 +25453,15 @@
             "type": "array"
           },
           "update_available": {
-            "description": "Whether a newer client is published for it.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a newer client is published for it; null where Tailscale did not say."
           }
         },
         "required": [
@@ -30093,8 +30160,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 6
+            "$ref": "#/components/schemas/SchemaVersion"
           }
         },
         "required": [
@@ -34409,8 +34475,7 @@
             "type": "array"
           },
           "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion",
-            "const": 2
+            "$ref": "#/components/schemas/SchemaVersion"
           },
           "summary": {
             "$ref": "#/components/schemas/TopologySummary"
@@ -48393,7 +48458,6 @@
                   "conclusion",
                   "condition",
                   "condition_at",
-                  "config_files",
                   "config_source",
                   "connection_ref",
                   "container",

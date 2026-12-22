@@ -138,7 +138,7 @@ class Machine:
         return Subject.of(
             machines=(self.name, *self.aliases),
             addresses=self.addresses,
-            keys=(self.presence.lock_key,) if self.presence is not None else (),
+            keys=(self.presence.lock_key or "",) if self.presence is not None else (),
         )
 
     @property

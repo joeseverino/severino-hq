@@ -100,7 +100,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // unless each app loaded or failed on its own files, so a layout HQ holds is
 // never one a transient failure cut short.
 func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
-	if held := g.laidOut; held.Head != "" && held.Head == head {
+	if held := g.laidOut; held != nil && held.Head == head {
 		images, err := recast[[]GitHubComposeImage](held.ComposeImages)
 		if err != nil {
 			return githubLayout{}, err

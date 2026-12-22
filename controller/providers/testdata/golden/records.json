@@ -1,83 +1,90 @@
 {
   "adguard.client": [
     {
-      "connection_ref": "example",
-      "name": "example",
-      "source": "example",
-      "ids": [
-        "example"
-      ],
       "addresses": [
         "example"
       ],
-      "use_global_settings": true,
-      "filtering_enabled": true
-    },
-    {
       "connection_ref": "example",
-      "name": "example",
-      "source": "example",
+      "filtering_enabled": true,
       "ids": [
         "example"
       ],
-      "addresses": [
-        "example"
-      ]
+      "name": "example",
+      "source": "example",
+      "use_global_settings": true
     }
   ],
   "adguard.dns": [
     {
+      "anonymize_client_ip": true,
       "connection_ref": "example",
-      "version": "example",
-      "running": true,
-      "protection_enabled": true,
       "dns_addresses": [
         "example"
       ],
-      "upstreams": [
-        {
-          "host": "example",
-          "transport": "example",
-          "domains": [
-            "example"
-          ]
-        }
-      ],
-      "upstream_mode": "example",
       "dnssec_enabled": true,
-      "filtering_enabled": true,
       "filter_lists": 1,
       "filter_rules": 1,
+      "filtering_enabled": true,
+      "protection_enabled": true,
       "querylog_enabled": true,
       "querylog_retention_hours": 1,
+      "rewrites_enabled": true,
+      "running": true,
+      "upstream_mode": "example",
+      "upstreams": [
+        {
+          "domains": [
+            "example"
+          ],
+          "host": "example",
+          "transport": "example"
+        }
+      ],
+      "version": "example"
+    },
+    {
       "anonymize_client_ip": true,
-      "rewrites_enabled": true
+      "connection_ref": "example",
+      "dns_addresses": [
+        "example"
+      ],
+      "dnssec_enabled": true,
+      "filter_lists": 1,
+      "filter_rules": 1,
+      "filtering_enabled": true,
+      "protection_enabled": true,
+      "querylog_enabled": true,
+      "querylog_retention_hours": 1,
+      "rewrites_enabled": true,
+      "running": true,
+      "upstream_mode": "example",
+      "version": "example"
     }
   ],
   "adguard.query_summary": [
     {
-      "connection_ref": "example",
-      "domain": "example",
-      "queries": 1,
       "blocked": 1,
       "client_count": 1,
-      "last_seen": "example",
-      "window_hours": 1,
       "clients": [
         {
           "address": "example",
           "name": "example",
           "queries": 1
         }
-      ]
-    },
-    {
+      ],
       "connection_ref": "example",
       "domain": "example",
+      "last_seen": "example",
       "queries": 1,
+      "window_hours": 1
+    },
+    {
       "blocked": 1,
       "client_count": 1,
+      "connection_ref": "example",
+      "domain": "example",
       "last_seen": "example",
+      "queries": 1,
       "window_hours": 1
     }
   ],
@@ -120,44 +127,44 @@
   ],
   "cloudflare.access_app": [
     {
-      "connection_ref": "example",
       "account_id": "example",
-      "id": "example",
-      "name": "example",
-      "type": "example",
-      "domain": "example",
+      "connection_ref": "example",
       "destinations": [
         "example"
       ],
-      "session_duration": "example",
+      "domain": "example",
+      "id": "example",
+      "name": "example",
       "policies": [
         {
           "id": "example",
           "name": "example"
         }
-      ]
+      ],
+      "session_duration": "example",
+      "type": "example"
     }
   ],
   "cloudflare.access_service_token": [
     {
-      "connection_ref": "example",
-      "id": "example",
-      "name": "example",
-      "expires_at": "example",
-      "created_at": "example",
       "apps": [
         {
           "id": "example",
           "name": "example"
         }
-      ]
+      ],
+      "connection_ref": "example",
+      "created_at": "example",
+      "expires_at": "example",
+      "id": "example",
+      "name": "example"
     },
     {
       "connection_ref": "example",
-      "id": "example",
-      "name": "example",
+      "created_at": "example",
       "expires_at": "example",
-      "created_at": "example"
+      "id": "example",
+      "name": "example"
     }
   ],
   "cloudflare.alert": [
@@ -215,13 +222,13 @@
   ],
   "cloudflare.d1_database": [
     {
-      "connection_ref": "example",
       "account_id": "example",
+      "connection_ref": "example",
+      "created_at": "example",
+      "file_size": 1,
       "name": "example",
       "uuid": "example",
-      "created_at": "example",
-      "version": "example",
-      "file_size": 1
+      "version": "example"
     }
   ],
   "cloudflare.dns_record": [
@@ -238,70 +245,70 @@
   ],
   "cloudflare.edge_certificate": [
     {
-      "connection_ref": "example",
       "account_id": "example",
-      "zone": "example",
-      "id": "example",
-      "type": "example",
+      "certificate_authority": "example",
+      "connection_ref": "example",
+      "expires_on": "example",
       "hosts": [
         "example"
       ],
+      "id": "example",
       "status": "example",
-      "certificate_authority": "example",
-      "expires_on": "example"
+      "type": "example",
+      "zone": "example"
     }
   ],
   "cloudflare.redirect": [
     {
-      "connection_ref": "example",
       "account_id": "example",
-      "zone": "example",
-      "source": "example",
-      "id": "example",
+      "connection_ref": "example",
       "description": "example",
+      "enabled": true,
       "hostnames": [
         "example"
       ],
+      "id": "example",
+      "preserve_query_string": true,
+      "source": "example",
+      "status_code": 1,
       "target": "example",
       "target_host": "example",
-      "status_code": 1,
-      "preserve_query_string": true,
-      "enabled": true
+      "zone": "example"
     }
   ],
   "cloudflare.tunnel": [
     {
-      "connection_ref": "example",
       "account_id": "example",
-      "id": "example",
-      "name": "example",
-      "status": "example",
-      "created_at": "example",
-      "conns_active_at": "example",
       "config_source": "example",
+      "connection_ref": "example",
+      "connections": [
+        {
+          "colo": "example",
+          "origin_ip": "example",
+          "version": "example"
+        }
+      ],
+      "conns_active_at": "example",
+      "created_at": "example",
+      "id": "example",
       "ingress": [
         {
           "hostname": "example",
           "service": "example"
         }
       ],
-      "connections": [
-        {
-          "version": "example",
-          "colo": "example",
-          "origin_ip": "example"
-        }
-      ]
+      "name": "example",
+      "status": "example"
     },
     {
-      "connection_ref": "example",
       "account_id": "example",
+      "config_source": "example",
+      "connection_ref": "example",
+      "conns_active_at": "example",
+      "created_at": "example",
       "id": "example",
       "name": "example",
-      "status": "example",
-      "created_at": "example",
-      "conns_active_at": "example",
-      "config_source": "example"
+      "status": "example"
     }
   ],
   "cloudflare.worker": [
@@ -440,31 +447,31 @@
   ],
   "github.dependency_run": [
     {
-      "owner": "example",
-      "repositories": [
-        "example/example"
-      ],
-      "outcome": "ok",
-      "exit_code": 1,
-      "started_at": "example",
-      "finished_at": "example",
       "branches": [
         {
-          "repository": "example/example",
           "branch": "example",
-          "result": "example",
           "pull_request": 1,
+          "repository": "example/example",
+          "result": "example",
           "upgrades": [
             {
+              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
               "file": "example",
               "image": "example",
               "tag": "example",
-              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
               "update_type": "example"
             }
           ]
         }
-      ]
+      ],
+      "exit_code": 1,
+      "finished_at": "example",
+      "outcome": "ok",
+      "owner": "example",
+      "repositories": [
+        "example/example"
+      ],
+      "started_at": "example"
     }
   ],
   "github.installation": [
@@ -521,18 +528,18 @@
             ],
             "annotations": [
               {
-                "path": "example",
-                "line": 1,
                 "level": "example",
-                "message": "example"
+                "line": 1,
+                "message": "example",
+                "path": "example"
               }
             ],
             "withheld": [
               {
-                "name": "example",
                 "log": [
                   "example"
-                ]
+                ],
+                "name": "example"
               }
             ],
             "job": 1
@@ -541,11 +548,11 @@
       },
       "files": [
         {
-          "path": "example",
-          "status": "example",
           "additions": 1,
+          "app": "example",
           "deletions": 1,
-          "app": "example"
+          "path": "example",
+          "status": "example"
         }
       ],
       "changed_files": 1,
@@ -621,18 +628,18 @@
             ],
             "annotations": [
               {
-                "path": "example",
-                "line": 1,
                 "level": "example",
-                "message": "example"
+                "line": 1,
+                "message": "example",
+                "path": "example"
               }
             ],
             "withheld": [
               {
-                "name": "example",
                 "log": [
                   "example"
-                ]
+                ],
+                "name": "example"
               }
             ],
             "job": 1
@@ -749,18 +756,18 @@
             ],
             "annotations": [
               {
-                "path": "example",
-                "line": 1,
                 "level": "example",
-                "message": "example"
+                "line": 1,
+                "message": "example",
+                "path": "example"
               }
             ],
             "withheld": [
               {
-                "name": "example",
                 "log": [
                   "example"
-                ]
+                ],
+                "name": "example"
               }
             ],
             "job": 1
@@ -887,10 +894,10 @@
         ],
         "deploy_keys": [
           {
-            "title": "example",
-            "read_only": true,
+            "created_at": "example",
             "last_used": "example",
-            "created_at": "example"
+            "read_only": true,
+            "title": "example"
           }
         ],
         "allowed_actions": "example",
@@ -984,18 +991,18 @@
             ],
             "annotations": [
               {
-                "path": "example",
-                "line": 1,
                 "level": "example",
-                "message": "example"
+                "line": 1,
+                "message": "example",
+                "path": "example"
               }
             ],
             "withheld": [
               {
-                "name": "example",
                 "log": [
                   "example"
-                ]
+                ],
+                "name": "example"
               }
             ],
             "job": 1
@@ -1112,10 +1119,10 @@
         ],
         "deploy_keys": [
           {
-            "title": "example",
-            "read_only": true,
+            "created_at": "example",
             "last_used": "example",
-            "created_at": "example"
+            "read_only": true,
+            "title": "example"
           }
         ],
         "allowed_actions": "example",
@@ -1223,18 +1230,18 @@
           ],
           "annotations": [
             {
-              "path": "example",
-              "line": 1,
               "level": "example",
-              "message": "example"
+              "line": 1,
+              "message": "example",
+              "path": "example"
             }
           ],
           "withheld": [
             {
-              "name": "example",
               "log": [
                 "example"
-              ]
+              ],
+              "name": "example"
             }
           ],
           "job": 1
@@ -1281,19 +1288,19 @@
   ],
   "host.perimeter": [
     {
-      "record": "example",
-      "connection_ref": "example",
-      "firewall_unit": "example",
-      "public_addresses": [
-        "example"
-      ],
-      "ports_checked": [
-        1
-      ],
       "answered_publicly": [
         1
       ],
-      "read_at": "example"
+      "connection_ref": "example",
+      "firewall_unit": "example",
+      "ports_checked": [
+        1
+      ],
+      "public_addresses": [
+        "example"
+      ],
+      "read_at": "example",
+      "record": "example"
     }
   ],
   "host.reboot": [
@@ -1431,35 +1438,35 @@
   ],
   "npm.access_list": [
     {
-      "connection_ref": "example",
-      "id": 1,
-      "name": "example",
-      "satisfy_any": true,
-      "pass_auth": true,
       "clients": [
         {
-          "directive": "example",
-          "address": "example"
+          "address": "example",
+          "directive": "example"
         }
       ],
+      "connection_ref": "example",
+      "id": 1,
       "logins": [
         "example"
       ],
+      "name": "example",
+      "pass_auth": true,
       "protects": [
         "example"
-      ]
+      ],
+      "satisfy_any": true
     }
   ],
   "npm.certificate": [
     {
       "connection_ref": "example",
-      "id": 1,
-      "name": "example",
-      "provider": "example",
       "domains": [
         "example"
       ],
       "expires_on": "example",
+      "id": 1,
+      "name": "example",
+      "provider": "example",
       "serves": [
         "example"
       ]
@@ -1467,14 +1474,14 @@
   ],
   "npm.dead_host": [
     {
+      "certificate": "example",
       "connection_ref": "example",
-      "id": 1,
+      "enabled": true,
       "hostnames": [
         "example"
       ],
-      "certificate": "example",
-      "ssl_forced": true,
-      "enabled": true
+      "id": 1,
+      "ssl_forced": true
     }
   ],
   "npm.proxy_host": [
@@ -1512,8 +1519,8 @@
         "authorization_count": 1,
         "clients": [
           {
-            "directive": "example",
-            "address": "example"
+            "address": "example",
+            "directive": "example"
           }
         ],
         "implicit_deny": true
@@ -1522,63 +1529,63 @@
   ],
   "npm.redirect": [
     {
+      "certificate": "example",
       "connection_ref": "example",
-      "id": 1,
+      "enabled": true,
       "hostnames": [
         "example"
       ],
-      "certificate": "example",
+      "id": 1,
+      "preserve_path": true,
       "ssl_forced": true,
-      "enabled": true,
-      "target": "example",
-      "target_host": "example",
       "status_code": 1,
-      "preserve_path": true
+      "target": "example",
+      "target_host": "example"
     }
   ],
   "npm.stream": [
     {
       "connection_ref": "example",
-      "id": 1,
-      "incoming_port": 1,
+      "enabled": true,
       "forwarding_host": "example",
       "forwarding_port": 1,
+      "id": 1,
+      "incoming_port": 1,
       "tcp": true,
-      "udp": true,
-      "enabled": true
+      "udp": true
     }
   ],
   "portainer.compose_project": [
     {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
-      "name": "example",
-      "source": "example",
-      "working_dir": "example",
       "config_files": [
         "example"
       ],
-      "status": "example",
-      "entry_point": "example",
+      "connection_ref": "example",
       "containers": [
         "example"
-      ]
-    },
-    {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
+      ],
+      "entry_point": "example",
+      "environment_id": 1,
+      "host": "example",
+      "host_address": "example",
       "name": "example",
       "source": "example",
-      "working_dir": "example",
       "status": "example",
-      "entry_point": "example",
+      "working_dir": "example"
+    },
+    {
+      "connection_ref": "example",
       "containers": [
         "example"
-      ]
+      ],
+      "entry_point": "example",
+      "environment_id": 1,
+      "host": "example",
+      "host_address": "example",
+      "name": "example",
+      "source": "example",
+      "status": "example",
+      "working_dir": "example"
     }
   ],
   "portainer.container": [
@@ -1607,98 +1614,101 @@
   ],
   "portainer.environment": [
     {
+      "address": "example",
+      "agent_version": "example",
       "connection_ref": "example",
+      "docker_version": "example",
       "host": "example",
       "id": 1,
-      "name": "example",
-      "address": "example",
       "local": true,
-      "type": "example",
+      "name": "example",
+      "snapshot_at": "example",
       "status": "example",
-      "agent_version": "example",
-      "docker_version": "example",
-      "snapshot_at": "example"
+      "type": "example"
     }
   ],
   "portainer.image": [
     {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
-      "id": "example",
-      "tags": [
-        "example"
-      ],
-      "digests": [
-        "example"
-      ],
-      "created_at": "example",
-      "size": 1,
+      "connection_ref": "example",
       "containers": [
         {
           "container": "example",
           "reference": "example",
           "service": "example"
         }
+      ],
+      "created_at": "example",
+      "digests": [
+        "example"
+      ],
+      "environment_id": 1,
+      "host": "example",
+      "host_address": "example",
+      "id": "example",
+      "size": 1,
+      "tags": [
+        "example"
       ]
     }
   ],
   "portainer.network": [
     {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
-      "id": "example",
-      "name": "example",
-      "driver": "example",
-      "scope": "example",
-      "internal": true,
-      "subnets": [
+      "connection_ref": "example",
+      "containers": [
         "example"
       ],
-      "containers": [
+      "driver": "example",
+      "environment_id": 1,
+      "host": "example",
+      "host_address": "example",
+      "id": "example",
+      "internal": true,
+      "name": "example",
+      "scope": "example",
+      "subnets": [
         "example"
       ]
     }
   ],
   "portainer.runtime": [
     {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
-      "container": "example",
-      "stack": "example",
-      "service": "example",
-      "image_id": "example",
-      "user": "example",
-      "privileged": true,
-      "read_only_rootfs": true,
-      "network_mode": "example",
-      "pid_mode": "example",
-      "ipc_mode": "example",
       "cap_add": [
         "example"
       ],
       "cap_drop": [
         "example"
       ],
-      "security_opt": [
-        "example"
-      ],
+      "connection_ref": "example",
+      "container": "example",
+      "cpu_limit": 1,
+      "cpu_time": 1,
       "devices": [
         "example"
       ],
+      "environment_id": 1,
+      "exposed_ports": [
+        1
+      ],
+      "health": "example",
+      "healthcheck": true,
+      "host": "example",
+      "host_address": "example",
+      "image_id": "example",
+      "ipc_mode": "example",
+      "memory_limit": 1,
+      "memory_usage": 1,
+      "memory_usage_basis": "example",
       "mounts": [
         {
-          "type": "example",
-          "source": "example",
           "destination": "example",
-          "read_only": true
+          "read_only": true,
+          "source": "example",
+          "type": "example"
         }
       ],
+      "network_mode": "example",
+      "pid_mode": "example",
+      "pids_limit": 1,
       "port_bindings": [
         {
           "container_port": "example",
@@ -1706,35 +1716,32 @@
           "host_port": "example"
         }
       ],
-      "exposed_ports": [
-        1
-      ],
-      "memory_limit": 1,
-      "cpu_limit": 1,
-      "pids_limit": 1,
-      "restart_policy": "example",
-      "healthcheck": true,
-      "health": "example",
+      "privileged": true,
+      "read_only_rootfs": true,
       "restart_count": 1,
+      "restart_policy": "example",
+      "security_opt": [
+        "example"
+      ],
+      "service": "example",
+      "stack": "example",
       "started_at": "example",
-      "memory_usage": 1,
-      "memory_usage_basis": "example",
-      "cpu_time": 1,
-      "usage_read_at": "example"
+      "usage_read_at": "example",
+      "user": "example"
     }
   ],
   "portainer.volume": [
     {
-      "connection_ref": "",
-      "environment_id": 0,
-      "host": "",
-      "host_address": "",
-      "type": "example",
-      "name": "example",
+      "connection_ref": "example",
+      "created_at": "example",
       "driver": "example",
+      "environment_id": 1,
+      "host": "example",
+      "host_address": "example",
+      "name": "example",
       "source": "example",
       "stack": "example",
-      "created_at": "example",
+      "type": "example",
       "used_by": [
         {
           "container": "example",
@@ -1821,12 +1828,12 @@
   ],
   "tailscale.dns": [
     {
-      "record": "example",
+      "magic_dns": true,
       "nameservers": [
         "example"
       ],
       "override_local_dns": true,
-      "magic_dns": true,
+      "record": "example",
       "search_paths": [
         "example"
       ],
@@ -1853,10 +1860,7 @@
       "connection_ref": "example",
       "id": "example",
       "key_type": "example",
-      "scopes": null,
-      "tags": [
-        "example"
-      ]
+      "scopes": null
     }
   ],
   "tailscale.policy": [
@@ -1942,26 +1946,26 @@
   ],
   "tailscale.settings": [
     {
-      "record": "example",
+      "acls_externally_managed_on": true,
       "devices_approval_on": true,
-      "devices_key_duration_days": 1,
       "devices_auto_updates_on": true,
-      "users_approval_on": true,
-      "regional_routing_on": true,
-      "posture_identity_collection_on": true,
+      "devices_key_duration_days": 1,
       "https_enabled": true,
-      "acls_externally_managed_on": true
+      "posture_identity_collection_on": true,
+      "record": "example",
+      "regional_routing_on": true,
+      "users_approval_on": true
     }
   ],
   "tailscale.user": [
     {
-      "id": "example",
+      "created": "example",
       "display_name": "example",
+      "id": "example",
+      "last_seen": "example",
       "login_name": "example",
       "role": "example",
-      "status": "example",
-      "created": "example",
-      "last_seen": "example"
+      "status": "example"
     }
   ]
 }

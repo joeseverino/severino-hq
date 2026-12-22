@@ -143,7 +143,7 @@ func TestADueRunHandsEachOwnerOneScopedToken(t *testing.T) {
 		t.Fatalf("records %+v", records)
 	}
 	for _, record := range records {
-		run := record.(GitHubDependencyRunRecord)
+		run := record.(runtime.GitHubDependencyRunRecord)
 		if run.Outcome != "handed_off" || run.ExitCode != nil || run.StartedAt == "" {
 			t.Fatalf("record %+v", run)
 		}
@@ -250,12 +250,12 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%+v: %v", records, err)
 	}
-	failed := records[1].(GitHubDependencyRunRecord)
+	failed := records[1].(runtime.GitHubDependencyRunRecord)
 	if failed.Owner != "example-org" || failed.Outcome != "failed" || failed.ExitCode == nil || *failed.ExitCode != 1 ||
 		failed.StartedAt != "2030-01-02T03:00:00Z" || failed.FinishedAt != "2030-01-02T03:20:00Z" {
 		t.Fatalf("record %+v", failed)
 	}
-	ok := records[0].(GitHubDependencyRunRecord)
+	ok := records[0].(runtime.GitHubDependencyRunRecord)
 	if ok.ExitCode == nil || *ok.ExitCode != 0 {
 		t.Fatalf("a run that exited 0 says so: %+v", ok)
 	}
@@ -319,7 +319,7 @@ func TestARefusedRunResultStillHandsOffADueRun(t *testing.T) {
 	h := newDependencyRunHarness(t, duePlan(owner("example", "example/app")), runtime.Environment{Out: out, DependencyRun: writeResult(t, `{`)})
 
 	records, err := h.read(t)
-	if err != nil || len(records) != 1 || records[0].(GitHubDependencyRunRecord).Outcome != dependencyHandedOff {
+	if err != nil || len(records) != 1 || records[0].(runtime.GitHubDependencyRunRecord).Outcome != dependencyHandedOff {
 		t.Fatalf("%+v: %v", records, err)
 	}
 	if len(h.ledger.entries) != 1 || h.ledger.entries[0].Part != runtime.PartWhole {
