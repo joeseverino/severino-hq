@@ -359,7 +359,7 @@ ENTRIES = {
     # Identifiers beside sentences, as a service's path draws its steps: an
     # address with a port, a host name and a list of networks, in tables with
     # ranked columns to let go, so a narrow box lets a column leave before it
-    # breaks a name at its seams.
+    # cuts a name.
     "table/identifiers": Example(_sectioned(steps="Example steps", access="Example access"), _identifiers),
     # A table of nine columns, short identifiers (an address and its port, a
     # certificate's name) beside a long host name and a sentence: each short

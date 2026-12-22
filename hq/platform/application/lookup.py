@@ -8,7 +8,6 @@ are ``read`` capabilities, so every interface reaches this one implementation.
 """
 
 import json
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
@@ -40,14 +39,6 @@ lazy from .facts import kept_by
 lazy from .inventory import keep
 lazy from .public_registry import read_address
 
-# A hostname, conservatively. The value becomes a query parameter on a URL the
-# gateway owns, so it cannot change the shape of the request, but a name that
-# is not a name is a question not worth asking, and refusing it here means the
-# provider never sees whatever was actually typed.
-# A name is at most 253 characters (``HOSTNAME_LENGTH``), which the pattern
-# leaves to its type.
-HOSTNAME = re.compile(HOSTNAME_PATTERN)
-
 # The types HQ asks for, in the order a person reads them. The resolver matches
 # these case-sensitively and answers an unknown one with an empty list rather
 # than an error, so an unrecognized type would be indistinguishable from a name
@@ -72,11 +63,12 @@ def _stripped(value: object) -> str:
 
 @dataclass(frozen=True, slots=True)
 class NameCommand:
-    """A name to ask a public resolver about."""
+    """A name to ask a public resolver about, refused here unless it is one,
+    so the provider never sees whatever else was typed."""
 
     name: Annotated[
         str,
-        StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=HOSTNAME.pattern),
+        StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=HOSTNAME_PATTERN),
         Field(title="Hostname"),
         Describe(api="The hostname to resolve.", examples=("example.com",)),
     ]

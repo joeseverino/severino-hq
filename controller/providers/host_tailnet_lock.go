@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -42,20 +43,32 @@ func lockKey(key string) string {
 	return key
 }
 
+// tailnetLockMaxBytes bounds the mounted answer: a key or a peer is under
+// a kilobyte of it.
+const tailnetLockMaxBytes = 1 << 20
+
 // hostTailnetLock is tailnet lock as this machine's daemon states it, from the
 // copy the launcher mounts. The launcher names the file on every run, so a
 // file it could not take is a failed read, which leaves the last one standing.
-func (r *Registry) hostTailnetLock(context.Context) ([]any, error) {
+func (r *Registry) hostTailnetLock(context.Context) ([]runtime.HostTailnetLockRecord, error) {
 	path := r.Env.TailnetLock
 	if path == "" {
 		return nil, &ProviderError{Message: "no tailnet lock reading was mounted"}
 	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, &ProviderError{Message: "the launcher could not ask the tailnet daemon for its lock status"}
 	}
 	if err != nil {
 		return nil, &ProviderError{Message: "read the tailnet lock reading", Err: err}
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, tailnetLockMaxBytes+1))
+	if err != nil {
+		return nil, &ProviderError{Message: "read the tailnet lock reading", Err: err}
+	}
+	if len(data) > tailnetLockMaxBytes {
+		return nil, &ProviderError{Message: "the tailnet lock reading is larger than one can be"}
 	}
 	var status tailnetLockStatus
 	if err := json.Unmarshal(data, &status); err != nil {
@@ -70,13 +83,13 @@ func (r *Registry) hostTailnetLock(context.Context) ([]any, error) {
 		lockedOut = append(lockedOut, name)
 	}
 	slices.Sort(lockedOut)
-	signers := []runtime.HostTailnetLockTailnetLockSigner{}
+	signers := []runtime.TailnetLockSigner{}
 	for _, trusted := range status.TrustedKeys {
-		signers = append(signers, runtime.HostTailnetLockTailnetLockSigner{
+		signers = append(signers, runtime.TailnetLockSigner{
 			Key: lockKey(trusted.Key), Kind: trusted.Kind, Metadata: trusted.Metadata, Votes: trusted.Votes,
 		})
 	}
-	return []any{runtime.HostTailnetLockRecord{
+	return []runtime.HostTailnetLockRecord{{
 		Record: "lock", Enabled: status.Enabled, NodeKeySigned: status.NodeKeySigned,
 		Signers: signers, LockedOut: lockedOut,
 	}}, nil

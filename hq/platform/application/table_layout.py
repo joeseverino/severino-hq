@@ -14,26 +14,19 @@ from dataclasses import dataclass, field
 from html import escape
 from typing import Any
 
-from .line_breaks import seamed
-
 # A value that says nothing: dashes and space, and nothing drawn but the
 # empty value's own mark.
 SAYS_NOTHING = re.compile(r"[\s\u2013\u2014-]*")
 # The characters of a line of a value past which it is longer than a line of
-# words (`data-long`): it wraps, never to fewer than a line of words, and its
-# column shares the room whatever its kind (tables.css); one of a kind that
-# may be cut is held to a few lines (`cell-clamp`, cuts.css), and its row,
-# opened, shows it whole.
+# words: one of a kind that may be cut is held to a few lines (`cell-clamp`,
+# cuts.css), and its row, opened, shows it whole.
 LONG = 48
-# The characters of the longest value of such a kind a column holds whole on
-# its line, up to its share (`cell-short`, tables.css), counted generously: a
-# proportional face sets most letters narrower than `ch`. An address and its
-# port, a host, a mailbox or a project's name is no longer; a longer one wraps,
-# never to fewer than a line of words, as a long one does.
+# The characters of the longest identifier that stands beside other columns in
+# a narrow box: an address and its port, a host, a mailbox or a project's name
+# is no longer.
 SHORT = 32
 # The kinds whose values wrap and may be clamped, whole where their row opens;
-# the others (a status, a figure, a control) keep their line,
-# and their column is as wide as it, unless one of its values is long.
+# the others (a status, a figure, a control) are never cut.
 _CUT_KINDS = frozenset({"name", "prose", "identifier"})
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
@@ -51,9 +44,6 @@ STATES_LEAVE = RANKS + 1
 # How many columns at most a table's share is counted over (`data-columns`),
 # one rule each in tables.css.
 COUNTED = 10
-# How many spare shares at most a table keeps for its columns of states
-# (`data-spares`), one rule each in tables.css.
-SPARES = 4
 # The width of its region, in rem, below which a table is in a narrow box
 # (tables.css).
 NARROW = 36
@@ -110,8 +100,7 @@ class CellFacts:
     # Whether it names the row with a link to the row's record, whose page
     # shows every value of the row whole.
     record: bool = False
-    # Whether it holds an identifier drawn in code longer than a short value,
-    # which its row's line cuts where the row links its record (cuts.css).
+    # Whether it holds an identifier drawn in code, which its row's line cuts where the row links its record (cuts.css).
     chip: bool = False
     # Whether what it shows on its row's line carries a part's role (`data-cell`).
     parted: bool = False
@@ -177,7 +166,6 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     # values: no column names its rows.
     named = -1 if not heads and kinds.get(0) == "status" else _kept_naming_column(heads)
     empty = _empty_columns(heads, named, records)
-    longs = {place for row in records for place, cell in _placed(row) if not cell.spans and _long(cell)}
     width = _width(heads, records)
     # How many columns stand while every one does, each column's share
     # (tables.css): its last row of headings, or with none its widest
@@ -185,11 +173,6 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     counted = heads[-1] if heads else max((row.cells for row in records), key=len, default=[])
     if (columns := min(COUNTED, sum(index not in empty for index in range(len(counted))))) > 1:
         table.marks.append(f' data-columns="{columns}"')
-    # Each column of states may ask for its line past its share, so the share
-    # is counted over a spare for each (`data-spares`, tables.css).
-    states = sum(kinds.get(at) == "status" for at in range(len(counted)) if at not in empty and at != named)
-    if columns > 1 and (spares := min(SPARES, states)) > 1:
-        table.marks.append(f' data-spares="{spares}"')
     # Of those, the ones a narrow box does not draw (`wide-only`), and the
     # columns of a row's choices, which it stands each on a line of its own
     # beneath the row's name (tables.css): its share is counted over neither.
@@ -273,8 +256,6 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
         toggle_cell = None if gutter is None else _at_place(row.cells, gutter)
         toggled = toggle_cell is not None and not toggle_cell.folds
         _mark_cells(row, kinds, named, empty, levels, wide, fielded | lined, toggled=toggled, lined=set(lined))
-        if row.section == "thead":
-            _mark_long_heads(row, longs)
         _name(row, kinds, named)
         if gutter is not None:
             _gutter(row, gutter)
@@ -316,7 +297,7 @@ def _mark_cells(
 ) -> None:
     """What each cell says of itself: blank, its whole column blank, the
     width its column leaves at, that it stands only in a wide box as its
-    heading does (`wide-only`), that it holds a long chip its row's record
+    heading does (`wide-only`), that it holds a chip its row's record
     shows whole (`data-chip`), that its column holds a field (`data-field`)
     or stands on a line of its own beside a long identifier (`data-lined`),
     and in the body the heading's words, and in the body its kind and its
@@ -335,54 +316,29 @@ def _mark_cells(
             marks += [" data-chip"] if body and record and cell.chip else []
             if at in fielded:
                 mark = " data-lined" if at in lined else " data-field"
-                marks.append(f'{mark} data-label="{escape(seamed(fielded[at]))}"' if body else mark)
+                marks.append(f'{mark} data-label="{escape(fielded[at])}"' if body else mark)
             if row.section != "thead":
                 marks += _body_marks(cell, _kind_at(at, kinds, named), body=body, toggled=toggled)
         cell.marks.extend(marks)
-
-
-def _mark_long_heads(row: RowFacts, longs: set[int]) -> None:
-    """A heading over a column holding a long value says so: its column
-    shares the room, whatever its kind."""
-
-    for at, cell in _placed(row):
-        if at in longs and not cell.spans:
-            cell.marks.append(" data-long")
 
 
 def _body_marks(cell: CellFacts, kind: str, *, body: bool, toggled: bool) -> list[str]:
     """What a body cell says of itself under its column."""
 
     marks = [] if cell.kind else [f' data-kind="{kind}"']
-    if body and _long(cell):
-        marks.append(" data-long")
-    if body and _words(cell, kind) and not cell.says_nothing:
-        if _long(cell):
-            if toggled and _clamps(kind):
-                _box(cell, kind, "cell-clamp")
-        # A fold's toggle is drawn before its head's value, which the
-        # value's span (ended at a toggle) would leave out, and a field
-        # fills its column, which a short value's box would narrow, as it
-        # would the room a gist takes on its line.
-        elif cell.longest <= SHORT and not (cell.folds or cell.fields or GIST in cell.holds):
-            _box(cell, kind, "cell-short")
-    # A state is one box (`cell-state`, tables.css) that asks its column for
-    # its line up to its share and wraps past it, where it holds one item: a
-    # value drawn whole in it.
-    elif body and kind == "status" and not (cell.says_nothing or _long(cell) or cell.controls or cell.fields):
-        cell.box = "cell-state"
+    if body and toggled and _long(cell) and _words(cell, kind) and _clamps(kind):
+        _clamp(cell, kind)
     return marks
 
 
-def _box(cell: CellFacts, kind: str, mark: str) -> None:
-    """Hold the cell's value in its clamp or its short value's box. A
-    clamp holds each part with a role on its own (cuts.css), so around
-    parts the cell is the clamp."""
+def _clamp(cell: CellFacts, kind: str) -> None:
+    """Hold the cell's value in its clamp, which holds each part with a role
+    on its own (cuts.css), so around parts the cell is the clamp."""
 
-    if mark == "cell-clamp" and (cell.parted or (cell.names and kind not in _HELD_KINDS)):
-        cell.added.append(mark)
+    if cell.parted or (cell.names and kind not in _HELD_KINDS):
+        cell.added.append("cell-clamp")
     else:
-        cell.box = mark
+        cell.box = "cell-clamp"
 
 
 def _name(row: RowFacts, kinds: dict[int, str], named: int) -> None:
@@ -435,8 +391,7 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
 
 
 def _long(cell: CellFacts) -> bool:
-    """Whether a line of the cell runs longer than a line of words
-    (``data-long``): what it says wraps, and its column shares the room."""
+    """Whether a line of the cell runs longer than a line of words."""
 
     return cell.longest > LONG and not cell.says_nothing
 
@@ -534,9 +489,7 @@ def _lined(
     column of identifiers ``wider`` than a short value, and every column the
     box still draws beside a name that is one, or beside a name of
     identifiers sharing its line with two more, which a phone's line never
-    holds whole. An identifier then breaks only at its seams and takes the
-    row's width rather than share it. ``apart`` is what stands apart
-    already: a field, a control, a column the box does not draw."""
+    holds whole. ``apart`` is what stands apart already: a field, a control, a column the box does not draw."""
 
     beside = [at for at in range(len(heading)) if at != named and at not in apart]
     every = named in wider or (named_by_identifier and len(beside) >= 2)

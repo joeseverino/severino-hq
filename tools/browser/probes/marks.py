@@ -6,7 +6,7 @@ from tools.browser.probes.describe import DESCRIBE, PAINTED_PART, TEXT_SHOWN
 
 # A line cut with an ellipsis says it was cut, but only where the ellipsis is
 # drawn: it stands in for text alone, so a box of its own crossing the cut
-# (an inline block, a `|breakable` token outside a cell) is clipped mid-word
+# (an inline block) is clipped mid-word
 # with no mark, and reads as the whole value.
 CUT_WITH_NO_ELLIPSIS = (
     "() => {"

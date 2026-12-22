@@ -68,7 +68,8 @@ class Device:
     # What actually admits a node, as distinct from what lists one. A device in
     # the inventory has been seen; a device the tailnet has authorized and lock
     # has signed is one the tailnet will carry traffic for.
-    authorized: bool = True
+    # None where Tailscale did not say.
+    authorized: bool | None = None
     lock_error: str = ""
     observed_at: datetime | None = None
 
@@ -187,7 +188,7 @@ def devices() -> dict[str, Device]:
                 online=bool(record.get("online")),
                 observer=bool(record.get("self")),
                 public_key=str(record.get("public_key", "")),
-                authorized=bool(record.get("authorized", True)),
+                authorized=record.get("authorized"),
                 lock_error=str(record.get("lock_error", "")),
                 endpoints=tuple(str(endpoint) for endpoint in record.get("endpoints") or ()),
                 key_expires=str(record.get("key_expires", "")),
@@ -648,12 +649,12 @@ def unworn_tags(named) -> tuple[str, ...]:
     """Tags a rule names that no device carries, once devices were read.
 
     A rule's destination names a tag with its ports (``tag:web:443``); the tag
-    is the part before them. Nothing is said while no device was read: every
-    tag would look unworn.
+    is the part before them. Nothing is said while no device was read, or the
+    tags of one were not: a tag nobody was seen to wear would look unworn.
     """
 
     records = [record for _snapshot, record in inventory_records(TAILNET_KIND)]
-    if not records:
+    if not records or any(record.get("tags") is None for record in records):
         return ()
     worn = {str(tag) for record in records for tag in record.get("tags") or ()}
     tags = {":".join(str(entry).split(":")[:2]) for entry in named if str(entry).startswith("tag:")}

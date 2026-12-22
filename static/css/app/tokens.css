@@ -325,12 +325,6 @@
   /* Two spacing steps, and only two. `--layout-gap` separates siblings inside a
      grid; `--stack-gap` separates stacked page sections. */
   --layout-gap: var(--space-8);
-  /* How much of an identifier a table cell shows before cutting it; the row
-     expander shows the rest. A share of the table's region (`cqi`), so a wider
-     table shows more of it, between a floor a phone can read and a ceiling
-     past which a value is no easier to read whole. Left unresolved here: its
-     `ch` is the identifier's own font, its `cqi` the region it sits in. */
-  --identifier-max: clamp(28ch, 45cqi, 85ch);
   /* The narrowest line a row's words wrap to beside its buttons, in the
      words' own font (left unresolved here): a row with less waits its buttons
      in the line beneath (cards.css). The survey's ROW_WORDS holds every row

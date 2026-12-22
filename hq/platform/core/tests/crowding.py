@@ -306,6 +306,7 @@ def _containers():
             {
                 "name": _container(index),
                 "host": MACHINE,
+                "connection_ref": PORTAINER,
                 "image": f"registry.example.com/example/a-worker-image-with-a-long-name-{index:02d}:1.2.3",
                 "state": "running" if index % 4 else "exited",
                 "ports": [9000 + index],
@@ -814,7 +815,7 @@ def _inventory_pass():
 
 
 def _unbroken_words(owner):
-    """What a history holds with no seam in it: a sign-in's subject, a link
+    """What a history holds with nowhere to break: a sign-in's subject, a link
     quoted in a message, and a run of containers seen one after another, each
     named after its stack and machine."""
 

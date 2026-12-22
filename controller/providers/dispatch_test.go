@@ -121,7 +121,7 @@ func inventoryController(kinds ...string) *Controller {
 
 // connected:false is always sent, so an unconnected kind never reads as a
 // successful empty read.
-func TestUnconnectedKindSaysConnectedFalseOnTheWire(t *testing.T) {
+func TestAKindNothingHereReadsSaysSoOnTheWire(t *testing.T) {
 	controller := dispatchController(supplied(), runtime.ControllerRegistry{
 		Observations: map[string]string{"alpha.thing": "alpha"}, ConnectionCredentials: []runtime.ConnectionProvider{"alpha"},
 	})
@@ -134,14 +134,14 @@ func TestUnconnectedKindSaysConnectedFalseOnTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(found["alpha.thing"])
-	if !strings.Contains(string(data), `"connected":false`) {
+	if !strings.Contains(string(data), `"unconnected":true`) {
 		t.Fatalf("report %s", data)
 	}
 	read := inventoryController("beta.thing")
 	read.readers["beta.thing"] = func(context.Context) ([]any, error) { return []any{}, nil }
 	found, _ = read.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})
 	if data, _ := json.Marshal(found["beta.thing"]); strings.Contains(string(data), "connected") {
-		t.Fatalf("a read kind carries connected: %s", data)
+		t.Fatalf("a read kind says it was not: %s", data)
 	}
 }
 

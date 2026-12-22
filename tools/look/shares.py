@@ -3,8 +3,8 @@ test database, so a survey of every page uses the cores the heavy turn gives
 it rather than one.
 
 The pages are dealt as CI deals a browser gate's sweep among its jobs
-(``tests/shards.py``'s ``share``): every n-th page to each of n shares. A
-share is told its own as ``HQ_LOOK_SHARE``, never as CI's
+(``hq/platform/core/tests/shards.py``'s ``share``): every n-th page to each
+of n shares. A share is told its own as ``HQ_LOOK_SHARE``, never as CI's
 ``HQ_SHARD``, under which the test runner would leave out the look's
 one test in every share its id does not pick. The run that was asked looks at the first
 share itself and starts the same test run once for each other share; each

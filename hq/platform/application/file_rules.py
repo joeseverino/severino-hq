@@ -540,7 +540,7 @@ RULES: dict[str, Rule] = {
         # A benchmark visits each page, and the example estate records the door its rows came through.
         skips=(
             *_HOST_LEFT_OUT,
-            "hq/platform/core/management/commands/bench_pages.py",
+            "hq/platform/core/bench_requests.py",
             "hq/platform/core/example_estate/history.py",
         ),
     ),

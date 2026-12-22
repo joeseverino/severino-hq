@@ -1,7 +1,6 @@
 """HQ's template engine: Django's, without the tags and filters that write a
 moment in a template's own words, with loaders that refuse a shape a
-shared part draws, written by hand, and holding each value a template prints
-as text (``held_values``).
+shared part draws, written by hand.
 
 A page shows a moment through ``when`` alone, so a template that asks for
 ``date``, ``time``, ``timesince``, ``timeuntil`` or ``{% now %}`` fails as it
@@ -23,7 +22,7 @@ lazy from django.apps import apps
 lazy from django.conf import settings
 
 lazy from hq.platform.application.plugins import installed_plugin_apps
-lazy from hq.platform.core import held_values, template_literals
+lazy from hq.platform.core import template_literals
 lazy from hq.platform.core.hand_drawn import hand_drawn
 
 # What each builtin library loses, by the module Django names it with: a
@@ -86,21 +85,19 @@ def ours() -> tuple[str, ...]:
 
 class _Read(base.Loader):
     """A loader whose templates of HQ and its extensions write no literal a
-    filter refuses (``template_literals``), read once as each compiles, and
-    hold each dot they draw (``held_values.dots_held``)."""
+    filter refuses (``template_literals``), read once as each compiles."""
 
     @override
     def get_template(self, template_name, skip=None):
         template = super().get_template(template_name, skip)
         if not template.origin.name.startswith(ours()):
             return template
-        return held_values.dots_held(template_literals.held(template))
+        return template_literals.held(template)
 
 
 class _Refusing(_Read):
     """A loader whose templates of HQ and its extensions draw no shared
-    part's shape by hand (``hand_drawn``), and hold each value an HTML one
-    prints as text (``held_values``)."""
+    part's shape by hand (``hand_drawn``)."""
 
     @override
     def get_contents(self, origin: Origin) -> str:
@@ -110,7 +107,7 @@ class _Refusing(_Read):
         name = os.fsdecode(origin.template_name)
         if found := hand_drawn(contents, name):
             raise TemplateSyntaxError("; ".join(f"{name}:{line}: {said}" for line, said in found))
-        return held_values.held(contents, self.engine, name) if name.endswith(".html") else contents
+        return contents
 
 
 class FilesystemLoader(_Refusing, filesystem.Loader):

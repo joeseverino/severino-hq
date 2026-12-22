@@ -20,7 +20,7 @@ from hq.domains.control_plane.provider_adapters import USES
 from hq.domains.control_plane.providers import PROVIDERS, registry_label, resource_home
 lazy from hq.domains.control_plane.names import normalized_hostname
 
-from ..answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion, WebRoute
+from ..answer_fields import Permitted, RequiredPermissions, SchemaVersion, WebRoute
 from ..cadence import CONTROLLER_REFRESH
 from ..contracts import Effect
 from ..describe import Describe, listed
@@ -481,7 +481,7 @@ class ConnectionDescription(TypedDict):
 class ConnectionCatalog(TypedDict):
     """What ``describe_connections`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(CONNECTIONS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     connections: Annotated[
         list[ConnectionDescription],
         Describe("Each type of connection asked for: every one HQ knows, or the one named."),
@@ -616,7 +616,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Each type of reading, when it was last read, and the records it holds.",
             Capability.READ,
             listing=ListRead(derived_reads.list_readings, ReadingQuery, ReadingItem, fields=typed_keys(ReadingRow)),
-            detail=DetailRead(derived_reads.get_reading, ReadingRecord),
+            detail=DetailRead(derived_reads.get_reading, ReadingRecord, example="npm.certificate"),
             identifier="kind",
             web_route="control_plane:connections",
         ),
@@ -636,7 +636,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(
                 derived_reads.list_credentials, EmptyQuery, CredentialRecord, fields=typed_keys(CredentialRow)
             ),
-            detail=DetailRead(derived_reads.get_credential, CredentialRecord),
+            detail=DetailRead(derived_reads.get_credential, CredentialRecord, example="adguard"),
             identifier="provider",
             web_route="control_plane:connections",
         ),
@@ -652,7 +652,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ConnectionStandingRecord,
                 fields=typed_keys(ConnectionStandingRow),
             ),
-            detail=DetailRead(connection_context.get_connection_standing, ConnectionStandingRecord),
+            detail=DetailRead(connection_context.get_connection_standing, ConnectionStandingRecord, example="adguard"),
             identifier="connection_ref",
             web_route="control_plane:connections",
             pass_principal=True,

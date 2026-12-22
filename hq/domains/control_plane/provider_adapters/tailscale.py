@@ -145,6 +145,7 @@ DEVICE = ProviderSpec(
     TAILNET_KIND,
     "Settings HQ keeps for one device on your tailnet, such as key expiry.",
     TailnetDeviceSpec,
+    record=readings.TailnetDeviceRecord,
     actions={
         "reconcile": applies(
             automatic=True,
@@ -158,6 +159,15 @@ DEVICE = ProviderSpec(
     label="Tailnet device",
     # Each device with its advertised and approved routes.
     requires=(Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
+    # The local daemon gives the rest, with no credential.
+    parts=(
+        ReadingPart(
+            "settings",
+            "Device approval, routes and client settings",
+            (Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
+            "tailscale",
+        ),
+    ),
     # The tailnet's name for the machine, which the machine catalog knows it by.
     stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     connection_providers=("tailscale",),
@@ -166,13 +176,6 @@ DEVICE = ProviderSpec(
     _from_record=_tailnet_device_from_record,
     # When its node key expires, which the readout says.
     observed_fields=("key_expires",),
-    # Carries an expiry, so the round-trip guard has something to check
-    # rather than passing on a field the fixture never supplied.
-    sample_record={
-        "name": "example-device",
-        "key_expires": "2026-12-01T00:00:00Z",
-        "document": "",
-    },
     identity=_tailnet_device_identity,
     key_hint=_tailnet_device_key_hint,
     choices="hq.platform.application.provider_choices:tailnet_device",
@@ -324,7 +327,7 @@ POLICY = ProviderSpec(
     # Adopted from the sweep, so the declaration starts byte-identical to
     # the live policy and editing it is editing what is actually there.
     _from_record=lambda record: {"document": record.get("document", "")},
-    sample_record={"document": ""},
+    record=readings.TailnetPolicyRecord,
     identity=lambda _spec: ("tailnet",),
     key_hint=lambda _spec: "tailnet-policy",
     name=lambda _spec: "Tailnet policy",

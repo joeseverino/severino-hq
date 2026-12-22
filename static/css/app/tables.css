@@ -2,11 +2,10 @@
 
    A table is a grid of its columns' tracks, each row a subgrid of them
    (docs/Shared-UI.md, data_table): a column starts at the least its cells
-   can wrap to and grows toward its values whole, every column alike, before
+   ask of it (below) and grows toward its values whole, every column alike, before
    the room left over goes to the column that names the rows, as Primer's
    DataTable sizes its columns (`auto` beside `grow`). So a value whole on one
-   line is whole wherever the table has room for it, and wraps (an identifier
-   at its seams, words at their spaces) only where it has not. A column the server ranks
+   line is whole wherever the table has room for it, and wraps only where it has not. A column the server ranks
    (`data-drop`) leaves at a set width of its region, one rule a rank, and the
    line the server draws beneath each row (`tr.row-detail`) shows what the row
    holds back. Nothing is measured, and opening a row changes none of its
@@ -40,12 +39,9 @@
   --tick-box: 16px;
   /* What stands before a row's first cell of words, at the table's start: the tick-boxes' column where rows are selected (below). A row of one cell across the table, and an open line, start past it. */
   --row-lead: 0px;
-  /* A column's share of its region while every column stands: the region's width over the table's count of columns, read from its headings, and a spare for each column of states (`--spares`, one at least), less a cell's padding. A spare is kept for what a column asks past its share (a state's line). What a value holds whole, or the line a long one keeps, is never more than that share, so the table's columns together never ask more than their region. */
+  /* A column's share of its region while every column stands: the region's width over the table's count of columns, read from its headings and one spare, less a cell's padding. A column starts at no more than that share, so the table's columns together never ask more than their region, and the spare is kept for the chips a row cuts (below). */
   --columns: 1;
-  --spares: 1;
-  /* Whether its box is narrow enough that a held value wraps (below), its own and never a table's around it. */
-  --held-wraps: 0;
-  --share: calc(100cqi / (var(--columns) - var(--gone-1, 0) - var(--gone-2, 0) - var(--gone-3, 0) - var(--gone-4, 0) - var(--gone-5, 0) - var(--gone-wide, 0) + var(--spares)) - 2 * var(--cell-pad));
+  --share: calc(100cqi / max(2, var(--columns) - var(--gone-1, 0) - var(--gone-2, 0) - var(--gone-3, 0) - var(--gone-4, 0) - var(--gone-5, 0) - var(--gone-wide, 0) - var(--gone-controls, 0) + 1) - 2 * var(--cell-pad));
   /* The column that names the rows is `auto`, the one track the room left past every column's values goes to; every other is `fit-content(100%)`, which grows as `auto` does and takes none of that room. A row's tick-box leads (`--lead`), and what stands beneath a row's name starts at `name`. Sixteen tracks hold any table's columns (`table_layout.TRACKS`), and a track no cell stands in is no width. */
   display: grid; grid-template-columns: var(--lead,) [name] auto repeat(15, fit-content(100%));
   inline-size: 100%;
@@ -79,11 +75,11 @@
 .table-scroll.is-pane:not([data-chart]) .data-table:has(> thead) > tbody :is(tr, a, button, input, select, textarea, summary, [tabindex]) {
   scroll-margin-block-start: var(--heading-height);
 }
-.table-sort-link { display: inline-flex; align-items: center; gap: var(--space-2); color: inherit; white-space: nowrap; }
+.table-sort-link { display: inline-flex; align-items: center; gap: var(--space-2); color: inherit; }
 .table-sort-link:hover { color: var(--ink); text-decoration: none; }
 /* The page's own sort control is a button that reads exactly as a server sort link: the button primitive's styling is taken back off. */
-/* A heading is one of its column's values, held whole up to its share as a short value is (below); past its share its words wrap. A sort control fills its heading, so a figure's stands at the end, over its figures. */
-.data-table thead .table-sort-link { white-space: normal; }
+/* A sort control fills its heading, so a figure's stands at the end, over its figures. */
+.data-table thead .table-sort-link { inline-size: 100%; min-inline-size: min-content; }
 .data-table thead [data-kind="numeric"] > .table-sort-link { justify-content: end; }
 .data-table thead button.table-sort-link { text-align: inherit; border-radius: 0; }
 /* The sort mark is a polygon cut from the heading's color, drawn with the box and in the server's HTML, so it is one shape in every face and nothing moves when a script sorts. */
@@ -110,8 +106,8 @@
   font-weight: 650;
 }
 .data-table tbody tr:hover { background: var(--surface-2); }
-/* A date keeps its line, as a figure and a row's controls do. */
-.data-table .date-col { white-space: nowrap; }
+/* A date's column starts at its longest piece, a moment, and wraps between them, so the room goes to the names beside it. */
+.data-table .date-col { min-inline-size: auto; }
 /* A table's count of columns (`--share`, above), which the region writes (`data-columns`, table_layout): its headings, or with none its widest row, less a column with nothing in any row; one that has left its region (`--gone-N`, below) is taken off. */
 .data-table[data-columns="2"] { --columns: 2; }
 .data-table[data-columns="3"] { --columns: 3; }
@@ -122,23 +118,9 @@
 .data-table[data-columns="8"] { --columns: 8; }
 .data-table[data-columns="9"] { --columns: 9; }
 .data-table[data-columns="10"] { --columns: 10; }
-.data-table[data-spares="2"] { --spares: 2; }
-.data-table[data-spares="3"] { --spares: 3; }
-.data-table[data-spares="4"] { --spares: 4; }
-/* A short value's box is no box on the open line, unless it is the value's own list, and nor is a state's. */
-.cell-short:not(ul, ol), .cell-state { display: contents; }
-/* A state keeps its line, up to its share and spare where it is one box (`cell-state`, below); one of several parts (`cell-part`) keeps it up to its share, as a short value does, and past it wraps only between them, its one track `fit-content()` of the share (below). */
-.data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long], :has(.cell-part, > .cell-state)) { white-space: nowrap; }
-.data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) .stack-list:has(.cell-part) { display: inline-grid; grid-template-columns: fit-content(var(--share)); inline-size: max-content; }
-/* A state's value is one box (`cell-state`, table_layout) holding one item, as wide as it says up to its share and the spare kept for it (`--spares`), and never narrower than what it cannot break: its one track is `fit-content()` of those. So its column asks for its line, and a note under it for its words, before the naming column takes the rest, and past it the value wraps where it may, between its parts or its words. */
-.data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { display: inline-grid; grid-template-columns: fit-content(calc(2 * var(--share) + 2 * var(--cell-pad))); inline-size: max-content; vertical-align: top; }
-/* A short value (`cell-short`, table_layout: an address and its port, a host, a mailbox, a project's name) is one box its column starts at whole, up to its share, and grows to hold whole past it (above): broken, it reads as two. A longer value starts at the least it wraps to, so it gives way before a short one breaks; past its share a short one wraps inside its box. A heading is held as a short value is. A value that is one list is its own box, a block already. */
-.data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-short, .data-table > thead > tr > th > :is(.table-sort-link, .heading-words) { inline-size: max-content; max-inline-size: var(--share); min-inline-size: 100%; }
-/* Where an engine sizes by a box's own content (`calc-size`), only where it starts is held to its share, and its column still grows to hold it whole; an engine without it holds the box to its share. */
-@supports (min-inline-size: calc-size(max-content, size)) {
-  .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-short, .data-table > thead > tr > th > :is(.table-sort-link, .heading-words) { inline-size: 100%; max-inline-size: none; min-inline-size: calc-size(max-content, min(size, var(--share))); }
-}
-.data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-short:not(ul, ol), .data-table > thead > tr > th > .heading-words { display: inline-block; vertical-align: top; baseline-source: first; }
+/* What a column starts at, before the room left is shared: each cell and heading whole on its line, up to its column's share, so a value breaks only where the table has no room for it. A value cut on one line (`data-chip`, cuts.css) is the one a reader loses part of, so its column starts at half the spare past its share, unless a row's controls need the spare to stand whole. A figure and a row's controls keep their line. An engine without `calc-size` starts a column at its longest word. */
+:where(.data-table > * > tr:not(.row-detail)) > :not([colspan], .select-column, [data-kind="control"], [data-kind="numeric"]) { min-inline-size: calc-size(max-content, min(size, var(--shares, 1) * var(--share) + 2 * var(--cell-pad) + var(--lead-in, 0px))); }
+.data-table:not(:has(> tbody > tr > [data-kind="control"])) > tbody > tr > [data-chip] { --shares: 1.5; }
 /* Figures right-aligned on fixed digit widths compare by eye; the heading too, so the label sits over them. A cell is a figure by its heading's kind, which the region writes on it (table_tags). */
 .data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A row that asks to be read first (`Row(emphasized=True)`) is tinted, and its links weigh more, as an unread message does in a mail client. */
@@ -149,10 +131,6 @@
 /* A row heading that is also the name its row is read by (`Cell(header=True, name=True)`) reads as a name. */
 .data-table th[scope=row] strong[data-cell="name"] { color: var(--ink); }
 .data-table:not(:has(> thead)) th[scope=row] { white-space: nowrap; }
-/* A value of several parts marks each one and wraps only between them: "1 week" broken from "Up" reads as another fact. */
-.data-table td .cell-part { white-space: nowrap; }
-/* On the open line the value's width is given, so a part is one box that keeps its line where the line holds it and wraps inside itself where it alone is wider. */
-.data-table .row-detail .cell-part { display: inline-block; max-inline-size: 100%; white-space: normal; }
 /* A field in a cell fills its cell and gives way as its column does, so a table of fields fits as one of words. */
 .data-table > tbody > tr > td :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden])) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
 /* A choice's words are its value, so its column holds them on one line: a field at a share of its cell asks its column for nothing (Chromium sizes it as CSS Sizing's compressible boxes), and a column of controls is as narrow as what it asks. */
@@ -259,9 +237,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 
 /* A pill stands on its line's baseline, its words on the words' beside it, and its padding paints past its place in the line, as an inline box's does, so a row holding one is no taller than one without. */
 .data-table td .pill { margin-block: -1px; }
-/* An identifier the row is read by, among many columns, wraps at its seams with a chip on each line. */
-.data-table td code.cell-whole { display: inline; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.data-table td code.cell-whole :is(.token, .whole) { display: inline; }
 
 /* ── Allocation ─────────────────────────────────────────────────── */
 /* Parts of one whole as a single row: a pie needs a legend and a stacked bar brings an axis; a `.series-N` slot paints `background` and `fill` from one property, so the same thing is one color here and in a chart. */
@@ -309,11 +284,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr.is-expanded:has(+ tr.row-detail > td > .row-columns > [data-drop="5"]) > * { border-bottom: 0; }
 }
 @container table-region (width >= 20rem) { .row-columns > [data-drop="5"] [data-row-shows] { display: none; } }
-/* The narrowest box wraps a held value between its words, so a key stands whole; a pill keeps its one line (cards.css). A state's box claims no line there, so its words wrap as the cell's do. */
-@container style(--held-wraps: 1) {
-  .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) { white-space: normal; }
-  .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { inline-size: auto; }
-}
 @container table-region (width < 40rem) {
   .data-table > * > tr > [data-drop="4"] { display: none; }
   .data-table:has(> thead > tr:last-child > [data-drop="4"]) { --gone-4: 1; }
@@ -377,8 +347,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .table-scroll:has(> .data-table[data-narrow-below="72"]) { --narrow-below: 72; }
 .table-scroll:has(> .data-table[data-narrow-below="80"]) { --narrow-below: 80; }
 @container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) {
-  /* A narrow box wraps a held value (below), so a row's name stands whole before its state does. */
-  .data-table { --cell-pad: var(--space-4); --held-wraps: 1; }
+  .data-table { --cell-pad: var(--space-4); }
   .data-table > tbody { --row-pad: var(--space-3); }
   .data-table .row-columns { gap: var(--space-3) var(--space-4); padding: var(--panel-rise) 0 0; background: none; }
   .data-table .row-detail .row-below + :is(.row-below, .row-columns) { margin-top: var(--space-3); }
@@ -394,40 +363,37 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table[data-wide-columns="7"] { --gone-wide: 7; }
   .data-table[data-wide-columns="8"] { --gone-wide: 8; }
   .data-table[data-wide-columns="9"] { --gone-wide: 9; }
-  /* A field a row fills in (`data-field`, table_layout) stands on a line of its own beneath the row's name, named by its column, so a table of a column per choice stands whole; its heading's track holds nothing. So does a column beside a long identifier (`data-lined`), so the identifier takes the row's width and breaks only at its seams; its value follows its name. */
+  /* A field a row fills in (`data-field`, table_layout) stands on a line of its own beneath the row's name, named by its column, so a table of a column per choice stands whole; its heading's track holds nothing. So does a column beside a long identifier (`data-lined`), so the identifier takes the row's width and breaks only past it; its value follows its name. */
   .data-table > thead > tr > :is([data-field], [data-lined]) { display: none; }
   /* A packed table's name takes the room its columns on their own lines leave, as an unpacked one's does. */
   .data-table[data-packed] > * > tr:has(> [data-lined]) > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { grid-column-end: -1; }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > * { border-bottom-width: 0; }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :not([data-field], [data-lined]) { grid-row: 1; }
-  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding-block-start: 0; padding-inline-start: var(--row-gutter); }
   /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
-  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined] { display: flow-root; contain: inline-size; text-align: start; white-space: normal; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined] { display: flow-root; contain: inline-size; text-align: start; }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
-  /* A state on its own line has the line's width, so its box claims no track a note under it would wrap in. */
-  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > td[data-lined] > .cell-state { display: contents; }
-  /* Its column's name wraps at the seams `line_breaks.seamed` puts in it, as a name drawn in markup does. */
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
   /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined][data-blank] { display: none; }
   @container table-region (width < 20rem) { .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined][data-drop="5"] { display: none; } }
   .data-table > tbody > tr:has(> [data-kind] .narrow-more) .row-expand { display: grid; }
-  /* Asking its column for nothing, it wraps between its words, a whole part's (`cell-part`) too. */
+  /* It asks its column for nothing. */
   .data-table > tbody > tr.is-expanded [data-kind] .narrow-more { display: block; contain: inline-size; white-space: normal; }
-  .data-table > tbody > tr.is-expanded [data-kind] .narrow-more .cell-part { white-space: normal; }
   /* A value its clamp holds here (`cell-clamp`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
   .data-table > tbody > tr:has(.cell-clamp) .row-expand { display: grid; }
   .data-table[data-marks] > * > tr > * { padding: var(--space-3) var(--space-1); }
 }
-/* A narrow table whose rows hold labeled controls (any but a glyph), or the narrowest one whose rows hold any, gives its controls a line of their own: its name's track takes the room the others leave, and a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. The table and its rows name their controls again, which weighs these rules above a column's own width and display. */
+/* A narrow table whose rows hold labeled controls (any but a glyph), or the narrowest one whose rows hold any, gives its controls a line of their own, so their column is taken off the count a share is reckoned over, and the spare goes to its chips: a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. The table and its rows name their controls again, which weighs these rules above a column's own width and display. */
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"])) { --controls: icons; }
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not(.glyph)) { --controls: labeled; }
 /* A row of three controls, of any look and kind (each child of its cell but a note), asks a line of their own sooner, as a table of more columns lets them leave sooner (above). */
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] > :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap])) { --controls: crowded; }
 @container table-region ((width < 36rem) and style(--controls: labeled)) or ((width < 48rem) and style(--controls: crowded)) or ((width < 20rem) and style(--controls: icons)) {
-  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { grid-template-columns: var(--lead,) [name] minmax(auto, 1fr) repeat(var(--columns), auto); }
+  .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { --gone-controls: 1; }
+  .data-table > tbody > tr > [data-chip] { --shares: 1.5; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > thead > tr > [data-kind="control"] { padding-inline: 0; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
     --control-rise: 0px; grid-template-rows: repeat(4, auto);
@@ -455,8 +421,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table [data-kind] :is(.row-more, .line-rest) { display: none; }
 /* The gutter the toggle stands in is kept in every row and the heading of a table where any row can open, so names share one edge. */
 .data-table > tbody > tr > .row-gutter { position: relative; --row-first-line: calc(var(--row-content-start, var(--row-pad)) + 0.5lh); }
-/* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge. */
-.data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { padding-inline-start: var(--row-gutter); }
+/* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge; what its column starts at (above) is past the gutter too (`--lead-in`). */
+.data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { --lead-in: calc(var(--row-gutter) - var(--cell-pad)); padding-inline-start: var(--row-gutter); }
 /* The dashboard's cut of the queue (`data-glance`) with no row that opens stands no toggle in a gutter: its rows start where its frame's words do, as the cards beside it. The queue page keeps its gutter whichever rows it holds. */
 .data-table[data-glance]:not(:has(.row-gutter)) { --row-gutter: var(--space-9); }
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
@@ -466,7 +432,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .actions-col { white-space: nowrap; }
 /* The line the server draws under a row (`table_tags._detail_row`), shown while the row is open: what the row moves there, then an entry for each cell that holds something back, under its column's name. Where a cell stands, for a part drawn in it to ask (`@container style(--cell: line)`) without naming the table: on its row's own line, or on the open line (`open`). */
 .data-table td { --cell: line; }
-.data-table > tbody > tr.row-detail { display: none; }
+/* stylelint-disable-next-line declaration-property-value-disallowed-list -- an open row's entries are flex and grid items, which a value with no word in it would hold wider than the row */
+.data-table > tbody > tr.row-detail { display: none; overflow-wrap: anywhere; }
 /* An open row's line is drawn only where it holds something at this width: a block moved there whole, an entry shown at every width, or a column that has left (above), so a row opened narrow and widened draws no empty line. */
 .data-table > tbody > tr.is-expanded + tr.row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds]))) { display: grid; }
 /* It starts where its row's words do, past the tick-boxes' column and the toggle, so nothing it holds sits left of them. As every span does, it asks its columns for no width past its own pad, which the cells it spans already hold, so opening a row moves no column. */

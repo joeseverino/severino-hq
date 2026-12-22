@@ -6,7 +6,6 @@ What each field holds and why: docs/Architecture.md, "Operation manifests".
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import PurePosixPath
-from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
@@ -285,7 +284,7 @@ class OperationRegistry(Mapping[str, OperationManifest]):
             if manifest.id in by_id:
                 raise DuplicateOperation(f"Two operation manifests have the id {manifest.id!r}.")
             by_id[manifest.id] = manifest
-        self._by_id = MappingProxyType(by_id)
+        self._by_id = frozendict(by_id)
 
     def __getitem__(self, operation_id: str) -> OperationManifest:
         try:

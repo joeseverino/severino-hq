@@ -491,7 +491,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListFilter("kinds", "Type", [(kind, each.label) for kind, each in PROVIDERS.items()], "kind"),
                 ),
             ),
-            detail=DetailRead(resource_context.get_managed_resource, ManagedResourceRecord),
+            detail=DetailRead(resource_context.get_managed_resource, ManagedResourceRecord, example="hq-dns"),
             identifier="key",
             search=SEARCH,
             web_route="control_plane:list",

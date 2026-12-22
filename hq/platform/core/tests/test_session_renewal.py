@@ -18,26 +18,26 @@ class RenewalTests(TestCase):
     def setUp(self):
         operator(self.client)
 
-    def background(self, referer=None):
-        headers = {"X-Requested-With": "XMLHttpRequest"} | ({"Referer": referer} if referer else {})
-        return self.client.get("/api/count/", headers=headers)
-
     def test_a_background_request_is_sent_to_the_page_it_serves_and_records_nothing(self):
+        # A page's own request, and its live stream, which can carry only what the browser says.
+        page = "http://testserver/infrastructure/connections/?kind=dns"
+        fetched, streamed = {"X-Requested-With": "XMLHttpRequest"}, {"Sec-Fetch-Mode": "cors"}
         # Another site's page, or none, sends it home.
-        for referer, serves in (
-            ("http://testserver/infrastructure/connections/?kind=dns", "/infrastructure/connections/?kind=dns"),
-            ("https://evil.example.net/x", "/"),
-            (None, "/"),
+        for headers, serves in (
+            (fetched | {"Referer": page}, "/infrastructure/connections/?kind=dns"),
+            (streamed | {"Referer": page}, "/infrastructure/connections/?kind=dns"),
+            (fetched | {"Referer": "https://evil.example.net/x"}, "/"),
+            (fetched, "/"),
         ):
-            with self.subTest(referer=referer):
-                response = self.background(referer)
+            with self.subTest(headers):
+                response = self.client.get("/api/count/", headers=headers)
 
                 self.assertEqual(response.status_code, 403)
                 self.assertEqual(response["refresh_url"], serves)
                 self.assertNotIn("oidc_states", self.client.session)
 
     def test_a_page_the_operator_opened_renews_and_returns_to_itself(self):
-        response = self.client.get("/projects/?q=hq")
+        response = self.client.get("/projects/?q=hq", headers={"Sec-Fetch-Mode": "navigate"})
 
         self.assertTrue(response["Location"].startswith(settings.OIDC_OP_AUTHORIZATION_ENDPOINT))
         self.assertEqual(len(self.client.session["oidc_states"]), 1)

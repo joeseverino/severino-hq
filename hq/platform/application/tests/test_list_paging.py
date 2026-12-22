@@ -80,6 +80,9 @@ class ListPagingTests(TestCase):
         self.assertEqual(
             [item["kind"] for page in pages for item in page["items"]], [item["kind"] for item in whole["items"]]
         )
+        # Cut or whole, each page counts every match.
+        self.assertEqual({page["total"] for page in (*pages, whole)}, {len(whole["items"])})
+        self.assertEqual((whole["truncated"], whole["next"]), (False, None))
 
 
 def _comparable(value):

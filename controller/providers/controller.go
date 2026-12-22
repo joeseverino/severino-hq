@@ -357,8 +357,7 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 			continue
 		}
 		if !c.hasSource(kind, connected) {
-			unconnected := false
-			found[kind] = runtime.KindReport{OK: true, Records: []any{}, Connected: &unconnected}
+			found[kind] = runtime.KindReport{OK: true, Records: []any{}, Unconnected: true}
 			continue
 		}
 		group := c.providerOf(kind)

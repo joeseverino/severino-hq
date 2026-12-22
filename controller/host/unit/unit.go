@@ -123,13 +123,8 @@ type Result struct {
 
 // Main serves `hq-host unit --serve`: one request on stdin, its answer on
 // stdout. It exits 0 once it has answered, whatever the answer, so a refused
-// request does not count as the socket's service failing; 2 when asked for
-// anything but --serve.
-func Main(ctx context.Context, args []string, euid int, stdin io.Reader, stdout io.Writer) int {
-	if !slices.Equal(args, []string{"--serve"}) {
-		write(stdout, Result{Outcome: Refused, Reason: "usage: hq-host unit --serve"})
-		return 2
-	}
+// request does not count as the socket's service failing.
+func Main(ctx context.Context, euid int, stdin io.Reader, stdout io.Writer) int {
 	var result Result
 	if err := admit(stdin); err != nil {
 		result = Result{Outcome: Refused, Reason: err.Error()}
@@ -144,8 +139,8 @@ func Main(ctx context.Context, args []string, euid int, stdin io.Reader, stdout 
 }
 
 // admit refuses a socket peer other than root or the account the controller
-// runs as. A carrier that is not a socket, ssh's pipes or a terminal, has
-// admitted its caller already.
+// runs as, and bounds the wait for its request. A carrier that is not a
+// socket, ssh's pipes or a terminal, has admitted its caller already.
 func admit(stdin io.Reader) error {
 	file, ok := stdin.(*os.File)
 	if !ok {
@@ -171,6 +166,9 @@ func admit(stdin io.Reader) error {
 	}
 	if uid != 0 && uid != hostcore.WebUID {
 		return refusal("the request came from an account that may not ask")
+	}
+	if err := runtime.ReadTimeoutOf(raw, hostcore.RequestWait); err != nil {
+		return refusal("the wait for the request could not be bounded")
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ from schemathesis.checks import CheckContext, not_a_server_error
 from schemathesis.config import SchemathesisConfig
 from schemathesis.core.result import Ok
 from schemathesis.generation.stateful import run_state_machine_as_test
-from schemathesis.hook_specs import map_query
+from schemathesis.hook_specs import map_body, map_query
 from schemathesis.specs.openapi.checks import (
     content_type_conformance,
     response_headers_conformance,
@@ -28,6 +28,7 @@ from schemathesis.specs.openapi.checks import (
 
 from hq.domains.projects.models import Project
 from hq.platform.application.capabilities import capability_registry
+from hq.platform.application.domains import host_records
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.integration_specs import (
     IDEMPOTENCY_HEADER,
@@ -42,8 +43,8 @@ from hq.platform.core.example_estate.testing import throwaway_media
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase, as_agent
 
-# The records whose writes stay in HQ's database, which a scenario's rollback undoes whole.
-LOCAL_RECORDS = frozenset({"projects", "assets", "content"})
+# The record each host domain keeps: its writes stay in HQ's database, which a scenario's rollback undoes whole.
+LOCAL_RECORDS = frozenset(records.resource for records in host_records())
 # Their reads, the reads a held change and a playbook's run lead to, and the
 # workflow instances those name. Every other read is api_properties' to
 # generate; spread over all of them, a walk this long would reach each list's
@@ -53,8 +54,8 @@ WALKED = LOCAL_RECORDS | {HELD, RUNS, SEQUENCES}
 CONFIG = SchemathesisConfig.from_dict(
     {"phases": {"stateful": {"inference": {"algorithms": []}, "generation": {"mode": "positive"}}}}
 )
-# About 3,900 steps. Each break of a link's promise, planted, is found in them:
-# a next page repeating its page, a read missing a record a write just made, and
+# About 3,700 steps. Each break of a link's promise, planted, is found in them:
+# a next page repeating its page, a read missing the request a held write made, and
 # a stale write accepted, the last near their end in this derandomized order and
 # within 320 steps in random ones.
 SCENARIOS = 200
@@ -72,7 +73,7 @@ def _linked(ctx: CheckContext, case: Any) -> tuple[Any, Any, Any] | None:
     if node is None or node.transition is None or node.parent_id is None:
         return None
     parent = recorder.find_response(case_id=node.parent_id)
-    if parent is None or parent.status_code != 200:
+    if parent is None or parent.status_code not in (200, 202):
         return None
     return node.transition, parent, recorder.cases[node.parent_id].value
 
@@ -163,6 +164,13 @@ def _paging_only(context: Any, query: dict[str, Any] | None) -> dict[str, Any] |
     return {name: value for name, value in query.items() if name == PAGE_SIZE} if query else query
 
 
+def _of_no_workflow(context: Any, body: Any) -> Any:
+    """A generated body without the workflow instance it is filed in, a value HQ issues: a drawn one names none, so
+    its call never runs, which api_properties generates."""
+
+    return {name: value for name, value in body.items() if name != "instance"} if isinstance(body, dict) else body
+
+
 def _writes() -> dict[str, tuple[str, ...]]:
     """The commands on a local record that check for a stale write, with what each needs."""
 
@@ -190,6 +198,7 @@ class APILinkTests(InProcessAPITestCase):
         scopes = sorted({"read", *(scope for needed in writes.values() for scope in needed)})
         claims = {"sub": "client-example-links", "client_id": "example-links", "scope": " ".join(scopes)}
         headers = {"Authorization": "Bearer example-links", **UNCOMPRESSED}
+        answered = set()
         with as_agent(claims):
             schema = schemathesis.openapi.from_wsgi(
                 DOCUMENT, get_wsgi_application(), config=CONFIG, headers=headers, environ_overrides=LOOPBACK
@@ -204,8 +213,9 @@ class APILinkTests(InProcessAPITestCase):
             # (``get_parameters_value`` in schemathesis/specs/openapi/_hypothesis.py).
             # Named from its spec, which reading it loads: hooks.py's own import of the specs is lazy here.
             schema.hooks.register_hook_with_name(_paging_only, map_query.__name__)
+            schema.hooks.register_hook_with_name(_of_no_workflow, map_body.__name__)
 
-            # Schemathesis 4.34.1 builds one rule per link and starts a scenario at a
+            # Schemathesis 4.36.5 builds one rule per link and starts a scenario at a
             # list or a write (specs/openapi/stateful/__init__.py, create_state_machine
             # and is_likely_root_transition), calls setup and teardown once a scenario
             # (generation/stateful/state_machine.py, APIStateMachine.setup), and sends
@@ -232,6 +242,8 @@ class APILinkTests(InProcessAPITestCase):
                     case.validate_response(
                         response, checks=CHECKS, transport_kwargs=kwargs or None, recorder=self.recorder
                     )
+                    if response.status_code == 200:
+                        answered.add(case.operation.definition.raw.get("x-hq-capability"))
 
             run_state_machine_as_test(
                 Walk,
@@ -244,3 +256,6 @@ class APILinkTests(InProcessAPITestCase):
                     suppress_health_check=list(HealthCheck),
                 ),
             )
+        # Each domain's save answered its record, which the checks held to the document.
+        saves = {f"{records.noun}.update" for records in host_records()}
+        self.assertEqual(sorted(saves - answered), [])

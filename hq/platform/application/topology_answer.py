@@ -3,7 +3,7 @@ so a door declares it without loading the graph."""
 
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from .answer_fields import Pinned, SchemaVersion
+from .answer_fields import SchemaVersion
 from .describe import Describe, listed
 from .json_schemas import Written
 from .topology_lenses import TRACE_DIRECTIONS
@@ -55,7 +55,7 @@ class TopologyAnswer(TypedDict):
     """What ``topology`` answers: the graph a lens or a trace narrows to, or,
     asked for neither, its counts and the lenses that would narrow it."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(TOPOLOGY_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     lens: Annotated[str | None, Describe("The lens the graph was narrowed to; null when none was asked for.")]
     trace: Annotated[TraceAnswer | None, Describe("The trace the graph was narrowed to; null without a focus.")]
     summary: TopologySummary

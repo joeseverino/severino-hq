@@ -78,7 +78,7 @@ var (
 	tokenShape = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
 	// A branch Renovate names, as HQ records one; never with "..". It is
 	// written into the environment file as one JSON line.
-	branchShape = api.MustPattern("GitHubDependencyRunBranch", "properties", "branch")
+	branchShape = api.MustPattern("Branch", "properties", "branch")
 )
 
 // ParseHandoff is data as a Handoff when it has exactly the shape the

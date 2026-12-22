@@ -162,7 +162,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "A change you asked for that waits for approval, by the `approval.id` its answer carried.",
             Capability.READ,
             listing=ListRead(list_held, EmptyQuery, HeldRequestItem),
-            detail=DetailRead(get_held, HeldRequestRecord),
+            detail=DetailRead(get_held, HeldRequestRecord, example="dd98d8b4-f6a2-5938-b0ce-4dd21534a343"),
             identifier="id",
             pass_principal=True,
             # Every held request is decided in the audit log's approval queue.

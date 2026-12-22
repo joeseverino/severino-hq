@@ -146,7 +146,7 @@ def pressed_words(text: str, words: set[str]) -> list[str]:
     return pattern.findall(text)
 
 
-@tag("source", "tree")
+@tag("source")
 class CallSiteWordsTests(SimpleTestCase):
     """No button, link or toast for a command brings text of its own."""
 
@@ -209,7 +209,7 @@ class CallSiteWordsTests(SimpleTestCase):
         self.assertEqual(found, [], '{% words "name" %} says it')
 
 
-@tag("source", "tree")
+@tag("source")
 class DeclaredWordsTests(SimpleTestCase):
     """Every action has the words a surface asks it for."""
 

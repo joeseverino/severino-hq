@@ -15,36 +15,24 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded, seed
-from hq.platform.core.management.commands.bench_pages import (
-    ACTIONS,
-    UNSAFE,
-    _actions,
-    _held_outside,
-    _post,
-)
+from hq.platform.core.bench_requests import ACTIONS, actions, held_outside, post
 
 from .estate_sizes import SMALL, at_both_sizes
 
 SCRIPT = {"X-Requested-With": "XMLHttpRequest"}
-
-# The actions that ask for work outside the request.
-BUDGETED = ("watching_refresh", "jobs:ask", "control_plane:read_now", "control_plane:visit")
 
 
 class ActionBudgetTests(TestCase):
     def cost(self, seeded: Seeded) -> dict[str, int]:
         client = Client(headers=SCRIPT)
         client.force_login(seeded.user)
-        exercised, _left = _actions(seeded)
         costs = {}
         controller_arrived()
-        with host_only(), _held_outside():
-            for name, url, action in exercised:
-                if name not in BUDGETED:
-                    continue
+        with host_only(), held_outside():
+            for name, (url, action) in actions(seeded).items():
                 # Once to warm what a process caches, then the measured post.
-                _post(client, url, action, seeded)
-                response, _took, _size, sent = _post(client, url, action, seeded)
+                post(client, url, action, seeded)
+                response, sent = post(client, url, action, seeded)
                 self.assertIn(response.status_code, (200, 302), name)
                 costs[name] = page_costs.queries(sent)
         return costs
@@ -52,12 +40,8 @@ class ActionBudgetTests(TestCase):
     def test_an_action_costs_the_same_at_any_size(self):
         small, large = at_both_sizes(self.cost)
 
-        self.assertEqual(set(large), set(BUDGETED))
+        self.assertEqual(set(large), set(ACTIONS))
         self.assertEqual(large, small)
-
-    def test_every_action_that_asks_for_outside_work_is_benched(self):
-        self.assertLessEqual(set(BUDGETED), set(ACTIONS))
-        self.assertFalse(set(ACTIONS) & set(UNSAFE))
 
 
 class AnswersBeforeTheWorkTests(TestCase):
@@ -67,10 +51,8 @@ class AnswersBeforeTheWorkTests(TestCase):
         self.seeded = seed(SMALL)
         self.client = Client(headers=SCRIPT)
         self.client.force_login(self.seeded.user)
-        self.exercised = {name: (url, action) for name, url, action in _actions(self.seeded)[0]}
-        self.held = _held_outside()
-        self.held.__enter__()
-        self.addCleanup(self.held.__exit__, None, None, None)
+        self.exercised = actions(self.seeded)
+        self.enterContext(held_outside())
         # A controller of this HQ's, so a read asked of it waits on it.
         controller_arrived()
 

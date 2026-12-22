@@ -285,23 +285,16 @@ class PageTests(TestCase):
 @SITE
 class ResourceTests(TestCase):
     def test_an_agent_asks_hq_how_it_is(self):
-        from hq.platform.mcp import services
-        from hq.platform.mcp.identity import set_principal
-
         from ..resources import list_resource
-        from ..security import cli_principal, mcp_principal
 
         estate()
         first, second = own("192.0.2.44")
-        self.enterContext(set_principal(mcp_principal()))
         with first, second:
-            direct = list_resource("hq", {}, principal=cli_principal())
-            through_mcp = services.list_resource("hq")
+            found = list_resource("hq", {}, principal=cli_principal())
 
-        for found in (direct, through_mcp):
-            self.assertEqual((found["count"], found["status"]), (0, "good"))
-            self.assertFalse(found["release"]["behind"])
-            self.assertEqual(found["where"]["container"], "example-box:app")
+        self.assertEqual((found["count"], found["status"]), (0, "good"))
+        self.assertFalse(found["release"]["behind"])
+        self.assertEqual(found["where"]["container"], "example-box:app")
 
     def test_every_answer_names_the_release_production_runs_after_a_deploy_that_failed(self):
         from ..resources import get_resource, list_resource

@@ -144,7 +144,7 @@ where it is saved and how it relates follow, short cards sharing rows.
           {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
         {% elif container.running %}
           {% fact "State" %}{% status container.running.state %}{% if container.running.status %} {% muted %}{{ container.running.status }}{% endmuted %}{% endif %}{% endfact %}
-          {% fact "Image" %}<code>{{ container.running.image_label }}</code>{% endfact %}
+          {% fact "Image" %}{{ container.running.image_label|readout }}{% endfact %}
           {% if container.running.published %}{% fact "Publishes" value=container.running.published %}{% endif %}
           {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
         {% else %}

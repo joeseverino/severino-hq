@@ -370,7 +370,7 @@ _STARRED_COLUMNS = (
     TableColumn("Repository", cell=_starred),
     TableColumn("Latest release", kind="identifier", drop=2, cell=_release),
     TableColumn("Advisories", drop=1, cell=_advisories),
-    TableColumn("Starred", kind="status", cell=lambda repo: Cell(moment=repo["starred"])),
+    TableColumn("Starred", kind="status", cell=lambda repo: Cell(moment=repo["starred"], form="day")),
 )
 
 

@@ -1,10 +1,5 @@
 """The words that say a name holds a secret, and the one shape every secret
-reader strikes, declared once for HQ and its automation worker.
-
-The worker's image carries none of HQ, so ``hq_runner/secret_words.py`` is
-this file's copy, which ``lint:drift-secret-words`` holds to it. This file
-imports nothing but the standard library, so the copy runs as it is.
-"""
+reader strikes, declared once for HQ and its automation worker."""
 
 import re
 

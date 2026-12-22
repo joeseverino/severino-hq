@@ -215,10 +215,6 @@ _DECLARED = {
     # an item of its own.
     "running_text": _S(":is(p, li:not(.line-rest, :is(.stack-list, .code-list) > li), .row-detail)", optional=True),
     "code": _S("code", optional=True),
-    # The box of a one-token name in a cell, and the parts it lays out on its
-    # line.
-    "name_box": _S("main td :is(.token[data-sole], .cell-line):not(code *):has(.whole)", "cell_line"),
-    "part": _S(".whole"),
     "decision_actions": _S("[data-attention-item] .row-rest > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
@@ -360,23 +356,9 @@ _DECLARED = {
     "row_ask": _S(".data-table > tbody > tr:not(.row-detail) > td [data-ask]", "partials/_ask.html"),
     # What an ask says on the line its row opens to.
     "ask_why": _S("[data-ask-why]", "partials/_ask.html"),
-    # An identifier in a table's cell, and what in a row wraps by design,
-    # where one may break (figures.css): the line a row opens, each part a
-    # cell marks with its role (the row's own name, what a row means, free
-    # text, a context line), a preview, a chip that wraps, a control, a
-    # value among the words of a phrase, which wraps at its seams as they
-    # do, a value set after words on its line, and a panel the cell shows,
-    # which is laid out as a page.
-    "cell_token": _S("main .data-table > tbody > tr > td .token", optional=True),
-    # An identifier as `breakable` draws it, one run however its seams split it.
-    "identifier": _S(".token", optional=True),
-    # What in a table's cell breaks anywhere its column lacks room, as an
-    # identifier does (cuts.css): a row's own name.
+    # What in a table's cell breaks anywhere its column lacks room: a row's
+    # own name.
     "breaks_anywhere": _S('[data-cell~="name"]', optional=True),
-    "wraps_in_a_cell": _S(
-        "tr.row-detail, .row-gutter, [data-cell], code.cell-whole, .btn, [popover]",
-        optional=True,
-    ),
     # Words said to a reader and never drawn: cadence.css's one rule for them.
     "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
     # The flow of sibling sections or cards, and of charts (layout.css).

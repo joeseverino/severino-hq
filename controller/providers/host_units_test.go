@@ -48,7 +48,7 @@ func writeHostUnits(t *testing.T, body string) string {
 	return path
 }
 
-func hostUnits(t *testing.T, path string) ([]any, error) {
+func hostUnits(t *testing.T, path string) ([]runtime.HostUnitRecord, error) {
 	t.Helper()
 	return New(runtime.Environment{HostUnits: path}, supplied(), &fakeHTTP{}).hostUnits(t.Context())
 }
@@ -59,8 +59,8 @@ func TestHostUnitsAreWhatSystemdSaysOfEachUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const readAt = "2026-01-02T04:00:00Z"
-	want := []any{
-		runtime.HostUnitRecord{
+	want := []runtime.HostUnitRecord{
+		{
 			Unit: "severino-hq-backup.service", Title: "Create and verify a Severino HQ backup", Load: "loaded", FileState: "static", Active: "failed", Sub: "failed",
 			Result: "exit-code", MainCode: 1, MainStatus: 3,
 			StartedAt: "2026-01-02T03:05:00Z", EndedAt: "2026-01-02T03:06:00Z",
@@ -69,12 +69,12 @@ func TestHostUnitsAreWhatSystemdSaysOfEachUnit(t *testing.T) {
 			Requires: []string{"severino-hq-secrets.service", "sysinit.target", `var-lib-severino\x2dhq-automation.mount`, "-.mount"},
 			Status:   "the backup's volume example-data is not there: hq-host deploy makes it",
 		},
-		runtime.HostUnitRecord{
+		{
 			Unit: "severino-hq-backup.timer", Load: "loaded", FileState: "enabled", Active: "active", Sub: "waiting",
 			Result: "success", LastTriggerAt: "2026-01-02T03:05:00Z", NextElapseAt: "2026-01-03T03:05:00Z",
 			Activates: "severino-hq-backup.service", ReadAt: readAt,
 		},
-		runtime.HostUnitRecord{
+		{
 			Unit: "severino-hq-job@audit.prune.service", Load: "not-found", Active: "inactive", Sub: "dead", ReadAt: readAt,
 		},
 	}
@@ -98,7 +98,7 @@ func TestATimerCountedFromARunSaysWhenItNextElapses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := records[0].(runtime.HostUnitRecord).NextElapseAt; got != want {
+		if got := records[0].NextElapseAt; got != want {
 			t.Errorf("calendar %q: next elapse %q, want %q", calendar, got, want)
 		}
 	}
@@ -195,8 +195,7 @@ func TestHostUnitsAreReadOnlyWhereTheLauncherNamesTheReading(t *testing.T) {
 			t.Fatal(err)
 		}
 		report := inventory[string(kind)]
-		connected := report.Connected == nil || *report.Connected
-		if connected != (want >= 0) || !report.OK {
+		if report.Unconnected != (want < 0) || !report.OK {
 			t.Errorf("path %q: %+v", path, report)
 		}
 		if want >= 0 && len(report.Records) != want {
@@ -288,7 +287,7 @@ Result=success
 	if err != nil || len(records) != 2 {
 		t.Fatalf("read %d units: %v", len(records), err)
 	}
-	if unit := records[0].(runtime.HostUnitRecord); unit.Unit != `run-severino\x2dhq\x2dsecrets.mount` || unit.Title != "Severino HQ credential tmpfs, kept out of swap" {
+	if unit := records[0]; unit.Unit != `run-severino\x2dhq\x2dsecrets.mount` || unit.Title != "Severino HQ credential tmpfs, kept out of swap" {
 		t.Errorf("unit %+v", unit)
 	}
 	for _, refused := range []string{`run-a\b.mount`, `run-a\x2.mount`, `run-a\\x2d.mount`} {
@@ -313,7 +312,7 @@ func TestHostUnitsLeaveOutATitleTheContractRefuses(t *testing.T) {
 			if err != nil || len(records) != 1 {
 				t.Fatalf("read %d units: %v", len(records), err)
 			}
-			if got := records[0].(runtime.HostUnitRecord); got.Unit != "example.service" || got.Title != "" {
+			if got := records[0]; got.Unit != "example.service" || got.Title != "" {
 				t.Errorf("unit %+v", got)
 			}
 		})
@@ -338,7 +337,7 @@ NRestarts=4127
 StatusText=Uploading to example.com
 `
 
-func hostUnitsRestarting(t *testing.T, restarting string) ([]any, error) {
+func hostUnitsRestarting(t *testing.T, restarting string) ([]runtime.HostUnitRecord, error) {
 	t.Helper()
 	env := runtime.Environment{HostUnits: writeHostUnits(t, hostUnitsShown), HostForeignUnits: restarting}
 	return New(env, supplied(), &fakeHTTP{}).hostUnits(t.Context())
@@ -356,11 +355,11 @@ func TestHostUnitsCarryEachServiceSystemdKeepsRestarting(t *testing.T) {
 		t.Fatalf("records %+v", records)
 	}
 	for _, record := range records[:3] {
-		if record.(runtime.HostUnitRecord).Foreign {
+		if record.Foreign {
 			t.Errorf("a shipped unit is marked foreign: %+v", record)
 		}
 	}
-	upload := records[3].(runtime.HostUnitRecord)
+	upload := records[3]
 	// What another package's service says of itself is never kept.
 	if !upload.Foreign || upload.Restarts != 4127 || upload.ActiveAt != "2026-01-02T03:05:01Z" || upload.Sub != "auto-restart" || upload.Status != "" {
 		t.Errorf("restarting %+v", upload)
@@ -390,7 +389,7 @@ func TestAServiceTheContractRefusesLeavesTheShippedUnitsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 4 || records[0].(runtime.HostUnitRecord).Foreign || records[3].(runtime.HostUnitRecord).Unit != "example-upload.service" {
+	if len(records) != 4 || records[0].Foreign || records[3].Unit != "example-upload.service" {
 		t.Errorf("records %+v", records)
 	}
 }

@@ -149,7 +149,7 @@ func ask(t *testing.T, signer *Signer, client Client, request string) Answer {
 		t.Fatal(err)
 	}
 	var out, errs bytes.Buffer
-	if code := Main([]string{"--serve", string(client)}, stdin, &out, &errs, signer); code != 0 {
+	if code := Main("--serve", client, stdin, &out, &errs, signer); code != 0 {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
 	var answer Answer
@@ -376,7 +376,7 @@ func TestAnotherAccountsRequestIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errs bytes.Buffer
-	if code := Main([]string{"--serve", string(SignIn)}, stdin, &out, &errs, signer); code != 0 {
+	if code := Main("--serve", SignIn, stdin, &out, &errs, signer); code != 0 {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
 	var answer Answer
@@ -443,7 +443,7 @@ func TestProvisioningRetiresTheKeyFilesItReplaces(t *testing.T) {
 	configured := signer.Config
 	signer.Config = nil
 	var out, errs bytes.Buffer
-	if code := Main([]string{"--provision", string(SignIn)}, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "names no signer") || len(steps) != 0 {
+	if code := Main("--provision", SignIn, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "names no signer") || len(steps) != 0 {
 		t.Errorf("a host that names no signer provisions %d, %v: %s", code, steps, errs.String())
 	}
 	if _, err := os.Stat(web); err != nil {
@@ -455,7 +455,7 @@ func TestProvisioningRetiresTheKeyFilesItReplaces(t *testing.T) {
 		steps = nil
 		out.Reset()
 		errs.Reset()
-		if code := Main([]string{"--provision", string(client)}, nil, &out, &errs, signer); code != 0 {
+		if code := Main("--provision", client, nil, &out, &errs, signer); code != 0 {
 			t.Fatalf("%s provisions %d: %s", client, code, errs.String())
 		}
 		if !slices.Equal(steps, []string{"former " + string(client), "become " + string(client)}) {
@@ -482,7 +482,7 @@ func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
 	}
 	for _, verb := range []string{"--provision", "--renew"} {
 		var out, errs bytes.Buffer
-		if code := Main([]string{verb, string(Manager)}, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "root's") {
+		if code := Main(verb, Manager, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "root's") {
 			t.Errorf("%s that could not give up root exits %d: %s", verb, code, errs.String())
 		}
 	}
@@ -657,7 +657,7 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 		var out, errs bytes.Buffer
 		journal.Reset()
 		status = ""
-		code := Main([]string{"--probe", string(client)}, nil, &out, &errs, signer)
+		code := Main("--probe", client, nil, &out, &errs, signer)
 		if said := strings.TrimSpace(out.String() + strings.TrimPrefix(errs.String(), "hq-host sign: ")); status != "STATUS="+said && said != "" {
 			t.Errorf("the probe said %q and its unit keeps %q", said, status)
 		}
@@ -740,7 +740,7 @@ func TestTheProbeTellsAHostWhereItsKeysAreAndWhyItsTPMIsOutOfReach(t *testing.T)
 	_, signer, _ := tpm(t)
 	run := func() (int, string) {
 		var out, errs bytes.Buffer
-		code := Main([]string{"--probe", string(SignIn)}, nil, &out, &errs, signer)
+		code := Main("--probe", SignIn, nil, &out, &errs, signer)
 		return code, out.String() + errs.String()
 	}
 	configured := signer.Config
@@ -791,7 +791,7 @@ func TestAKeyOutOfItsSignersReachIsToldAsThatWithTheInstall(t *testing.T) {
 		t.Errorf("a request is answered %+v", answer)
 	}
 	var out, errs bytes.Buffer
-	if code := Main([]string{"--probe", string(SignIn)}, nil, &out, &errs, signer); code != 1 || !told(errs.String()) {
+	if code := Main("--probe", SignIn, nil, &out, &errs, signer); code != 1 || !told(errs.String()) {
 		t.Errorf("the probe exits %d: %s", code, errs.String())
 	}
 	if _, err := signer.Provision(SignIn, false); err == nil || !told(err.Error()) {

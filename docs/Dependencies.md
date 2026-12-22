@@ -11,8 +11,8 @@ Where every pin lives, and how to move one.
 | npm tools: Redocly, the browser and stylesheet lints, and browser-compat-data, which the stylesheet lint's browser floor and `audit:bcd` read | `tools/lint/package.json`, exact, resolved with hashes in its `package-lock.json` | `npm ci`, which refuses a lock its `package.json` has moved past; `lint:audit` |
 | Go and its modules | the release `controller/go.mod`'s `toolchain` line names, which `mise.toml` reads; modules in `go.sum` | `lint:toolchain`, `lint:controller`, `test:controller`, `lint:audit`; `MiseConfigTravelsTests`, every image that copies `mise.toml` copies `go.mod` beside it |
 | The Python base image, every stage's start | `Dockerfile` and `composition/Dockerfile`, by digest | `image:build`; `lint:toolchain` refuses any other image |
-| GitHub Actions | each workflow, by commit with its version beside it | `lint:workflows` (jactionlint's `unpinned-uses` and `missing-version-comment`); `ActionPinTests`, one commit per action |
-| Hosted runner image | each workflow's `runs-on`, a versioned label | `lint:workflows`, jactionlint's `mutable-runner-label` |
+| GitHub Actions | each workflow, by commit with its version beside it | `lint:workflows` (arbitre's `unpinned-uses` and `missing-version-comment`); `ActionPinTests`, one commit per action |
+| Hosted runner image | each workflow's `runs-on`, a versioned label | `lint:workflows`, arbitre's `mutable-runner-label` |
 | Python matrix, coverage floor, Cordon commit | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
 | cosign, on the host, in every workflow and in an extension's admission | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry, and an admission installs it from the host checkout's lock | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
 | The API reference bundle | `static/vendor/scalar/standalone.js`, version and SHA-256 in `UPSTREAM` | a test |
@@ -82,6 +82,14 @@ to their jobs:
 - `mise audit` against the tools `mise.toml` pins. It has no ignore list, so
   `tools/pipeline/tool_advisories.py` drops what the root `osv-scanner.toml`
   ignores, until each entry's expiry.
+
+An advisory is published on its own day, so CI reads them daily on `main`
+([`advisories.yml`](../.github/workflows/advisories.yml)), whose run fails when
+one is found, and on a pull request only where its change moves a lock, a pin
+or what the audit is set by (`lint:audit`'s `sources`). GitHub's dependency
+review reads every pull request. `mise run lint` and `mise run check` run the
+audit, and `mise run check --release` does with `--remote` too, so a release
+reads the day's advisories.
 
 Each queries its advisory service, so the gate fails offline.
 `mise run lint:govulncheck` runs govulncheck over the controller, its tests

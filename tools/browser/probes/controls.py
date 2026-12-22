@@ -249,29 +249,6 @@ NAMES_SHORT_OF_THEIR_WORDS = (
 )
 
 
-# A control's words are one box: a control is a flex box (page.css, Buttons),
-# where each run of text and each word box `breakable` draws (a hyphenated
-# name, a path) is an item of its own, set apart by the gap instead of the
-# space between them. `button_words` holds them in one.
-CONTROL_WORDS_IN_ONE_BOX = (
-    "(selector) => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  const piece = (node) => (node.nodeType === Node.TEXT_NODE
-    ? node.textContent.trim() !== '' : node.nodeType === Node.ELEMENT_NODE && node.matches('.token, .seam'));
-  for (const el of document.querySelectorAll(selector)) {
-    if (!el.checkVisibility() || !/flex|grid/.test(getComputedStyle(el).display)) continue;
-    const pieces = [...el.childNodes].filter(piece);
-    if (pieces.length > 1 && pieces.some((node) => node.nodeType === Node.ELEMENT_NODE)) {
-      found.push(`${describe(el)} draws "${el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 32)}" as ${pieces.length} items`);
-    }
-  }
-  return found;
-}"""
-)
-
-
 # A head's words beside its controls in the room they leave, a few to a line.
 _SQUEEZED_HEAD = (
     '<header class="page-head" style="display: flex; flex-wrap: nowrap">'
@@ -383,11 +360,6 @@ CHECKS = {
                 '<span class="visually-hidden">Friday, 12 June</span></a></p>'
             ),
         ),
-    ),
-    "control words in one box": Check(
-        (CONTROL_WORDS_IN_ONE_BOX, SELECTORS["pressed"]),
-        role=Role.REPORT,
-        reader_sees="a control's words drawn apart, as pieces with gaps between them",
     ),
     "control words on one line": Check(
         (WRAPPED_CONTROLS, [*_CONTROLS, False]),

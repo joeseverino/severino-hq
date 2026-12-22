@@ -22,7 +22,7 @@ preflight plan; `--apply` claims and executes queued operations, and
 `--glance` reads only the dashboard panels HQ is waiting on. Reconciliation
 requires a connection that declares the relevant `manages` capability. Named
 connections must belong to the requested provider. Its other modes, each
-stated in `cmd/hq-controller/main.go`'s package comment, are the questions a
+a row of the command table in `cmd/hq-controller/main.go`, are the questions a
 timer or the host asks of HQ (`job`, `events`, `waiting`, `pass-due`), the
 resident `listen` that holds the inbound-events socket open, and `ready`, the
 image's healthcheck.
@@ -33,7 +33,7 @@ rehearsed web container; it loads no connection and links into no provider
 call.
 
 `cmd/hq-host` is the host's side of HQ, what systemd and the deploy run on the
-machine (`host/`); its package comment lists every subcommand.
+machine (`host/`); its command table lists every subcommand.
 `cmd/structural-inspector` reads one Go file for the structural bar and prints
 what it declares as JSON, executing no provider code.
 

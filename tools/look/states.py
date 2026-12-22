@@ -29,9 +29,7 @@ from tools.look.asked import _asked, _shown, this_run
 from tools.look.demo import is_demo
 from tools.look.posts import is_post, posted
 from tools.look.reference import (
-    OpenedTag,
     open_tag,
-    opened_operation,
     opened_walk,
     served_document,
 )
@@ -41,7 +39,6 @@ from tools.look.report import (
     beside,
     unmatched,
 )
-from tools.look.tables import COLUMNS, columns_line
 from tools.task import is_estate
 
 # The catalog builds its entries from the shared parts' constructors as it is
@@ -49,8 +46,6 @@ from tools.task import is_estate
 # looks at every other page: it is read only for a name nothing else is.
 # A composed look's base composes the set its commit can load, picked there.
 # A run the gate sent to its second machine is told so.
-
-# dev:look runs perf in its share, and perf declares what it draws.
 
 # Who the estate's pages are asked as, by --as: its owner by default, or the
 # viewer the estate holds, whose refusal (a 403, an offer withheld) is looked at.
@@ -232,15 +227,6 @@ _RETURNED_BOXES = """(frame) => {
     };
   });
 }"""
-
-
-# The box of the operation whose id in the viewer ends with ``suffix``
-# (`/<METHOD><path>`), from the top of the page, as the returned elements'.
-_OPERATION_BOX = """([root, suffix]) => [...document.querySelector(root).querySelectorAll('[id*="/tag/"]')]
-  .filter((el) => el.id.endsWith(suffix)).slice(0, 1).map((el) => {
-    const box = el.getBoundingClientRect();
-    return {top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, shown: el.checkVisibility()};
-  })"""
 
 
 # The part of the page the window shows, as its top and height.
@@ -508,30 +494,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         if _asked().switch("expand"):
             self.expand_rows()
 
-    def open_operation(self, name, width) -> OpenedTag:
-        """The operation ``--operation`` names opened on the reference as a
-        reader opens it: its tag shown, and its body and every response
-        opened with each property in them. An operation's own anchor would
-        land on the reference's introduction, and its parts stay closed."""
-
-        try:
-            opened = opened_operation(served_document(self.page), _asked().text("operation"))
-        except LookupError as unknown:
-            raise AssertionError(f"--operation: {unknown}") from None
-        if undrawn := open_tag(self.page, opened):
-            print(f"{name} at {width}: the viewer drew nothing for {', '.join(undrawn)}", flush=True)
-        self.settle()
-        return opened
-
-    def say_where(self, opened, bands):
-        """The shot of ``opened`` captioned with the files that show it."""
-
-        method, path = opened.name.split(" ", 1)
-        boxes = self.page.evaluate(_OPERATION_BOX, self.css([SELECTORS["reference"], f"/{method}{path}"]))
-        shown = _shown_in(boxes[0], bands) if boxes else "not drawn by the viewer"
-        path, caption = self.shots[-1]
-        self.shots[-1] = (path, f"{caption}, {opened.name} {shown}")
-
     def expand_rows(self):
         """Every row a reader can open, opened: only the toggles a reader can
         press, since one a row does not offer is drawn but not shown. A fold
@@ -646,18 +608,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
             return said
         return beside(_asked().text("base"), said, self.base_measured.get((name, width), {}).get(kind))
 
-    def measure_columns(self, name, width):
-        """Every table's column widths here, printed and kept beside the
-        screenshot (``.columns.txt``): why a column is starved or a table
-        overflows, in numbers."""
-
-        said = "\n".join(columns_line(name, width, table) for table in self.page.evaluate(COLUMNS))
-        said = said or f"{name} at {width}: (no tables)"
-        shot = _shot(name, width)
-        shot.with_name(shot.stem + ".columns.txt").write_text(said + "\n", encoding="utf-8")
-        self.measured.setdefault((name, width), {})["columns"] = said
-        print(self.beside_base(name, width, "columns", said), flush=True)
-
     def evaluate_script(self, where, width) -> tuple[str, object]:
         """``--eval``'s script run on the page as it stands: what it threw, as
         a line under ``where``, or what it returned, each element in it kept
@@ -672,7 +622,7 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
             return f"{where} at {width}: --eval threw ({str(broke).splitlines()[0]})", None
         return "", returned
 
-    def take_shot(self, name, width, take, state="", shows="", frame=None) -> list[Band]:
+    def take_shot(self, name, width, take, state="", shows="", frame=None):
         """One shot ``take`` takes, with ``--eval``'s script run first on the
         page it shoots, ``state`` that shot's suffix and ``shows`` what it
         shows, and what the script returns printed and kept beside it
@@ -682,14 +632,14 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         holds, from the top of ``frame``'s scrolled content, or the page's).
         The page is settled after the script, so the shot draws what it
         changed. One that throws says so and the look goes on. ``--probe``
-        reads the page the shot drew. What ``take`` said each file holds; a
-        run that takes no shots (``shooting``) runs only ``--probe``."""
+        reads the page the shot drew. A run that takes no shots
+        (``shooting``) runs only ``--probe``."""
 
         where = f"{name} {shows}" if shows else name
         if not self.shooting:
             if self.probe:
                 self.probe_beside(name, width, state, where)
-            return []
+            return
         threw, returned = self.evaluate_script(where, width) if self.script else ("", None)
         if self.script:
             self.settle()
@@ -700,7 +650,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
             self.keep_beside(name, width, state, "eval", said)
         if self.probe:
             self.probe_beside(name, width, state, where)
-        return bands
 
     def probe_beside(self, name, width, state, where):
         """``--probe`` run on the page as it stands, and what it said kept beside the shot."""

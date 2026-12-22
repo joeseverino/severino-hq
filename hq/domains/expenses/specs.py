@@ -43,7 +43,7 @@ FILTERS = (
         "Year",
         lambda: [(year, str(year)) for year in years_of(Expense, "date")],
         lookup="date__year",
-        pattern=r"^\d{1,4}(?:,\d{1,4})*$",
+        pattern=r"^[0-9]{1,4}(?:,[0-9]{1,4})*$",
     ),
 )
 
@@ -78,7 +78,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 toggles=(NO_RECEIPT,),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(expenses.get_expense, ExpenseRecord),
+            detail=DetailRead(expenses.get_expense, ExpenseRecord, example=1),
             identifier="id",
             identifier_type=RecordId,
             pass_principal=True,

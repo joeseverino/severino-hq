@@ -48,7 +48,7 @@ queued work lands on that work's own page, so no result here says only that.
   {% endcomment %}
   {% if saves_blanks %}
     {% notice tone="warning" data_command_blanks=True %}
-      <p>Each field is saved as submitted, blanks included. To change one field, use the record's edit page{% if resource_url %}, from <a href="{{ resource_url }}">{{ resource_label }}.</a>{% else %}.{% endif %}</p>
+      <p>Each field is saved as submitted, blanks included. To change one field, use the record's edit page{% if resource_url %}, from <a href="{{ resource_url }}">{{ resource_label }}</a>.{% else %}.{% endif %}</p>
     {% title %}Blanks are saved{% endnotice %}
   {% endif %}
 

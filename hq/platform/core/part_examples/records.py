@@ -583,8 +583,8 @@ INSIGHT_GRID = Example(
 
 INSIGHT_GRID_STATES = {
     # Insights standing under the page's own title, as a domain's mail stages
-    # do, their titles a level under it; one wraps a long reading at its
-    # seams, one carries its next step.
+    # do, their titles a level under it; one wraps a long
+    # reading, one carries its next step.
     "under-title": Example(
         '{% include "partials/_insight_grid.html" with label="Example stages" level=2 %}',
         lambda: {

@@ -101,7 +101,7 @@ change. Asked for when opened: asking takes the server's SDK into the process.
 <div id="mcp-endpoint" data-fragment data-fragment-name="mcp_endpoint">
   {% if endpoint %}
     {% facts %}
-      {% fact "Address" %}<code>{{ endpoint.url }}</code>{% endfact %}
+      {% fact "Address" %}{{ endpoint.url|readout }}{% endfact %}
       {% fact "Sign-in" %}{% outside_link url=endpoint.sign_in %}{{ endpoint.sign_in }}{% endoutside_link %}{% endfact %}
       {% fact "Protocol" %}<code>{{ endpoint.protocol }}</code>{% endfact %}
     {% endfacts %}

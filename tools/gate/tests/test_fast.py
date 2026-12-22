@@ -84,7 +84,7 @@ class HandedFilesTests(SimpleTestCase):
         ):
             checked = fast.quick_command(gates, "auto", ["hq/example.py"])
             fixing = fast.handed("example:files", ["hq/example.py"])
-            heavy = fast.run_command(gates, [], [], "auto", ["static/example.css"], "example-base")
+            heavy = fast.run_command(gates, [], "auto", ["static/example.css"], "example-base")
 
         self.assertEqual(checked[-4:], ["example:files", "hq/example.py", ":::", "example:whole"])
         self.assertEqual(fixing, ["example:files", "hq/example.py"])

@@ -21,20 +21,13 @@ VALUES_DRAWN_TWICE = (
   const APART = `table, h1, h2, h3, h4, h5, h6, dt, th, label, legend, button, select, nav, pre, [aria-hidden=true], ${unseen}`;
   const COUNT = /^\d[\d,.]*\s+\D+$/;
   const NAME = /^(?=.*\p{L})(?=.*\d)[\p{L}\d][\p{L}\d.:_\/-]{4,}$/u;
-  // The element that carries a run of words: past the boxes a value is cut
-  // into where it may break (application/line_breaks.py's).
-  const carrier = (node) => {
-    let el = node.parentElement;
-    while (el !== main && el.matches('.token, .whole, .part, .joined, .seam, .mark')) el = el.parentElement;
-    return el;
-  };
   // Each run of words, by the element that carries it: text an element
   // inside parts, so "Runs <code>abc1234</code>" is two runs.
   const runs = [];
   let last = null;
   const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const el = carrier(node);
+    const el = node.parentElement;
     if (el === last) runs[runs.length - 1][1] += node.data;
     else runs.push([el, node.data, node]);
     last = el;

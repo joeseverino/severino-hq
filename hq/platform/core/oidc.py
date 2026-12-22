@@ -25,6 +25,7 @@ lazy from hq.platform.application.linked_accounts import (
     verified_email,
 )
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
+lazy from hq.platform.application.web_writes import scripted
 lazy from hq.platform.core import outbound_allowed, sign_in_key, speculation
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
@@ -337,7 +338,7 @@ class HQSessionRefresh(SessionRefresh):
             request.session.flush()
         if not self.is_refreshable_url(request) or request.session.get("oidc_id_token_expiration", 0) > time.time():
             return None
-        if request.headers.get("x-requested-with") == "XMLHttpRequest":
+        if scripted(request):
             page = _page_behind(request)
             response = JsonResponse({"refresh_url": page}, status=403)
             response["refresh_url"] = page

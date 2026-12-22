@@ -12,7 +12,6 @@ from copy import copy
 from dataclasses import fields
 from enum import Enum
 from functools import cached_property
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, override
 from urllib.parse import urlsplit
 
@@ -518,7 +517,7 @@ class CommandPress(CapabilityCommandMixin, FormView):
     http_method_names: ClassVar[list[str]] = ["post"]
     answers = Answer.BACK
     flips = False
-    fixed: Mapping[str, str] = MappingProxyType({})
+    fixed: Mapping[str, str] = frozendict()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

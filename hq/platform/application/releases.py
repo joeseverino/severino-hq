@@ -441,7 +441,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             " it, and HQ's readings of itself after it went live beside the release before.",
             Capability.READ,
             listing=ListRead(list_releases, EmptyQuery, ReleaseItem),
-            detail=DetailRead(get_release, ReleaseRecord),
+            detail=DetailRead(get_release, ReleaseRecord, example="95ff09e85485d91b7604d6a7286151f907d01ede"),
             identifier="commit",
             web_route="releases:list",
         ),

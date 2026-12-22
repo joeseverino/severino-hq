@@ -92,8 +92,6 @@
    the reading drops onto a line of its own under the label, so a word is
    never broken to keep it beside. It stands at the line's end either way. */
 .insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
-/* A reading longer than its line wraps only at the seams `breakable` marks,
-   as a list of mail servers is: a figure fits whole. */
 .insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
@@ -111,10 +109,6 @@
    stays here is the queue's alone: the urgency's word, what a row holds
    beneath, and a row dismissed in place. */
 
-/* How old the reading behind it is: quiet while current, in the attention
-   tone once out of date. */
-/* The reason it cannot be done from here, in a row's opened line. */
-[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
@@ -167,9 +161,7 @@
    one grid the steps share: the labels one column, as wide as the longest up
    to two fifths of the row, the commands the next, each note and any step in
    words across both. They sit close, as a command's chip has its own room. In
-   a narrow box each command goes under its label, and so does one whose label
-   names an identifier (`breakable`'s token), which needs the row's whole width
-   to read whole. */
+   a narrow box each command goes under its label. */
 .step-list.is-numbered:has(> li > div > strong + .command) {
   display: grid; grid-template-columns: [number] auto [label] fit-content(40%) [command] minmax(0, 1fr) [end];
   gap: var(--space-2) var(--space-3); container: steps / inline-size;
@@ -179,7 +171,6 @@
 .step-list.is-numbered:has(> li > div > strong + .command) > li > div > * { grid-column: label / end; min-inline-size: 0; }
 .step-list.is-numbered:has(> li > div > strong + .command) > li > div > strong:has(+ .command) { grid-column: label; }
 .step-list.is-numbered:has(> li > div > strong + .command) > li > div > strong + .command { grid-column: command; margin: 0 0 0 var(--space-3); }
-.step-list.is-numbered:has(> li > div > strong + .command) > li > div > :is(strong:has(+ .command):has(.token), strong:has(.token) + .command) { grid-column: label / end; margin-inline-start: 0; }
 @container steps (width < 28rem) {
   .step-list.is-numbered:has(> li > div > strong + .command) > li > div > :is(strong:has(+ .command), strong + .command) { grid-column: label / end; margin-inline-start: 0; }
 }

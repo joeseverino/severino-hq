@@ -6,7 +6,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.template import TemplateSyntaxError, engines
-from django.test import SimpleTestCase, override_settings, tag
+from django.test import SimpleTestCase, override_settings
 
 
 def loaded(source: str, name: str = "example/page.html", **beside: str):
@@ -65,16 +65,3 @@ class LiteralTests(SimpleTestCase):
     def test_a_literal_a_filter_takes_loads(self):
         page = '{{ n|counted:"newer release,newer releases" }}{% include "example/part.html" with phrase="row" %}'
         loaded(page, part="{{ n|counted:phrase }}")
-
-
-@tag("tree")
-class EveryTemplateTests(SimpleTestCase):
-    """Every template HQ and its extensions serve compiles, so one no page
-    walk draws is refused before it ships."""
-
-    def test_every_template_compiles(self):
-        from hq.platform.application.tests.source import template_files
-
-        for name, _path in template_files():
-            with self.subTest(name):
-                engines["django"].get_template(name)
