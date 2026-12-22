@@ -6,6 +6,7 @@ entries from ``work()``; the page in ``views`` only shows what is stored.
 
 from datetime import timedelta
 
+from hq_sdk.capabilities import Target
 from hq_sdk.jobs import Job
 from hq_sdk.outbound import Failed, OutboundWork
 
@@ -33,10 +34,13 @@ def refresh(progress, *, subject, principal):
     return {"seen": sum(len(registry.read(note) or ()) for note in NOTES)}
 
 
+NOTE = Target(noun="note", find=lambda slug: slug if slug in (*NOTES, ARCHIVED) else None, named_by="slug")
+
+
 def refuse(subject):
     if subject == ARCHIVED:
         return "An archived note is not looked up."
-    return "" if subject in NOTES else "No such note."
+    return ""
 
 
 def stored(subject):
@@ -54,8 +58,7 @@ def work():
             "Ask the registry what it lists for one note.",
             "notes.write",
             look_up,
-            subject_label="Note",
-            subject_help="The note's slug, e.g. first-note.",
+            target=NOTE,
             refuse=refuse,
         ),
         OutboundWork(

@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.reading_parts import clean_refused_parts
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import declare
 
 from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
@@ -35,7 +36,7 @@ class ZoneInsightTests(TestCase):
             key,
             kind,
             {"certificate_name": key, "domains": list(domains), "install_on": ["edge"]},
-            status={"not_after": not_after},
+            status=certificate_served(not_after=not_after),
             enabled=True,
         )
 

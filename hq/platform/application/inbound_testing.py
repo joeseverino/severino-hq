@@ -25,11 +25,12 @@ def told(
 ) -> None:
     """``provider``'s ``event`` of ``subject``, about ``about``, told at
     ``at`` (now): its fact's example body, or its asking one, as the Worker
-    forwards it, with ``says`` over it."""
+    forwards it, less the example's own instants, with ``says`` over it."""
 
     spec = INBOUND[provider]
     fact = spec.facts[spec.declared(event)]
-    said = fact.read(fact.asking if asking else fact.example)["fact"]
+    example = fact.read(fact.asking if asking else fact.example)["fact"]
+    said = {name: value for name, value in example.items() if not name.endswith("_at")}
     stamp = at or timezone.now()
     InboundEvent.objects.create(
         provider=provider,

@@ -332,32 +332,17 @@ process starts in, which `lazily()` replaces. The module budgets in
 
 ### A page
 
-`manage.py bench_pages` builds Django's test database, never the real one. It
-fills it with `hq.platform.core.bench.seed`, a few years of one operator's
-records: 4,000 expenses, 3,000 receipts, 300 assets, 6,000 audit rows, and a
-swept estate of about 270 managed resources. Then it requests every route that
-answers a GET as a signed-in operator, through the whole middleware stack.
+`mise run perf <page> --seed scale --base <ref>` times a page on two trees in
+turn over the same data: `hq.platform.core.bench.seed`, a few years of one
+operator's records. `manage.py page_costs` prints a page's queries, how many
+repeat a statement already sent in the request whatever its values, its rows
+and its size, with no browser. An empty database hides every cost that grows
+with rows. Timings move with the machine and query counts do not, so read the
+counts first.
 
-It reports median and p95 time, the query count, how many queries repeat a
-statement already sent in the request whatever its values (as `page_costs`
-counts them), and the response size.
-
-```bash
-DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_pages
-mise run manage -- bench_pages --only dashboard --sql
-mise run manage -- bench_pages --scale 0.25 --rounds 10
-```
-
-`--only` with `--sql` prints one page's queries; `--scale` and `--rounds` make
-a quicker pass.
-
-Pages come from the URL configuration. A route with arguments is requested
-with the seeded record `SAMPLES` names for it; one with no sample is listed
-under "Not benched". An empty database hides every cost that grows with rows,
-which is why the bench seeds first.
-
-Timings move with the machine; query counts do not. Compare two trees back to
-back and read the counts first.
+`pages` in `hq/platform/core/bench_requests.py` reads the pages to hold from
+the URL configuration. A route with arguments is asked for with the seeded
+record `SAMPLES` names for it, and one with no sample is left out.
 
 ### A page while HQ writes
 
@@ -377,7 +362,7 @@ DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_contention
 mise run manage -- bench_contention --no-ahead --seconds 10
 ```
 
-Four rules keep a page from waiting on a writer:
+Five rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
@@ -400,6 +385,10 @@ Four rules keep a page from waiting on a writer:
   So each writer first takes a place in a queue beside the database
   (`hq/platform/core/sqlite/write_queue.py`), and a save during an import
   waits for the transaction in progress and one retry.
+- Work nobody waits on writes `database.ROWS` rows in one transaction, and
+  deletes through `database.delete_by_rows`, so a person's write waits for one
+  short transaction. What is slow to derive is derived first and handed to
+  `serialized`, since work that runs again holds the lock throughout.
 - A request never waits on the derive-ahead pass: it derives what it does not
   find stored, and the pass then finds it stored. While writes keep landing
   during passes, the pass waits longer for them to settle
@@ -440,9 +429,7 @@ by name (`X-Fragment`), so a view that has that `{% partialdef %}` renders it
 alone instead of the page, and a part whose inputs are known by revision
 answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
-[Design](Design.md), "A read is a fragment"). `bench_pages` measures each part
-and validator a page names beside the page, so a new part is measured without
-being listed.
+[Design](Design.md), "A read is a fragment").
 
 `hq/platform/application/tests/test_fragments.py` holds the dashboard to
 composing only the part asked for, and the poll to answering 304 until
@@ -757,14 +744,10 @@ The setting `SEVERINO_OUTBOUND_IN_REQUEST = "report"` logs
 extensions still reach out from a request. An extension moves that work to
 [outbound work](Plugins.md#outbound-work).
 
-`bench_pages` measures actions too. Every route that answers a POST is one, and
-`ACTIONS` names what each is posted. One with no entry is listed under "Actions
-not exercised", with `UNSAFE`'s reason where it cannot be posted against a
-scratch database.
-
-An action is posted inside a rolled-back transaction, with the doorbell unrung
-and a job's work held, so the time is the request's own.
-`hq/platform/core/tests/test_action_budgets.py` pins each converted action's
+`ACTIONS` in `hq/platform/core/bench_requests.py` names each converted action
+and what it is posted, inside a rolled-back transaction, with the doorbell
+unrung and a job's work held.
+`hq/platform/core/tests/test_action_budgets.py` pins each one's
 queries at two estate sizes, and asserts it answers before the work it asked
 for.
 
@@ -1102,7 +1085,8 @@ A provider definition also declares how it takes part in the surfaces above it:
 - which facet of a service it supplies;
 - how to read hostnames out of a resolved spec;
 - how to describe itself in one line;
-- how to rebuild a spec from a record the provider holds.
+- the record a sweep reads for it (`record`, an `ObservationRecord`);
+- how to rebuild a spec from that record.
 
 The service view, the generated create and edit forms and adoption are written
 once and name no provider, so a provider added to the registry appears on all
@@ -1293,7 +1277,11 @@ the values at its pointers, never the body, an author's free text (`Text`,
 such as a commit's message) as its first line cut to the contract's bound,
 and HQ draws them as told the
 moment the event is stored, as a controller applies a watch event before its
-resync confirms it. A told fact stands only until the next read of its
+resync confirms it. A fact is a partial of the record its reading declares:
+it names that reading and the fields its body says, never a shape of its own,
+so what HQ shows between an event and the next read is what the read will say.
+What an event says of the change alone, such as the label it added, goes
+`beside` it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that
 read only where its fact says so (`asks_when`, `always_asks`). GitHub's
 pushes, workflow runs, check suites, pull requests, jobs and deployment
@@ -1381,16 +1369,16 @@ action. It claims only declared actions it has a handler for, and refuses a
 locked action with the registry's reason.
 
 Vendor responses decode into types generated from each vendor's OpenAPI
-description (`controller/api/vendor/`). AdGuard, NPM, Cloudflare and GitHub
-are called through clients generated from it too, so a path or query the
-description does not hold cannot be written. Each client sends through
-`vendorDoer`, which hands every request to the registry's transport with the
-vendor's own rules around it (Cloudflare's refusals and breaker, GitHub's
-allowance fuse), and reads a sweep's GETs once. A generated call goes through
-the vendor's `ClientWithResponses`, which reads and closes the answer's body.
-GitHub's GraphQL queries are outside its REST description and pass the same
-fuse by hand. Bridge messages decode into types generated from
-`controller/api/hq-controller.openapi.json`.
+description (`controller/api/vendor/`). AdGuard, NPM, Cloudflare, GitHub,
+Pocket ID and Tailscale are called through clients generated from it too, so a
+path or query the description does not hold cannot be written. Each client
+sends through `vendorDoer`, which hands every request to the registry's
+transport with the vendor's own rules around it (Cloudflare's refusals and
+breaker, GitHub's allowance fuse), and reads a sweep's GETs once. A generated
+call goes through the vendor's `ClientWithResponses`, which reads and closes
+the answer's body. GitHub's GraphQL queries are outside its REST description
+and pass the same fuse by hand. Bridge messages decode into types generated
+from `controller/api/hq-controller.openapi.json`.
 
 **The bridge contract is emitted, and each fact in it has one owner.**
 
@@ -1398,10 +1386,12 @@ fuse by hand. Bridge messages decode into types generated from
 |---|---|---|
 | The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
 | The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every swept kind (from the Pydantic model HQ validates it with, the only declaration of it: a controller's reader returns the generated type), the resolved spec, the reported status and the name of every action the controller may run (`ProviderSpec.reports`), and the values both sides check |
 
-A module that owns such a value (a Caddyfile token pattern, the
-`github.delivery` defaults, a certificate name) declares it once in `SHARED`.
+A module that owns such a value (a Caddyfile token pattern, a certificate
+name) declares it once in `SHARED`. The controller registers each handler under
+a generated action constant and decodes its spec strictly: a member the contract
+does not name is refused.
 It uses the same type in its own models. A message's member typed with an
 alias named for a registry component (`ResourceKind`, `FailureClass`) refers
 to that component.
@@ -1465,7 +1455,11 @@ has to be worded around a credential:
 
 **The run.** `hq-host controller` (the units are in
 [Deployment](Deployment.md#units)) starts a disposable container from the image
-HQ runs. It drops every capability and sets `no-new-privileges`. Its
+HQ runs. It drops every capability and sets `no-new-privileges`, with a
+read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
+and `--pull never`. Every container `hq-host` makes is one declaration
+(`controller/host/container.go`) whose zero value is that confinement, and a
+rehearsal's plan runs under the pass's own. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which
@@ -1601,9 +1595,8 @@ the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
 (`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
-are declared once, in `secret_words.py` beside it, which the automation
-worker's strike and the repository posture read too; the worker's image
-carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
+are declared once, in `hq_bridge/secret_words.py`, which the automation
+worker's strike and the repository posture read too. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the
@@ -1817,7 +1810,7 @@ head it was last previewed at, as the scans of the two list their files
 scan, which asks for the repository to be read again once it is stored, and
 the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
-its way at the revision it runs (`automation_sources.head_flows`), so the
+its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
 stands at Approve while that preview's `host.recap` says a task would change
@@ -1857,12 +1850,24 @@ commit HQ would refuse fails the repository's CI before it merges.
 
 A workflow HQ declares (`sequences.SequenceSpec`) has instances, each named
 `<workflow>:<key>`: an update by its identity, a certificate by its record, a
-finding a run is pressed from by the finding's key. Every operation and every
-held request that is a step of one is filed under it as it is asked, as a
-`Filing` row naming exactly one of the two; `resource_operations.enqueue`
-writes an operation's, and `approvals.hold_for_approval` a held request's, so
-a request waiting for a person belongs to its instance before anyone decides
-it, and its approved replay is filed where it was.
+finding a run is pressed from by the finding's key. Each time through one is a
+`WorkflowInstance` row, opened as the first work is asked in it
+(`instance_rows.opened`), which says what it is titled, who asked, what it
+changes and what it acts on for good. One instance of a workflow and key is
+open at a time. While it is open its steps are read live; it ends when its own
+steps do, where the fact that ends it arrives (`instance_rows.close_ended`),
+and keeps them as they were last said. Its page is at its id, so the address
+an approval opened is the whole workflow's for good. A record that is its own
+instance (a unit, a certificate, a deploy) has its record's page.
+
+An operation or a held request is a step of one instance at most, which its
+own row names (`OperationRequest.instance`, `ApprovalRequest.instance`):
+`resource_operations.enqueue` writes an operation's as it is queued, and
+`approvals.hold_for_approval` a held request's, so a request waiting for a
+person belongs to its instance before anyone decides it, and its approved
+replay goes where it was. Where several workflows take the same work
+(`instances.one_flow`), it is a step of the one that carries it furthest, and
+a finding it was started from is kept on that instance.
 
 The instance comes from HQ, never from what an asker sends. The capability
 runner works it out once per call (`instances.filed_for`) and carries it in
@@ -1921,7 +1926,7 @@ Each supplied manifest is run through a command of its own,
 grant or a rule names the procedures it allows one by one. Its effect is the
 manifest's: a read runs under `read`, and a change or a destructive one needs
 `manage_infrastructure` and waits for a person's approval every time an agent
-asks. No agent rule allows such a run (`waits_for_a_person(every_call)`), so
+asks. No agent rule allows such a run (`waits=every_call`), so
 the Agents page offers none, while a person's own Run in the browser is their
 consent and queues at once. A run passes the
 one capability checkpoint like any command (authority, retry key, validation,
@@ -1950,8 +1955,8 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query. A run pressed from a finding is likewise a
-`Filing` row, a step of that finding's way: the finding its link names
+below, are one indexed query. A run pressed from a finding is likewise
+a step of that finding's way: the finding its link names
 (`SequenceSpec.press_url`), or, asked with no link, the one finding its asker
 sees offering that run on those machines, and none where several do
 ([Workflow instances](#workflow-instances)).
@@ -1978,15 +1983,15 @@ refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`approval_subjects.measured_by`). So a
+validated and its hosts as they resolve then (`CapabilitySpec.measured`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
-(`playbook_about.run_preview`, declared as `measured_by`'s `shown`): the
+(`playbook_about.run_preview`, its command's `shown`): the
 machines, whether it previews, the inputs by their form's labels, what it
 does, its access and the adopted commit, so a person approves what applying
 it runs. Once its subject moved, its card offers no Approve and says so
 (`approvals.offers`). While a scan that changes its playbook waits, its card
-and its held answer say adopting it ends the request (`measured_by`'s `ends`,
+and its held answer say adopting it ends the request (its command's `ends`,
 `automation_sources.waiting_changes`), and the scan's audit entry and the
 Playbooks page list each held run adopting ends. The playbook's command page,
 its `playbooks` read and its notes in `describe_capabilities` name the
@@ -2093,17 +2098,16 @@ repository's reading, which the apply step draws as its parts, each linking
 GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
 Every operation of an update is filed under its identity
-(`app_update_approval.update_id`), a `Filing` row HQ writes as it
-queues the operation (`resource_operations.enqueue`): the app, its repository
+(`app_update_approval.update_id`) as HQ
+queues it (`resource_operations.enqueue`): the app, its repository
 and what it moves to, the pin as written or, where it moves no pin, the
 commit that brings it. It reads the same before the merge and after, whoever
 merged it, and an unrelated commit leaves it alone, so the card finds each
 step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
-targets the apply is filed under. A run's own page draws each workflow it is
-filed in as a step, read from its filings (`instances.way`), whose step opens the newest
-run where a newer one replaced it, one per pull request an apply
+targets the apply is filed under. A run's own page leads back to the workflow
+it is a step of (`run_pages.workflow_for`), one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
@@ -2256,7 +2260,9 @@ one's `revision`) is never offered from the finding as a plain run
 `hq_runner/` is the worker that claims a run (`automation.operation:run`) and
 runs it. It imports nothing of HQ, ships in an image of its own (the web image
 holds neither it nor ansible-runner, its `runner` dependency group), and talks
-to HQ only over the bridge socket, trusted as the controller trusts it. `python
+to HQ only over the bridge socket, trusted as the controller trusts it. Its
+image ships the bridge contract, which it reads each bound of a report and each
+shape it checks a connection by from (`hq_runner/contract.py`). `python
 -m hq_runner` claims runs one pass at a time until none is left, then exits.
 Its environment names everything it reads, each as an `HQ_AUTOMATION_*`
 variable (`hq_runner/__main__.py`), since on the host "runner" is the Actions

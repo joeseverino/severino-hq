@@ -1,12 +1,10 @@
 package hostcore
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // MountTable is the kernel's table of what this process sees mounted.
@@ -20,16 +18,8 @@ var RealTypes = []string{"ext4", "xfs", "btrfs", "zfs"}
 // Filesystem is one real filesystem's space, as statfs states it: where it is
 // mounted and nothing of its device or options.
 type Filesystem struct {
-	Mount      string `json:"mount"`
-	FreeBytes  uint64 `json:"free_bytes"`
-	TotalBytes uint64 `json:"total_bytes"`
-}
-
-// FilesystemReading is what root hands on: each real filesystem's space, and
-// when it was read.
-type FilesystemReading struct {
-	ReadAt      string       `json:"read_at"`
-	Filesystems []Filesystem `json:"filesystems"`
+	Mount                 string
+	FreeBytes, TotalBytes uint64
 }
 
 type mounted struct{ device, point, kind string }
@@ -91,20 +81,19 @@ func Unescape(field string) string {
 }
 
 // ReadFilesystems is each real filesystem in the mount table and its space,
-// asked of statfs, as the document root hands on. A mount statfs cannot
-// answer for is left out; a table with none it can is an error, so nothing
+// asked of statfs. A mount statfs cannot answer for is left out; a table with none it can is an error, so nothing
 // stands in for a reading that was not taken.
-func ReadFilesystems(table []byte, statfs func(path string) (free, total uint64, err error), now time.Time) ([]byte, error) {
-	reading := FilesystemReading{ReadAt: now.UTC().Format(time.RFC3339), Filesystems: []Filesystem{}}
+func ReadFilesystems(table []byte, statfs func(path string) (free, total uint64, err error)) ([]Filesystem, error) {
+	found := []Filesystem{}
 	for _, point := range Mounts(table) {
 		free, total, err := statfs(point)
 		if err != nil || total == 0 {
 			continue
 		}
-		reading.Filesystems = append(reading.Filesystems, Filesystem{Mount: point, FreeBytes: free, TotalBytes: total})
+		found = append(found, Filesystem{Mount: point, FreeBytes: free, TotalBytes: total})
 	}
-	if len(reading.Filesystems) == 0 {
+	if len(found) == 0 {
 		return nil, errors.New("statfs answered for no real filesystem")
 	}
-	return json.Marshal(reading)
+	return found, nil
 }

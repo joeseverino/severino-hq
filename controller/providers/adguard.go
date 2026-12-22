@@ -21,20 +21,13 @@ func rewritePair(domain, answer string) adguardapi.RewriteEntry {
 	return adguardapi.RewriteEntry{Domain: &domain, Answer: &answer}
 }
 
-type AdGuardRewriteInventoryRecord struct {
-	ConnectionRef string `json:"connection_ref"`
-	Domain        string `json:"domain"`
-	Answer        string `json:"answer"`
-	Enabled       bool   `json:"enabled"`
-}
-
 func (r *Registry) admitAdGuard() {
-	act(r, runtime.ResourceKindAdGuardRewrite, "reconcile", r.adguardReconcile)
-	act(r, runtime.ResourceKindAdGuardRewrite, "delete", r.adguardDelete)
-	r.reader(runtime.ResourceKindAdGuardRewrite, r.adguardInventory)
-	r.reader(runtime.ResourceKindAdGuardClient, r.adguardClients)
-	r.reader(runtime.ResourceKindAdGuardDNS, r.adguardDNS)
-	r.reader(runtime.ResourceKindAdGuardQuerySummary, r.adguardQueries)
+	act(r, runtime.ActionAdGuardRewriteReconcile, r.adguardReconcile)
+	act(r, runtime.ActionAdGuardRewriteDelete, r.adguardDelete)
+	read(r, runtime.ResourceKindAdGuardRewrite, r.adguardInventory)
+	read(r, runtime.ResourceKindAdGuardClient, r.adguardClients)
+	read(r, runtime.ResourceKindAdGuardDNS, r.adguardDNS)
+	read(r, runtime.ResourceKindAdGuardQuerySummary, r.adguardQueries)
 	r.probe(runtime.ConnectionProviderAdGuard, r.adguardProbe)
 }
 
@@ -56,7 +49,7 @@ func adguardRewrites(ctx context.Context, client *adguardapi.ClientWithResponses
 	return rewrites, nil
 }
 
-func (r *Registry) adguardReconcile(ctx context.Context, spec AdGuardRewriteSpec, observed AdGuardRewriteObserved, apply bool) (Result, error) {
+func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.AdGuardRewriteSpec, apply bool) (Result, error) {
 	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
@@ -86,7 +79,7 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec AdGuardRewriteSpec
 			return Result{}, fmt.Errorf("adguard write rewrite: %w", err)
 		}
 	}
-	status := AdGuardRewriteStatus{Domain: spec.Domain, Answer: spec.Answer, Enabled: rewriteEnabled(live)}
+	status := runtime.AdGuardRewriteStatus{Domain: spec.Domain, Answer: spec.Answer, Enabled: rewriteEnabled(live)}
 	if !status.Enabled {
 		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "Disabled", "The record is switched off in AdGuard, so the name does not resolve. Switch it on in AdGuard.")}, Message: "The AdGuard record is switched off."}, nil
 	}
@@ -107,14 +100,14 @@ func matchingRewrites(rewrites []adguardapi.RewriteEntry, domain string) []adgua
 	return found
 }
 
-func (r *Registry) adguardDelete(ctx context.Context, spec AdGuardRewriteSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewriteSpec, _ struct{}, apply bool) (Result, error) {
 	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
 		return Result{}, err
 	}
 	matches := matchingRewrites(rewrites, spec.Domain)
-	status := AdGuardDeleteStatus{Domain: spec.Domain, Removed: true}
+	status := runtime.AdGuardRewriteDeleteStatus{Domain: spec.Domain, Removed: true}
 	if len(matches) == 0 {
 		return result(false, status, "Absent", "No such record in AdGuard.", "AdGuard record was already gone."), nil
 	}
@@ -128,9 +121,9 @@ func (r *Registry) adguardDelete(ctx context.Context, spec AdGuardRewriteSpec, _
 	return result(true, status, "Removed", "The AdGuard record was removed.", "AdGuard record removed."), nil
 }
 
-func (r *Registry) adguardInventory(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
+func (r *Registry) adguardInventory(ctx context.Context) ([]runtime.AdGuardRewriteRecord, error) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardRewriteRecord, error) {
+		found := []runtime.AdGuardRewriteRecord{}
 		client := r.adguard(ref)
 		rewrites, err := adguardRewrites(ctx, client)
 		if err != nil {
@@ -140,10 +133,10 @@ func (r *Registry) adguardInventory(ctx context.Context) ([]any, error) {
 			if deref(item.Domain) == "" || deref(item.Answer) == "" {
 				continue
 			}
-			found = append(found, AdGuardRewriteInventoryRecord{ConnectionRef: ref, Domain: *item.Domain, Answer: *item.Answer, Enabled: rewriteEnabled(item)})
+			found = append(found, runtime.AdGuardRewriteRecord{ConnectionRef: ref, Domain: *item.Domain, Answer: *item.Answer, Enabled: rewriteEnabled(item)})
 		}
-	}
-	return found, nil
+		return found, nil
+	})
 }
 
 // adguardProbe reaches AdGuard with the connection's credential. An answer

@@ -111,21 +111,47 @@ class PresencePart(TypedDict):
     lan_address: Annotated[str, Describe("The LAN address its client reports; empty for none.")]
     os: Annotated[str, Describe("The operating system its client reports.")]
     client_version: Annotated[str, Describe("The version of the tailnet client it runs.")]
-    update_available: Annotated[bool, Describe("Whether a newer client is published for it.")]
+    update_available: Annotated[
+        bool | None, Describe("Whether a newer client is published for it; null where Tailscale did not say.")
+    ]
     auto_update: Annotated[
         bool | None, Describe("Whether its client updates itself; null where Tailscale did not say.")
     ]
     key_expires: Annotated[str | None, Describe("When its node key runs out, as reported; null when it does not.")]
-    authorized: Annotated[bool, Describe("Whether the tailnet has authorized it; one it has not reaches nothing.")]
-    tags: Annotated[list[str], Describe("The tags it carries.")]
-    advertised_routes: Annotated[list[str], Describe("The routes it offers the tailnet.")]
-    enabled_routes: Annotated[list[str], Describe("Those of its routes the tailnet has approved, which alone work.")]
-    offers_exit_node: Annotated[bool, Describe("Whether it offers to be an exit node.")]
+    authorized: Annotated[
+        bool | None,
+        Describe(
+            "Whether the tailnet has authorized it; one it has not reaches nothing. Null where Tailscale did not say."
+        ),
+    ]
+    tags: Annotated[list[str] | None, Describe("The tags it carries; null where Tailscale did not say.")]
+    advertised_routes: Annotated[
+        list[str] | None, Describe("The routes it offers the tailnet; null where Tailscale did not say.")
+    ]
+    enabled_routes: Annotated[
+        list[str] | None,
+        Describe("Those of its routes the tailnet has approved, which alone work; null where Tailscale did not say."),
+    ]
+    offers_exit_node: Annotated[
+        bool | None, Describe("Whether it offers to be an exit node; null where Tailscale did not say.")
+    ]
     exit_node_approved: Annotated[bool, Describe("Whether the tailnet has approved it as an exit node.")]
-    ssh_enabled: Annotated[bool, Describe("Whether Tailscale SSH is on for it.")]
-    blocks_incoming: Annotated[bool, Describe("Whether it accepts no inbound connection at all.")]
-    external: Annotated[bool, Describe("Whether it belongs to another tailnet, shared into this one.")]
-    lock_error: Annotated[str, Describe("Why tailnet lock has not signed it; empty when signed or lock is off.")]
+    ssh_enabled: Annotated[
+        bool | None, Describe("Whether Tailscale SSH is on for it; null where Tailscale did not say.")
+    ]
+    blocks_incoming: Annotated[
+        bool | None, Describe("Whether it accepts no inbound connection at all; null where Tailscale did not say.")
+    ]
+    external: Annotated[
+        bool | None,
+        Describe("Whether it belongs to another tailnet, shared into this one; null where Tailscale did not say."),
+    ]
+    lock_error: Annotated[
+        str | None,
+        Describe(
+            "Why tailnet lock has not signed it; empty when signed or lock is off, null where Tailscale did not say."
+        ),
+    ]
     signs_tailnet_lock: Annotated[bool, Describe("Whether its device is one tailnet lock trusts to sign.")]
     unapproved_routes: Annotated[
         list[str], Describe("Those of its advertised routes the tailnet has not approved, which reach nothing.")

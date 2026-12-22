@@ -41,6 +41,7 @@ from pydantic import ValidationError
 
 from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource
+from hq.platform.core.database import delete_by_rows
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
@@ -162,7 +163,7 @@ def _tell(new: dict[tuple[str, str], InboundEvent], facts: dict[tuple[str, str],
 
 def _told(arrived: InboundArrival) -> dict[str, Any]:
     """The fact ``arrived`` holds, as ``InboundFact`` stores it: one its
-    declaration's shape reads, said at a time its body states; else none,
+    declaration reads, said at a time its body states; else none,
     and the event is only its names."""
 
     spec = INBOUND[arrived["provider"]]
@@ -171,7 +172,7 @@ def _told(arrived: InboundArrival) -> dict[str, Any]:
     if not declared or not arrived.get("fact") or not arrived.get("about", "").strip() or said_at is None:
         return {}
     try:
-        declared.shape.model_validate(arrived["fact"])
+        declared.told(arrived["fact"], arrived["about"])
     except ValidationError:
         return {}
     return {"about": arrived["about"], "said_at": said_at, "fact": arrived["fact"]}
@@ -183,5 +184,5 @@ def prune_events(_progress: Any = None) -> dict[str, Any]:
 
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
     # Django's total counts each event's fact deleted with it.
-    _, deleted = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
-    return {"deleted": deleted.get(InboundEvent._meta.label, 0), "days": days}
+    deleted = delete_by_rows(InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)))
+    return {"deleted": deleted[InboundEvent._meta.label], "days": days}

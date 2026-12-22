@@ -13,8 +13,6 @@ from pydantic import MISSING, AwareDatetime, BaseModel, ConfigDict, Field, Strin
 
 from hq.platform.application.json_schemas import MESSAGE, POINTER
 
-# A number the controller holds as a float64.
-Double = Annotated[float, Field(json_schema_extra={"format": "double"})]
 # A byte count.
 Bytes = Annotated[int, Field(ge=0)]
 # The failure class of a read that failed (runtime.Classify).
@@ -31,9 +29,9 @@ class _Shape(BaseModel):
 class Host(_Shape):
     """A machine read over SSH, as the controller's host script prints it."""
 
-    cpu_percent: Double
+    cpu_percent: float
     cores: int
-    load_1m: Double
+    load_1m: float
     memory_used: Bytes
     memory_total: Bytes
     storage_used: Bytes
@@ -45,7 +43,7 @@ class Docker(_Shape):
     containers take of it. ``cpu_percent`` is a share of the whole machine.
     How many there are is the sweep's to count (``ContainerCount``)."""
 
-    cpu_percent: Double
+    cpu_percent: float
     cores: int
     memory_used: Bytes
     memory_total: Bytes
@@ -67,7 +65,7 @@ class Hour(_Shape):
 
     start: AwareDatetime
     name: str = ""
-    temperature: Annotated[Double | MISSING, POINTER] = MISSING
+    temperature: Annotated[float | MISSING, POINTER] = MISSING
     temperature_unit: str = ""
     forecast: str = ""
     chance: int = 0
@@ -95,15 +93,6 @@ class Weather(_Shape):
     refresh_failed: Failure = ""
 
 
-class GlanceObservation(_Shape):
-    """One panel the controller read for a glance plan."""
-
-    panel_id: PanelID
-    as_of: str
-    machines: list[Machine] = []
-    weather: Annotated[Weather | MISSING, POINTER] = MISSING
-
-
 type GlancePanelID = Annotated[
     PanelID,
     Field(
@@ -111,6 +100,15 @@ type GlancePanelID = Annotated[
         json_schema_extra={"x-enum-varnames": ["GlancePanelIDInfrastructure", "GlancePanelIDWeather"]},
     ),
 ]
+
+
+class GlanceObservation(_Shape):
+    """One panel the controller read for a glance plan."""
+
+    panel_id: GlancePanelID
+    as_of: str
+    machines: list[Machine] = []
+    weather: Annotated[Weather | MISSING, POINTER] = MISSING
 
 
 @MESSAGE

@@ -3,10 +3,13 @@ package providers
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 
+	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -66,10 +69,48 @@ func (d vendorDoer) Do(req *http.Request) (*http.Response, error) {
 	if header == nil {
 		header = http.Header{}
 	}
+	// An empty body is no JSON, whatever type the vendor says it is.
+	header.Del("Content-Type")
 	if len(answer.Body) > 0 {
 		header.Set("Content-Type", "application/json")
 	}
 	return &http.Response{StatusCode: answer.Status, Status: http.StatusText(answer.Status), Header: header, Body: io.NopCloser(bytes.NewReader(answer.Body)), Request: req}, nil
+}
+
+// clientCredentials is the token an OAuth client-credentials grant (RFC 6749
+// 4.4) is answered at address, asked once a sweep for each client. form is
+// what the client sends beside the grant type, and refused words the status
+// vendor refused it with.
+func (r *Registry) clientCredentials(ctx context.Context, vendor, client, address string, form func() (url.Values, error), refused func(code int) error) (string, error) {
+	token, err := cached(ctx, vendor+"-token:"+client, func() (string, error) {
+		sent, err := form()
+		if err != nil {
+			return "", err
+		}
+		sent.Set("grant_type", "client_credentials")
+		answer, err := r.HTTP.Request(ctx, address, "POST", nil, sent)
+		if code := httpStatus(err); code != 0 {
+			return "", refused(code)
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s token request: %w", vendor, err)
+		}
+		granted, err := decodeAs[struct {
+			AccessToken string `json:"access_token"`
+		}](answer, vendor+"'s token answer is unreadable")
+		if err != nil {
+			return "", err
+		}
+		if granted.AccessToken == "" {
+			return "", &ProviderError{Message: vendor + " returned no access token"}
+		}
+		return granted.AccessToken, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	mask.Learn(token)
+	return token, nil
 }
 
 // vendorReply is any generated client's reply.

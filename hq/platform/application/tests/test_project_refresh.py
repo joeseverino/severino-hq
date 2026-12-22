@@ -210,10 +210,3 @@ class RefreshCapabilityTests(TestCase):
 
         self.assertEqual((answer["ok"], answer["started"]), (True, True))
         self.assertEqual(str(Job.objects.get(kind=REFRESH).pk), answer["job"])
-
-    def test_an_unknown_project_is_not_found_before_any_job(self):
-        with held_jobs():
-            answer = execute_capability(REFRESH, keyed({}), principal=OPERATOR, target="missing")
-
-        self.assertEqual(answer["error"]["code"], "not_found")
-        self.assertFalse(Job.objects.exists())

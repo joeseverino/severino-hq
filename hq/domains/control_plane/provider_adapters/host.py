@@ -34,6 +34,12 @@ class HostUnitSpec(ProviderModel):
     )
 
 
+class HostUnitAsked(ProviderModel):
+    """The unit systemd was asked to act on."""
+
+    unit: str
+
+
 def _unit_from_record(record: dict[str, Any]) -> dict[str, Any]:
     return {"unit": record.get("unit", ""), "failure": _failure(record)}
 
@@ -69,6 +75,7 @@ UNIT = ProviderSpec(
         "reset-failed": applies(),
         "enable": applies(),
     },
+    reports=dict.fromkeys(("start", "restart", "reset-failed", "enable"), HostUnitAsked),
     label="HQ unit",
     # Said as a person reads it; the name systemd files it under is the spec's.
     readout=lambda spec, status: (ReadoutRow("Unit", _said(spec), _said(status), ("unit",)),),
@@ -81,7 +88,6 @@ UNIT = ProviderSpec(
     reported_fields=("failure",),
     controller_machine=True,
     listed_whole=lambda spec: "",
-    sample_record={"unit": "example-job.service", "load": "loaded", "active": "active", "sub": "running"},
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
     removal_note=lambda spec: (

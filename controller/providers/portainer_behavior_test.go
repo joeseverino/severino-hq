@@ -239,7 +239,7 @@ func TestPortainerContainerRecord(t *testing.T) {
 	}
 	record := containerRecord(container, "hq-node", "portainer-example", map[string]bool{"web": true}, "192.0.2.100")
 	single := 8080
-	want := PortainerContainerRecord{
+	want := runtime.PortainerContainerRecord{
 		PortainerManaged: true, Name: "web-app-1", ID: "abcdef012345", Stack: "web", WorkingDir: "/srv/web",
 		Image: "ghcr.io/example/web:1", Source: "https://example.invalid/web", State: "running", Ports: []int{8080}, Port: &single,
 		Reachable: true, Host: "hq-node", HostAddress: "192.0.2.100", ConnectionRef: "portainer-example",
@@ -292,16 +292,16 @@ func TestPortainerRuntimeRecord(t *testing.T) {
 	}
 	site := portainerSite{ConnectionRef: "portainer-example", EnvironmentID: 1, Host: "hq-node"}
 	record := runtimeRecord(site, dockerContainer{Names: []string{"/web-app-1"}}, inspect)
-	want := PortainerRuntimeRecord{
-		portainerSite: site, Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
+	want := runtime.PortainerRuntimeRecord{
+		ConnectionRef: "portainer-example", EnvironmentID: new(1), Host: "hq-node", Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
 		ReadOnlyRootfs: true, NetworkMode: "web_default", CapAdd: []string{"NET_ADMIN"}, CapDrop: []string{"ALL"},
 		SecurityOpt: []string{"no-new-privileges:true", "seccomp=(profile)"}, Devices: []string{"/dev/fuse"},
-		Mounts: []PortainerRuntimeMount{
+		Mounts: []runtime.RuntimeMount{
 			{Type: "volume", Source: "web_data", Destination: "/data"},
 			{Type: "bind", Source: "/srv/web/conf", Destination: "/conf", ReadOnly: true},
 			{Type: "bind", Source: "/srv/silent", Destination: "/silent"},
 		},
-		PortBindings: []PortainerPortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
+		PortBindings: []runtime.PortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
 		ExposedPorts: []int{80, 443}, MemoryLimit: 536870912, CPULimit: 1.5, RestartPolicy: "unless-stopped",
 		Healthcheck: true, Health: "healthy", RestartCount: 2, StartedAt: "2026-01-02T10:00:00Z",
 	}
@@ -436,7 +436,7 @@ func TestPortainerCyclerReadsBackTheState(t *testing.T) {
 			containersPath:   `[{"Id":"abc","Names":["/other"]},{"Id":"def","Names":["/web"],"State":"` + c.state + `"}]`,
 		})
 		r := portainerRegistry(t, server.URL, runtime.Environment{})
-		res, err := r.portainerCycler(c.verb)(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true)
+		res, err := r.portainerCycler(c.verb)(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true)
 		if err != nil || string(res.Conditions[0].Type) != c.kind || res.Message != "web is "+c.state+"." {
 			t.Errorf("%s: %+v %v", c.verb, res, err)
 		}
@@ -446,12 +446,12 @@ func TestPortainerCyclerReadsBackTheState(t *testing.T) {
 	}
 	_, server := newPortainerAPI(t, map[string]string{"/api/endpoints": oneLocalEndpoint, containersPath: `[]`})
 	r := portainerRegistry(t, server.URL, runtime.Environment{})
-	if _, err := r.portainerCycler("stop")(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true); err == nil || err.Error() != `no container named "web" on hq-node` {
+	if _, err := r.portainerCycler("stop")(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true); err == nil || err.Error() != `no container named "web" on hq-node` {
 		t.Fatalf("got %v", err)
 	}
 	api, server := newPortainerAPI(t, map[string]string{"/api/endpoints": oneLocalEndpoint})
 	r = portainerRegistry(t, server.URL, runtime.Environment{})
-	if _, err := r.portainerCycler("stop")(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "elsewhere", Name: "web"}, struct{}{}, true); err == nil || err.Error() != `no Portainer environment is "elsewhere"` {
+	if _, err := r.portainerCycler("stop")(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "elsewhere", Name: "web"}, struct{}{}, true); err == nil || err.Error() != `no Portainer environment is "elsewhere"` {
 		t.Fatalf("got %v", err)
 	}
 	if len(api.written()) != 0 {
@@ -481,7 +481,7 @@ func TestPortainerCyclerActsThroughTheUnitALabelNames(t *testing.T) {
 		r := portainerRegistry(t, server.URL, runtime.Environment{})
 		control := &units{on: []string{"hq-node"}}
 		r.Units = control
-		res, err := r.portainerCycler(verb)(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true)
+		res, err := r.portainerCycler(verb)(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true)
 		if err != nil || res.Message != "web is exited." {
 			t.Fatalf("%s: %+v %v", verb, res, err)
 		}
@@ -500,7 +500,7 @@ func TestPortainerCyclerLeavesAUnitsContainerAloneWhereNoUnitIsReached(t *testin
 			api, server := newPortainerAPI(t, map[string]string{"/api/endpoints": oneLocalEndpoint, containersPath: supervisedList})
 			r := portainerRegistry(t, server.URL, runtime.Environment{})
 			r.Units = control
-			_, err := r.portainerCycler("stop")(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, apply)
+			_, err := r.portainerCycler("stop")(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, apply)
 			if err == nil || err.Error() != "web is run by web.service, and HQ cannot act on units on hq-node yet" {
 				t.Fatalf("apply %v: got %v", apply, err)
 			}
@@ -517,7 +517,7 @@ func TestPortainerCyclerRefusesALabelNamingNoPlainUnit(t *testing.T) {
 	r := portainerRegistry(t, server.URL, runtime.Environment{})
 	control := &units{on: []string{"hq-node"}}
 	r.Units = control
-	if _, err := r.portainerCycler("stop")(t.Context(), PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true); err == nil {
+	if _, err := r.portainerCycler("stop")(t.Context(), runtime.PortainerContainerSpec{ConnectionRef: "portainer-example", Host: "hq-node", Name: "web"}, struct{}{}, true); err == nil {
 		t.Fatal("a label naming no unit was acted on")
 	}
 	if len(control.acts) != 0 || len(api.written()) != 0 {
@@ -530,12 +530,12 @@ func TestAContainerRecordNamesTheUnitItsLabelNames(t *testing.T) {
 	if err := json.Unmarshal([]byte(supervisedList), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "web.service" {
-		t.Errorf("unit %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; deref(got) != "web.service" {
+		t.Errorf("unit %q", deref(got))
 	}
 	listed[0].Labels[unit.Label] = "web"
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "" {
-		t.Errorf("a label naming no plain unit is recorded as %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != nil {
+		t.Errorf("a label naming no plain unit is recorded as %q", *got)
 	}
 }
 

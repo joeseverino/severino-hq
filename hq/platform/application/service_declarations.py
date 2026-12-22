@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
 from hq.domains.control_plane.provider_spec import origin_is_authoritative
-from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
 from .entity_links import EntityLink, entity_link, kind_label
 from .infrastructure import (
@@ -208,7 +208,7 @@ def declarations() -> Declarations:
             resource.key,
             resource.kind,
             resource_health(resource),
-            _readings(provider, resource),
+            _readings(resource),
             fronted=_fronted(provider, resource),
             slot=_slot(provider, resource),
             offered=offered[resource.key],
@@ -285,7 +285,7 @@ def runtime_claim(origin: Origin | None, containers: dict[tuple[str, str], Any])
         resource.key,
         resource.kind,
         resource_health(resource),
-        _readings(provider, resource),
+        _readings(resource),
         fronted=_fronted(provider, resource),
         # A switched-off container is not among the enabled ones read together.
         offered=_offered().get(resource.key) or offered_changes([resource])[resource.key],
@@ -313,7 +313,7 @@ def _fronted(provider: Any, resource: ManagedResource) -> bool:
     return bool(read_spec(resource.kind, resource.spec, provider.fronts))
 
 
-def _readings(provider: Any, resource: ManagedResource) -> tuple[ResourceFact, ...]:
+def _readings(resource: ManagedResource) -> tuple[ResourceFact, ...]:
     """What this resource actually does, as its own provider describes it.
 
     Read from the authored spec rather than the resolved one: these are shown
@@ -322,15 +322,9 @@ def _readings(provider: Any, resource: ManagedResource) -> tuple[ResourceFact, .
     the operator never wrote.
     """
 
-    if provider.readout is None:
-        return ()
-    try:
-        rows = provider.readout(resource.spec, resource.status or {})
-    except KeyError, TypeError, ValueError:
-        return ()
     return tuple(
         ResourceFact(label=row.label, desired=row.desired or "", observed=row.observed or "")
-        for row in rows
+        for row in readout_rows(resource)
         if row.desired or row.observed
     )
 

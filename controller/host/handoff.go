@@ -37,10 +37,6 @@ const (
 	// its life, so a pass that fails still leaves the next one time to.
 	TokenRefresh = TokenLife / 2
 	clockSkew    = 2 * time.Minute
-	// grantsTarget is where a pass finds the placed grants due this pass, and
-	// grantsEnv the variable that names it.
-	grantsTarget = hostcore.RunDir + "/grants.json"
-	grantsEnv    = "HQ_CONTROLLER_GRANTS"
 	// SpoolName is the handoff in root's spool, which the path unit watches.
 	SpoolName  = "handoff.json"
 	handoffV1  = 1
@@ -78,7 +74,7 @@ var (
 	tokenShape = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
 	// A branch Renovate names, as HQ records one; never with "..". It is
 	// written into the environment file as one JSON line.
-	branchShape = api.MustPattern("GitHubDependencyRunBranch", "properties", "branch")
+	branchShape = api.MustPattern("Branch", "properties", "branch")
 )
 
 // ParseHandoff is data as a Handoff when it has exactly the shape the

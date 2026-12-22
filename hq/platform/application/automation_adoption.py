@@ -864,7 +864,7 @@ def derive_records(*, principal: Principal) -> None:
                     key=key, kind=OPERATION_KIND, spec=spec, enabled=current.enabled if current else True
                 ),
                 principal=principal,
-                current_key=key if current else None,
+                current=current,
             )
     for record in ManagedResource.objects.filter(kind=OPERATION_KIND, operations=None).exclude(key__in=named):
         say_on_delete(record, f"Forgot {record.key}: no longer adopted")

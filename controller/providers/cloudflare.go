@@ -20,24 +20,24 @@ var zonePostureSettings = []string{"ssl", "min_tls_version", "tls_1_3", "always_
 var caaValueParts = api.MustPattern("CloudflareCAAValue")
 
 func (r *Registry) admitCloudflare() {
-	act(r, runtime.ResourceKindCloudflareDNSRecord, "reconcile", r.cloudflareRecordReconcile)
-	act(r, runtime.ResourceKindCloudflareDNSRecord, "delete", r.cloudflareRecordDelete)
-	act(r, runtime.ResourceKindCloudflareContactInbox, "reconcile", r.contactInboxReconcile)
-	act(r, runtime.ResourceKindCloudflareZoneTLS, "reconcile", r.cloudflareZoneTLSReconcile)
-	act(r, runtime.ResourceKindCloudflareWorkersDev, "reconcile", r.cloudflareWorkersDevClose)
-	act(r, runtime.ResourceKindCloudflareAccessNames, "reconcile", r.cloudflareAccessNamesRemove)
-	r.reader(runtime.ResourceKindCloudflareZone, r.cloudflareZoneInventory)
-	r.reader(runtime.ResourceKindCloudflareDNSRecord, r.cloudflareRecordInventory)
-	r.reader(runtime.ResourceKindCloudflareD1Database, r.cloudflareD1Databases)
-	r.reader(runtime.ResourceKindCloudflareContactSubmission, r.cloudflareContactSubmissions)
-	r.reader(runtime.ResourceKindCloudflareAccessApp, r.cloudflareAccessApps)
-	r.reader(runtime.ResourceKindCloudflareAccessServiceToken, r.cloudflareServiceTokens)
-	r.reader(runtime.ResourceKindCloudflareTunnel, r.cloudflareTunnels)
-	r.reader(runtime.ResourceKindCloudflareEdgeCertificate, r.cloudflareEdgeCertificates)
-	r.reader(runtime.ResourceKindCloudflareRedirect, r.cloudflareRedirects)
-	r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
-	r.reader(runtime.ResourceKindCloudflareAlert, r.cloudflareAlerts)
-	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareTokens)
+	act(r, runtime.ActionCloudflareDNSRecordReconcile, r.cloudflareRecordReconcile)
+	act(r, runtime.ActionCloudflareDNSRecordDelete, r.cloudflareRecordDelete)
+	act(r, runtime.ActionCloudflareContactInboxReconcile, r.contactInboxReconcile)
+	act(r, runtime.ActionCloudflareZoneTLSReconcile, r.cloudflareZoneTLSReconcile)
+	act(r, runtime.ActionCloudflareWorkersDevReconcile, r.cloudflareWorkersDevClose)
+	act(r, runtime.ActionCloudflareAccessNamesReconcile, r.cloudflareAccessNamesRemove)
+	read(r, runtime.ResourceKindCloudflareZone, r.cloudflareZoneInventory)
+	read(r, runtime.ResourceKindCloudflareDNSRecord, r.cloudflareRecordInventory)
+	read(r, runtime.ResourceKindCloudflareD1Database, r.cloudflareD1Databases)
+	read(r, runtime.ResourceKindCloudflareContactSubmission, r.cloudflareContactSubmissions)
+	read(r, runtime.ResourceKindCloudflareAccessApp, r.cloudflareAccessApps)
+	read(r, runtime.ResourceKindCloudflareAccessServiceToken, r.cloudflareServiceTokens)
+	read(r, runtime.ResourceKindCloudflareTunnel, r.cloudflareTunnels)
+	read(r, runtime.ResourceKindCloudflareEdgeCertificate, r.cloudflareEdgeCertificates)
+	read(r, runtime.ResourceKindCloudflareRedirect, r.cloudflareRedirects)
+	read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
+	read(r, runtime.ResourceKindCloudflareAlert, r.cloudflareAlerts)
+	read(r, runtime.ResourceKindCloudflareAPIToken, r.cloudflareTokens)
 	r.probe(runtime.ConnectionProviderCloudflareAPI, r.cloudflareProbe)
 }
 
@@ -152,8 +152,8 @@ type cfRecordPayload struct {
 	Proxied  *bool      `json:"proxied,omitempty"`
 }
 
-func cloudflarePayload(spec CloudflareDNSRecordSpec) (cfRecordPayload, error) {
-	recordType := strings.ToUpper(spec.RecordType)
+func cloudflarePayload(spec runtime.CloudflareDNSRecordSpec) (cfRecordPayload, error) {
+	recordType := strings.ToUpper(string(spec.RecordType))
 	ttl := spec.TTL
 	if ttl == 0 {
 		ttl = cloudflareAutoTTL
@@ -182,18 +182,18 @@ func cloudflarePayload(spec CloudflareDNSRecordSpec) (cfRecordPayload, error) {
 	return payload, nil
 }
 
-func recordMatches(live cfRecord, spec CloudflareDNSRecordSpec) bool {
-	recordType := strings.ToUpper(spec.RecordType)
+func recordMatches(live cfRecord, spec runtime.CloudflareDNSRecordSpec) bool {
+	recordType := strings.ToUpper(string(spec.RecordType))
 	return strings.ToUpper(live.Type) == recordType &&
 		hostname(live.Name) == hostname(spec.Name) &&
 		normalizedRecordContent(recordType, live.Content) == normalizedRecordContent(recordType, spec.Content)
 }
 
-func recordStatus(zone string, live *cfRecord) CloudflareDNSRecordStatus {
+func recordStatus(zone string, live *cfRecord) runtime.CloudflareDNSRecordRecord {
 	if live == nil {
-		return CloudflareDNSRecordStatus{Zone: zone, TTL: cloudflareAutoTTL}
+		return runtime.CloudflareDNSRecordRecord{Zone: zone, TTL: cloudflareAutoTTL}
 	}
-	return CloudflareDNSRecordStatus{
+	return runtime.CloudflareDNSRecordRecord{
 		Zone: zone, RecordID: live.ID, Name: live.Name, RecordType: strings.ToUpper(live.Type),
 		Content: live.Content, Priority: live.Priority, Proxied: live.Proxied, TTL: live.TTL,
 	}
@@ -201,7 +201,7 @@ func recordStatus(zone string, live *cfRecord) CloudflareDNSRecordStatus {
 
 // findRecord is identity: the recorded id first, then name/type/value. A zone
 // apex commonly holds several records of one type.
-func findRecord(records []cfRecord, observed CloudflareDNSRecordObserved, spec CloudflareDNSRecordSpec) *cfRecord {
+func findRecord(records []cfRecord, observed runtime.CloudflareDNSRecordRecord, spec runtime.CloudflareDNSRecordSpec) *cfRecord {
 	recordID := strings.TrimSpace(observed.RecordID)
 	for i := range records {
 		if recordID != "" && records[i].ID == recordID {
@@ -216,7 +216,7 @@ func findRecord(records []cfRecord, observed CloudflareDNSRecordObserved, spec C
 	return nil
 }
 
-func (r *Registry) cloudflareRecordTarget(ctx context.Context, spec CloudflareDNSRecordSpec, observed CloudflareDNSRecordObserved) (string, string, *cfRecord, error) {
+func (r *Registry) cloudflareRecordTarget(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord) (string, string, *cfRecord, error) {
 	zone := hostname(spec.Zone)
 	zoneID, err := r.cloudflareZoneID(ctx, zone)
 	if err != nil {
@@ -242,7 +242,7 @@ func writtenRecord(raw json.RawMessage, err error) (*cfRecord, error) {
 }
 
 // cloudflareRecordReconcile makes one public DNS record match its declaration.
-func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec CloudflareDNSRecordSpec, observed CloudflareDNSRecordObserved, apply bool) (Result, error) {
+func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord, apply bool) (Result, error) {
 	zone, zoneID, live, err := r.cloudflareRecordTarget(ctx, spec, observed)
 	if err != nil {
 		return Result{}, err
@@ -290,12 +290,12 @@ func recordCurrent(live cfRecord, desired cfRecordPayload) bool {
 }
 
 // cloudflareRecordDelete removes only the record this declaration owns, by id.
-func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec CloudflareDNSRecordSpec, observed CloudflareDNSRecordObserved, apply bool) (Result, error) {
+func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord, apply bool) (Result, error) {
 	zone, zoneID, live, err := r.cloudflareRecordTarget(ctx, spec, observed)
 	if err != nil {
 		return Result{}, err
 	}
-	status := CloudflareDNSDeleteStatus{Zone: zone, Name: spec.Name, Removed: true}
+	status := runtime.CloudflareDNSRecordDeleteStatus{Zone: zone, Name: spec.Name, Removed: true}
 	if live == nil {
 		return result(false, status, "Absent", "No such record in Cloudflare.", "Public DNS record was already absent."), nil
 	}
@@ -309,18 +309,18 @@ func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec CloudflareDN
 
 // cloudflareRegistrarDomains is what the registrar holds for every domain on the
 // account, by name. A refusal is the zone sweep's refused registration part.
-func (r *Registry) cloudflareRegistrarDomains(ctx context.Context) map[string]CloudflareRegistration {
+func (r *Registry) cloudflareRegistrarDomains(ctx context.Context) map[string]runtime.DomainRegistration {
 	domains, err := r.cloudflareRegistrations(ctx)
 	if err != nil {
 		refuse(ctx, runtime.PartRegistration, "", "", err)
-		return map[string]CloudflareRegistration{}
+		return map[string]runtime.DomainRegistration{}
 	}
-	found := map[string]CloudflareRegistration{}
+	found := map[string]runtime.DomainRegistration{}
 	for _, domain := range domains {
 		if name := hostname(domain.DomainName); name != "" {
-			found[name] = CloudflareRegistration{
+			found[name] = runtime.DomainRegistration{
 				ExpiresAt: runtime.ISODate(domain.ExpiresAt), AutoRenew: domain.AutoRenew, Locked: domain.Locked,
-				Status: string(domain.Status), Registrar: "Cloudflare", known: true,
+				Status: string(domain.Status), Registrar: "Cloudflare",
 			}
 		}
 	}
@@ -365,7 +365,7 @@ func (r *Registry) cloudflareZonePosture(ctx context.Context, zoneID, zone strin
 
 // cloudflareZoneInventory reports every zone the credential can see, declared
 // or not: which of them HQ manages is an operator's decision.
-func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]runtime.CloudflareZoneRecord, error) {
 	connectionRef, _, doer := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, "")
 	if doer.err != nil {
 		return nil, doer.err
@@ -375,30 +375,31 @@ func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
+	found := []runtime.CloudflareZoneRecord{}
 	for _, zone := range zones {
 		if zone.Name == "" {
 			continue
 		}
 		name := hostname(zone.Name)
-		record := CloudflareZoneRecord{
+		record := runtime.CloudflareZoneRecord{
 			Zone: zone.Name, ConnectionRef: connectionRef, AccountID: zone.Account.ID,
 			Status: string(zone.Status), Plan: zone.Plan.Name,
 			Posture: r.cloudflareZonePosture(ctx, zone.ID, name),
 		}
-		registration := registrars[name]
-		record.Registration = &registration
+		if registration, held := registrars[name]; held {
+			record.Registration = &registration
+		}
 		found = append(found, record)
 	}
 	return found, nil
 }
 
-func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]runtime.CloudflareDNSRecordRecord, error) {
 	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
+	found := []runtime.CloudflareDNSRecordRecord{}
 	for _, zone := range zones {
 		if zone.Name == "" {
 			continue

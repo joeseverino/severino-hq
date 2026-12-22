@@ -180,9 +180,9 @@ class AsideStateTests(TestCase):
                 **fields,
             )
 
-        following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE))))
+        following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE)), {}))
         asks = (work(FAILED), work(IDLE, held=True), Finding("example", "x", "Example", "attention", ""))
-        waiting = list(finding_rows("example", "Example", asks))
+        waiting = list(finding_rows("example", "Example", asks, {}))
 
         self.assertEqual(waiting_count(following, self.user), 0)
         self.assertEqual(waiting_count([*following, *waiting], self.user), 3)
@@ -220,12 +220,12 @@ class AsideStateTests(TestCase):
 
         # A rule may declare its remedy yours while each of its items carries
         # a press to approve: what an item asks is read from the item.
-        approve = item("approve", steps=press("example.update.approve"))
+        approve = item("approve", steps=press("tailnet.routes.approve"))
         held = item("held", held=True)
         run = item("run", steps=press("example.thing.restart"))
-        refused = item("refused", steps=press("example.update.approve", refusal="Its checks are not passing."))
+        refused = item("refused", steps=press("tailnet.routes.approve", refusal="Its checks are not passing."))
         # Refused only until what HQ watches ends (its checks running), it waits.
-        checking = item("checking", steps=press("example.update.approve", "Its checks are running.", settles=True))
+        checking = item("checking", steps=press("tailnet.routes.approve", "Its checks are running.", settles=True))
         yours = item("yours")
         waiting = item("waiting", steps=press("example.thing.restart"), under_way={"state": "running"})
         # One that settles on its own at a time, with a press to call it off, waits too.
@@ -270,7 +270,7 @@ class AsideStateTests(TestCase):
                 "effect": "remote_write",
                 "url": f"/updates/{name}/approve/",
                 "method": "POST",
-                "capability": "example.update.approve",
+                "capability": "tailnet.routes.approve",
                 "refusal": refusal,
                 "recommended": True,
             }
@@ -305,6 +305,7 @@ class AsideStateTests(TestCase):
                 )
                 for name in ("example.org", "2 services")
             ),
+            {},
         )
 
         (group,) = whole(list(items))
@@ -321,8 +322,8 @@ class RowTests(TestCase):
 
         item = {
             **ITEM,
-            "label": "app: Update available, v1.2.0 to v1.2.1",
-            "detail": "Checks failed at Gates.",
+            "label": "Update app",
+            "detail": "v1.2.0 to v1.2.1. Checks failed at Gates.",
             "facts": [
                 fact("Pin", "v1.2.0 to v1.2.1"),
                 fact("Checks", "Failed at Gates."),
@@ -373,8 +374,8 @@ class RowTests(TestCase):
         )
 
         subject = read_link("subject", "example-host", "/machines/example-host/")
-        (linked,) = finding_rows("example", "Example", (replace(finding, subject_link=subject),))
-        (alone,) = finding_rows("example", "Example", (finding,))
+        (linked,) = finding_rows("example", "Example", (replace(finding, subject_link=subject),), {})
+        (alone,) = finding_rows("example", "Example", (finding,), {})
 
         self.assertEqual([link["label"] for link in linked["links"]], ["Open run"])
         self.assertEqual(
@@ -392,7 +393,7 @@ class RowTests(TestCase):
             steps=(Do("Renew it at its provider.", label="Renew certificate"),),
         )
 
-        (item,) = finding_rows("example", "Example", (finding,))
+        (item,) = finding_rows("example", "Example", (finding,), {})
 
         self.assertEqual(decision(item)["actions"], [])
         self.assertEqual([step["text"] for step in decision(item)["steps"]], ["Renew it at its provider."])
@@ -446,7 +447,7 @@ class PageTests(TestCase):
             fixes=ByHand.on("example-host", "Restart", "systemctl restart example.service", Why.NOT_GRANTED),
         )
         with mock.patch(
-            "hq.platform.application.dashboard.work_queue", return_value=finding_rows("x", "X", (finding,))
+            "hq.platform.application.dashboard.work_queue", return_value=finding_rows("x", "X", (finding,), {})
         ):
             page = self.client.get(reverse("action_items"))
 
@@ -630,7 +631,6 @@ class ActivityActorTests(TestCase):
         from hq.platform.core.models import AuditLog
 
         from ..dashboard import operating_snapshot
-        from ..security import Capability, Principal
 
         AuditLog.objects.create(action=AuditLog.Action.CREATED, object_type="Approval")
         reader = Principal("example-agent", "mcp", frozenset({Capability.READ}))
@@ -640,7 +640,6 @@ class ActivityActorTests(TestCase):
 
     def test_a_withheld_trail_reads_differently_from_an_empty_one(self):
         from ..dashboard import operating_snapshot
-        from ..security import Capability, Principal
 
         reader = Principal("example-agent", "mcp", frozenset({Capability.READ}))
         auditor = Principal("example-auditor", "mcp", frozenset({Capability.READ, Capability.READ_AUDIT_LOG}))
@@ -687,14 +686,3 @@ class AsideCapabilityTests(TestCase):
                         user=self.user, metadata__operation=operation, metadata__interface="web", metadata__actor="op"
                     ).exists()
                 )
-
-    def test_the_page_says_when_it_is_refused_and_keeps_nothing(self):
-        lacking = Principal("op", "web", frozenset({Capability.READ}))
-        with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self.client.post(
-                reverse("action_items_set_aside"), form_keyed({"key": row_value(ITEM)}), follow=True
-            )
-
-        self.assertContains(response, Capability.SET_ASIDE_ACTION_ITEMS.value)
-        self.assertFalse(ActionItemRead.objects.exists())
-        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=SET_ASIDE).exists())

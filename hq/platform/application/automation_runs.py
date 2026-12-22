@@ -36,15 +36,15 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
-from .integration_specs import CapabilitySpec, command_adapter, refused_when
+from .integration_specs import CapabilitySpec, command_adapter
 from .process_caches import kept
 from .quoted import Quoted
 from .record_errors import HostRefusal
-from .security import Capability, PolicyDenied, Principal
+from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
-lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
+lazy from .approval_subjects import ApprovalSubject, every_call
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
 lazy from .automation_verdict import (
     adopted_record,
     applicable,
@@ -56,9 +56,10 @@ lazy from .automation_verdict import (
 )
 lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
-lazy from .capability_policy import Rule, decide
+lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
+lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
 lazy from .labels import say
 lazy from .moments import Span
@@ -70,11 +71,10 @@ lazy from .resource_operations import (
     acting_for,
     asked_fields,
     enqueue,
-    following,
     operation_asked,
 )
 lazy from .run_reads import RUNS
-lazy from .sequences import Flow
+lazy from .sequence_steps import Flow
 lazy from .tone import Phrase
 lazy from .ui import ended
 
@@ -362,32 +362,32 @@ def queue_run(
     reason: str,
     consented: Consented,
     check: bool = False,
-    flows: Iterable[Flow] = (),
+    flow: Flow | None = None,
     once: str = "",
 ) -> RunAsked:
     """Queue a bound request through the same machine locks and audit trail,
-    as a preview where ``check`` says so, a step of each of ``flows`` and
+    as a preview where ``check`` says so, a step of ``flow`` and
     once for ``once`` where that is: the one place a run's input is made
     one, so a run asked any way previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
     given = consent(consented)
     operation, queued = _enqueue_run(
-        manifest, asked, given.principal, reason=reason, once=once, flows=(*flows, *given.filed)
+        manifest, asked, given.principal, reason=reason, once=once, flow=flow or given.filed
     )
     return operation_asked(operation, queued=queued)
 
 
 def queue_own(
-    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flows: Iterable[Flow] = ()
+    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow | None = None
 ) -> str:
     """Queue a run HQ asks for itself, as ``principal``, once for ``once``, a
-    step of each of ``flows``. Why none was, as a page says it: another run
+    step of ``flow``. Why none was, as a page says it: another run
     holds its playbook or machines, or no worker would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
-            _enqueue_run(manifest, bound, principal, reason="", once=once, flows=flows)
+            _enqueue_run(manifest, bound, principal, reason="", once=once, flow=flow)
     except HostRefusal as refused:
         held = held_words(refused.details)
         return held.sentence if held is not None else str(refused)
@@ -400,7 +400,7 @@ def queue_read(
     principal: Principal,
     once: str,
     hosts: tuple[str, ...] = (),
-    flows: Iterable[Flow] = (),
+    flow: Flow | None = None,
 ) -> str:
     """``queue_own`` of a run of the read ``manifest``, which takes no input
     of its own, on ``hosts``, else every machine it reaches now; why none was, else ""."""
@@ -410,7 +410,7 @@ def queue_read(
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
         return say(t"“{title}” reaches no machine now.")
     bound = _bound(manifest, command_type(manifest)(hosts=hosts))
-    return queue_own(manifest, bound, principal=principal, once=once, flows=flows)
+    return queue_own(manifest, bound, principal=principal, once=once, flow=flow)
 
 
 # HQ's own work that runs each playbook stating a reading only a run takes
@@ -434,10 +434,11 @@ def reads(manifest: OperationManifest, kind: str) -> bool:
 
 @transaction.atomic
 def queue_follow_up(
-    manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str, flow: Flow
+    manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
-    operation's requester and its approver, once for ``once``, a step of ``flow`` (``following``).
+    operation's requester and its approver, once for ``once``, a step of the
+    workflow that operation is (``flow_of``).
 
     A record that no longer pins ``manifest`` refuses it, as an adoption
     since the step was approved does.
@@ -446,9 +447,7 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(
-            manifest, bound, acting, reason=asked.reason, once=once, flows=following(asked, flow)
-        )
+        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flow=flow_of(asked))
     return operation
 
 
@@ -459,7 +458,7 @@ def _enqueue_run(
     *,
     reason: str,
     once: str = "",
-    flows: Iterable[Flow] = (),
+    flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     def prepare() -> Prepared:
         resource = adopted_record(manifest)
@@ -469,8 +468,8 @@ def _enqueue_run(
         runnable(manifest, bound["hosts"])
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
-    filed = (*flows, *head_flows(manifest, bound))
-    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flows=filed)
+    filed = one_flow(flow, head_flow(manifest, bound))
+    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=filed)
     if queued:
         OperationHost.objects.bulk_create(OperationHost(operation=operation, host=host) for host in bound["hosts"])
         # The worker pulls the run over the bridge; the ring only says one
@@ -489,10 +488,7 @@ def may_run(manifest: OperationManifest, principal: Principal) -> None:
     """Refuse a principal the playbook's own run command would refuse: its
     authority, and an agent's rule that keeps it off that command."""
 
-    spec = command_spec(capability_name(manifest.id))
-    spec.authorize(principal)
-    if decide(spec, principal, None, None).rule == Rule.DENY:
-        raise PolicyDenied(f"{spec.name} is refused for {principal.actor}, so this is too.")
+    permit(command_spec(capability_name(manifest.id)), principal)
 
 
 APPLY = "automation.run.apply"
@@ -520,8 +516,8 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     bound = {
         name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
     }
-    filed = tuple(Flow(name, (key,)) for name, key in preview.filings.values_list("sequence", "key"))
-    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flows=filed, once=applying(preview))
+    flow, once = flow_of(preview), applying(preview)
+    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=flow, once=once)
 
 
 def applying(preview: OperationRequest) -> str:
@@ -546,7 +542,9 @@ def _apply_spec() -> CapabilitySpec:
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
-        waits_for_a_person(every_call)(refused_when(apply_refused)(apply_preview)),
+        apply_preview,
+        refused_when=apply_refused,
+        waits=every_call,
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
             "Refuse once the playbook changed after the preview, or you may not run it.",
@@ -696,21 +694,11 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             f"Operation {manifest.id!r} has an id too long to be run: {name!r} is over {longest} characters."
         )
 
-    run = measured_by(
-        partial(run_subject, manifest),
-        shown=partial(run_preview, manifest),
-        said=partial(run_said, manifest),
-        ends=partial(run_ends, manifest),
-    )(refused_when(partial(run_refused, manifest))(partial(request_run, manifest)))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
         "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "
         "run waits or works, and `details.holding` is that run."
     )
-    if manifest.effect.changes:
-        # A procedure that changes a machine is a person's to approve each time
-        # an agent asks; a person's own click is their consent.
-        run = waits_for_a_person(every_call)(run)
     return CapabilitySpec(
         name,
         # Its label and execution notes say what it does.
@@ -718,13 +706,21 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         manifest.effect,
         run_authority(manifest.effect),
         command_type(manifest),
-        run,
+        partial(request_run, manifest),
+        refused_when=partial(run_refused, manifest),
+        # A procedure that changes a machine is a person's to approve each time
+        # an agent asks; a person's own click is their consent.
+        waits=every_call if manifest.effect.changes else None,
+        measured=partial(run_subject, manifest),
+        shown=partial(run_preview, manifest),
+        said=partial(run_said, manifest),
+        ends=partial(run_ends, manifest),
         execution_notes=(
             "Find each machine named, and refuse one the playbook is not written for.",
             "Refuse it before anyone is asked to approve it while the playbook is off or no worker takes it.",
             "Refuse while another run waits or works on this playbook or on one of those machines.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
-            # What ``waits_for_a_person`` above holds, for an agent to read before it asks.
+            # What ``waits`` above holds, for an agent to read before it asks.
             *((WAITS_FOR_APPROVAL,) if manifest.effect.changes else (asked_again,)),
             f"Read how it went from `{RUNS}`, by the `operation.id` this answers.",
             *_reading_notes(manifest),

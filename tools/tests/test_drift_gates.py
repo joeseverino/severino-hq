@@ -38,7 +38,7 @@ def records_itself(run: str) -> bool:
 
 
 # Each reads every task the checkout declares.
-@tag("source", "tree")
+@tag("source")
 class DriftGateTests(SimpleTestCase):
     def test_every_drift_gate_is_a_declaration_or_records_itself(self):
         gates = drift_gates()

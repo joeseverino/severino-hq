@@ -6,19 +6,20 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.pages import PageMixin
 from hq.platform.core.writes import Answer, CommandPress
-lazy from hq.platform.application.app_update_approval import updated_app
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
+lazy from hq.platform.application.entity_links import declared_link
 lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
-lazy from hq.platform.application.instances import moving
+lazy from hq.platform.application.instances import acting_on, started
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.problems import About, beside, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.sequence_steps import OPEN
 
 from .container_tables import every_container, need_table
 
@@ -42,7 +43,6 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
             "item": None,
             "plan": None,
             "state": None,
-            "act": None,
             "managed": None,
             "edit": None,
             "problems": None,
@@ -69,33 +69,23 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         "item": item,
         "plan": plan,
         "state": state,
-        # The press beside its card's line.
-        "act": state.control(request.get_full_path()) if state is not None else None,
+        # What opens the workflow that moves it, whether or not its row is above.
+        "workflow": declared_link(OPEN, state.opens.url) if state is not None and state.workflow else None,
         # The repository whose Compose files build its image on its host.
         "managed": managed_by(item) if item is not None and item.standing.built_here else None,
         # Where the operator names what its image is built from, when the image does not say.
         "edit": offered_changes([resource])[resource.key].edit(resource.key, next=request.get_full_path()),
         "problems": _problems(item, request),
         # Each workflow instance whose work acts on it, from under way until its outcome was shown.
-        "moving": _moving(item, host),
+        "moving": acting_on(item.url) if item is not None else (),
     }
-
-
-def _moving(item: Any, host: str) -> tuple[str, ...]:
-    """Each listed instance whose work acts on ``item``: on its machine, and
-    filed under an update of the app it runs, where a repository manages it."""
-
-    managed = managed_by(item) if item is not None else None
-    if managed is None:
-        return ()
-    return moving(host, keyed=lambda key: updated_app(key) == managed.app)
 
 
 def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
     """The queue's rows about the container, each where its page draws it:
     a hardening one under Runtime and the rest its card holds under Source,
-    each beside the notes of the checks no row there raises, and the others
-    above the page (``page``). An update is the Upgrade section's to say."""
+    each beside the notes of the checks no row there raises, and the others,
+    its update's among them, above the page (``page``)."""
 
     url = request.path
     parts = {"page": About(urls=(url,))}
@@ -113,7 +103,8 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
         *(row for rule, row in card if rule == HARDENING),
         *(item.posture.notes(principal, drawn) if item else ()),
     )
-    return {"page": beside(found.get("page", ()), (*source, *runtime)), "source": source, "runtime": runtime}
+    page = (*(row for rule, row in card if rule == UPDATE), *found.get("page", ()))
+    return {"page": beside(page, (*source, *runtime)), "source": source, "runtime": runtime}
 
 
 class ContainerListView(PageMixin, TemplateView):
@@ -194,3 +185,9 @@ class AppUpdatePressView(CommandPress):
 
     answers = Answer.QUIET
     success_url_name = "control_plane:containers"
+
+    @override
+    def went_to(self, answer):
+        """The page of the workflow it moves, where every step is watched, else where it was pressed."""
+
+        return started(answer) or super().went_to(answer)

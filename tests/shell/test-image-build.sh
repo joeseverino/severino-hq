@@ -48,7 +48,13 @@ cat >"${work}/bin/curl" <<'STUB'
 #!/bin/sh
 echo "Date: Mon, 02 Nov 2026 00:00:00 UTC"
 STUB
-chmod +x "${work}/bin/docker" "${work}/bin/mise" "${work}/bin/curl"
+# uv: the gate's command alone, past `uv run python -m tools.gate.verdict <name>`.
+cat >"${work}/bin/uv" <<'STUB'
+#!/bin/sh
+shift 5
+exec "$@"
+STUB
+chmod +x "${work}/bin/docker" "${work}/bin/mise" "${work}/bin/curl" "${work}/bin/uv"
 
 failures=0
 fail() {

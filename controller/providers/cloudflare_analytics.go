@@ -344,8 +344,8 @@ func (r *Registry) analyticsSiteReading(ctx context.Context, site CloudflareAnal
 // cloudflareAnalyticsSites discovers measured sites once so HQ can plan their
 // missing windows. Unlike the account readings, no declared connection reads nothing.
 func (r *Registry) cloudflareAnalyticsSites(ctx context.Context) ([]CloudflareAnalyticsSite, error) {
-	found := []CloudflareAnalyticsSite{}
-	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderCloudflareAPI) {
+	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]CloudflareAnalyticsSite, error) {
+		found := []CloudflareAnalyticsSite{}
 		account, err := r.cloudflareAnalyticsAccount(ctx, ref)
 		if err != nil {
 			return nil, err
@@ -358,8 +358,8 @@ func (r *Registry) cloudflareAnalyticsSites(ctx context.Context) ([]CloudflareAn
 			site.Account, site.ConnectionRef = account, ref
 			found = append(found, site)
 		}
-	}
-	return found, nil
+		return found, nil
+	})
 }
 
 // AnalyticsSites returns the measured sites as the identities HQ plans with,

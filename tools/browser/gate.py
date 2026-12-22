@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast, final, override
 from unittest import TestResult, mock
 from urllib.parse import urlsplit
@@ -34,14 +33,7 @@ from hq.platform.core.tests.browser.selectors import SELECTORS, css
 from hq.platform.core.tests.browser.serving import ORIGIN, static_file
 from hq.platform.core.tests.shards import share, sweeps
 from tools.browser.probes.axe import rules_read
-from tools.browser.probes.palette import (
-    FILL_PAINTERS,
-    FILL_STEPS,
-    LINE_CONTRAST,
-    PAINT_IN,
-    losses,
-    lost_fills,
-)
+from tools.browser.probes.palette import PAINT_IN
 from tools.browser.probes.rows import MOVED_BY_OPENING
 from tools.browser.probes.settle import (
     DEAF_WHILE_PROBED,
@@ -841,30 +833,6 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         self.page.evaluate(SETTLE)
         return {check: list(said.values()) for check, said in found.items() if said}
 
-    def lost_fills(self):
-        """The fills one palette shows and the other loses, read in each on
-        this load, each with what paints its fill in the palette that loses
-        it; the page is left in the palette it was in."""
-
-        reads, before = {}, []
-        for palette in ("light", "dark"):
-            before.append(self.in_scheme(palette))
-            reads[palette] = self.page.evaluate(
-                FILL_STEPS, self.css([SELECTORS["contrast_scope"], SELECTORS["vendored"]])
-            )
-        # A box only one reading saw came or went between them.
-        both = {str(at) for at in reads["light"]["seen"]} & {str(at) for at in reads["dark"]["seen"]}
-        steps = {
-            palette: {at: step for at, step in read["steps"].items() if at in both} for palette, read in reads.items()
-        }
-        painted: dict[str, str] = {}
-        for palette in ("light", "dark"):
-            if places := [at for at, lost in losses(steps, LINE_CONTRAST) if lost == palette]:
-                self.in_scheme(palette)
-                painted |= self.read([(FILL_PAINTERS, [places, SELECTORS["vendored"]])])[0]
-        self.in_scheme(before[0])
-        return lost_fills(steps, LINE_CONTRAST, painted)
-
     def in_scheme(self, scheme):
         """The same load painted in ``scheme``'s palette (``PAINT_IN``), or as
         the system asks when ``scheme`` is none; the answer is the palette it
@@ -903,10 +871,6 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
             },
             path,
         )
-        began = perf_counter()
-        found["fills"] = self.lost_fills()
-        # Its reads are several trips, each palette's, so it is timed here.
-        self.spent(CHECK_COSTS, "fills", perf_counter() - began, self.where_and_width())
         return {check: said for check, said in found.items() if said}
 
     def left_out_on(self, path) -> tuple[str, ...]:

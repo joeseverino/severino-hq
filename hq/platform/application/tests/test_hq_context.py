@@ -138,41 +138,64 @@ def estate(
 LIVE = "Live: passed its health check, and the host is its release"
 
 
-def tell(
-    sha: str, state: str = "success", *, job: int = 8, said: timedelta = timedelta(0), digest: str = DIGEST
-) -> None:
-    """GitHub's deployment_status event for production's deploy of ``sha``
-    by the Deploy job ``job``, said ``said`` ago, as the Worker forwards it
-    (docs.github.com, webhook events and payloads, deployment_status). A
-    success says its deploy went live; any other state says nothing."""
+RUN = "https://github.com/example/hq/actions/runs"
+
+
+def arrive(event: str, body: dict) -> None:
+    """GitHub's ``event`` of HQ's own repository, its ``body`` read as the Worker forwards it."""
 
     from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
 
     from .. import cadence
     from ..report_testing import bridged
 
-    log = f"https://github.com/example/hq/actions/runs/{job}/job/{job}"
+    arrived = {
+        "provider": PROVIDER, "event": event, "subject": "example/hq",
+        "delivery_id": str(uuid.uuid4()), "received_at": stamp(),
+        **INBOUND[PROVIDER].facts[event.partition(".")[0]].read({**body, "repository": {"full_name": "example/hq"}}),
+    }  # fmt: skip
+    with mock.patch.object(cadence, "_ring", return_value=True), TestCase.captureOnCommitCallbacks(execute=True):
+        bridged("events", {"source": "worker", "events": [arrived]})
+
+
+def tell(
+    sha: str, state: str = "success", *, job: int = 8, said: timedelta = timedelta(0), digest: str = DIGEST,
+    description: str | None = None, made: timedelta | None = None,
+) -> None:  # fmt: skip
+    """GitHub's deployment_status event for production's deploy of ``sha``
+    by the Deploy job ``job``, said ``said`` ago (docs.github.com, webhook
+    events and payloads, deployment_status), its deployment ``made`` that
+    long ago. Without a ``description``, a success says its deploy went live
+    and any other state says nothing."""
+
+    log = f"{RUN}/{job}/job/{job}"
+    if description is None:
+        description = LIVE if state == "success" else ""
     body = {
         "action": "created",
         "deployment_status": {
-            "id": job * 10 + len(state), "state": state, "description": LIVE if state == "success" else "",
+            "id": job * 10 + len(state), "state": state, "description": description,
             "environment": "production", "target_url": log, "log_url": log,
             "created_at": stamp(said), "updated_at": stamp(said),
         },
         "deployment": {
             "id": job, "sha": sha, "ref": "main", "task": "deploy",
             "payload": {"image": f"ghcr.io/example/hq/composition@{digest}"}, "environment": "production",
-            "created_at": stamp(said + timedelta(minutes=5)), "updated_at": stamp(said),
+            "created_at": stamp(made or said + timedelta(minutes=5)), "updated_at": stamp(said),
         },
-        "repository": {"full_name": "example/hq"},
     }  # fmt: skip
-    arrived = {
-        "provider": PROVIDER, "event": "deployment_status.created", "subject": "example/hq",
-        "delivery_id": str(uuid.uuid4()), "received_at": stamp(),
-        **INBOUND[PROVIDER].facts["deployment_status"].read(body),
+    arrive("deployment_status.created", body)
+
+
+def tell_run(status: str, conclusion: str | None, *, said: timedelta, made: timedelta) -> None:
+    """GitHub's workflow_run event for the run deploying ``HEAD`` (docs.github.com,
+    webhook events and payloads, workflow_run)."""
+
+    run = {
+        "id": 8, "name": "Deploy", "head_branch": "main", "head_sha": HEAD, "event": "push", "status": status,
+        "conclusion": conclusion, "html_url": f"{RUN}/8", "created_at": stamp(made), "updated_at": stamp(said),
     }  # fmt: skip
-    with mock.patch.object(cadence, "_ring", return_value=True), TestCase.captureOnCommitCallbacks(execute=True):
-        bridged("events", {"source": "worker", "events": [arrived]})
+    arrive(f"workflow_run.{status}", {"action": status, "workflow_run": run})
 
 
 @SITE
@@ -285,23 +308,16 @@ class PageTests(TestCase):
 @SITE
 class ResourceTests(TestCase):
     def test_an_agent_asks_hq_how_it_is(self):
-        from hq.platform.mcp import services
-        from hq.platform.mcp.identity import set_principal
-
         from ..resources import list_resource
-        from ..security import cli_principal, mcp_principal
 
         estate()
         first, second = own("192.0.2.44")
-        self.enterContext(set_principal(mcp_principal()))
         with first, second:
-            direct = list_resource("hq", {}, principal=cli_principal())
-            through_mcp = services.list_resource("hq")
+            found = list_resource("hq", {}, principal=cli_principal())
 
-        for found in (direct, through_mcp):
-            self.assertEqual((found["count"], found["status"]), (0, "good"))
-            self.assertFalse(found["release"]["behind"])
-            self.assertEqual(found["where"]["container"], "example-box:app")
+        self.assertEqual((found["count"], found["status"]), (0, "good"))
+        self.assertFalse(found["release"]["behind"])
+        self.assertEqual(found["where"]["container"], "example-box:app")
 
     def test_every_answer_names_the_release_production_runs_after_a_deploy_that_failed(self):
         from ..resources import get_resource, list_resource
@@ -320,41 +336,82 @@ class ResourceTests(TestCase):
         self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
         self.assertIn("main", release["standing"])
 
-    def test_a_deploy_whose_success_arrives_after_the_read_is_what_every_answer_says_runs(self):
-        from hq.domains.control_plane.models import ReadRequest
-        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+    def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
+        """A release's run started, its deploy approved and ended live with a
+        check failed, then its run ended: what every answer says after each
+        event is what it says once GitHub is read again."""
 
+        from .. import deploy_outcomes, releases
+        from ..derivation_testing import uncached
+        from ..findings.derived import estate_findings
+        from ..github_estate import repositories
+        from ..projection import projection_scope
         from ..resources import get_resource, list_resource
-        from ..security import cli_principal
 
-        older = "e" * 40
-        # Read while the head's deploy was under way, after its container started.
-        estate(deployments=[deployment(HEAD, outcome="", state="in_progress"), deployment(older, PREVIOUS)])
-        store(
-            "portainer.runtime",
-            {"connection_ref": "example-portainer", "host": "example-box", "container": "app", "started_at": stamp(timedelta(minutes=2))},
-        )  # fmt: skip
+        principal = cli_principal()
+        began, live = deploy_outcomes.standings()[deploy_outcomes.DEPLOYING], deploy_outcomes.declared()
+        minutes = [timedelta(minutes=each) for each in range(60)]
+        # As the controller reports each, read while the release waited for its reviewer and before its run started.
+        waited = {
+            **deployment(HEAD, outcome=""), **deploy_outcomes.standings()[deploy_outcomes.AWAITING],
+            "created_at": stamp(minutes[40]), "url": f"{RUN}/8/job/8", "subject": "Show each release",
+        }  # fmt: skip
+        run = {
+            "connection_ref": "github", "repository": "example/hq", "branch": "main", "name": "Deploy", "id": 8,
+            "event": "push", "sha": HEAD, "url": f"{RUN}/8", "created_at": stamp(minutes[41]),
+        }  # fmt: skip
 
-        def answers():
+        def read(at: timedelta, release: dict, *runs: dict) -> None:
+            older = deployment("e" * 40, PREVIOUS)
+            store("github.repository", repository(deployments=[release, older], read_at=stamp(at)))
+            store("github.workflow_run", *runs)
+
+        def answers() -> dict:
             first, second = own("192.0.2.44")
-            with first, second:
-                return list_resource("hq", {}, principal=cli_principal()), get_resource(
-                    "containers", "example-box:app", principal=cli_principal()
-                )
+            with first, second, uncached(), projection_scope():
+                return {
+                    "page": get_resource("releases", HEAD, principal=principal),
+                    "findings": {
+                        (each.rule, each.subject, str(each.claim), str(each.evidence))
+                        for each in estate_findings(principal=principal)
+                    },
+                    "hq": list_resource("hq", {}, principal=principal)["release"],
+                    "container": get_resource("containers", "example-box:app", principal=principal)["repository"],
+                    "run": releases.live_run(),
+                    "runs": repositories()["example/hq"].runs,
+                }
 
-        hq, _ = answers()
-        self.assertIsNot(
-            hq["release"]["runs_deployed"], False, "a deploy of what runs, not yet ended, is never undeployed"
+        estate()
+        found, release = [], waited
+        for state, status, at in (
+            (None, "in_progress", minutes[35]),
+            (began, "", minutes[30]),
+            (live["live-check-failed"], "", minutes[20]),
+            (None, "completed", minutes[10]),
+        ):
+            with self.subTest(status or state["description"]):
+                if state is None:
+                    conclusion = "failure" if status == "completed" else ""
+                    tell_run(status, conclusion or None, said=at, made=minutes[41])
+                    run |= {"status": status, "conclusion": conclusion, "updated_at": stamp(at)}
+                else:
+                    said = {"state": state["state"], "description": state["description"]}
+                    tell(HEAD, said=at, made=minutes[40], **said)
+                    ended = {} if state is began else {"outcome": "live-check-failed", "ended_at": stamp(at)}
+                    release = {**release, **said, "state_at": stamp(at), **ended}
+                # Every event so far laid over the one read before them all.
+                read(minutes[39], waited)
+                found.append(told := answers())
+                read(at - minutes[1], release, run)
+                self.assertEqual(told, answers())
+                self.assertIsNot(told["hq"]["runs_deployed"], False, "a deploy of what runs is never undeployed")
+
+        *_, went, over = found
+        self.assertEqual((went["hq"]["deployed"], went["page"]["check_failed"]), (HEAD, True))
+        self.assertIn("release-check-failed", {rule for rule, *_ in went["findings"]})
+        self.assertEqual(
+            [(each["run"].id, each["run"].status) for each in (went, over)], [(8, "in_progress"), (8, "completed")]
         )
-
-        tell(HEAD)
-
-        hq, container = answers()
-        release = hq["release"]
-        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (HEAD,) * 3)
-        self.assertEqual((release["behind"], release["runs_deployed"], hq["count"]), (False, True, 0))
-        # And the read that holds what the deploy verified is asked at once.
-        self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
 
     def test_a_commit_deployed_again_after_another_is_what_production_runs_whatever_order_its_events_came_in(self):
         from ..github_estate import repositories

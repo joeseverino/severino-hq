@@ -141,7 +141,7 @@ def _validate_capability_resources(
         )
 
     for capability in capabilities.values():
-        if not capability.target_query or not capability.subject_resource:
+        if not capability.target or not capability.target.query or not capability.subject_resource:
             continue
         if capability.subject_resource not in resources:
             continue
@@ -156,7 +156,7 @@ def _validate_capability_resources(
             )
             continue
         try:
-            resource.listing.query.model_validate(dict(capability.target_query), strict=True)
+            resource.listing.query.model_validate(dict(capability.target.query), strict=True)
         except ValidationError as exc:
             violations.append(
                 IntegrationViolation(

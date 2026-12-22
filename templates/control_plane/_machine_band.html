@@ -28,7 +28,7 @@ fact holds several, its value is their count, opening them listed whole
   {% elif served_counted %}
   {% fact "Serves" icon="globe" value=served_counted %}
   {% elif serves_links %}
-  {% fact "Serves" icon="globe" %}{% with link=serves_links.0 %}{% entity link %}{% if link.identity in machine.hq_hostnames %} (<a href="{% url 'hq_self' %}">{{ hq_label }})</a>{% endif %}{% endwith %}{% endfact %}
+  {% fact "Serves" icon="globe" %}{% with link=serves_links.0 %}{% entity link %}{% if link.identity in machine.hq_hostnames %} (<a href="{% url 'hq_self' %}">{{ hq_label }}</a>){% endif %}{% endwith %}{% endfact %}
   {% endif %}
   {% if roles_counted %}
   {% fact "Roles" icon="server" value=roles_counted %}

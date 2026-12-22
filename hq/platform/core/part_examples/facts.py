@@ -4,11 +4,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 lazy from datetime import date, timedelta
 
-lazy from django.template import Context
+lazy from django.template import Context, Engine
 lazy from django.utils import timezone
 lazy from django.utils.safestring import SafeString
 
-from hq.platform.core import held_values
 from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application import machines as machine_states, service_health
@@ -37,7 +36,7 @@ class _Drawn:
         self.source = source
 
     def render(self, context: Context) -> SafeString:
-        return held_values.template(self.source).render(context)
+        return Engine.get_default().from_string(self.source).render(context)
 
 
 # A page head's band of facts, as the dashboard's glance draws it, in each
@@ -273,7 +272,7 @@ def _new_estate() -> dict[str, Any]:
 # share) standing apart from the count, and two cells in a row never take a row
 # each where both values stand whole on half of one, nothing overflows it, and each label,
 # value, detail line (but under a lead, where the figures after it share a
-# phone's row and a detail wraps at its word seams), part of a detail's run
+# phone's row and a detail wraps between its words), part of a detail's run
 # (which wraps between its parts) and legend entry holds one line, each run of
 # dots two rows at most, the first full, leaving dots out only where both
 # are full; in a headline band a run of dots or a line of readings

@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import timedelta
 from itertools import count
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application import readings
@@ -15,7 +15,7 @@ from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded, seed
-from hq.platform.core.management.commands.bench_pages import _pages
+from hq.platform.core.bench_requests import pages
 from hq.platform.core.models import ServerError
 
 from .estate_sizes import SMALL, at_both_sizes
@@ -60,6 +60,7 @@ READERS = 2
 
 
 # Public DNS changes on, so the domain page draws every control its records offer.
+@tag("walk")
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class StoredPageBudgetTests(TestCase):
     """What a reader pays for a page, its whole response, is the same at any
@@ -82,7 +83,7 @@ class StoredPageBudgetTests(TestCase):
         # Each size starts as a process that has served no page.
         forget()
         self.client.force_login(seeded.user)
-        urls = dict(_pages(seeded)[0])
+        urls = pages(seeded)
         with host_only(), frozen():
             deriving = {}
             with counting() as (first, _served):
@@ -126,7 +127,7 @@ class StoredPageBudgetTests(TestCase):
         seeded = seed(SMALL)
         forget()
         self.client.force_login(seeded.user)
-        urls = dict(_pages(seeded)[0])
+        urls = pages(seeded)
         with host_only(), frozen() as clock:
             # A controller that reports, as it does every minute.
             readings.record(readings.heartbeat("controller"), {})
@@ -149,17 +150,17 @@ class StoredPageBudgetTests(TestCase):
         seeded = seed(SMALL)
         forget()
         self.client.force_login(seeded.user)
-        urls = dict(_pages(seeded)[0])
+        urls = pages(seeded)
         error = _Numbered()
-        pages = ("control_plane:findings", "dashboard", "action_items")
+        readers = ("control_plane:findings", "dashboard", "action_items")
         with host_only(), frozen(), rules_testing.raising(rules.RULES[0], error):
             # The visits that keep the error, then derive each reader's
             # findings once more past the write that kept it.
             for _ in range(2):
-                for name in pages:
+                for name in readers:
                     self.client.get(urls[name])
             with counting() as (ran, _served):
-                for name in pages:
+                for name in readers:
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
         self.assertEqual(ServerError.objects.filter(exception=f"{__name__}._Numbered").count(), 1)

@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
+from . import contract
 from .claim import Claimed, Reach, Refused
 from .connections import ConnectionsError, Target
 from .events import MESSAGE_LIMIT, strike
@@ -32,7 +33,7 @@ _KEY_REFUSED = ": Permission denied ("
 # Longest a login is given from start to answer: the connect, the key
 # exchange and the one key offered.
 TIMEOUT_SECONDS = 30
-_MACHINE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,252}$")
+_MACHINE = contract.pattern("RunnerMachine")
 # A public key as authorized_keys takes it, its comment left off.
 _PUBLIC_KEY = re.compile(r"^[a-z0-9@.-]{1,64} [A-Za-z0-9+/]{1,2048}={0,3}$")
 

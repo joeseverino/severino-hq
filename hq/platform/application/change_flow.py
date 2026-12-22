@@ -6,12 +6,12 @@ run alone."""
 from dataclasses import dataclass
 from typing import Any
 
-from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .asks import DONE, FAILED, IDLE, RUNNING, Standing, waits_for_person
-from .instances import current_work
-from .sequences import PERSON, Example, Holds, Read, SequenceSpec, StepSpec
+from .asks import FAILED, IDLE, RUNNING, decided, waits_for_person
+from .sequence_steps import PERSON
+from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
 lazy from .work_runs import operation_name, standing
 
@@ -32,10 +32,8 @@ def _approval(change: Change) -> Read | None:
     held = change.held
     if held is None:
         return None
-    waits = waits_for_person(held)
-    if held.state == ApprovalRequest.State.PENDING:
-        return Read(waits)
-    return Read(Standing(DONE, since=held.decided_at, word="Approved", url=waits.url))
+    pending = held.state == ApprovalRequest.State.PENDING
+    return Read(waits_for_person(held) if pending else decided(held), held=str(held.pk))
 
 
 def _run(change: Change) -> Read | None:
@@ -48,15 +46,19 @@ RUN = StepSpec("Run", _run, HOST, asked=PERSON)
 
 def _changes(holds: Holds) -> dict[str, Change]:
     """Each change that waits for a person, its request among ``holds``, by
-    that request's id; and each whose work is under way or ended within
-    ``instances.OUTCOME_SHOWN``, with the newest of it and the request it was
-    approved in, by that request's id or, where none held it, its own. Work
+    that request's id, and each open one with work, by its own key. Work
     another workflow files is never filed here (``instances.file_in``)."""
 
-    work = CHANGE.filed()
-    current = Filing.objects.filter(sequence=NAME, operation__in=current_work()).values_list("key", flat=True)
-    moved = {key: Change(work[key][0].approval, work[key][0]) for key in set(current)}
-    return {key: Change(held) for key, held in holds.items()} | moved
+    moved = {key: _change(row, None) for key, row in CHANGE.open().items() if row.runs}
+    return {key: Change(held) for key, held in holds.items()} | {key: each for key, each in moved.items() if each}
+
+
+def _change(row: WorkflowInstance, held: ApprovalRequest | None) -> Change | None:
+    """The change ``row`` is: its newest work and the request it was approved in, else ``held``."""
+
+    if row.runs:
+        return Change(row.runs[0].approval, row.runs[0])
+    return Change(held) if held is not None else None
 
 
 def _about(change: Change) -> str:
@@ -77,6 +79,7 @@ CHANGE = SequenceSpec(
     about=_about,
     subjects=_changes,
     asks=True,
+    reads=_change,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),
         "running": Example("held-run-running", _UPGRADE, RUN, RUNNING, row="waiting"),

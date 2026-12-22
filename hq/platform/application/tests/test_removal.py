@@ -15,6 +15,7 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import connection, declare, managing_everything
 
+from ..infrastructure import managed
 from ..record_errors import PolicyError
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
@@ -56,7 +57,7 @@ class RemovalRequestTests(TestCase):
             request_removal(
                 OperationCommand(),
                 consented=consented(cli_principal()),
-                current_key="a-certificate",
+                current=managed().record("a-certificate"),
             )
 
 

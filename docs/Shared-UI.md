@@ -60,7 +60,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% facts %}` | `heading` | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
-| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example IPv6</span> {{ "2001:db8:1001:2002:3003:4004:5005:6006"\|readout }}</li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. Its title is its `{% title %}` part, after the body. | `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` |
@@ -119,8 +119,8 @@ and those that hold across parts in [Design](Design.md).
 | `entity` | `link`, first and unnamed | required |  | The thing's link, as the link builder answered for it or a record's read writes it. |
 | `entity` | `code` | `False` |  | Its name drawn as code. |
 | `entity` | `label` |  |  | The words it is named by, in place of its own. |
-| `entity` | `lead` |  |  | Words said quietly before the name ("at", "by"), held to it. |
-| `entity` | `mark` |  |  | The punctuation after the name, held to it. |
+| `entity` | `lead` |  |  | Words said quietly before the name ("at", "by"). |
+| `entity` | `mark` |  |  | The punctuation after the name. |
 | `fact` | `label`, first and unnamed | required |  | Its label. |
 | `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
 | `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
@@ -169,10 +169,10 @@ and those that hold across parts in [Design](Design.md).
 | `listed` | `counted` |  |  | What the items are, as `counted` words them: past the first few, a sentence says the rest as their count, which opens them. |
 | `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
 | `listed` | `last` | `"and"` | `and`, `or` | The word before a sentence's last name. |
-| `listed` | `mark` |  |  | The sentence's mark after its last name, held to it. |
+| `listed` | `mark` |  |  | The sentence's mark after its last name. |
 | `listed` | `muted` | `False` |  | A `dots` run said quietly. |
 | `listed` | `of` |  |  | What each name is, so each links to its page (`entity_of`). |
-| `muted` | `css` |  |  | The classes of where it stands (`narrow-more`, `row-more`, `cell-part`). |
+| `muted` | `css` |  |  | The classes of where it stands (`narrow-more`, `row-more`). |
 | `muted` | `element` | `"span"` | `span`, `p`, `div` | A line among other words, a paragraph or a block. |
 | `muted` | `hidden` |  |  | Drawn hidden, for a line a script shows. |
 | `muted` | `id` |  |  | Its `id`. |
@@ -206,6 +206,7 @@ and those that hold across parts in [Design](Design.md).
 | `row_editor` | `verb` | required |  | Its button's words. |
 | `row_editor` | `**initial` |  |  | The row's values, each by its field's name. |
 | `section` | `heading`, first and unnamed |  |  | Plain words; with none, the moment it names is the heading. |
+| `section` | `arrow` | `False` |  | With `line`, its arrow alone, at the end of the line that already says its heading. |
 | `section` | `counts` | `None` |  | What it holds, whose number stands beside the heading. |
 | `section` | `css` |  |  | The classes of where it stands. |
 | `section` | `edge` |  | `serious`, `attention`, `neutral`, `good` | Its frame's starting edge in a status tone, while it stands out from those beside it. |
@@ -244,9 +245,9 @@ and those that hold across parts in [Design](Design.md).
 | `words` | `capability`, first and unnamed | required |  | The command, by name. |
 | `words` | `variant` |  |  | Which of its words, where it has more than one. |
 
-Host filters: `|breakable[:arg]`, `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
+Host filters: `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
 
-Classes: `actions-col`, `allocation`, `cell-part`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `nowrap`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `whole`, `wide-only`.
+Classes: `actions-col`, `allocation`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `wide-only`.
 
 Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. Styled attributes: `data-chart`.
 
@@ -276,7 +277,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. 
 | `stretched-shape` | A round shape or text inside a stretched drawing, which distorts it. | a dot as a zero-length line of class chart-dot, and a label in the unscaled svg.chart-labels layer |
 | `cell` | A table's cell drawn by hand, where a declared table draws each cell and every mark it reads. | `{% data_table table %}` of a DataTable its view declares |
 | `muted` | Muted words drawn by hand, where the muted tag draws them. | `{% muted %}`...`{% endmuted %}`, or `{% muted element="p" css="..." %}` for a paragraph |
-| `typed-mark` | A dot or an arrow typed as text, which a reader hears and a line may strand. | `{% dot %}` between two parts, a .dot-list for a run of parts, `{% arrow %}` after a link |
+| `typed-mark` | A dot or an arrow typed as text, which a reader hears. | `{% dot %}` between two parts, a .dot-list for a run of parts, `{% arrow %}` after a link |
 | `figure-in-chip` | A figure inside a chip, which is a word. | the figure in a band of facts, a numeric column or a sentence |
 | `counted-fold` | A list folded at a count, which hides parts its line has room for. | a Cell(fit=True) of the parts, which shows as many as the line holds |
 | `cut-count` | A count cut off from the words it counts. | `{% section "Words" counts=rows %}`, or {{ n\|counted:"thing" }} |
@@ -288,7 +289,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. 
 | `open-comment` | A comment left open on its line, which Django prints on the page. | {# #} closed on its line, or `{% comment %}` for a longer note |
 | `page-title` | A page title that is empty, or names the site, which the layout appends after it. | `{% block title %}` naming the page alone |
 | `dollar-amount` | A dollar sign before a value, which writes a negative amount as "$-5.00". | {{ amount\|money }} |
-| `stranded-mark` | A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone. | the mark straight after the value ({{ host }}.), or through its hold: `{% entity link mark="," %}` |
+| `typed-stop` | A sentence's mark typed after a name's tag, which the tag draws. | the mark given to the tag: `{% entity link mark="," %}` |
 | `hand-join` | A run of items joined by hand, each page choosing what stands between them. | `{% listed items kind="words" %}` for names in a sentence, kind="dots" or "codes" for a run, or `{% list %}` with an `<li>` for each item it draws |
 | `command-url` | A command's address built by hand, which encodes its target as the form does not read it. | the link command_url builds (action_links) |
 
@@ -612,12 +613,9 @@ of its own. No template writes a `<br>`: the `line-break` shape refuses one, in 
 #### dot
 
 A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
-written after its part. A no-break space joins the mark to that part, the loader takes out any
-space written before the tag and the drawn template moves a dot into the box its part ends on
-(`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+written after its part, and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; any other mark is
 the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
-(`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
-tag does; markup built in Python joins with `dotted_html(...)`.
+(`hq_sdk.ui`), and markup built in Python joins with `dotted_html(...)`.
 
 #### fact
 
@@ -768,11 +766,9 @@ each label stands under the label above it, and a list of fewer pairs than its c
 them over the row; a column's label is as wide as its longest label and its value takes the
 rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
 list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
-label with several values holds them as a list inside one fact. Code a value or its detail holds
-is drawn as `|breakable` draws it, by the part, so it wraps only at a separator. An identifier
-moves to the next line whole where it fits there; one that opens the value or the label runs
-inline, a chip on each line it wraps to, so a value's first line stands on its label's line and
-a label longer than its column wraps inside its own row, in every engine; the value keeps a chip's end padding free at its end,
+label with several values holds them as a list inside one fact. Code in a value is
+a chip on each line it wraps to, so a value's first line stands on its label's line and
+a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,
 so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
 popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
 ends with what holds it. A table row's small print, and an approval card's facts, which set its width
@@ -844,7 +840,7 @@ its line, so one never wraps over another's press.
 
 Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
 are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
-`css` adds the classes of where it stands (`narrow-more`, `row-more`, `cell-part`). What names a
+`css` adds the classes of where it stands (`narrow-more`, `row-more`). What names a
 value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
 
 #### partials/_change.html (host only)
@@ -960,25 +956,22 @@ its more link in its foot. An approval card and an audit event draw it
 primitive, and nothing is measured: a table is a grid of its columns' tracks, each row a subgrid
 of them, the same with script and without, so every cell stands under its column's heading and a
 column is one width down the table. No width is computed in Python. Its columns are sized as
-Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at the least its cells
-can wrap to, every column grows alike toward its values whole, and the room left past every
+Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at its widest value
+whole, up to its share (`--share`: its region's width over one more than the count of columns it
+shows, `data-columns`), every column grows alike toward its values whole, and the room left past every
 column's values goes to the column that names the rows, which is `auto` where every other is
 `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
 change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
 that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
 after a row's tick-box, a row's controls among them, and a table that declares more is refused,
-so no column is drawn over another. A value that keeps its line (a status, a figure, a row's
-controls, a date) starts whole. A short value (`cell-short`, `table_layout.SHORT`: an address and
-its port, a host, a mailbox, a project's name) starts whole up to its column's share, its region's
-width over one more than the count of columns it shows (`--share`, over the count the region
-writes, `data-columns`: its headings, or in a table with none its widest row; a column with
-nothing in any row, one ranked to leave at the region's width, or a `wide-only` one in a narrow
-box, is not counted), so the columns together never start wider than the region. A longer value
-starts at its longest word or piece, so it gives way first: a short value is whole wherever the
-table has room for it, and wraps (an identifier at its seams, words at their spaces) only where
-the table has none. A long value is held to its third line (below). A heading is one of its
-column's values, held as a short value is. *Gate:* the survey's `room unshared`, which fails a
-cell or a heading squeezed below what it needs while another column holds the room it lacks.
+so no column is drawn over another. A figure, a date and a row's controls keep their line, so their
+columns start whole past any share. A column of chips a row cuts (below) starts at half the spare
+share more where no row's controls need it, since a cut value loses what a wrapped one keeps. The columns counted are a table's
+headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
+the region's width and a `wide-only` one in a narrow box, so together they never start wider than
+the region, and a value wraps, or a chip is cut, only where the table has no room for it.
+*Gate:* the survey's `room unshared`, which fails a cell or a heading squeezed below what it
+needs while another column holds the room it lacks.
 
 A run of short parts in a cell (a project's technologies, what a connection reads) is
 `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
@@ -1130,22 +1123,11 @@ opens; a wide box holds it whole. The name a row is read by is never held, nor i
 toggle (a table with no headings, a fold's head), so their values wrap whole, and no cell carries
 its value again as a title. Only words are held: each part of words in it (`data-cell`) is clamped
 on its own, so a pill or a toggle beside them stays whole, and a cell holding such parts is the
-clamp itself, with no box drawn around them. A value of words of 32 characters at most
-(`table_layout.SHORT`: an address and its port, a host, a project's name) is one box (`cell-short`,
-the value's own list where it is one) as wide as the value up to its column's share, and as wide
-as its column where that is more, so its column holds it whole while the table is laid out as
-one, and past its share it wraps inside its box. Its column still asks for the value whole
-(`calc-size` holds only the share as its floor), so room the table has past every column's needs
-goes to it; a longer one wraps at its words in a line of `--row-words`, or its share where that is
-less, as a long one does; a longer identifier and a row's own name break anywhere their column
-lacks room, unless it is a chip its row's record shows whole (below); a pill and prose break only
-inside a word wider than their column, a pill longer than
-its column wrapping inside its one box. A status, a figure, a date or a control is never cut: its
-column is as wide as it is.
+clamp itself, with no box drawn around them. Any other value wraps where the browser breaks it. A
+figure, a date or a control is never cut: its column is as wide as it is.
 
 An identifier the row is read by, in a row of many columns (a container's image), is
-`code.cell-whole`, which the clamp never holds. A value told in several parts marks each
-`cell-part`.
+`code.cell-whole`, which the clamp never holds.
 
 What each part of a cell is decides how it wraps, and the region marks it (`data-cell`,
 `table_layout`). The stylesheet keys its cuts, holds and wraps on that mark, never on a
@@ -1154,8 +1136,8 @@ a link to its record's page, drawn bold whether or not it links, which no table 
 identifier drawn as code, a sentence (`role="prose"`), a muted note, a moment or a state there names nothing. Free text (a message, a record's words) is declared `Cell(role="data")` and marked `data`;
 what a row means in words is `Cell(role="prose")`. A context line is a muted cell. A table declared
 later sets as every other does by declaring those, and `lint:css` refuses a table primitive rule
-that tells a cell's part by anything else. Free text breaks a run with no seam in it (a link, a
-digest) wherever it must, so it never holds its column wider than its box. An identifier in a
+that tells a cell's part by anything else. A long value breaks a digest or a link
+in it wherever it must, so it never holds its column wider than its box. An identifier in a
 prose column waits for the open row (`row-more`) rather than holding that column at its cap.
 
 A run of links longer than the count its template declares folds behind "+N", and a stacked list
@@ -1176,12 +1158,7 @@ An intrinsic size (`max-content`, `min-content`) goes on an element inside a cel
 `td`. Chromium ignores it on a table cell and WebKit does not, so the two engines would size the
 column differently.
 
-An identifier short enough to hold its line is never broken while every column stands; once
-columns leave for the open line, where it is drawn whole, its seams are where it breaks. The row's
-own name, free text, a preview and a context line wrap as they always do. *Gate:* `broken
-identifiers` in the layout survey.
-
-A chip on a row's line longer than a short value, in a row whose name links its record's page
+A chip on a row's line, in a row whose name links its record's page
 (`data-chip`: a readout drawn as code, not part of a sentence, outside the line beneath an open
 row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
 record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
@@ -2082,26 +2059,20 @@ never the numbered steps' columns, so nothing in it moves sideways as a step ope
 line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
-step it stands at says its word where the word is more than its state, and its sentence under it,
-beside a press or not, unless its refused press's reason already says it: why a step stopped is said
-once wherever it is drawn.
+its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`), as a failed step's word is. The
+step it stands at says its word where the word is more than its state, and its sentence under it:
+why a step stopped is said once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
-its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-`Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
-does, its word after it opening its reason as a panel, never a line of the page, and beside it the
-step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
-where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
-carries the press, offered or refused, and the person's step is its mark and title alone, with no
-press, no words and no sentence. The line a page
+its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
+is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
+line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
 leads a workflow with names its subject, never the step state its steps draw. While a step of it
 is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
 two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
 line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its
 own, its mark and state in its tone, its name linked, then the step's own title linked to the page
-that holds it, where one does, since the line is the fold's toggle and holds no link. The person's
-press stands under that fold for the same reason, drawn whether the fold is open or closed. A failed
+that holds it, where one does, since the line is the fold's toggle and holds no link. A failed
 part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
 told it, until the next read replaces it.

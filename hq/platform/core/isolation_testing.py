@@ -233,7 +233,7 @@ def _forget() -> None:
     derivations.forget()
     first_seen._looked.clear()
     arrivals._pending.clear()
-    denials._windows.clear()
+    denials.forget()
 
 
 def forget_this_process() -> None:

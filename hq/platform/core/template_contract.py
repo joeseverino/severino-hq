@@ -56,7 +56,6 @@ FRAME_ABOUT = {
 # The host's own filters an extension may use. Its tags are each its ``Part``
 # declares public, and Django's are public too, recorded from Django itself.
 FILTERS = (
-    "breakable",
     "counted",
     "measured",
     "money",
@@ -80,7 +79,6 @@ LIBRARIES = ("static",)
 # missing from both is the host's to add, never the extension's to invent.
 CLASSES = (
     "actions-col",
-    "cell-part",
     "cell-whole",
     "compact",
     "count",
@@ -95,7 +93,6 @@ CLASSES = (
     "keyboard-only",
     "narrow-more",
     "narrow-only",
-    "nowrap",
     "one-line",
     "optional-col",
     "page-lede",
@@ -113,7 +110,6 @@ CLASSES = (
     "tone-neutral",
     "tone-serious",
     "visually-hidden",
-    "whole",
     "wide-only",
 )
 

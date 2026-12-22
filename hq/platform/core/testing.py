@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.contrib.auth import get_user_model
-from django.template import Context
+from django.template import Context, Engine
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
@@ -19,7 +19,6 @@ from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
-from hq.platform.core import held_values
 
 from .test_runner import no_default_role
 
@@ -150,7 +149,7 @@ def run_ended(operation_id: str, worker: str, *, events: Any = (), ending: str =
 def render(source: str, **context: Any) -> str:
     """A template written in the test, drawn with ``context``."""
 
-    return held_values.template(source).render(Context(context))
+    return Engine.get_default().from_string(source).render(Context(context))
 
 
 def leaving(*columns: TableColumn) -> dict[str, int]:

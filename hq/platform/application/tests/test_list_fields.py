@@ -4,7 +4,7 @@ on its ResourceSpec, the whole record a detail read or ``fields`` away."""
 from typing import TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 
 from hq.platform.application.projection import page_of
 from hq.platform.core import seeds
@@ -30,6 +30,7 @@ def _declaring():
     return {name: spec for name, spec in resource_registry().items() if spec.listing}
 
 
+@tag("walk")
 class ListFieldTests(TestCase):
     @classmethod
     def setUpTestData(cls):

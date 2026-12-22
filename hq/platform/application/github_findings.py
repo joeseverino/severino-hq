@@ -35,7 +35,6 @@ from .absence import NoneHeld
 from .action_links import ActionLink
 from .answer_clock import reached
 from .display_words import Code
-from .entity_links import web_url
 from .facts import records_for_connection, stored_snapshot
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
@@ -46,6 +45,7 @@ from .plugins import installed_plugins
 from .quoted import Quoted
 from .tone import Tone
 from .ui import counted, ended
+from .web_addresses import web_url
 lazy from .derived_inputs import delivered
 lazy from .inbound_events import SILENT_AFTER
 lazy from .routes import reverse

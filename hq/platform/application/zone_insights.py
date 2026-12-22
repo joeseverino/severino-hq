@@ -18,7 +18,6 @@ from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFU
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,
-    certificate_expiry,
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -37,6 +36,7 @@ from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
+lazy from .certificates import certificate_expires
 lazy from .estate import edge_certificates
 lazy from .findings.registration import REGISTRATION_CARD
 lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
@@ -151,7 +151,7 @@ def certificates(zone) -> ZoneInsight | None:
         )
 
     resource, _names = covered[0]
-    expires = expiry_phrase(str((resource.status or {}).get("not_after", "")))
+    expires = certificate_expires(resource)
     extra = f" and {len(covered) - 1} more" if len(covered) > 1 else ""
 
     # Just the expiry. What it covers is on the certificate's own page.
@@ -159,7 +159,7 @@ def certificates(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Certificates",
         value=f"{link.label}{extra}",
-        detail=ended(expires) if expires else "",
+        detail=ended(expiry_phrase(expires)) if expires else "",
         url=link.url,
         note=_edge_certificates(edge).detail if edge else "",
     )
@@ -215,7 +215,7 @@ def security(zone) -> ZoneInsight | None:
     facts = list(_posture_facts(zone))
     dated = [
         *(item.expires for item in edge_certificates((zone.zone,))),
-        *(when for resource, _names in covered if (when := certificate_expiry(resource.status)) is not None),
+        *(when for resource, _names in covered if (when := certificate_expires(resource)) is not None),
     ]
     if dated:
         facts.append(f"{counted(len(dated), 'certificate')}, first {expiry_words(min(dated))}")

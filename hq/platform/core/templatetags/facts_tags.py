@@ -12,9 +12,9 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import Listed, capfirst, longest_run, unflattened
-from hq.platform.application.line_breaks import code_breaks, held
+from hq.platform.application.labels import Listed, capfirst, longest_run
 from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.printable import name_html
 from hq.platform.application.tone import words_and_tone
 from hq.platform.core.link_words import among_words
 from hq.platform.core.part_examples import facts
@@ -27,18 +27,22 @@ register = template.Library()
 # which a reader sees as the line, never as a link among words.
 _LONE_LINK = re.compile(r"<small>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</small>", re.DOTALL)
 
+# A value that is a hostname, a path or an address and nothing else: a letter
+# stands beside a separator in it, or it is an IPv4 address. A figure (99.9%,
+# 38.2 GB, 9:05) has a digit on both sides, and is never broken.
+_ADDRESS = re.compile(r"\S*(?:[^\W\d][/.:]+\w|\w[/.:]+[^\W\d]|(?:\d+\.){3}\d)\S*")
+
 
 @register.filter(is_safe=True)
 def fact_markup(value: object) -> object:
     """A fact's value or detail as the part draws it: a link that is the whole
-    value or a whole line of its detail stands alone, a link among words is
-    one of them (`prose`, which base.css underlines), and code a page wrote
-    bare wraps at its separators."""
+    value or a whole line of its detail stands alone, and a link among words
+    is one of them (`prose`, which base.css underlines). One that is an
+    address breaks where any name does."""
 
-    drawn = code_breaks(value)
-    if not hasattr(drawn, "__html__"):
-        return drawn
-    markup = _LONE_LINK.sub(r"\1", str(drawn))
+    if not hasattr(value, "__html__"):
+        return name_html(value) if isinstance(value, str) and _ADDRESS.fullmatch(value) else value
+    markup = _LONE_LINK.sub(r"\1", str(value))
     if among_words(markup):
         markup = f'<span class="prose">{markup}</span>'
     return mark_safe(markup)  # noqa: S308 - a part of markup already drawn
@@ -109,8 +113,7 @@ class FactTakes(Part):
         if isinstance(detail, Listed):
             return {**given, "detail": "", "lines": _lines((detail,))}
         if isinstance(detail, list | tuple):
-            return {**given, "detail": "", "lines": _lines(unflattened(line) for line in detail if line)}
-        unflattened(detail)
+            return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
         return given
 
 
@@ -140,7 +143,7 @@ def _whole(value: object) -> bool:
 
     if not isinstance(value, str) or hasattr(value, "__html__"):
         return False
-    return longest_run(held(value)) > _NARROW_RUN
+    return longest_run(value) > _NARROW_RUN
 
 
 class Line(NamedTuple):
@@ -243,11 +246,9 @@ FACTS = Part(
     them over the row; a column's label is as wide as its longest label and its value takes the
     rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
     list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
-    label with several values holds them as a list inside one fact. Code a value or its detail holds
-    is drawn as `|breakable` draws it, by the part, so it wraps only at a separator. An identifier
-    moves to the next line whole where it fits there; one that opens the value or the label runs
-    inline, a chip on each line it wraps to, so a value's first line stands on its label's line and
-    a label longer than its column wraps inside its own row, in every engine; the value keeps a chip's end padding free at its end,
+    label with several values holds them as a list inside one fact. Code in a value is
+    a chip on each line it wraps to, so a value's first line stands on its label's line and
+    a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,
     so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
     popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
     ends with what holds it. A table row's small print, and an approval card's facts, which set its width

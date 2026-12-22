@@ -2,15 +2,14 @@
 
 import re
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal, get_args
+from datetime import timedelta
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from hq.platform.application.command_fields import NonEmpty, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.expiry import DEFAULT_RENEWAL_WINDOW_DAYS
-from hq.platform.application.moments import moment
 
 from ..connection_shapes import ACME, ConnectionRef
 from ..names import certificate_covers, normalized_hostname
@@ -24,17 +23,10 @@ from ..provider_spec import (
     ReadoutRow,
     SharedValue,
     applies,
-    expiry_phrase,
 )
 
 CERTIFICATE_KIND = "tls.certificate"
 UPLOADED_CERTIFICATE_KIND = "tls.uploaded_certificate"
-
-
-def certificate_expiry(status: Mapping[str, Any] | None) -> datetime | None:
-    """The reported ``not_after``, parsed, or None when absent or unreadable."""
-
-    return moment(str((status or {}).get("not_after") or ""))
 
 
 class TLSConsumerBase(ProviderModel):
@@ -63,7 +55,7 @@ class CPanelTLSConsumer(TLSConsumerBase):
     install_domains: list[str] = Field(default_factory=list)
 
 
-TLSConsumer = Annotated[
+type TLSConsumer = Annotated[
     CaddyTLSConsumer | NPMTLSConsumer | CPanelTLSConsumer,
     Field(discriminator="kind"),
 ]
@@ -214,6 +206,105 @@ class ResolvedUploadedCertificateSpec(ProviderModel):
     install_on: Annotated[list[ConnectionRef], NonEmpty()]
     consumers: Annotated[list[TLSConsumer], NonEmpty()]
     domains: list[str] = Field(default_factory=list)
+
+
+class TLSObservation(ProviderModel):
+    """The certificate one consumer served for one name."""
+
+    domain: str
+    not_after: str
+    fingerprint_sha256: str
+    issuer: str
+    sans: list[str]
+    consumer: str
+    consumer_kind: str
+    # Whether it is the certificate HQ expects, once one is expected.
+    matches_expected: bool | None = None
+
+
+class TLSUnreachable(ProviderModel):
+    """A consumer that could not be read, and where the reading was tried."""
+
+    consumer: str
+    domain: str
+    endpoint: str
+    port: str
+    reason: str
+
+
+class NPMCertificateIdentity(ProviderModel):
+    """The certificate HQ installed in Nginx Proxy Manager, by its name there."""
+
+    nice_name: str
+
+
+class PublishedFact(ProviderModel):
+    """What writing a certificate's facts to one item did: written, already
+    current (neither written nor a detail), or not written, for the reason
+    ``detail`` says."""
+
+    target: str
+    written: bool
+    fields: list[str] | None = None
+    tagged: bool | None = None
+    material: str = ""
+    detail: str = ""
+
+
+class _Installed(ProviderModel):
+    """What installing a certificate left where it went: its id in Nginx Proxy
+    Manager, by consumer and the last one alone, and each consumer's cPanel sites."""
+
+    npm_certificate_id: int | None = None
+    npm_certificate_identity: NPMCertificateIdentity | None = None
+    npm_certificate_ids: dict[str, int] = Field(default_factory=dict)
+    cpanel_sites: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class TLSCertificateStatus(_Installed):
+    """What every consumer of a certificate HQ issues served when last read."""
+
+    issuer: str
+    not_after: str
+    artifact_not_after: str
+    certificate_pem: str
+    verified_domains: list[str]
+    consumers: list[TLSObservation]
+    unreachable_consumers: list[TLSUnreachable]
+    # When its authority issued the newest one served.
+    not_before: str = ""
+    expected_fingerprint_sha256: str = ""
+    artifact_source: str = ""
+    renewed_fingerprint_sha256: str = ""
+    published_facts: list[PublishedFact] = Field(default_factory=list)
+
+
+class UploadedCertificateStatus(_Installed):
+    """An uploaded certificate as installed: its name, and the names it covers."""
+
+    certificate_name: str
+    domains: list[str]
+
+
+class UploadedCertificateRemoval(ProviderModel):
+    """That Nginx Proxy Manager no longer holds it."""
+
+    removed: bool
+
+
+class ServedInstead(ProviderModel):
+    consumer: str
+    kind: str
+    domain: str
+    fingerprint_sha256: str
+    matches_expected: bool
+
+
+class TLSVerificationEvidence(ProviderModel):
+    """What each consumer served when a certificate was installed and not every one took it up."""
+
+    expected_fingerprint_sha256: str
+    consumers: list[ServedInstead]
 
 
 def _delivery_target(connection_ref: str, context: ProviderResolutionContext) -> dict[str, Any]:
@@ -376,20 +467,13 @@ def _certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
     return tuple(spec.get("domains", ()))
 
 
-def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+def _certificate_readout(_spec: dict[str, Any], status: TLSCertificateStatus | None) -> tuple[ReadoutRow, ...]:
     # Compact on purpose. This readout is what a *service* page shows beside a
     # hostname, and there the question is whether this name is covered by
     # something healthy: who issued it and when it runs out. Where it is
     # installed is the certificate's own page's to list; here it made every
     # card beside it as tall as that list.
-    return (
-        ReadoutRow("Issuer", "", status.get("issuer", "")),
-        ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),
-    )
-
-
-def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
-    return (ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),)
+    return (ReadoutRow("Issuer", "", status.issuer if status else ""),)
 
 
 def _certificate_seed(context: NameContext) -> dict[str, Any]:
@@ -453,6 +537,7 @@ CERTIFICATE = ProviderSpec(
             ),
         ),
     },
+    reports=dict.fromkeys(("reconcile", "renew"), TLSCertificateStatus),
     label="TLS certificate",
     stands_for=lambda key, _spec: ("certificate", key),
     applies=_managed_certificate_applies,
@@ -468,6 +553,7 @@ CERTIFICATE = ProviderSpec(
     ),
     facet="certificate",
     readout=_certificate_readout,
+    expires="hq.platform.application.certificates:certificate_expires",
     name=_certificate_name,
     hostnames=_certificate_hostnames,
     seed=_certificate_seed,
@@ -487,6 +573,7 @@ UPLOADED_CERTIFICATE = ProviderSpec(
         "reconcile": applies(automatic=True),
         "delete": applies(),
     },
+    reports={"reconcile": UploadedCertificateStatus, "delete": UploadedCertificateRemoval},
     label="Uploaded certificate",
     stands_for=lambda key, _spec: ("certificate", key),
     seed=_uploaded_certificate_seed,
@@ -497,7 +584,7 @@ UPLOADED_CERTIFICATE = ProviderSpec(
     name=_certificate_name,
     hostnames=_certificate_hostnames,
     covers=True,
-    readout=_uploaded_certificate_readout,
+    expires="hq.platform.application.certificates:certificate_expires",
     unobserved_reason=("HQ stores the file and reads every install when it installs or checks the certificate."),
     rechecked_every=RECHECKED_EVERY,
 )
@@ -517,15 +604,6 @@ CONNECTIONS = {
         gives="Certificates for the names you serve, issued and renewed.",
     )
 }
-
-
-def consumer_kinds() -> tuple[str, ...]:
-    """Every kind of consumer a certificate spec can declare."""
-
-    union, _field = get_args(TLSConsumer)
-    return tuple(
-        sorted(literal for model in get_args(union) for literal in get_args(model.model_fields["kind"].annotation))
-    )
 
 
 SHARED = (
@@ -548,8 +626,9 @@ SHARED = (
         "checks it again where it becomes a path.",
     ),
     SharedValue(
-        "TLSConsumerKind",
-        consumer_kinds(),
-        "Where a certificate is served from: the kinds of TLS consumer a certificate spec declares.",
+        "TLSVerificationEvidence",
+        TLSVerificationEvidence,
+        "What each consumer served when a certificate was installed and not every one took it up, "
+        "as the failed action's status.",
     ),
 )

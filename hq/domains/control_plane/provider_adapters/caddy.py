@@ -11,6 +11,7 @@ from hq.platform.application.describe import Describe
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
+from ..observations.caddy import CaddyRouteRecord
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 from .contracts import ServedCertificate
 
@@ -118,6 +119,10 @@ class CaddyRouteSpec(ProviderModel):
 
 
 class CaddyRouteInFile(ProviderModel):
+    """One route in the file HQ writes on a Caddy edge. The file is text, so
+    each value is one token, which the controller checks again on the line
+    that writes it."""
+
     domain: RequiredText = Field(max_length=253, pattern=DOMAIN)
     upstream: RequiredText = Field(max_length=253, pattern=UPSTREAM)
 
@@ -125,6 +130,12 @@ class CaddyRouteInFile(ProviderModel):
 class ResolvedCaddyRouteSpec(CaddyRouteSpec):
     certificate_directory: str = Field(default="", max_length=500, pattern=rf"^(?:|{DIRECTORY[1:-1]})$")
     routes: list[CaddyRouteInFile] = Field(default_factory=list)
+
+
+class CaddyRouteStatus(ProviderModel):
+    """How many routes the file HQ wrote on the edge holds."""
+
+    routes: int
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -152,6 +163,7 @@ DEFINITION = ProviderSpec(
     ResolvedCaddyRouteSpec,
     _resolve,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": CaddyRouteStatus},
     label="Caddy route",
     connection_providers=("ssh",),
     facet="proxy",
@@ -179,12 +191,7 @@ DEFINITION = ProviderSpec(
             ("upstream", "to_requested_host"),
         ),
     ),
-    sample_record={
-        "connection_ref": "an-edge",
-        "domain": "app.example.com",
-        "upstream": "app:8080",
-        "to_requested_host": False,
-    },
+    record=CaddyRouteRecord,
     # HQ's file holds only the routes it declares, so a route no declaration
     # accounts for is in the operator's Caddyfile. Declaring it would write a
     # second site block for a name the operator's file already serves.
@@ -197,14 +204,6 @@ DEFINITION = ProviderSpec(
 DEFINITIONS = (DEFINITION,)
 
 SHARED = (
-    SharedValue(
-        "CaddyRouteInFile",
-        CaddyRouteInFile,
-        "One route in the file HQ writes on a Caddy edge. The file is text, so each "
-        "value is one token: a hostname (a wildcard allowed) and an upstream as "
-        "host:port or scheme://host:port. HQ validates a declaration with these "
-        "patterns and the controller checks them again on the line that writes the file.",
-    ),
     SharedValue(
         "CaddyCertificateDirectory",
         Annotated[str, Field(max_length=500, pattern=DIRECTORY)],

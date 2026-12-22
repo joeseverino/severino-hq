@@ -1,8 +1,11 @@
-from hq.platform.core.testing import declare
+from collections.abc import Callable
+
+from hq.platform.core.testing import connection, declare
 
 from ....display_words import Code
 from ....findings.steps import Do
 from ...test_paths import record
+from ...test_zone_fixes import renewing
 from .. import Example, Examples, Raised, Says, on, visited
 
 ZONE = "cloudflare.zone"
@@ -36,7 +39,6 @@ def certificate(kind: str = "tls.certificate"):
                 "domains": ["example.com", "*.example.com"],
                 "install_on": ["edge"],
             },
-            status={"not_after": "2099-01-01T00:00:00+00:00"},
             enabled=True,
         )
 
@@ -52,10 +54,43 @@ def dmarc(policy: str) -> dict:
     return record("_dmarc.example.com", "TXT", f'"v=DMARC1; p={policy}; rua=mailto:dmarc@example.com"', proxied=False)
 
 
+def left_over(refusal: str, *, manages: bool = True, given: Callable[[], None] = lambda: None) -> Example:
+    """A domain HQ holds with a challenge left over, its press refused with ``refusal``."""
+
+    def held() -> None:
+        connection("cloudflare_api", "example-dns", manages=manages)
+        declare("example-com", ZONE, {"zone": "example.com"})
+        given()
+
+    return records(
+        {
+            **record("_acme-challenge.example.com", "TXT", '"example-token"', proxied=False),
+            "connection_ref": "example-dns",
+        },
+        given=held,
+        raises=(
+            Raised(
+                on("example.com", "1 left-over ACME challenge"),
+                presses=("infrastructure.zone.challenges.delete",),
+                reason=refusal,
+            ),
+        ),
+    )
+
+
 EXAMPLES = (
     Examples(
         "acme-challenge-left-over",
         fires=(
+            left_over(""),
+            left_over(
+                "HQ reads this domain through a connection that only observes, so it deletes nothing there.",
+                manages=False,
+            ),
+            left_over(
+                "A certificate is being issued, and these may be its challenges. Ask again once it ends.",
+                given=renewing,
+            ),
             records(
                 SPF,
                 record("_acme-challenge.example.com", "TXT", '"example-token"', proxied=False),

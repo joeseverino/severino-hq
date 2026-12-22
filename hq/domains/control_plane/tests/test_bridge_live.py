@@ -73,7 +73,7 @@ class ConcurrentCallTests(LiveBridge):
         queued = request_reconcile(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=ManagedResource.objects.get(key="example-wildcard").key,
+            current=ManagedResource.objects.get(key="example-wildcard"),
         )
         return str(queued["operation"]["id"])
 

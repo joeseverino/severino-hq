@@ -18,8 +18,9 @@ from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.labels import ARROW
+from hq.platform.application.printable import format_html, format_html_join, printed
 from hq.platform.application.routes import reverse
-from hq.platform.core.held_values import format_html, format_html_join
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, Purpose, answers, slotted
@@ -29,7 +30,7 @@ lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, queue_pages
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
@@ -45,9 +46,6 @@ lazy from hq.platform.core import live as live_reads, queue_table as queue_table
 lazy from hq.platform.core.templatetags.value_tags import (
     OUTSIDE_LINK,
     _request,
-    arrow as onward_arrow,
-    breakable,
-    button_words,
     is_this_page,
 )
 lazy from hq.platform.core.templatetags.write_tags import write_token
@@ -180,7 +178,7 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
 def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     """The entries ``plugin_attention_items`` gathers as the queue's rows."""
 
-    return gathered_rows(entries)
+    return gathered_rows(entries, queue_pages())
 
 
 @register.filter
@@ -298,7 +296,7 @@ def _post_button(
         css,
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
         mark_safe(" data-hit") if hit else "",
-        button_words(label),
+        printed(label),
     )
 
 
@@ -318,17 +316,17 @@ def _button_words(
     label: object, icon: str = "", count: object = None, onward: bool = False, *, unseen: bool = False
 ) -> SafeString:
     # A glyph button with an icon shows the icon alone; its words name it.
-    words = button_words(label)
+    words = printed(label)
     if unseen and icon:
         words = format_html('<span class="visually-hidden">{}</span>', words)
     if onward:
-        words = format_html("{}{}", words, mark_safe(onward_arrow()))  # noqa: S308 - the arrow tag's own markup
+        words = format_html("{}{}", words, mark_safe(ARROW))  # noqa: S308 - HQ's own literal markup
     if icon:
         # Stripping the part's markup makes it a plain string again.
         mark = mark_safe(render_to_string("partials/_icon.html", {"name": icon}).strip())  # noqa: S308 - the icon part's own markup
         words = format_html("{}{}", mark, words)
     if count not in (None, ""):
-        words = format_html('{} <span class="filter-count">{}</span>', words, breakable(count))
+        words = format_html('{} <span class="filter-count">{}</span>', words, count)
     return words
 
 
@@ -645,7 +643,7 @@ def ask_button(
             "aria-disabled": "true",
             "aria-describedby": said_by,
         }
-        return format_html('<span{} tabindex="0">{}</span>', html_attributes(held), button_words(ask.label))
+        return format_html('<span{} tabindex="0">{}</span>', html_attributes(held), ask.label)
     attributes = {
         "name": ask.name,
         "value": ask.value,
@@ -662,7 +660,7 @@ def ask_button(
         ask.url,
         button_classes(f"{ask.look} {extra}"),
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
-        button_words(ask.label),
+        ask.label,
     )
 
 

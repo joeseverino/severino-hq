@@ -15,16 +15,12 @@ import (
 // beside the container estate, acting through a fake that records each call.
 func release(t *testing.T) (*Runner, *[]string) {
 	m := estate(t)
-	m.units["example-job.timer"] = "Id=example-job.timer\nLoadState=loaded\n"
-	m.units["example-job.service"] = "Id=example-job.service\nLoadState=loaded\n"
+	m.units["example-job.timer"], m.units["example-job.service"] = show("example-job.timer"), show("example-job.service")
 	calls := []string{}
 	runner := &Runner{
-		EUID: 0,
+		EUID: 0, Units: m,
 		Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
 			calls = append(calls, strings.Join(append([]string{name}, args...), " "))
-			if name == "systemctl" && args[0] == "show" {
-				return m.command(ctx, name, args...)
-			}
 			return answer(ctx, "", 0)
 		},
 		Shipped: func() ([]string, error) {
@@ -71,7 +67,7 @@ func TestOnlyAUnitTheReleaseShipsTakesTheSecondGrammar(t *testing.T) {
 		runner, calls := release(t)
 		result := runner.Run(context.Background(), line)
 		if result.Outcome != Refused || slices.ContainsFunc(*calls, func(call string) bool {
-			return strings.HasPrefix(call, "systemctl ") && !strings.HasPrefix(call, "systemctl show")
+			return strings.HasPrefix(call, "systemctl ")
 		}) {
 			t.Errorf("%q: %+v, calls %v", line, result, *calls)
 		}

@@ -5,6 +5,7 @@ runs)."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,9 @@ from tools.task import RefError, git
 ROOT = Path(__file__).resolve().parents[2]
 # The tree a run on the second machine was sent, which tools/gate/remote-host.sh names to it.
 SENT = "HQ_GATE_SENT"
+# The commit of the released branch the sent HEAD left, which tools/gate/remote.py hands every run there: nothing
+# updates the branches of the checkout there.
+SENT_RELEASED = "HQ_GATE_RELEASED"
 
 
 # How far back first-parent history is read for a commit whose tree passed.
@@ -58,6 +62,16 @@ def passed_ancestor(root: Path) -> tuple[str, int] | None:
 RELEASED = ("origin/main", "main")
 
 
+def released(root: Path = ROOT) -> tuple[str, ...]:
+    """The refs the released branch is read at: RELEASED, or in the checkout a run was sent, the commit handed over."""
+
+    if root != ROOT or not os.environ.get(SENT):
+        return RELEASED
+    if commit := os.environ.get(SENT_RELEASED):
+        return (commit,)
+    sys.exit(f"{SENT_RELEASED} is empty: the sender has no {' or '.join(RELEASED)}, and the ones here are old")
+
+
 def merge_base(base: str | None) -> str:
     """The merge base with the named base, or else with the branch HEAD lands
     on, or else with the first default that exists.
@@ -67,9 +81,9 @@ def merge_base(base: str | None) -> str:
     """
 
     lands = landing(ROOT)
-    for candidate in (base,) if base else (*([lands.ref] if lands else []), *RELEASED):
+    for candidate in (base,) if base else (*([lands.ref] if lands else []), *released(ROOT)):
         try:
-            return git("merge-base", "HEAD", candidate)[0]
+            return git("merge-base", "HEAD", candidate, root=ROOT)[0]
         except RefError, IndexError:
             if base:
                 sys.exit(f"fast: {base} has no merge base with HEAD; pass a ref that exists")
@@ -89,7 +103,7 @@ def released_fork(root: Path = ROOT) -> tuple[str, str] | None:
     """The default branch and the commit of it HEAD left, or None where no default branch exists.
     A pull request squashes to one commit there, so what a release adds is read against this one."""
 
-    for ref in RELEASED:
+    for ref in released(root):
         if fork := answered("merge-base", "HEAD", ref, root=root):
             return ref, fork[0]
     return None
@@ -192,3 +206,8 @@ def passed_in_ci(commit: str) -> str | None:
     if runs[0].get("conclusion") != "success":
         return f"CI's last run on {commit[:9]} ended {runs[0].get('conclusion')}"
     return None
+
+
+if __name__ == "__main__":
+    # Where HEAD left the released branch, for a task's own default base.
+    print((released_fork() or sys.exit(f"no {' or '.join(RELEASED)} here"))[1])

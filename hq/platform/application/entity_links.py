@@ -9,7 +9,6 @@ built only from ids a record stores.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
-from urllib.parse import urlsplit
 
 lazy from django.utils.text import slugify
 
@@ -21,9 +20,11 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
+from .derivations import derivation
 from .labels import capfirst, human_label
 from .projection import projected
 from .references import Kind
+from .web_addresses import link_url, web_url
 lazy from .agent_devices import device_anchor
 lazy from .capabilities import capability_title
 lazy from .command_routes import command_url
@@ -201,14 +202,11 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
     return read_spec(kind, spec, named) or key
 
 
-@projected
+@derivation("estate.record_names", reads=("control_plane.ManagedResource", "control_plane.ProviderConnection"), ahead=0)
 def record_names() -> Mapping[str, str]:
-    """Every tracked record's name by its key, from the read a page already shares.
-
-    Built from ``infrastructure.enabled_resources``, which every page that
-    names a record has read, so naming one costs no query of its own. A record
-    switched off in HQ is not in that read and keeps its key here; the pages
-    that list those pass the name themselves.
+    """Every tracked record's name by its key, so naming one reads no record.
+    One switched off in HQ is left out and keeps its key; the pages that list
+    those pass the name themselves.
     """
 
     return {
@@ -269,54 +267,6 @@ _NAMED: Mapping[str, Callable[[str], str]] = {
     Kind.PROVIDER: provider_label,
     Kind.REFUSAL: _refusal_label,
 }
-
-
-def web_url(value: Any) -> str:
-    """``value`` when it is an http(s) URL naming a host, else "".
-
-    What an href may be when someone else wrote it: a reading, an attestation,
-    a manifest, a form on the public site. A ``javascript:`` or ``data:`` link
-    on an operator's page is a phishing line at best, so it is not one.
-    """
-
-    text = _as_read(value)
-    try:
-        parts = urlsplit(text)
-    except ValueError:  # a bracketed host that is no IPv6 address
-        return ""
-    return text if parts.scheme in ("http", "https") and parts.hostname else ""
-
-
-def https_url(value: Any) -> str:
-    """``value`` when it is an https URL naming a host, else "": a ``web_url``
-    HQ may also send a request to, or a credential over."""
-
-    text = web_url(value)
-    return text if urlsplit(text).scheme == "https" else ""
-
-
-def link_url(value: Any) -> str:
-    """``value`` when it is a page in HQ (a path) or a ``web_url``, else ""."""
-
-    text = _as_read(value)
-    # A path that starts with two slashes, as a browser reads it, names
-    # another host.
-    if text.startswith("/") and not text.startswith("//"):
-        return text
-    return web_url(text)
-
-
-def _as_read(value: Any) -> str:
-    """``value`` as a browser reads it in an href, or "" when the two would differ."""
-
-    text = str(value or "").strip()
-    # A browser drops control characters Python's parser keeps, so the two
-    # would disagree about what the link names.
-    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in text):
-        return ""
-    # A browser reads a backslash in an http(s) address as a slash, so the
-    # href is written as the browser reads it, never as a second spelling.
-    return text.replace("\\", "/")
 
 
 def entity_link(

@@ -56,14 +56,15 @@ type githubConnection struct {
 func (r *Registry) admitGitHub() {
 	r.probe(runtime.ConnectionProviderGitHubApp, r.githubProbe)
 	r.githubPassReaders()
-	r.reader(runtime.ResourceKindGitHubDelivery, r.githubDeliveryInventory)
-	r.reader(runtime.ResourceKindGitHubWebhook, r.githubWebhook)
-	r.reader(runtime.ResourceKindGitHubInstallation, r.githubInstalled)
-	r.tally(runtime.ResourceKindGitHubAllowance, r.githubAllowances)
-	act(r, runtime.ResourceKindGitHubDelivery, "reconcile", r.githubDeliveryReconcile)
-	act(r, runtime.ResourceKindGitHubPullRequest, "merge", r.githubMerge)
-	act(r, runtime.ResourceKindGitHubProposal, "propose", r.githubPropose)
-	act(r, runtime.ResourceKindGitHubDeployment, "reconcile", r.githubDeploy)
+	read(r, runtime.ResourceKindGitHubDelivery, r.githubDeliveryInventory)
+	read(r, runtime.ResourceKindGitHubWebhook, r.githubWebhook)
+	read(r, runtime.ResourceKindGitHubInstallation, r.githubInstalled)
+	read(r, runtime.ResourceKindGitHubAllowance, r.githubAllowances)
+	r.tally(runtime.ResourceKindGitHubAllowance)
+	act(r, runtime.ActionGitHubDeliveryReconcile, r.githubDeliveryReconcile)
+	act(r, runtime.ActionGitHubPullRequestMerge, r.githubMerge)
+	act(r, runtime.ActionGitHubProposalPropose, r.githubPropose)
+	act(r, runtime.ActionGitHubDeploymentReconcile, r.githubDeploy)
 }
 
 func (r *Registry) githubConnection(ref string) (githubConnection, error) {
@@ -404,7 +405,7 @@ func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubC
 // repositories it lets the app reach and the permissions it grants. Every
 // call is one the repository read already makes, so a sweep reading both
 // lists each installation once.
-func (r *Registry) githubInstalled(ctx context.Context) ([]any, error) {
+func (r *Registry) githubInstalled(ctx context.Context) ([]runtime.GitHubInstallationRecord, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
 		return nil, err
@@ -413,7 +414,7 @@ func (r *Registry) githubInstalled(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	records := make([]any, len(covers))
+	records := make([]runtime.GitHubInstallationRecord, len(covers))
 	for i, cover := range covers {
 		records[i] = runtime.GitHubInstallationRecord{
 			ConnectionRef: c.ref,

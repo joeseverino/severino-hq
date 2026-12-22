@@ -37,9 +37,10 @@ from hq.platform.application.github_public import repository_key
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
+from hq.platform.application.records.commands import acts_on
 from hq.platform.application.records.fields import Notes, PublishedUrl, Slug, one_of
 from hq.platform.application.records.links import linked
-from hq.platform.application.records.saves import Held, held, linked_saver, row
+from hq.platform.application.records.saves import held, linked_saver, row
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import RefusalEnvelope, refusal_of, refuse
 from hq.platform.application.security import Principal
@@ -73,8 +74,6 @@ type SecurityNotes = Annotated[str, Describe(api="What protects it, and what to 
 type DependencyUpdates = Annotated[
     bool, Describe("Whether HQ's dependency update run covers its repository, opening pull requests there.")
 ]
-
-_PROJECT = Held("That project was not found.", "That project changed after it was read.")
 
 
 def hq_sections(repository_url: str) -> tuple[tuple[str, str], ...]:
@@ -284,7 +283,7 @@ def _record_push(project: Project, pushed_at: datetime) -> dict[str, Any]:
     """Persist when a repository the App does not read last moved, as the public read said."""
 
     with transaction.atomic():
-        project = held(Project, _PROJECT, {"pk": project.pk}, None)
+        project = held(project, None)
         project.last_push_at = pushed_at
         # `updated_at` is left out on purpose: it is the record's last edit,
         # and reading GitHub is not an operator edit. It is also the
@@ -329,15 +328,6 @@ def _refresh(progress: Any, *, subject: str, principal: Principal) -> dict[str, 
     return result
 
 
-def _known(slug: str) -> str:
-    """A refresh is asked for a project HQ holds; any other is not found, as
-    any command's unknown target is, before a job is recorded."""
-
-    if not Project.objects.filter(slug=slug).exists():
-        raise RecordNotFound("That project was not found.")
-    return ""
-
-
 def outbound_work() -> tuple[OutboundWork, ...]:
     """A refresh waits on GitHub and on the published site, so it is done off
     the request, one at a time, and says what it did as its last note."""
@@ -349,10 +339,7 @@ def outbound_work() -> tuple[OutboundWork, ...]:
             "Read a project's latest GitHub activity and published pages.",
             records_of("projects").write,
             _refresh,
-            subject_label="Project",
-            subject_help="The project to refresh.",
-            subject_resource="projects",
-            refuse=_known,
+            target=acts_on(records_of("projects")),
             verb=READ_AGAIN,
             execution_notes=(
                 ("Where the GitHub App reads the repository, ask HQ to read that connection now, through Refresh."),
@@ -366,7 +353,7 @@ def outbound_work() -> tuple[OutboundWork, ...]:
     )
 
 
-save_project = linked_saver("projects", partial(serialize_project, relationships=True), refusals=_PROJECT, links={})
+save_project = linked_saver("projects", partial(serialize_project, relationships=True))
 
 
 DEPENDENCY_UPDATES = "project.dependency_updates.set"
@@ -388,7 +375,7 @@ class DependencyUpdatesCommand:
 def set_dependency_updates(
     command: DependencyUpdatesCommand,
     *,
-    current_slug: str,
+    current: Project,
     expected_updated_at: str | None = None,
 ) -> DependencyUpdatesSet | RefusalEnvelope:
     """Opt a project's repository in to dependency updates, or out.
@@ -398,7 +385,7 @@ def set_dependency_updates(
     that acts on it reads it later.
     """
 
-    project = held(Project, _PROJECT, {"slug": current_slug}, expected_updated_at)
+    project = held(current, expected_updated_at)
     refused = _updates_refusal(project, enabling=command.dependency_updates)
     if refused:
         return refuse(Code.PRECONDITION, refused)
@@ -481,7 +468,7 @@ def _take_on(repository: Repository, named: Project | None, *, principal: Princi
     if named is not None:
         kept = {field.name: getattr(named, field.name) for field in fields(ProjectCommand)}
         command = replace(ProjectCommand(**kept), repository_url=url)
-        return save_project(command, principal=principal, current_slug=named.slug)
+        return save_project(command, principal=principal, current=named)
     status = Project.Status.ARCHIVED if repository.archived else Project.Status.ACTIVE
     return save_project(ProjectCommand(name=repository.short, status=status, repository_url=url), principal=principal)
 

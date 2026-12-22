@@ -26,9 +26,9 @@ body {
      `bolder` in a line already bold) is drawn in that heaviest weight,
      never smeared thicker by the browser. */
   font-synthesis-weight: none;
-  /* A word too long for its line (a URL, a key, a digest) breaks rather than
-     pushing the page wide. It breaks only where it would overflow, and does
-     not change how wide a table cell asks to be. */
+  /* Where a line breaks is the browser's. A word longer than its line (an
+     address, a key, a digest) breaks inside it, and only there: a box is
+     still never sized narrower than its longest word. */
   overflow-wrap: break-word;
 }
 /* A list drawn as a part (rows, chips, a strip, a ladder) draws no markers
@@ -87,82 +87,18 @@ a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline;
 /* A line a link draws never reaches a box of its own inside it, so whatever
    is inside a link draws the line its link draws. */
 a * { text-decoration: inherit; }
-code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-tint); padding: 1px var(--space-2); border-radius: var(--radius-sm); color: var(--ink-2); }
-pre code { background: transparent; padding: 0; color: inherit; }
-/* An identifier (`|breakable`, or code): an address, a path, a key, an image.
-   One that fits on its line moves to the next line whole; one longer than its
-   line wraps at the seams the filter marks and after a hyphen, never inside a
-   word, so a column holding it is as wide as its longest piece. A run with
-   no seams and no word in it (`data-run`) breaks anywhere. A
-   part that cuts it instead (a chip cut at its end, cuts.css) sets it inline.
-   What a row's toggle opens (its open line) lays out its own identifiers
-   (figures.css), except code in a sentence there; a row's gist wraps whole,
-   so its identifiers are held as any cell's.
-   One behind a lead (`.led`) runs as text: a box held whole could only drop
-   to the next line and leave the lead alone. The word a value opens on is
-   held inside the box after it instead (`data-led`, line_breaks). */
-:is(code, .token, .whole):not(pre *, .led *, tr.row-detail *),
-tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose]) :is(code, code .token, code .whole):not(pre *) {
-  display: inline-block; max-width: 100%; text-decoration: inherit;
-  /* As wide as what it says: a sized item is not stretched to its column,
-     and still sits where its container aligns its items. */
-  inline-size: fit-content;
-  /* In a table its column starts at it whole, up to the column's share
-     (`--share`, tables.css), so it breaks only where it alone is longer than
-     that, never while a column of words beside it takes the room. Outside a
-     table nothing sets a share and it asks nothing. Its padding (a chip's)
-     is inside that share. */
-  box-sizing: border-box;
-  min-inline-size: calc-size(max-content, min(size, var(--share)));
-  /* Wrapped, it sits on its first line: an inline block's baseline is its
-     last, which a row aligned on baselines would lift over the rows above.
-     An engine without it sets the chip on its last line's baseline, still
-     the baseline of the words around it; set from the top instead, a chip in
-     a smaller face would sit off the line. */
-  baseline-source: first;
+/* Code that wraps is a chip on each line it takes. Its room at either end is a
+   margin its own shade fills (surfaces.css): an engine counts no padding of
+   the lines between as it breaks one, so padding runs the chip past its box. */
+code {
+  margin-inline: var(--space-2); padding-block: 1px;
+  border-radius: var(--radius-sm); background: var(--bg-tint);
+  color: var(--ink-2); font-family: var(--font-mono); font-size: .88em;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
-/* A run held only for its length (a digest, a key: `data-run`) reads as no
-   word, so it asks no box it stands in for its length, wherever it is drawn:
-   a grid or flex item sized by what it holds would grow past its line to
-   keep it whole. */
-/* stylelint-disable-next-line declaration-property-value-disallowed-list -- a digest or a key has no word to keep whole */
-[data-run] { overflow-wrap: anywhere; }
-/* In a chip the chip is the box held to the share, its padding inside it;
-   the words it holds ask nothing more. */
-code :is(.token, .whole) { --share: initial; }
-/* Where the filter lets a token break (line_breaks._SEAM): a zero-width space,
-   so `white-space` governs it as it does any text, kept out of the name a
-   reader hears. */
-.seam::after { content: "\200B" / ""; }
-/* A dot held to the painted box before it (`labels.dot_after`), so the dot
-   never opens a line. It has no box of its own, so nothing about it can reach
-   past a cell or open a break inside what it holds. */
-.joined { display: contents; white-space: nowrap; }
-/* A link held to the dot after it (`labels.dot_after`) wraps inside as it does anywhere: only the break before the dot is held. */
-.joined > a { white-space: normal; }
-/* A code chip held to the sentence's mark after it (`line_breaks.code_spans`) wraps at its seams as it does anywhere. */
-.joined > code { white-space: normal; }
-/* Words that lead a name (`{% entity lead=... %}`, "at" before a commit) stay on its line: the
-   break between them is the lead's, and the name wraps as it does anywhere. */
-.led { white-space: nowrap; }
-.led > :last-child { white-space: normal; }
+pre code { margin: 0; padding: 0; background: transparent; color: inherit; }
 /* A moment (`when`, one `<time>`) is one phrase, read whole: what stands beside it on its line moves rather than split it. The narrowest table box alone lets one wrap (tables.css). */
 time { white-space: nowrap; }
-/* The sentence's mark after a name (line_breaks.breakable) sits inside the
-   name's box so it keeps to the name's last line. In code it is no part of
-   the value, so copying the value leaves it behind. */
-code .mark { -webkit-user-select: none; user-select: none; }
-/* A link's line runs under its name and stops before the sentence's mark.
-   The mark keeps its place in the name's box, so it still never starts a
-   line, held by a copy laid out unseen, and no engine draws a line under
-   unseen text; its glyph is set over that place, out of the flow the line
-   is drawn along, so a link's line never reaches it, and stays text, which a
-   reader hears where it is heard at all (line_breaks). Positioned, the mark clips its glyph wherever
-   the name is cut. A wrapper around the link and a mark after it would not
-   hold: a line may break after the name's box whatever `white-space` says. */
-a .mark { position: relative; }
-a .mark::before { content: attr(data-mark) / ""; visibility: hidden; }
-a .mark > .mark-glyph { position: absolute; inset-inline-start: 0; text-decoration: none; }
 /* A chip that is a link reads as one: the link color, underlined on hover. */
 a code { color: var(--accent-2); }
 a:hover code { color: var(--accent); text-decoration: underline; }
@@ -177,7 +113,7 @@ pre ::selection { color: var(--code-ink); }
    sits beside the profile control rather than shouting over the header. */
 .demo-flag {
   grid-area: demo; justify-self: end;
-  font-size: var(--text-2xs); font-weight: 600; white-space: nowrap;
+  font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; /* one control */
   padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill);
   background: var(--bg-tint); color: var(--muted);
 }
@@ -207,7 +143,7 @@ pre ::selection { color: var(--code-ink); }
   padding: var(--space-3) var(--space-7) var(--space-3) var(--space-6);
   border-radius: var(--radius-pill); --control-lift: var(--shadow);
   background: var(--surface); color: var(--ink-2);
-  font-size: var(--text-xs); font-weight: 600; white-space: nowrap;
+  font-size: var(--text-xs); font-weight: 600; white-space: nowrap; /* one control */
 }
 .demo-about:hover { color: var(--accent); text-decoration: none; --control-line: var(--accent-2); }
 .demo-about-dot { background: var(--accent-2); outline: 3px solid var(--accent-tint); }

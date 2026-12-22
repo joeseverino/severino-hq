@@ -125,6 +125,8 @@ class Standing:
     # When it stops standing as it does with no change anyone hears of: the
     # end of a read's wait, past which nobody answering is a failure.
     until: datetime | None = None
+    # When it finished, well or not, None while it has not or nothing says.
+    ended: datetime | None = None
 
     def __post_init__(self) -> None:
         # Every caller says how its work stands through here, so a sentence
@@ -207,6 +209,15 @@ def waits_for_person(held: ApprovalRequest) -> Standing:
 
     page = reverse("approvals:request", kwargs={"approval_id": held.pk})
     return Standing(since=held.created_at, word=Held.NEEDS_APPROVAL, url=page)
+
+
+def decided(held: ApprovalRequest) -> Standing:
+    """How a held request stands once it was decided, or lapsed: done where it was approved."""
+
+    state = DONE if held.state == held.State.APPROVED else FAILED
+    word = held.get_state_display()
+    at, url = held.decided_at, waits_for_person(held).url
+    return Standing(state, held.decision_note, since=at, ended=at, word=word, url=url)
 
 
 @dataclass(frozen=True, slots=True)

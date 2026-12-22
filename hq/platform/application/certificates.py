@@ -9,6 +9,7 @@ key move, the pair otherwise pasted into a provider's form by hand.
 
 import mimetypes
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict
 
 from cryptography import x509
@@ -20,7 +21,12 @@ from pydantic import Field
 
 from hq.domains.control_plane.desired_state import desired_fingerprint
 from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
-from hq.domains.control_plane.providers import PROVIDERS
+from hq.domains.control_plane.provider_adapters.tls import (
+    CERTIFICATE_KIND,
+    UPLOADED_CERTIFICATE_KIND,
+    TLSCertificateStatus,
+)
+from hq.domains.control_plane.providers import reported
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
@@ -28,16 +34,44 @@ from hq.platform.core.secrets import NO_SEAL_KEY
 
 from .answer_fields import CallMessage
 from .command_fields import Describe
+from .derivations import written_with
 from .infrastructure import delivery_targets
-from .moments import when_day
-from .record_errors import CertificateError, PolicyError, RecordNotFound
+from .moments import moment, when_day
+from .projection import iso, projected
+from .record_errors import CertificateError, PolicyError
+from .records.saves import held
 from .sealed_secrets import sealed_slots, set_secret
 from .security import Principal
 from .ui import ended
 lazy from .asks import APPLIES_SHORTLY
-lazy from .projection import iso
 
 UPLOAD = "certificate.upload"
+
+
+def served(resource: Any) -> TLSCertificateStatus | None:
+    """What every place served of a certificate HQ issues when last read, or
+    None before that and for a record of any other kind."""
+
+    return reported(resource, TLSCertificateStatus) if resource.kind == CERTIFICATE_KIND and resource.status else None
+
+
+def certificate_expires(resource: Any) -> datetime | None:
+    """When the certificate ``resource`` declares expires: as served for one HQ
+    issues, as read from the file for one uploaded. None while unknown."""
+
+    if resource.kind == UPLOADED_CERTIFICATE_KIND:
+        return _uploaded_expiries().get(resource.pk)
+    found = served(resource)
+    return moment(found.not_after) if found else None
+
+
+@projected
+def _uploaded_expiries() -> dict[Any, datetime | None]:
+    # An upload writes its record's row too (``store_certificate``).
+    with written_with(CertificateMaterial._meta.db_table, frozenset({ManagedResource._meta.db_table})):
+        return dict(CertificateMaterial.objects.values_list("resource_id", "not_after"))
+
+
 # Where an uploaded certificate's private key is sealed; the controller's
 # uploadedReconcile reads it from the same slot.
 PRIVATE_KEY_SLOT = "certificate:private_key"
@@ -122,7 +156,7 @@ def store_certificate(
     command: UploadCertificateCommand,
     *,
     principal: Principal,
-    current_key: str,
+    current: ManagedResource,
 ) -> CertificateStored:
     """Hold an uploaded pair against an existing certificate declaration.
 
@@ -132,13 +166,8 @@ def store_certificate(
     plaintext is worse than none, because the operator would believe otherwise.
     """
 
+    resource = held(current, None)
     details = inspect(command.fullchain, command.private_key)
-    try:
-        resource = ManagedResource.objects.select_for_update().get(key=current_key)
-    except ManagedResource.DoesNotExist as exc:
-        raise RecordNotFound("That record was not found.") from exc
-    if PROVIDERS[resource.kind].material_capability != UPLOAD:
-        raise PolicyError("Only an uploaded certificate record holds a certificate and key.")
     try:
         set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
     except secrets.SecretsUnavailable as exc:

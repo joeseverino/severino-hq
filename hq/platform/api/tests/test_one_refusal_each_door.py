@@ -45,8 +45,8 @@ SECRET = "example-secret-not-for-logs"
 RECORDS = ("projects", "assets", "machines", "infrastructure")
 # A refused value in each place a call carries one, with the code it is refused
 # by: a field of the wrong type, a choice none declares, a stamp a validator of
-# HQ's own refuses, a read's count, a filter no list has, and an identifier or
-# a findings rule naming nothing.
+# HQ's own refuses, a target not of its kind, a read's count, a filter no list
+# has, and a resource, an identifier or a findings rule naming nothing.
 SECRETS = (
     (
         "invalid_input",
@@ -77,8 +77,10 @@ SECRETS = (
             "expected_updated_at": SECRET,
         },
     ),
+    ("invalid_input", WRITER, "execute_capability", {"name": "expense.update", "payload": {}, "target": SECRET}),
     ("invalid_input", READER, "list_resource", {"name": "projects", "limit": SECRET}),
     ("invalid_input", READER, "list_resource", {"name": "projects", "filters": {"example_unknown": SECRET}}),
+    ("unknown_resource", READER, "list_resource", {"name": SECRET}),
     *(("not_found", READER, "get_resource", {"name": name, "identifier": SECRET}) for name in RECORDS),
     ("not_found", READER, "get_findings", {"rule": SECRET}),
 )
@@ -147,8 +149,8 @@ class OneRefusalEachDoorTests(TestCase):
                         self.assertEqual(answer["error"]["code"], code, answer)
                         self.assertNotIn(SECRET, json.dumps(answer))
 
-    def _api(self, query):
-        return self.client.get(f"/api/v2/topology/?{query}", HTTP_AUTHORIZATION=f"Bearer {_token(scope='read')}")
+    def _api(self, query, read="topology"):
+        return self.client.get(f"/api/v2/{read}/?{query}", HTTP_AUTHORIZATION=f"Bearer {_token(scope='read')}")
 
     def test_a_count_in_digits_reads_as_one(self):
         response = self._api("depth=1")
@@ -156,9 +158,14 @@ class OneRefusalEachDoorTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
 
     def test_a_narrowing_sent_twice_is_refused(self):
-        for query in ("depth=1&depth=2", "lens=unobserved-resources&lens=unobserved-resources"):
-            with self.subTest(query=query):
-                response = self._api(query)
+        for read, query in (
+            ("topology", "depth=1&depth=2"),
+            ("topology", "lens=unobserved-resources&lens=unobserved-resources"),
+            ("resources/projects", "fields=slug&fields=name"),
+            ("resources/projects/example", "fields=slug&fields=name"),
+        ):
+            with self.subTest(read=read, query=query):
+                response = self._api(query, read)
 
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"]["code"], "invalid_input")

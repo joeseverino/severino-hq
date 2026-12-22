@@ -127,7 +127,7 @@ class _Builder:
                     "openapi": {
                         "description": "The OpenAPI version the document is written in.",
                         "type": "string",
-                        "pattern": r"^3\.2\.\d+$",
+                        "pattern": r"^3\.2\.[0-9]+$",
                     }
                 },
                 "required": ["openapi", "info", "paths"],
@@ -332,14 +332,14 @@ class _Builder:
             )
         for command in self.capabilities:
             capability = command_spec(command["name"])
-            if capability.subject_resource != resource or not capability.target_kind:
+            if capability.subject_resource != resource or not capability.target:
                 continue
             body = {"target": f"{{$response.body#{at}/{identifier}}}"}
             if STALE_WRITE_KEYWORD in capability.takes and UPDATED_AT in carried:
                 body[STALE_WRITE_KEYWORD] = f"{{$response.body#{at}/{UPDATED_AT}}}"
             link = _link(_capability_id(capability.name), {}, body)
-            if capability.target_query:
-                said = " and ".join(f"`{field}` is `{value}`" for field, value in capability.target_query)
+            if capability.target.query:
+                said = " and ".join(f"`{field}` is `{value}`" for field, value in capability.target.query)
                 link["description"] = f"Only for a record whose {said}."
             found[_capability_id(capability.name)] = link
         return found
@@ -365,6 +365,9 @@ class _Builder:
         # What a call needs: the view's own access, or the one capability or
         # resource a concrete operation serves.
         scopes = fields.pop("scopes", view.__hq_requires__.scopes)
+        # What some of its input takes besides, listed as a fuller grant beside the one every call
+        # needs (OpenAPI 3.2, Security Requirement Object: any one listed admits a call).
+        also = fields.pop("also", ())
         links = fields.pop("links", {})
         operation_id = _versioned(operation_id)
         if operation_id in self.operation_ids:
@@ -386,7 +389,7 @@ class _Builder:
             "summary": summary,
             "tags": [tag],
             **fields,
-            "security": [{BEARER: list(scopes)}],
+            "security": [{BEARER: list(scopes)}, *([{BEARER: [*scopes, *also]}] if also else ())],
             "responses": self._responses(view, codes, answer, held, links),
         }
         self.paths.setdefault(path, {})[method.lower()] = operation
@@ -500,6 +503,7 @@ class _Builder:
                 answer=self.answer_of(command_spec(name)),
                 held=views.capability_held(command_spec(name)),
                 scopes=spec["required_capabilities"],
+                also=tuple(command_spec(name).also_takes.values()),
                 **{"x-hq-capability": name, EFFECT_EXTENSION: spec["effect"]},
             )
 
@@ -526,6 +530,8 @@ class _Builder:
                 _named("resource", [spec["name"] for spec in self.resources if spec["operations"]["list"]], "list"),
                 _FIELDS,
             ],
+            # A list that keeps no record answers an empty page, so only its name can be unknown.
+            codes=view.__hq_codes__ - {Code.NOT_FOUND},
         )
         for spec in self.resources:
             listing = spec["operations"]["list"]
@@ -535,6 +541,8 @@ class _Builder:
             # The machine API reads a list's paging from the query string, beside its filters.
             parts = [listing["query_schema"], *([listing["paging"]] if "paging" in listing else [])]
             query = [field for part in parts for field in part.get("properties", {})]
+            read = self.resource_specs[name].listing
+            offered = {each.name: each.offered for each in read.filters} if read else {}
             self.operation(
                 template.replace("{name}", name),
                 method,
@@ -547,11 +555,12 @@ class _Builder:
                 description=spec["summary"],
                 # Emit usable client filters and retain the whole strict query contract.
                 parameters=[
-                    self.filter(part, field, required=field in part.get("required", []))
+                    self.filter(part, field, required=field in part.get("required", []), offered=offered.get(field, ()))
                     for part in parts
                     for field in part.get("properties", {})
                 ]
                 + [self.mask(name, listed=True)],
+                codes=view.__hq_codes__ - {Code.NOT_FOUND, Code.UNKNOWN_RESOURCE},
                 answer=self.page_of(name),
                 links=self.links(resource=name, listed=True, query=[*query, RESERVED_QUERY_FIELD]),
                 scopes=spec["required_capabilities"],
@@ -588,15 +597,27 @@ class _Builder:
 
         return None if record is None else (record.__name__, self.typed(record))
 
-    def filter(self, query: dict[str, Any], field: str, *, required: bool) -> dict[str, Any]:
+    def filter(
+        self, query: dict[str, Any], field: str, *, required: bool, offered: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
         """The query parameter for ``field`` of a list's query schema.
 
         A field typed by a named alias is the parameter component of that
         name, written once for every list that takes it; the alias's words
-        are the parameter's.
+        are the parameter's. One narrowed to several of the values ``offered``
+        is the array of them that its comma-separated text is.
         """
 
         schema = query["properties"][field]
+        if offered:
+            several = {"type": "array", "items": {"type": "string", "enum": list(offered)}}
+            schema = {
+                **{key: value for key, value in schema.items() if key in {"title", "description"}},
+                **several,
+                "minItems": 1,
+                "maxItems": len(offered),
+            }
+            return _query_parameter(field, schema, required=required, style="form", explode=False)
         ref = schema.get("$ref", "")
         alias = ref.removeprefix(LOCAL) if ref.startswith(LOCAL) else ""
         if alias:
@@ -667,10 +688,11 @@ class _Builder:
                 f"The record's `{field}`, as each item of the list carries it."
                 if listed
                 else f"The `{field}` to read it for.",
+                example=read.example if (read := self.resource_specs[name].detail) else None,
             )
             # Every resource read by one field takes it alike; one whose field
-            # of that name holds another type takes the first of that type, or
-            # names its own.
+            # of that name holds another type or example takes the first said
+            # like it, or names its own.
             named = f"{_pascal(field)}Identifier" if listed else f"{_pascal(field)}Lookup"
             if self.parameters.get(named, taken) != taken:
                 named = next((key for key, held in self.parameters.items() if held == taken), _pascal(name) + named)
@@ -686,6 +708,7 @@ class _Builder:
                 summary=f"{spec['label']}: one by {field.replace('_', ' ')}",
                 description=(f"One record of {spec['label']}, by its `{field}`." if listed else spec["summary"]),
                 parameters=[self.parameter(named, taken), self.mask(name, listed=False)],
+                codes=view.__hq_codes__ - {Code.UNKNOWN_RESOURCE},
                 answer=self.record_of(masked_kind(self.resource_specs[name], listed=False)),
                 links=self.links(resource=name),
                 scopes=spec["required_capabilities"],
@@ -802,13 +825,14 @@ def _named(kind: str, names: list[str], operation: str) -> dict[str, Any]:
     )
 
 
-def _path_parameter(name: str, schema: dict[str, Any], description: str) -> dict[str, Any]:
+def _path_parameter(name: str, schema: dict[str, Any], description: str, *, example: object = None) -> dict[str, Any]:
     return {
         "name": name,
         "in": "path",
         "required": True,
         "description": description,
         "schema": schema,
+        **({} if example is None else {"example": example}),
     }
 
 

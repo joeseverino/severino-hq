@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -158,9 +157,8 @@ func oneshot(dir, unit string, shipped []string) bool {
 // startedBefore is whether unit became active before since, or when that
 // cannot be read.
 func (m *Machine) startedBefore(ctx context.Context, unit string, since time.Time) bool {
-	out, err := m.Command(ctx, "systemctl", "show", "--timestamp=unix", "--property=ActiveEnterTimestamp", "--value", unit).Output()
-	seconds, parsed := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(string(out)), "@"), 10, 64)
-	return err != nil || parsed != nil || time.Unix(seconds, 0).Before(since)
+	state, err := m.Units.Unit(ctx, unit)
+	return err != nil || state.ActiveEnter.Before(since)
 }
 
 // startDigest is a digest of what unit starts on, as installed under the

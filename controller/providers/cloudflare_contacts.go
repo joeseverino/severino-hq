@@ -20,28 +20,6 @@ const (
 	contactReadLimit = 500
 )
 
-type CloudflareContactReview struct {
-	ID         int    `json:"id"`
-	Status     string `json:"status"`
-	AssignedTo string `json:"assigned_to"`
-	AdminNotes string `json:"admin_notes"`
-}
-
-type CloudflareContactInboxSpec struct {
-	ConnectionRef string                    `json:"connection_ref"`
-	AccountID     string                    `json:"account_id"`
-	DatabaseID    string                    `json:"database_id"`
-	Reviews       []CloudflareContactReview `json:"reviews"`
-	Deletions     []int                     `json:"deletions"`
-}
-
-// CloudflareContactInboxStatus is what the last apply did: how many changes it
-// was given and how many rows they changed.
-type CloudflareContactInboxStatus struct {
-	Given   int `json:"given"`
-	Changed int `json:"changed"`
-}
-
 type d1Statement struct {
 	SQL    string `json:"sql"`
 	Params []any  `json:"params"`
@@ -80,9 +58,9 @@ func (r *Registry) d1Query(ctx context.Context, ref, account, database, sql stri
 
 // cloudflareContactSubmissions reads the newest messages of every database
 // that holds the contact table. A database without it is not an inbox.
-func (r *Registry) cloudflareContactSubmissions(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.cloudflareAPIRefs() {
+func (r *Registry) cloudflareContactSubmissions(ctx context.Context) ([]runtime.CloudflareContactSubmissionRecord, error) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareContactSubmissionRecord, error) {
+		found := []runtime.CloudflareContactSubmissionRecord{}
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
 			return nil, err
@@ -100,8 +78,8 @@ func (r *Registry) cloudflareContactSubmissions(ctx context.Context) ([]any, err
 				found = append(found, contactRecord(ref, account, database, row))
 			}
 		}
-	}
-	return found, nil
+		return found, nil
+	})
 }
 
 func (r *Registry) contactRows(ctx context.Context, ref, account, database string) ([]map[string]any, error) {
@@ -147,10 +125,10 @@ func d1Text(value any) string {
 // contactInboxReconcile applies each declared change. Each statement only
 // touches a row that differs from what is declared, so applying the same
 // declaration again changes nothing and leaves updated_at alone.
-func (r *Registry) contactInboxReconcile(ctx context.Context, spec CloudflareContactInboxSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) contactInboxReconcile(ctx context.Context, spec runtime.CloudflareContactInboxSpec, _ struct{}, apply bool) (Result, error) {
 	given := len(spec.Reviews) + len(spec.Deletions)
 	if !apply {
-		return result(given > 0, CloudflareContactInboxStatus{Given: given}, "Planned", fmt.Sprintf("%d changes to apply.", given), ""), nil
+		return result(given > 0, runtime.CloudflareContactInboxStatus{Given: given}, "Planned", fmt.Sprintf("%d changes to apply.", given), ""), nil
 	}
 	if spec.ConnectionRef == "" || spec.AccountID == "" || spec.DatabaseID == "" {
 		return Result{}, &ProviderError{Message: "no database is set for the contact inbox"}
@@ -173,7 +151,7 @@ func (r *Registry) contactInboxReconcile(ctx context.Context, spec CloudflareCon
 		}
 		changed += done.Meta.Changes
 	}
-	status := CloudflareContactInboxStatus{Given: given, Changed: changed}
+	status := runtime.CloudflareContactInboxStatus{Given: given, Changed: changed}
 	detail := fmt.Sprintf("Changed %d messages; %d were already as declared.", changed, given-changed)
 	return result(changed > 0, status, "Applied", detail, "Contact messages updated."), nil
 }

@@ -11,6 +11,7 @@ from hq.platform.core.testing import connection, declare
 from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Do, Why
 from ....refused_reports import note
+from ....report_testing import certificate_served
 from ...inventory_records import kind_read
 from ...test_findings import observed
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, managed, on, stored
@@ -122,7 +123,7 @@ HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
 WILDCARD = {"certificate_name": "example-wildcard", "domains": ["*.example.com"]}
 # A certificate found as declared, on a reading older than its kind's cadence allows.
-OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec=WILDCARD))
+OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec=WILDCARD, status=certificate_served()))
 # What the controller's write to a 1Password item said when it failed.
 NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON provided"
 
@@ -130,7 +131,7 @@ NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON pro
 def published(*facts: dict):
     """The certificate HQ installs, with where its last pass wrote its facts."""
 
-    return held("wildcard", "tls.certificate", spec=WILDCARD, status={"published_facts": list(facts)})
+    return held("wildcard", "tls.certificate", spec=WILDCARD, status=certificate_served(published_facts=list(facts)))
 
 
 SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")

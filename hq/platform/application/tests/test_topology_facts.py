@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.report_testing import certificate_served
 
 from ..topology_facts import add_observed_facts
 
@@ -41,7 +42,7 @@ def a_tailnet():
 class PolicyVerdictTests(TestCase):
     def facts(self, *consumers):
         a_tailnet()
-        resource = a_resource("a-certificate", {"unreachable_consumers": list(consumers)})
+        resource = a_resource("a-certificate", certificate_served(unreachable=consumers), kind="tls.certificate")
         return dict(add_observed_facts((resource,)).get("resource:a-certificate", ()))
 
     def test_a_path_the_policy_admits_or_cannot_judge_says_nothing_of_it(self):

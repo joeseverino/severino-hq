@@ -17,6 +17,8 @@ from cryptography.x509.oid import ExtensionOID, NameOID
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from hq.domains.control_plane.models import ApprovalRequest, CertificateMaterial, SealedSecret
+from hq.domains.control_plane.provider_spec import expiry_phrase
+from hq.domains.control_plane.providers import readout_rows
 from hq.platform.application.markup_testing import all_elements
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core import secrets
@@ -136,7 +138,7 @@ class StorageTests(TestCase):
                 private_key=self.private_key,
             ),
             principal=cli_principal(),
-            current_key=self.resource.key,
+            current=self.resource,
         )
 
     def test_the_key_is_sealed_to_the_controller_at_rest(self):
@@ -240,7 +242,7 @@ class StorageTests(TestCase):
                     private_key=other_key,
                 ),
                 principal=cli_principal(),
-                current_key=self.resource.key,
+                current=self.resource,
             )
 
         self.assertFalse(CertificateMaterial.objects.exists())
@@ -265,7 +267,7 @@ class FailClosedTests(TestCase):
                 store_certificate(
                     UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
                     principal=cli_principal(),
-                    current_key=resource.key,
+                    current=resource,
                 )
 
         self.assertFalse(CertificateMaterial.objects.exists())
@@ -297,7 +299,7 @@ class CoverageTests(TestCase):
         store_certificate(
             UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
             principal=cli_principal(),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         self.resource.refresh_from_db()
 
@@ -325,6 +327,16 @@ class CoverageTests(TestCase):
 
         self.assertEqual(self.resource.observed_generation, 0)
         self.assertEqual(self.covered(), ("grafana.example",))
+
+    def test_it_expires_when_the_uploaded_certificate_does(self):
+        """An install reports no expiry: the one HQ read from the file is shown."""
+
+        self.assertEqual([row.observed for row in readout_rows(self.resource)], [""])
+
+        self.upload()
+
+        expires = CertificateMaterial.objects.get().not_after
+        self.assertEqual([row.observed for row in readout_rows(self.resource)], [expiry_phrase(expires)])
 
     def test_one_HQ_has_not_been_given_yet_covers_nothing(self):
         self.assertEqual(self.covered(), ())
@@ -467,7 +479,7 @@ class UploadCapabilityTests(TestCase):
         elsewhere = self.upload(cli_principal(), target="app-dns")
 
         self.assertEqual(missing["error"]["code"], "not_found")
-        self.assertEqual(elsewhere["error"]["code"], "precondition")
+        self.assertEqual(elsewhere["error"]["code"], "not_found")
         self.assertFalse(CertificateMaterial.objects.exists())
 
     @override_settings(SEVERINO_SEAL_PUBLIC_KEY="")

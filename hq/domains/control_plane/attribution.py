@@ -17,19 +17,9 @@ def unattributed_kinds(observations, providers) -> list[str]:
     HQ holds one per machine, so no two may share a reading."""
 
     providers = tuple(providers)
-    logs_in = logging_in(observations, providers)
-    found = [
+    records = {spec.kind: spec.record for spec in (*providers, *observations.values()) if spec.record is not None}
+    return sorted(
         kind
-        for kind, spec in observations.items()
-        if kind in logs_in
-        and not (
-            "connection_ref" in spec.record.model_fields and spec.record.model_fields["connection_ref"].is_required()
-        )
-    ]
-    for spec in providers:
-        if not spec.sweeps or spec.kind not in logs_in:
-            continue
-        sample = dict(spec.sample_record or {})
-        if not sample.get("connection_ref") or "connection_ref" not in (spec.record_spec(sample) or {}):
-            found.append(spec.kind)
-    return sorted(found)
+        for kind in logging_in(observations, providers) & records.keys()
+        if (named := records[kind].model_fields.get("connection_ref")) is None or not named.is_required()
+    )

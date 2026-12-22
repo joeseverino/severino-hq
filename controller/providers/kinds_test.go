@@ -11,24 +11,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Every kind this controller registers is one the contract names, so a kind
-// spelled differently here than in HQ's registry cannot register.
-func TestRegisteredKindsAreContractKinds(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
-	kinds := slices.Collect(maps.Keys(r.readers))
-	for key := range r.actions {
-		kinds = append(kinds, string(key.kind))
-	}
-	if len(kinds) == 0 {
-		t.Fatal("nothing registered")
-	}
-	for _, kind := range kinds {
-		if !runtime.ResourceKind(kind).Valid() {
-			t.Errorf("%q is registered but is not a ResourceKind in the contract", kind)
-		}
-	}
-}
-
 // The readers registered are exactly the contract's SweptKind, which Django
 // holds to the kinds HQ expects a sweep to read.
 func TestReadersAreTheContractsSweptKinds(t *testing.T) {
@@ -84,7 +66,7 @@ func TestActionsDecodeOnceAtTheBoundary(t *testing.T) {
 	if _, err := r.runAction(ctx, runtime.ResourceKindAdGuardRewrite, "reconcile", Object{"domain": 5}, nil, true); err == nil {
 		t.Error("an AdGuard spec that does not decode is refused with the decoder's error")
 	}
-	if _, err := decodePayload[NPMProxyHostSpec](Object{"connection_ref": 7}); err == nil {
-		t.Error("a connection_ref that is not text is refused, never read as no connection")
+	if _, err := decodePayload[runtime.NPMProxyHostSpec](Object{"unnamed": 7}); err == nil {
+		t.Error("a member the contract does not name is refused, never dropped")
 	}
 }

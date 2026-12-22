@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
 
 from django.urls import NoReverseMatch
 from pydantic import (
+    BaseModel,
     ConfigDict,
     Field,
     TypeAdapter,
@@ -31,7 +32,7 @@ from hq.platform.application.routes import reverse
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
 from .names import in_zone
-from .observations.contract import ReadingPart, ServiceFacet
+from .observations.contract import ObservationRecord, ReadingPart, ServiceFacet
 from .permissions import Permission
 
 logger = logging.getLogger("severino.providers")
@@ -84,8 +85,6 @@ class SharedValue:
     # "serialization" for what HQ sends (every field present), "validation"
     # for what HQ is sent (a field with a default may be absent).
     mode: Literal["validation", "serialization"] = "serialization"
-    # Properties that are another shared value, by that value's name.
-    refs: tuple[tuple[str, str], ...] = ()
     # The controller's constant for each value of an enumeration whose values
     # are not names.
     varnames: tuple[str, ...] = ()
@@ -290,7 +289,6 @@ SHARED = (
         "One dashboard panel the controller read (record_dashboard_observations), carrying the as_of "
         "of the plan it answers. Numbers, instants and states only: HQ words them.",
         mode="validation",
-        refs=(("panel_id", "GlancePanelID"),),
     ),
     SharedValue(
         "SettingName",
@@ -390,7 +388,7 @@ class ProviderSpec:
     public_effect: bool = False
     # Keyword-only, so it binds no positional argument and every kind names
     # itself: nothing words a kind from its identifier.
-    label: str = field(kw_only=True)
+    label: Sentence = field(kw_only=True)
     # Many of them, where adding a letter to ``label`` does not say it.
     label_plural: str = ""
 
@@ -477,9 +475,10 @@ class ProviderSpec:
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.
     unobserved_reason: str = ""
-    # For a kind no sweep reads, the type its apply reports as its status,
-    # the one ``ManagedResource.status`` is read through (``providers.reported``).
-    status_type: type[ProviderModel] | None = None
+    # What each action the controller may run reports as its status, by the
+    # action, the apply first; None for one that reports nothing. The
+    # controller is generated from these types beside the spec's.
+    reports: Mapping[str, type[BaseModel] | None] = field(default_factory=dict)
     # For a kind no sweep reads, how often the controller's reconcile reads
     # again what it applied, where something outside HQ moves it (a
     # certificate's installs, and so what each serves). None: only HQ's own
@@ -537,10 +536,6 @@ class ProviderSpec:
     # resource key, or "" when it names none. A covering certificate applies
     # to a name only where the ingress that serves it names that certificate.
     certificate: Callable[[dict[str, Any]], str] | None = None
-    # One record shaped exactly as this provider's sweep reports them, for the
-    # contract tests to rebuild a spec from. It lives beside the provider
-    # because a list the tests keep is a list that goes stale.
-    sample_record: dict[str, Any] | None = None
     # Whether a sweep may take on a record it found without asking. None: every
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things
@@ -588,6 +583,9 @@ class ProviderSpec:
     # Late-bound as a string, the same way domains reference their providers, so
     # this module keeps declaring and stays free of database access.
     choices: str = ""
+    # The schema of the records a sweep reports of this kind, unless a
+    # reading declares the kind too and names it (``providers.record_type``).
+    record: type[ObservationRecord] | None = None
     # Turns a record the provider already holds into the spec that would
     # reproduce it. This is what makes adoption safe: the declaration starts out
     # equal to the world, so the first reconciliation after adopting changes
@@ -598,7 +596,12 @@ class ProviderSpec:
     # What this resource actually does, as rows of desired beside observed,
     # since the interesting case is when they differ, and either may be blank:
     # a certificate has no authored expiry, only a found one.
-    readout: Callable[[dict[str, Any], dict[str, Any]], tuple[ReadoutRow, ...]] | None = None
+    # The observed side is the record of a kind a sweep reads, else what its
+    # last apply reported, as ``status_type``, or None before the first.
+    readout: Callable[[dict[str, Any], Any], tuple[ReadoutRow, ...]] | None = None
+    # ``module:function`` answering when what a record holds expires, the last
+    # row of its readout. A dotted path for the reason ``choices`` is one.
+    expires: str = ""
     # ----- Identity ----------------------------------------------------------
     # How to tell that a live record and a declaration are the same thing.
     # Unset, it is ``hostnames``, right where a name has one record (an AdGuard
@@ -716,13 +719,15 @@ class ProviderSpec:
             raise ValueError(f"{self.kind!r} supplies {self.facet!r} but says no way to read its spec's hostnames.")
         # The controller refuses a write nothing says it acts through, so an
         # action offered without one is a button that can never act.
-        acts = [action for action, policy in self.actions.items() if policy.mode == "apply"]
+        acts = self.applied
         if acts and sum((bool(self.connection_providers), self.controller_machine, self.enrolled)) != 1:
             raise ValueError(
                 f"{self.kind!r} offers {', '.join(acts)}, so it acts through connection providers "
                 "(connection_providers), on its controller's machine (controller_machine) or through a key "
                 "its controller holds (enrolled), exactly one."
             )
+        if set(self.reports) != set(acts):
+            raise ValueError(f"{self.kind!r} names what each action it offers reports (reports), and no other's.")
         # The form prints each effect under the field it names, and a name no
         # field has prints nowhere.
         fields = self.spec_type.model_fields
@@ -730,6 +735,19 @@ class ProviderSpec:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
         if unknown := [name for name in self.fixed_fields if name not in fields]:
             raise ValueError(f"{self.kind!r} holds {', '.join(unknown)} fixed, a field its spec lacks.")
+
+    @property
+    def applied(self) -> tuple[str, ...]:
+        """The actions the controller may run on it."""
+
+        return tuple(action for action, policy in self.actions.items() if policy.mode == "apply")
+
+    @property
+    def status_type(self) -> type[BaseModel] | None:
+        """For a kind no sweep reads, the type its apply reports, the one
+        ``ManagedResource.status`` is read through (``providers.reported``)."""
+
+        return None if self.sweeps else next(iter(self.reports.values()), None)
 
     @property
     def kept_fields(self) -> tuple[str, ...]:
@@ -813,10 +831,10 @@ class ProviderResolutionContext:
     # rather than queried here so this module stays free of the database and a
     # projection resolving many resources pays for one read.
     delivery_targets: tuple[dict[str, Any], ...] = ()
-    # ``(key, kinds) -> status``. Kinds rather than one kind because a proxy
+    # ``(key, kinds)`` to what its last apply reported. Kinds rather than one kind because a proxy
     # host can be bound to a certificate HQ issued or one it was given, and it
     # names the resource without saying which it is.
-    resource_status: Callable[[str, tuple[str, ...]], dict[str, Any] | None] | None = None
+    resource_status: Callable[[str, tuple[str, ...]], Any] | None = None
     # The key of the resource being resolved, where resolution depends on which
     # resource is asking: a target's name belongs to one certificate, and the
     # rest are named after themselves.

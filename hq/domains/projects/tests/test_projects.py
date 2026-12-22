@@ -85,7 +85,7 @@ class ProjectPageTests(TestCase):
         self.assertNotContains(response, "Content items")
         self.assertContains(response, f'href="{item.get_absolute_url()}"')
         # The dot between who was paid and for what is drawn, never read.
-        self.assertIn(("Example Host Hosting", expense.get_absolute_url()), links(response))
+        self.assertIn(("Example Host · Hosting", expense.get_absolute_url()), links(response))
 
     def test_the_description_is_the_heads_lede_and_its_facts_a_line_of_their_own(self):
         self.project.description = "One place for every example."

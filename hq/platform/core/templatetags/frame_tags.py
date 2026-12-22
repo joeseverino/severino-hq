@@ -69,7 +69,7 @@ MUTED = Part(
     rules="""
     Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
     are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
-    `css` adds the classes of where it stands (`narrow-more`, `row-more`, `cell-part`). What names a
+    `css` adds the classes of where it stands (`narrow-more`, `row-more`). What names a
     value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
     """,
     classes=("muted",),
@@ -82,7 +82,7 @@ MUTED = Part(
         "element": Option(
             default="span", choices=("span", "p", "div"), about="A line among other words, a paragraph or a block."
         ),
-        "css": Option(about="The classes of where it stands (`narrow-more`, `row-more`, `cell-part`)."),
+        "css": Option(about="The classes of where it stands (`narrow-more`, `row-more`)."),
         "id": Option(about="Its `id`."),
         "title": Option(about="Its `title`."),
         "tip": Option(about="What a press or a hover shows, as a status's tip is."),
@@ -128,27 +128,21 @@ slotted(
         line, and the room a wide frame leaves beside it stays empty, each step led
         by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
         in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-        its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
-        step it stands at says its word where the word is more than its state, and its sentence under it,
-        beside a press or not, unless its refused press's reason already says it: why a step stopped is said
-        once wherever it is drawn.
+        its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`), as a failed step's word is. The
+        step it stands at says its word where the word is more than its state, and its sentence under it:
+        why a step stopped is said once wherever it is drawn.
         A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
         ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
-        its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-        `Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
-        does, its word after it opening its reason as a panel, never a line of the page, and beside it the
-        step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
-        where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
-        carries the press, offered or refused, and the person's step is its mark and title alone, with no
-        press, no words and no sentence. The line a page
+        its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
+        is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
+        line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
         leads a workflow with names its subject, never the step state its steps draw. While a step of it
         is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
         key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
         two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
         line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its
         own, its mark and state in its tone, its name linked, then the step's own title linked to the page
-        that holds it, where one does, since the line is the fold's toggle and holds no link. The person's
-        press stands under that fold for the same reason, drawn whether the fold is open or closed. A failed
+        that holds it, where one does, since the line is the fold's toggle and holds no link. A failed
         part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
         told it, until the next read replaces it.
         """,
@@ -159,13 +153,9 @@ slotted(
         about="A list of short steps, each a `{% step %}`, in as many columns as fit.",
         options={
             "numbered": Option(about="Steps done in order: one column, each its number in place of its icon."),
-            "of": Option(about="A `sequences.Sequence`, drawn whole, each step numbered with its parts."),
-            "press": Option(
-                about="With `of`, the `PageAction` its step the person takes (`Sequence.yours`) draws in its line."
-            ),
+            "of": Option(about="A `sequence_steps.Sequence`, drawn whole, each step numbered with its parts."),
             "listed": Option(
-                about="With `of`, whether the record's card lists the workflow's row (`record_ways.WayHere.listed`),"
-                " which then carries the press: the person's step is its mark and title alone."
+                about="With `of`, whether the page's head offers its press: the person's step is its mark and title alone."
             ),
         },
         bare_with="of",

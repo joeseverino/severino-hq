@@ -12,7 +12,7 @@ from unittest import mock
 
 from django.db import connection
 from django.db.models import F
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -20,9 +20,9 @@ from hq.platform.application import cadence, outbound_work
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
-from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
-from hq.platform.application.report_testing import bridged, report_connections
+from hq.platform.application.report_testing import bridged, certificate_served, report_connections
 from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
 from hq.platform.application.sweep_verdict import SweepStep, begin
@@ -131,7 +131,7 @@ class EveryWriterIsAppliedTests(_Estate):
         store_certificate(
             UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
             principal=cli_principal(),
-            current_key="example-uploaded",
+            current=managed().record("example-uploaded"),
         )
         self.unqueue()
 
@@ -152,7 +152,7 @@ class EveryWriterIsAppliedTests(_Estate):
                 key=target.key, kind=target.kind, spec={**target.spec, "certificate_directory": "/srv/certs"}
             ),
             consented=consented(cli_principal()),
-            current_key=target.key,
+            current=target,
         )
         self.unqueue()
 
@@ -172,7 +172,7 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
         )
         self.settle()
         certificate = ManagedResource.objects.get(key="example-wildcard")
-        certificate.status = {"not_after": (timezone.now() + timedelta(days=10)).isoformat()}
+        certificate.status = certificate_served(not_after=(timezone.now() + timedelta(days=10)).isoformat())
         certificate.generation += 1
         certificate.save(update_fields=("status", "generation"))
 
@@ -280,6 +280,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
     """A pass leaves nothing behind that `pass_due` rings for again, so a ring
     with nothing to do cannot loop."""
 
+    @tag("walk")
     def test_every_kind_and_action(self):
         # A kind that rechecks itself is due on its own schedule, applied or not.
         rechecked = {kind for kind, provider in PROVIDERS.items() if provider.rechecked_every}

@@ -1,0 +1,5 @@
+file: https://api.tailscale.com/api/v2?outputOpenapiSchema=true
+version: v2, which Tailscale changes in place
+sha256: 406cf38b97f5d251409c8dea9924affb83b13db52536063274318eda2d005ce8
+slice: yq -o=json openapi.yaml > openapi.json && python3 ../slice.py openapi.json > openapi.slice.json
+overlay: overlay.yaml corrects the description to the wire: a withheld setting read apart from an unset one, a posture attribute of any type, a device's empty moment, the policy verbatim, and what a policy's failed tests say

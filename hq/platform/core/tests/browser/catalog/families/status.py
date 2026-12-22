@@ -42,7 +42,7 @@ ENTRIES = {
         "{% endsection %}"
     ),
     # The names a record carries, as chips beside its name: each as written,
-    # a long name wrapped at its words and a digest at its seams inside its paint.
+    # a long name and a digest wrapped inside its paint.
     "status/chip": Example(
         '{% section "Example project" %}<p><strong>example-app</strong> {% status "django" chip=True %}'
         '{% status "example.com" chip=True %}{% status "Reverse proxy" chip=True title="An example role" %}'

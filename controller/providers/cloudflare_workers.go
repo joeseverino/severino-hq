@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -44,8 +45,8 @@ type workersInvocations struct {
 		CPUTimeUs int `json:"cpuTimeUs"`
 	} `json:"sum"`
 	Quantiles struct {
-		CPUTimeP50 float32 `json:"cpuTimeP50"`
-		CPUTimeP99 float32 `json:"cpuTimeP99"`
+		CPUTimeP50 float64 `json:"cpuTimeP50"`
+		CPUTimeP99 float64 `json:"cpuTimeP99"`
 	} `json:"quantiles"`
 	Dimensions struct {
 		ScriptName string `json:"scriptName"`
@@ -87,12 +88,6 @@ type workersInvocationsAnswer struct {
 	} `json:"viewer"`
 }
 
-// workerBinding is any binding, by the type and name every kind of one has.
-type workerBinding struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
-}
-
 // workerSettings is a Worker's observability. A logs or traces block left
 // out is not set: logs then follow observability itself, and traces are off
 // (developers.cloudflare.com/workers/observability/traces/).
@@ -110,12 +105,9 @@ type workerSettings struct {
 
 // cloudflareWorkers reads every Worker on each account the API credential
 // sees. A Worker whose reading is refused is a refused part on that Worker;
-// every Worker on every account refused is a refused read.
-func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
-	found := []any{}
-	named := 0
-	var refused []error
-	for _, ref := range r.cloudflareAPIRefs() {
+// every Worker on an account refused is that connection refused.
+func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareWorkerRecord, error) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareWorkerRecord, error) {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
 			return nil, err
@@ -133,16 +125,11 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 		if invocationsErr != nil {
 			refuse(ctx, runtime.PartInvocations, ref, "", invocationsErr)
 		}
-		for _, script := range scripts {
-			if script.ID == "" {
-				continue
-			}
-			named++
+		named := slices.DeleteFunc(scripts, func(script cfapi.WorkersScriptResponse) bool { return script.ID == "" })
+		return gather(named, "every Worker refused its reading", func(script cfapi.WorkersScriptResponse) ([]runtime.CloudflareWorkerRecord, error) {
 			record, counted, err := r.cloudflareWorker(ctx, client, account, script.ID)
 			if err != nil {
-				refused = append(refused, err)
-				refuse(ctx, runtime.PartWhole, ref, script.ID, err)
-				continue
+				return nil, err
 			}
 			record.ConnectionRef = ref
 			record.Domains = []string{}
@@ -166,13 +153,11 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 					record.CPUTimeP50Us, record.CPUTimeP99Us = &counted.Quantiles.CPUTimeP50, &counted.Quantiles.CPUTimeP99
 				}
 			}
-			found = append(found, record)
-		}
-	}
-	if named > 0 && len(refused) == named {
-		return nil, fmt.Errorf("every Worker refused its reading: %w", refused[0])
-	}
-	return found, nil
+			return []runtime.CloudflareWorkerRecord{record}, nil
+		}, func(script cfapi.WorkersScriptResponse, err error) {
+			refuse(ctx, runtime.PartWhole, ref, script.ID, err)
+		})
+	})
 }
 
 // cloudflareWorker is one Worker: its latest deployments, newest first, with
@@ -181,7 +166,7 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 // its workers.dev address and at Preview URLs, both under the account's
 // workers.dev subdomain; and its observability.
 func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWithResponses, account, name string) (runtime.CloudflareWorkerRecord, bool, error) {
-	record := runtime.CloudflareWorkerRecord{AccountID: account, Name: name, Deployments: []runtime.CloudflareWorkerWorkerDeploymentRecord{}, Bindings: []runtime.CloudflareWorkerWorkerBindingRecord{}}
+	record := runtime.CloudflareWorkerRecord{AccountID: account, Name: name, Deployments: []runtime.WorkerDeploymentRecord{}, Bindings: []runtime.WorkerBindingRecord{}}
 	listed, err := cloudflareOptional[struct {
 		Deployments []cfapi.WorkersDeployment `json:"deployments"`
 	}](cloudflareResult(client.WorkerDeploymentsListDeploymentsWithResponse(ctx, account, name, &cfapi.WorkerDeploymentsListDeploymentsParams{PerPage: new(workerDeployments)})))
@@ -191,7 +176,7 @@ func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWit
 	versions := map[string]cfapi.WorkersVersion{}
 	counted := false
 	for index, deployment := range listed.Deployments[:min(len(listed.Deployments), workerDeployments)] {
-		read := runtime.CloudflareWorkerWorkerDeploymentRecord{ID: deployment.ID, CreatedOn: deployment.CreatedOn, Source: deployment.Source, AuthorEmail: deployment.AuthorEmail, Versions: []runtime.CloudflareWorkerWorkerVersionRecord{}}
+		read := runtime.WorkerDeploymentRecord{ID: deployment.ID, CreatedOn: deployment.CreatedOn, Source: deployment.Source, AuthorEmail: deployment.AuthorEmail, Versions: []runtime.WorkerVersionRecord{}}
 		for _, serving := range deployment.Versions {
 			version, known := versions[serving.VersionID]
 			if !known {
@@ -200,8 +185,8 @@ func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWit
 				}
 				versions[serving.VersionID] = version
 			}
-			read.Versions = append(read.Versions, runtime.CloudflareWorkerWorkerVersionRecord{
-				ID: serving.VersionID, Number: version.Number, Percentage: serving.Percentage, Tag: strings.TrimSpace(version.Annotations.WorkersTag),
+			read.Versions = append(read.Versions, runtime.WorkerVersionRecord{
+				ID: serving.VersionID, Number: said(version.Number), Percentage: percentage(serving.Percentage), Tag: strings.TrimSpace(version.Annotations.WorkersTag),
 			})
 			if index == 0 {
 				if record.Bindings, err = withBindings(record.Bindings, version.Bindings); err != nil {
@@ -248,17 +233,17 @@ func (r *Registry) cloudflareWorkersSubdomain(ctx context.Context, client *cfapi
 }
 
 // withBindings adds each binding not already held, by its type and name.
-func withBindings(held []runtime.CloudflareWorkerWorkerBindingRecord, bindings cfapi.WorkersBindings) ([]runtime.CloudflareWorkerWorkerBindingRecord, error) {
+func withBindings(held []runtime.WorkerBindingRecord, bindings cfapi.WorkersBindings) ([]runtime.WorkerBindingRecord, error) {
 	for _, binding := range bindings {
 		raw, err := binding.MarshalJSON()
 		if err != nil {
 			return held, err
 		}
-		read, err := cloudflareDecode[workerBinding](raw, "Worker binding")
+		read, err := cloudflareDecode[runtime.WorkerBindingRecord](raw, "Worker binding")
 		if err != nil {
 			return held, err
 		}
-		found := runtime.CloudflareWorkerWorkerBindingRecord{Type: read.Type, Name: read.Name}
+		found := runtime.WorkerBindingRecord{Type: read.Type, Name: read.Name}
 		if found.Type != "" && found.Name != "" && !slices.Contains(held, found) {
 			held = append(held, found)
 		}
@@ -281,7 +266,7 @@ func bindsAnswers(bindings cfapi.WorkersBindings) bool {
 
 // cloudflareWorkersAnswers is the answers dataset's count of each route and
 // status over the window and its last hour.
-func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref string) ([]runtime.CloudflareWorkerWorkerAnswersRecord, error) {
+func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref string) ([]runtime.WorkerAnswersRecord, error) {
 	until := r.Now().UTC().Truncate(time.Minute)
 	query := fmt.Sprintf(workersAnswersQuery, runtime.WorkerAnswersDatasetHQEvents, until.Add(-answersRecent).Unix(), until.Add(-answersWindow).Unix(), until.Unix())
 	data, err := r.cloudflareSQL(ctx, account, query, ref)
@@ -292,9 +277,9 @@ func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref st
 	if err != nil {
 		return nil, err
 	}
-	found := make([]runtime.CloudflareWorkerWorkerAnswersRecord, 0, len(rows))
+	found := make([]runtime.WorkerAnswersRecord, 0, len(rows))
 	for _, row := range rows {
-		found = append(found, runtime.CloudflareWorkerWorkerAnswersRecord{Route: row.Route, Status: int(row.Status), Requests: int(row.Requests), LastHour: int(row.LastHour)})
+		found = append(found, runtime.WorkerAnswersRecord{Route: row.Route, Status: int(row.Status), Requests: int(row.Requests), LastHour: int(row.LastHour)})
 	}
 	return found, nil
 }
@@ -326,3 +311,7 @@ func (r *Registry) cloudflareWorkersInvocations(ctx context.Context, account, re
 	}
 	return found, nil
 }
+
+// percentage is a share of traffic at the hundredth Cloudflare takes one to,
+// which its generated client holds in too few digits to widen as it is.
+func percentage(share float32) float64 { return math.Round(float64(share)*100) / 100 }

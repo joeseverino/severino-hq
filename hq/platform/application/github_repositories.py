@@ -20,7 +20,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Annotated, Any, TypedDict
+from typing import Any, TypedDict
 
 from django.utils import timezone
 
@@ -33,10 +33,13 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
     CheckRun,
+    ComposeImage,
     Deployment,
+    HostBuild,
     JobFailure,
+    ReleasePull,
 )
-from hq.platform.application.json_schemas import MESSAGE, POINTER
+from hq.platform.application.json_schemas import MESSAGE
 
 lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
@@ -168,7 +171,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
             {
                 "repository": name,
                 "fingerprint": str(record.get("fingerprint", "") or ""),
-                "due": due(name, read_at, now) or bool(reading.clean([record])[1]),
+                "due": due(name, read_at, now) or bool(reading.record.clean([record])[1]),
                 "failures": _failures(
                     (record.get("checks") or {}).get("failures"),
                     *(run.get("failures") for run in runs.get(name, [])),
@@ -194,12 +197,6 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     return {"held": held}
 
 
-# The parts of an open pull request's record a plan carries, by the names the
-# record's own declaration files them under.
-type GitHubOpenPullRequestCheckRun = CheckRun
-type GitHubOpenPullRequestJobFailure = JobFailure
-
-
 @MESSAGE
 class GitHubPullHeld(TypedDict):
     """One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge
@@ -209,7 +206,7 @@ class GitHubPullHeld(TypedDict):
 
     number: int
     head: str
-    check_runs: list[GitHubOpenPullRequestCheckRun]
+    check_runs: list[CheckRun]
     code_scanning: dict[str, int]
 
 
@@ -231,9 +228,9 @@ class GitHubReleaseHeld(TypedDict):
 
     sha: str
     url: str
-    approved_by: Annotated[str | None, POINTER]
+    approved_by: str | None
     subject: str
-    pull_request: dict[str, Any] | None
+    pull_request: ReleasePull | None
 
 
 @MESSAGE
@@ -242,8 +239,8 @@ class GitHubAppsHeld(TypedDict):
 
     head: str
     compose: list[str]
-    compose_images: list[dict[str, Any]]
-    builds: list[dict[str, Any]]
+    compose_images: list[ComposeImage]
+    builds: list[HostBuild]
 
 
 @MESSAGE
@@ -258,7 +255,7 @@ class GitHubRepositoryHeld(TypedDict):
     """owner/name, as GitHubRepositoryRecord's repository."""
     fingerprint: str
     due: bool
-    failures: list[GitHubOpenPullRequestJobFailure]
+    failures: list[JobFailure]
     pulls: list[GitHubPullHeld]
     runs: list[GitHubRunHeld]
     releases: list[GitHubReleaseHeld]

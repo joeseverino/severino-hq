@@ -125,8 +125,8 @@ now, in the present tense; how it came to be is the commit message's.
 **No page writes a style.** A page's look comes only from HQ's own sheets.
 The policy's `style-src-elem 'self'` refuses a `<style>` element, and HQ
 writes no `style` attribute either: one would be refused once
-`style-src-attr` is `'self'` too, which waits only on a WebKit defect
-([playwright#43617](https://github.com/microsoft/playwright/issues/43617)). A value drawn to scale is
+`style-src-attr` is `'self'` too, which waits only on Safari shipping a WebKit fix
+([327212](https://webkit.org/b/327212)). A value drawn to scale is
 an element that carries it (`<meter>`, `<progress>`, an SVG mark placed in
 percent, `partials/_allocation.html`); a script that places a part writes
 through the CSSOM (`style.setProperty`), which the policy does not govern. A
@@ -187,8 +187,12 @@ beside its declaration.
 *Gate:* `lint:css` (`cutText` in `tools/lint/stylelint.config.mjs`), and the
 layout survey's `cut and closed`, `cut when open` and `cut beside room`.
 
-A few words that read wrong split (an age, a hyphenated word) are one `.whole`,
-the box `|breakable` gives each part of a name, or a `.nowrap`. A line that
+Where a line breaks is the browser's: text wraps as CSS wraps it, a name at its
+hyphens, and a word only where it alone is longer than its line
+(`overflow-wrap: break-word`, `base.css`). HQ writes no break, box or hidden
+character into a name, so what a person copies is the value. `white-space:
+nowrap` is for a control's label or a line cut with an ellipsis, in the shared
+rule that says why. A line that
 must stay one line (a commit's message) is a `.one-line`, cut with an ellipsis.
 A key to press is said in a `.keyboard-only`, which a touch screen hides;
 `.visually-hidden` is the other way round, read only by a screen reader.
@@ -286,24 +290,13 @@ sentence (the figure-in-chip shape, `hq/platform/core/hand_drawn.py`). One that 
 state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
-An address, a path or a command breaks where any identifier does (Tables and
-names, below). A length of time
+A length of time
 is said in the one unit it holds whole (`moments.Span`, `{{ n|span }}`),
 its count kept with that unit, and a time of day always with its minutes.
 
-A template prints a value bare (`{{ host }}`, `Runs on {{ host }}.`): the
-template engine holds every value printed as text as it compiles the template,
-the mark written straight after it included (`hq/platform/core/held_values.py`),
-and leaves a value in an attribute, a comment, a `<script>`, a `<title>` or a
-`<time>` as Django prints it. Markup built in Python holds each value it prints
-as text the same way, through HQ's `format_html`. `|breakable` passes a plain
-word and markup as they are, so it is safe on any value; a template writes it
-only for a mark held in a variable.
-A list's commas are `{% listed %}`'s.
-
-A seam is an empty `.seam` whose generated text is a zero-width space, never a
-`<wbr>`: Chromium breaks at a `<wbr>` even under `white-space: nowrap`, and
-WebKit does not.
+A template prints a value bare (`{{ host }}`, `Runs on {{ host }}.`), and
+markup built in Python prints through HQ's `format_html`
+(`hq/platform/application/printable.py`). A list's commas are `{% listed %}`'s.
 
 **A link is underlined only among words.** WCAG 1.4.1 asks that a link set in a
 sentence, a definition, help text or a muted line differ from the words around
@@ -321,16 +314,13 @@ one underlined alone or among words without a cue of its own (an underline, or
 a weight, size or face as axe accepts).
 
 **A link's line runs under its name alone.** The mark a sentence puts after
-a name (`breakable`'s `mark`, `{% entity link mark="," %}`) keeps to the
-name's last line inside the link, and `base.css` draws it clear of the
+a name (`{% entity link mark="," %}`) is drawn after the link, clear of the
 underline. A separator between items (a dot list's dot, the meta line's) is
 drawn in front of an item that holds the link, never on the link itself, and
 a status tag sits beside a link, never inside it.
 
 An external link's arrow (`.external-link`) is joined to its last word by a
-no-break space. A box that wraps is as wide as its line, so outside a table a
-link's name (its cut token) and its chip run inline, and the arrow follows
-the last word on its line. A chip in a table is a box, so its link lays the
+no-break space. A chip in a table is a box, so its link lays the
 chip and the arrow out as one row, since a line may break after any box.
 
 **A dot is a swatch.** A dot for a state or a kind, and a key for a series
@@ -378,9 +368,7 @@ through `labels.plural` ("2 entries"). A phrase gives its plural too
 loads. An audit type's plural is
 `object_type_plural`: the model's `verbose_name_plural` where declared.
 
-A figure and the word it counts or measures share one line, held by the
-no-break space `breakable` puts between them, so the word never opens a line
-alone below its number. A template never writes the word after the figure
+A template never writes the word after the figure
 itself. It uses `{{ n|counted:"check" }}` for a count, and `{{
 miles|measured:"mi,2" }}` for a unit or a word the count leaves alone
 (`measured:"more"`), never `floatformat` before it: the count after the comma
@@ -428,8 +416,8 @@ and read from there, so a page and the button it describes cannot disagree.
 
 - A link that runs a command is `action_links.command_action`, which takes a
   `variant` of the declared words and no label.
-- Whether a press would succeed is its command's to say, declared once on its
-  handler (`integration_specs.refused_when`). Every press is drawn through
+- Whether a press would succeed is its command's to say, declared once on it
+  (`CapabilitySpec.refused_when`). Every press is drawn through
   `capabilities.refusal`, which asks it without effect of what the press
   names, so one the command would refuse is drawn unusable with that sentence,
   and the runner asks it again before the handler, so a call made anyway is
@@ -674,19 +662,9 @@ Tables and names:
 
 - A table row stays a few lines tall; a cell that would make it a column of
   text gives the rest to the open row.
-- An identifier that fits its line moves to the next line whole, and one
-  longer breaks at a seam `|breakable` marks (after a dot or a slash, before
-  a port) and after a hyphen, never inside a word, so a column holding it is
-  as wide as its longest piece. A run with neither (a digest, a key) breaks
-  anywhere once it alone is longer than its line, so it never holds the box
-  it stands in wider than that line (`base.css`).
-- A seam never leaves a piece of one or two characters alone on a line: the
-  piece is held to its neighbor.
-- A mark that closes or opens what it punctuates stays on that word's line.
-- A name's parts are one run that wraps, never side-by-side items of a flex or
-  grid box.
-- A name in a table wide enough to hold it is whole, and a short name there is
-  one line.
+- An identifier standing alone in a row is a chip of one line, cut with an
+  ellipsis where its column is narrow; the open row and the record's page show
+  it whole. A version is said in words beside its chip.
 - Nothing is cut or held back while its table has room to show it, and a cut
   value's box ends where its words end.
 

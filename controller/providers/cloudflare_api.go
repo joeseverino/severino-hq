@@ -217,10 +217,6 @@ func cloudflareErrors(raw []byte) string {
 // Account readings go through cloudflare_api. Every list is read once per sweep;
 // per-item requests only where no list carries the field.
 
-func (r *Registry) cloudflareAPIRefs() []string {
-	return r.refs(runtime.ConnectionProviderCloudflareAPI)
-}
-
 // cloudflarePages is the one pagination loop for page-numbered lists, each
 // entry decoded into T. A tail silently missing would read as absent, and
 // absent is what the reconciler acts on, so every list is read to its last

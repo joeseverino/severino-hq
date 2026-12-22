@@ -24,7 +24,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip
-from hq.platform.core.templatetags.value_tags import _is_this_page, _request
+from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
@@ -162,15 +162,13 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     page away from the queue; plain on that thing's own page, which says it
     without naming the thing again."""
 
-    # A row of work leads to the work itself, from anywhere it is drawn.
-    url = item["page"] if where.glance and not _of_work(item) else "" if where.here else item["href"]
-    # A held request's page sends its reader back to the page they opened it from once decided.
-    if url and item.get("held") and (request := _request(context)) is not None:
-        url = with_query(url, {"next": request.get_full_path()})
+    # A row of work leads to the work itself, from anywhere it is drawn but its own page.
+    work = _of_work(item)
+    url = item["page"] if where.glance and not work else "" if where.here and not work else item["href"]
+    if work and _is_this_page(context, url):
+        url = ""
     words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
-    return Cell(
-        words, url, role="prose", lead=True, data={"attention-title": "", **({"work": ""} if _of_work(item) else {})}
-    )
+    return Cell(words, url, role="prose", lead=True, data={"attention-title": "", **({"work": ""} if work else {})})
 
 
 def _refused(offers: tuple[PageAction, ...]) -> frozenset[str]:
@@ -192,6 +190,12 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         data={"origin": dialog},
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
+    # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
+    said_by_title = (
+        standing is not None
+        and item["claim"] != item["label"]
+        and item["claim"].casefold().endswith(standing.label.casefold())
+    )
     work = _of_work(item)
     # What raised it opens from its urgency, drawn on its line and never seen
     # there. A row of work's latest word is cut to the room its line leaves,
@@ -199,7 +203,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     line = [
         mark,
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
-        *((_mark_of(standing),) if standing else ()),
+        *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
@@ -226,9 +230,9 @@ def _mark_of(standing: Standing) -> Cell:
 
 
 def _of_work(item: Mapping[str, Any]) -> bool:
-    """Whether ``item``'s row is a row of work: a workflow's instance, or one whose step stands somewhere."""
+    """Whether ``item``'s row is a row of work: one a workflow's page is of, or whose step stands somewhere."""
 
-    return bool(item.get("instance") or item.get("standing"))
+    return bool(item.get("instance") or item.get("opens") or item.get("standing"))
 
 
 def _marked(status: str, where: Where) -> bool:

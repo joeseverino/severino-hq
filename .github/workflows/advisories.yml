@@ -1,0 +1,33 @@
+name: Advisories
+
+# The advisories against every locked dependency, read daily on main
+# (mise run lint:audit): one can be published on any day against a lock nobody
+# moved, so CI's Lint reads them only on a pull request that moves one. A run
+# that finds one fails, and GitHub notifies whoever last set the schedule.
+#
+# A workflow of its own: its result is news of a dependency, never of fuzzing,
+# the demo or Renovate, whose runs also come less often or hold a write.
+on:
+  schedule:
+    - cron: "11 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Named for the task it runs, as every gate job is.
+  lint:
+    name: Lint (audit)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          # osv-scanner builds the controller to judge which advisories it calls.
+          go: true
+      - name: Read the advisories
+        run: mise run lint:audit

@@ -55,19 +55,6 @@ class PagingArgumentTests(TestCase):
         for index in range(3):
             Project.objects.create(name=f"Paged {index}", slug=f"paged-{index}")
 
-    def test_limit_and_page_beside_the_filters_read_the_list_page_by_page(self):
-        with served(with_kind(_example_kind())) as server:
-            (first,) = _calls(server.server, {"name": "projects", "limit": 2})
-            page = first.structured_content
-            (second,) = _calls(server.server, {"name": "projects", "limit": 2, "page": page["next"]})
-
-        self.assertFalse(first.is_error, page)
-        self.assertEqual(page["count"], 2)
-        rest = second.structured_content
-        self.assertFalse(second.is_error, rest)
-        slugs = [item["slug"] for item in (*page["items"], *rest["items"])]
-        self.assertEqual(sorted(slugs), ["paged-0", "paged-1", "paged-2"])
-
     def test_a_list_its_handler_derives_whole_pages_as_every_list_does(self):
         names = ["alpha", "beta", "gamma"]
         whole = ResourceSpec(

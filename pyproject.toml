@@ -8,7 +8,7 @@ dependencies = [
     "argon2-cffi==25.1.0",
     # Django's own async adapters, which it documents under this name: the ASGI
     # application, the bridge, MCP's tools and hq_call cross with them.
-    "asgiref==3.13.0",
+    "asgiref==3.14.0",
     # Imported by WhiteNoise's compressor, which writes a .br copy beside each
     # collected asset when it is installed.
     "brotli==1.2.1",
@@ -17,7 +17,7 @@ dependencies = [
     "httpx2==2.18.1",
     # Imported directly: the bridge and MCP hold payloads to their schemas.
     "jsonschema==4.26.0",
-    "mcp==2.3.0",
+    "mcp==2.4.0",
     "mozilla-django-oidc==5.0.2",
     "pydantic==2.14.4",
     "pyjwt==2.15.1",
@@ -26,11 +26,11 @@ dependencies = [
     # regex cannot tell a comment from a string or regex literal.
     "rjsmin==1.3.0",
     # Imported directly: the ASGI application, its static mount and the bridge.
-    "starlette==1.10.0",
+    "starlette==1.11.2",
     # Django's answers compressed as they are sent, in brotli (config.asgi).
-    "starlette-compress==3.0.2",
+    "starlette-compress==3.0.4",
     "tblib==3.2.2",
-    "uvicorn==0.56.0",
+    "uvicorn==0.58.0",
     "whitenoise==6.12.0",
 ]
 
@@ -88,8 +88,8 @@ DEP004 = [
 ]
 
 # Which module may import which, read by lint:imports from every import,
-# lazy or not, however it is spelled. A forbidden list names `hq.**` rather
-# than `hq`: import-linter skips a forbidden module that contains the source.
+# lazy or not, however it is spelled. A forbidden module may contain a source,
+# or a source it: only the imports inside the smaller of the two are allowed.
 # Every package of the code is a root, so a path through the SDK is in the graph.
 [tool.importlinter]
 root_packages = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "tests", "demo"]
@@ -99,8 +99,7 @@ exclude_type_checking_imports = true
 contract_types = ["modules_in_cycles: tools.lint.import_cycles.ModulesInCycles"]
 
 [[tool.importlinter.contracts]]
-# demo/ imports itself freely, since import-linter skips a forbidden module
-# that contains the source, and tools/ may import demo/.
+# demo/ imports itself freely, and tools/ may import demo/.
 name = "Nothing the image ships imports tools/ or demo/, the development and CI code it leaves out, and demo/ imports no tools/"
 type = "forbidden"
 source_modules = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tests", "demo"]
@@ -126,7 +125,7 @@ source_modules = ["hq", "hq_sdk"]
 forbidden_modules = ["hq_runner"]
 
 [[tool.importlinter.contracts]]
-name = "What HQ and the automation worker share of their bridge imports neither, since it ships in both images"
+name = "What HQ and the automation worker share imports neither, since it ships in both images"
 type = "forbidden"
 source_modules = ["hq_bridge"]
 forbidden_modules = ["hq", "hq_sdk", "hq_runner"]
@@ -143,11 +142,11 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "The workflow contracts are a leaf: they import nothing of HQ"
 type = "forbidden"
 source_modules = ["hq.platform.application.workflow_contracts"]
-forbidden_modules = ["hq.**"]
+forbidden_modules = ["hq"]
 # The field description marker, a leaf held to importing nothing of HQ below.
 # The shared answer fields are one too, and join this list when a field here
 # takes one. A link's effect is the one Effect, a leaf beside its tone.
-ignore_imports = [
+ignored_imports = [
   "hq.platform.application.workflow_contracts -> hq.platform.application.describe",
   "hq.platform.application.workflow_contracts -> hq.platform.application.effects",
   "hq.platform.application.effects -> hq.platform.application.tone",
@@ -157,32 +156,32 @@ ignore_imports = [
 name = "The field description marker is a leaf: it imports nothing of HQ"
 type = "forbidden"
 source_modules = ["hq.platform.application.describe"]
-forbidden_modules = ["hq.**"]
+forbidden_modules = ["hq"]
 
 [[tool.importlinter.contracts]]
 name = "The non-empty marker is a leaf: it imports nothing of HQ"
 type = "forbidden"
 source_modules = ["hq.platform.application.non_empty"]
-forbidden_modules = ["hq.**"]
+forbidden_modules = ["hq"]
 
 [[tool.importlinter.contracts]]
 name = "The shared answer fields import nothing of HQ but the description marker"
 type = "forbidden"
 source_modules = ["hq.platform.application.answer_fields"]
-forbidden_modules = ["hq.**"]
-ignore_imports = ["hq.platform.application.answer_fields -> hq.platform.application.describe"]
+forbidden_modules = ["hq"]
+ignored_imports = ["hq.platform.application.answer_fields -> hq.platform.application.describe"]
 
 [[tool.importlinter.contracts]]
 name = "The operation manifest is a leaf: it imports nothing of HQ but four validators and the type of an author's words"
 type = "forbidden"
 source_modules = ["hq.platform.application.automation_manifest"]
-forbidden_modules = ["hq.**"]
+forbidden_modules = ["hq"]
 # HQ's one spelling of a dotted name (contracts.DOTTED_NAME), of a host name
 # (names.is_hostname) and of a value that must hold something
 # (non_empty.NonEmpty), and the one way a rule refuses (reasons.Checked), which
 # the manifest holds its ids, kinds, hosts and statements to rather than
 # restating them; and quoted.Quoted, the type its author's words are read as.
-ignore_imports = [
+ignored_imports = [
   "hq.platform.application.automation_manifest -> hq.platform.application.contracts",
   "hq.platform.application.automation_manifest -> hq.domains.control_plane.names",
   "hq.platform.application.automation_manifest -> hq.platform.application.non_empty",
@@ -193,12 +192,10 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "HQ never reaches the application's test support, which mints an approved consent for anybody, and reaches the component catalog only through the Design page's gallery, which the image build writes once"
 type = "forbidden"
-# Each package that holds no test of its own, and each module of the ones that
-# do: a forbidden module inside a source is skipped (see above). The image
-# ships the tests, so this is what keeps them out of a running HQ.
-source_modules = ["hq.config", "hq.domains", "hq.platform.*", "hq.platform.application.*", "hq.platform.core.*", "hq_sdk"]
+# The image ships the tests, so this is what keeps them out of a running HQ.
+source_modules = ["hq", "hq_sdk"]
 forbidden_modules = ["hq.platform.application.tests", "hq.platform.core.tests.browser.catalog"]
-ignore_imports = [
+ignored_imports = [
   "hq.**.tests.** -> hq.**",
   "hq.platform.core.design_gallery -> hq.platform.core.tests.browser.catalog",
 ]
@@ -221,7 +218,7 @@ type = "forbidden"
 source_modules = ["hq.platform.application"]
 forbidden_modules = ["hq.platform.api", "hq.platform.mcp"]
 # The application's tests drive a call through the doors end to end.
-ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
+ignored_imports = ["hq.platform.application.tests.** -> hq.**"]
 
 [[tool.importlinter.contracts]]
 name = "A host domain's commands live in its app: the platform names them by string in the domain's descriptor and imports none"
@@ -230,7 +227,7 @@ source_modules = ["hq.platform.application"]
 forbidden_modules = ["hq.domains.*.services"]
 allow_indirect_imports = true
 # The tests drive a domain's commands.
-ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
+ignored_imports = ["hq.platform.application.tests.** -> hq.**"]
 
 [[tool.importlinter.contracts]]
 name = "The application sits under core's web half: a piece both need lives in the application, which the web half imports"
@@ -259,7 +256,7 @@ forbidden_modules = [
   "hq.platform.core.writes",
 ]
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
   "hq.platform.application.tests.** -> hq.**",
 ]
 
@@ -413,7 +410,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 319
+modules = 315
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
@@ -437,15 +434,15 @@ dev = [
     # Spans for a trace viewer on this machine (hq/platform/core/tracing.py,
     # hq_runner/tracing.py), sent only while OTEL_EXPORTER_OTLP_ENDPOINT is
     # set; no image installs them. OTLP over HTTP, which needs no grpcio.
-    "opentelemetry-exporter-otlp-proto-http==1.46.1",
-    "opentelemetry-sdk==1.46.1",
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",
+    "opentelemetry-sdk==1.46.2",
     "watchfiles==1.3.0",
 ]
 # What the source tests import beyond the runtime requirements; an extension's
 # plugin check installs this group beside them (tools/pipeline/check-plugin.sh).
 source-tests = [
     # The pipeline tests read the workflows through it, and the page tests their ast-grep rules.
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
 ]
 tools = [
     "coverage==7.18.0",
@@ -455,19 +452,19 @@ tools = [
     # Writes the served font from its source (tools/fonts), and the font tests read it.
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
-    "griffelib==2.4.1",
-    "hypothesis==6.173.0",
+    "griffelib==2.5.0",
+    "hypothesis==6.177.1",
     # Holds the layering contracts in [tool.importlinter] (lint:imports); its
     # graph, grimp, counts the imports between the layers (audit:layers).
-    "import-linter==2.17",
-    "mypy==2.4.1",
-    "ruff==0.17.7",
-    "types-jsonschema==4.26.0.20261006",
+    "import-linter==2.18",
+    "mypy==2.5.0",
+    "ruff==0.17.8",
+    "types-jsonschema==4.26.0.20261220",
     # Lists the names nothing outside tests reads (audit:dead, [tool.vulture]).
     "vulture==2.16",
 ]
 browser = [
-    "playwright==1.66.0",
+    "playwright==1.66.1",
 ]
 # The automation worker's runtime (hq_runner), which no default group and no
 # web image installs: ansible-runner, and the ansible-playbook it runs.
@@ -475,7 +472,7 @@ runner = [
     "ansible-core==2.22.1",
     "ansible-runner==2.4.3",
     # hq_runner/catalog.py reads each sidecar and playbook with it.
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
 ]
 # Runs the host playbook's scenario (image:verify:playbook,
 # deploy/ansible/molecule), on the ansible-core the runner group pins.
@@ -490,7 +487,7 @@ ansible-lint = [
 ]
 # Generates the API cases of test:api-properties, and of a label of it the test task runs.
 fuzz = [
-    "schemathesis==4.35.3",
+    "schemathesis==4.36.5",
 ]
 
 [tool.ruff]
@@ -555,8 +552,8 @@ check-typed-exception = true
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "urllib.request".msg = "urllib carries every header across a redirect, to any origin and to http://; read over HTTP with hq.platform.application.http_read."
-"django.utils.html.format_html".msg = "Build markup with hq.platform.core.held_values.format_html, which holds each value it prints as text."
-"django.utils.html.format_html_join".msg = "Build markup with hq.platform.core.held_values.format_html_join, which holds each value it prints as text."
+"django.utils.html.format_html".msg = "Build markup with hq.platform.application.printable.format_html, which refuses a value a page may not print."
+"django.utils.html.format_html_join".msg = "Build markup with hq.platform.application.printable.format_html_join, which refuses a value a page may not print."
 "django.template.defaultfilters.filesizeformat".msg = "Say a byte count with hq.platform.application.labels.human_bytes."
 "django.utils.text.capfirst".msg = "Raise a first letter with hq.platform.application.labels.capfirst, which leaves a Code or Quoted value and an acronym as written."
 "django.template.defaultfilters.capfirst".msg = "Raise a first letter with hq.platform.application.labels.capfirst, which leaves a Code or Quoted value and an acronym as written."
@@ -670,6 +667,7 @@ files = [
     "hq/platform/core/included_queue.py",
     "hq/platform/core/template_parts.py",
     "hq/platform/application/sequences.py",
+    "hq/platform/application/sequence_steps.py",
     "hq/platform/application/*_flow.py",
     "hq/platform/application/attention.py",
     "hq/platform/application/certificate_renewal.py",

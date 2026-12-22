@@ -15,7 +15,7 @@ from .refusal_codes import Code
 from .titled import Titled
 lazy from . import roles
 lazy from .domains import host_records
-lazy from .linked_accounts import SIGN_IN
+lazy from .linked_accounts import signed_in_as
 lazy from .plugins import plugin_capabilities
 lazy from .record_errors import RecordNotFound
 
@@ -411,13 +411,12 @@ def person_of(principal: Principal) -> AbstractBaseUser | None:
 
     if not has_a_person(principal):
         return None
-    users = get_user_model()
     if principal.interface == WEB_INTERFACE:
+        users = get_user_model()
         return users._default_manager.filter(**{users.USERNAME_FIELD: principal.actor}).first()
     # A token's actor is its client, so its person is whoever signed in as the
     # token's subject.
-    key = principal.person_key
-    return users._default_manager.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
+    return signed_in_as(principal.person_key)
 
 
 def held_now(principal: Principal) -> Principal:

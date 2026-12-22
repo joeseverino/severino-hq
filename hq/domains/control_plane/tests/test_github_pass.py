@@ -72,7 +72,11 @@ class AgentReadsTests(TestCase):
         for kind, record in ((WORKFLOW_RUN_KIND, RUN), (PULL_REQUEST_KIND, PULL)):
             spec = OBSERVATIONS[kind]
             ProviderInventory.objects.create(
-                kind=kind, records=spec.clean([record])[0], reachable=True, connected=True, observed_at=timezone.now()
+                kind=kind,
+                records=spec.record.clean([record])[0],
+                reachable=True,
+                connected=True,
+                observed_at=timezone.now(),
             )
 
         async def read(kind):

@@ -16,12 +16,12 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.calendar import CHOOSE_SOURCE, calendar_day, calendar_month, month_of, month_url
 from hq.platform.application.capabilities import capability_title
 from hq.platform.application.card_items import ListRow, RowTitle
-from hq.platform.application.entity_links import web_url
 from hq.platform.application.forms import mark
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
 from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage, CommandPress
 
 from .models import Entry

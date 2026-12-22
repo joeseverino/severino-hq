@@ -12,14 +12,13 @@ from django.views.generic import (
 from hq.domains.docs_index.services import SYNC
 from hq.platform.application import related
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted, dotted_html
+from hq.platform.application.labels import dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.printable import format_html
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
-from hq.platform.core.held_values import format_html
-from hq.platform.core.templatetags.value_tags import breakable
 from hq.platform.core.writes import CapabilityCommandMixin, RecordDeleteMixin, RecordFormMixin
 
 from .forms import ManifestImportForm
@@ -114,19 +113,15 @@ class DocsDetailView(RecordPageMixin, TemplateView):
     def get_page_lede(self):
         record = self.record
         return dotted_html(
-            format_html("<code>{}</code>", breakable(record["doc_id"])),
+            format_html("<code>{}</code>", record["doc_id"]),
             format_html(
                 "{} {} {}",
-                breakable(
-                    str(
-                        dotted(
-                            DocumentationRecord.DocType(record["doc_type"]).label,
-                            DocumentationRecord.Environment(record["environment"]).label,
-                        )
-                    )
+                dotted_html(
+                    DocumentationRecord.DocType(record["doc_type"]).label,
+                    DocumentationRecord.Environment(record["environment"]).label,
                 ),
-                breakable(status_pill(DocStatus(record["status"]))),
-                breakable(status_pill(DocumentationRecord.Sensitivity(record["sensitivity"]).label, chip=True)),
+                status_pill(DocStatus(record["status"])),
+                status_pill(DocumentationRecord.Sensitivity(record["sensitivity"]).label, chip=True),
             ),
         )
 

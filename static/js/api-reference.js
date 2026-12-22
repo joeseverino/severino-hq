@@ -2,7 +2,7 @@
 
 // Scalar marks the entry in view (the sidebar's current item, the bar's name
 // on a phone) as each entry's section crosses the middle of the window, an
-// IntersectionObserver with this margin (`fjt`, its `Section`'s, in
+// IntersectionObserver with this margin (`Kjt`, its `Section`'s, in
 // static/vendor/scalar/standalone.js line 1318). A reader's place is the top
 // of what is shown, so the end of one entry above the middle reads as that
 // entry while the next is named. Each such observer watches instead the one

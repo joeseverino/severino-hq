@@ -8,7 +8,7 @@ first screen on chips before the first finding.
 {% url 'control_plane:findings' as every_finding %}
 {% filter_bar filtered=active_rule clear=every_finding shown=finding_entries|length total=finding_total %}
   {% select "rule" finding_rules chosen=active_rule.name label="Problem type" every="problem" %}
-{% summary %}{% with said=finding_counts|urgencies %}{% if said %}{% listed said kind="words" %}.{% endif %}{% endwith %}
+{% summary %}{% with said=finding_counts|urgencies %}{% if said %}{% listed said kind="words" mark="." %}{% endif %}{% endwith %}
 {% endfilter_bar %}
 {% endif %}
 

@@ -221,6 +221,16 @@ class AgentRuleTests(PolicyTestCase):
         self.assertEqual(row.metadata["reason"], "denied_by_policy")
         self.assertEqual(row.metadata["actor"], "example-agent")
 
+    def test_an_agent_kept_off_a_command_learns_nothing_of_the_record_it_names(self):
+        Project.objects.create(name="Example", slug="example")
+        self.rule("example-agent", "project.update", Rule.DENY)
+
+        for target in ("example", "no-such-project"):
+            with self.subTest(target=target):
+                result = execute_capability("project.update", keyed({"name": "Nope"}), principal=agent(), target=target)
+
+                self.assertEqual(result["error"]["code"], "denied_by_policy")
+
     def test_on_over_a_held_declaration_is_consent_and_says_whose(self):
         declare_policy()
         self.rule("example-agent", "infrastructure.resource.update", Rule.ALLOW)

@@ -205,57 +205,37 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	if role == "" {
 		role = "controller"
 	}
-	args := []string{
-		"run", "--rm", "--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), "--cap-drop", "ALL",
-		"--no-healthcheck",
-		"--label", "severino-hq.role=" + role,
-		own.label(),
-		// What the pass leaves out of what it finds (RunsDir).
-		"--mount", readOnly(c.Runs, RunsDir),
-		"--env", "HQ_CONTROLLER_RUNS=" + RunsDir,
-		"--security-opt", "no-new-privileges:true",
-		"--tmpfs", "/tmp:size=64m,noexec,nosuid,nodev",
-		"--entrypoint", ControllerProgram,
-		"--mount", readOnly(filepath.Join(run, "connections.json"), controllerConnections),
-		"--mount", readOnly(filepath.Join(run, "ssh"), controllerSSH),
-		"--env", "HQ_CONTROLLER_CONNECTIONS=" + controllerConnections,
-		"--env", "HQ_CONTROLLER_SSH_DIR=" + controllerSSH,
-	}
-	// The bridge, from the declaration the web container is given it by: the
-	// listener's holds the events action alone.
-	bridge, variable := BridgeSocket, "SEVERINO_BRIDGE_SOCKET"
+	box := passContainer(image, run)
+	box.role, box.label = role, own.label()
+	// What the pass leaves out of what it finds (RunsDir).
+	box.lend(readOnly(c.Runs, RunsDir))
+	box.tell("HQ_CONTROLLER_RUNS", RunsDir)
 	if pass == Listen {
 		// It reaches only public addresses: the Worker, and the resolvers
 		// that name it. Nothing on this host, the LAN or the tailnet.
 		if err := listenerEgress.confine(ctx, c.Machine); err != nil {
 			return err
 		}
-		_ = c.Command(ctx, "docker", "rm", "--force", ListenerContainer).Run()
-		args = append(args, "--name", ListenerContainer, "--network", ListenerNetwork)
-		for _, resolver := range PublicResolvers {
-			args = append(args, "--dns", resolver)
-		}
-		bridge, variable = EventsBridgeSocket, "SEVERINO_EVENTS_BRIDGE_SOCKET"
+		c.remove(ctx, ListenerContainer)
+		box.name, box.limits = ListenerContainer, listenerLimits
+		box.hostNetwork, box.network = false, ListenerNetwork
+		// Its bridge holds the events action alone.
+		box.lendSocket("SEVERINO_EVENTS_BRIDGE_SOCKET", volumeAt(filepath.Dir(EventsBridgeSocket)).Name, EventsBridgeSocket)
 		if local {
 			// The socket's directory, which is the web account's alone, and
 			// the token, so the listener holds this host's Worker too.
-			args = append(args,
-				"--mount", "type=bind,source="+filepath.Dir(c.LocalEvents)+",target="+filepath.Dir(c.LocalEvents),
-				"--env", "SEVERINO_LOCAL_EVENTS_SOCKET="+c.LocalEvents,
-				"--mount", readOnly(filepath.Join(run, localEventsToken), controllerLocalToken),
-				"--env", "SEVERINO_LOCAL_EVENTS_TOKEN_FILE="+controllerLocalToken)
+			box.lend(writable(filepath.Dir(c.LocalEvents), filepath.Dir(c.LocalEvents)),
+				readOnly(filepath.Join(run, localEventsToken), controllerLocalToken))
+			box.tell("SEVERINO_LOCAL_EVENTS_SOCKET", c.LocalEvents)
+			box.tell("SEVERINO_LOCAL_EVENTS_TOKEN_FILE", controllerLocalToken)
 		}
 	} else {
-		// A pass reads this host and the tailnet as the host does.
-		args = append(args, "--network", "host")
+		box.lendSocket("SEVERINO_BRIDGE_SOCKET", volumeAt(filepath.Dir(BridgeSocket)).Name, BridgeSocket)
 	}
-	if pass.partial() {
-		roots, err := c.roots(run)
-		if err != nil {
-			return err
-		}
-		args = append(args, roots...)
-	} else {
+	if err := c.roots(run, &box); err != nil {
+		return err
+	}
+	if !pass.partial() {
 		if err := c.prepareOut(run); err != nil {
 			return err
 		}
@@ -263,47 +243,33 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 			// The doorbell's directory, read-only, so the pass hears a ring
 			// while it sweeps. A ring carries nothing: the pass still claims
 			// what it is for through the bridge.
-			args = append(args,
-				"--mount", readOnly(filepath.Dir(ControllerDoorbell), controllerBellDir),
-				"--env", "SEVERINO_CONTROLLER_DOORBELL="+filepath.Join(controllerBellDir, filepath.Base(ControllerDoorbell)))
+			box.lend(readOnly(filepath.Dir(ControllerDoorbell), controllerBellDir))
+			box.tell("SEVERINO_CONTROLLER_DOORBELL", filepath.Join(controllerBellDir, filepath.Base(ControllerDoorbell)))
 		}
-		args = append(args,
-			"--mount", "type=bind,source="+c.ACME+",target="+controllerACME,
-			"--mount", readOnly(c.Seal, controllerSeal),
-			"--mount", "type=bind,source="+filepath.Join(run, "out")+",target="+controllerOut,
-			"--env", controllerOutEnv+"="+controllerOut,
-			"--env", "HQ_ACME_DIR="+controllerACME,
-			"--env", "HQ_SEAL_DIR="+controllerSeal,
-			"--env", "HQ_CONTROLLER_IMAGE="+image,
-			"--env", "SEVERINO_HQ_SOURCE_REPOSITORY="+source,
-		)
-		readings, err := c.readings(ctx, run)
-		if err != nil {
+		box.lendState(c.ACME, c.LookPath)
+		box.lend(readOnly(c.Seal, controllerSeal), writable(filepath.Join(run, "out"), controllerOut))
+		box.tell("HQ_SEAL_DIR", controllerSeal)
+		box.tell(controllerOutEnv, controllerOut)
+		box.tell("SEVERINO_HQ_SOURCE_REPOSITORY", source)
+		if err := c.lendHeld(ctx, run, &box); err != nil {
 			return err
 		}
-		args = append(args, readings...)
-		args = append(args, c.lendArchive()...)
-		grants, err := c.dueGrants(run)
-		if err != nil {
+		if err := c.lendTailnet(ctx, run, &box); err != nil {
 			return err
 		}
-		args = append(args, grants...)
-		args = append(args, c.unitSocket()...)
-		args = append(args, c.ClientKey.lend()...)
+		c.lendArchive(&box)
+		c.unitSocket(&box)
+		c.ClientKey.lend(&box)
 	}
-	args = append(args,
-		"--mount", "type=volume,source="+volumeAt(filepath.Dir(bridge)).Name+",target="+filepath.Dir(bridge)+",readonly",
-		"--env", variable+"="+bridge,
-		image)
 	switch pass {
 	case Apply:
-		args = append(args, "--apply")
+		box.args = []string{"--apply"}
 	case Glance:
-		args = append(args, "--glance")
+		box.args = []string{"--glance"}
 	case Listen:
-		args = append(args, "listen")
+		box.args = []string{"listen"}
 	}
-	command := c.Command(ctx, "docker", args...)
+	command := c.Command(ctx, "docker", box.arguments()...)
 	command.Stdout, command.Stderr = c.Stdout, c.Stderr
 	// A stop is passed on to the container (docker run's signal proxy), which
 	// a killed client would leave running.
@@ -317,6 +283,40 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		line.took("handoffs")
 	}
 	return err
+}
+
+// passLimits bound a pass, a glance and a rehearsal's plan. They leave room
+// for a large first read, a change over SSH, op beside it, and the 64 MB its
+// scratch may hold; what leaks past them ends the container, not the host.
+var passLimits = limits{memory: "256m", processes: 128}
+
+// listenerLimits bound the listener, which holds its sockets and one event at
+// a time, and leave room for its scratch.
+var listenerLimits = limits{memory: "128m", processes: 64}
+
+// passContainer is what every container of image's controller is, a
+// rehearsal's plan among them: its connections and their identities, from
+// the directory lent. It reads this host and the tailnet as the host does.
+func passContainer(image, lent string) container {
+	box := container{image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}
+	box.lend(readOnly(filepath.Join(lent, "connections.json"), controllerConnections),
+		readOnly(filepath.Join(lent, "ssh"), controllerSSH))
+	box.tell("HQ_CONTROLLER_CONNECTIONS", controllerConnections)
+	box.tell("HQ_CONTROLLER_SSH_DIR", controllerSSH)
+	return box
+}
+
+// lendState gives a pass that plans or applies the certificate state in acme
+// and the image it reports on.
+func (c *container) lendState(acme string, look func(string) (string, error)) {
+	c.lend(writable(acme, controllerACME))
+	c.tell("HQ_ACME_DIR", controllerACME)
+	c.tell("HQ_CONTROLLER_IMAGE", c.image)
+	// The 1Password CLI, lent for the run rather than built into an image the
+	// internet-facing web container shares. Absent, the mount is too.
+	if op, err := look("op"); err == nil {
+		c.lend(readOnly(op, "/usr/bin/op"))
+	}
 }
 
 // due is whether an applying pass has anything to do: a grant's token to
@@ -383,20 +383,14 @@ func (p *passLine) end(err error) {
 // asks root to act on a container's unit. A bind's source must exist, so a
 // host whose socket unit has not been installed yet lends nothing, and the
 // controller refuses that work as out of reach.
-func (c *Controller) unitSocket() []string {
+func (c *Controller) unitSocket(to *container) {
 	dir := filepath.Dir(c.UnitSocket)
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return nil
+		return
 	}
 	target := filepath.Dir(UnitSocket)
-	return []string{
-		"--mount", "type=bind,source=" + dir + ",target=" + target,
-		"--env", "SEVERINO_UNIT_SOCKET=" + filepath.Join(target, filepath.Base(c.UnitSocket)),
-	}
-}
-
-func readOnly(source, target string) string {
-	return "type=bind,source=" + source + ",target=" + target + ",readonly"
+	to.lend(writable(dir, target))
+	to.tell("SEVERINO_UNIT_SOCKET", filepath.Join(target, filepath.Base(c.UnitSocket)))
 }
 
 // prepareACME makes the certificate state the controller's, every run and
@@ -576,27 +570,28 @@ func (c *Controller) image(ctx context.Context) (string, string, error) {
 	return image, source, nil
 }
 
-// give writes data to name in run, the controller's to read, and mounts it
-// read-only at target.
-func (c *Controller) give(run, name string, data []byte, target string) ([]string, error) {
+// give writes data to name in run, the controller's to read, and lends it at
+// target.
+func (c *Controller) give(to *container, run, name string, data []byte, target string) error {
 	path := filepath.Join(run, name)
 	if err := os.WriteFile(path, data, 0o400); err != nil { //nolint:gosec // G703: run is MkdirTemp's under the root-only SecretDir, and every name given is a literal or a Renderers entry
-		return nil, err
+		return err
 	}
 	root, err := os.OpenRoot(run)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer root.Close()
 	if err := c.Owner(root, name); err != nil {
-		return nil, err
+		return err
 	}
-	return []string{"--mount", readOnly(path, target)}, nil
+	to.lend(readOnly(path, target))
+	return nil
 }
 
 // roots are the roots this host added to its own trust store. Public roots
 // are always trusted; these only add to them.
-func (c *Controller) roots(run string) ([]string, error) {
+func (c *Controller) roots(run string, to *container) error {
 	var bundle []byte
 	certs, _ := filepath.Glob(filepath.Join(c.CertStore, "*.crt"))
 	for _, cert := range certs {
@@ -605,146 +600,29 @@ func (c *Controller) roots(run string) ([]string, error) {
 		}
 	}
 	if len(bundle) == 0 {
-		return nil, nil
+		return nil
 	}
-	args, err := c.give(run, "ca.pem", bundle, controllerCA)
-	if err != nil {
-		return nil, err
-	}
-	return append(args, "--env", "HQ_CONTROLLER_CA_FILE="+controllerCA), nil
+	to.tell("HQ_CONTROLLER_CA_FILE", controllerCA)
+	return c.give(to, run, "ca.pem", bundle, controllerCA)
 }
 
-// readings are what root reads on the host and hands the container as files:
-// each read-only, the controller's to read, and named whether or not it could
-// be taken where the controller reports a missing one.
-func (c *Controller) readings(ctx context.Context, run string) ([]string, error) {
-	var args []string
-	give := func(name string, data []byte, target string) error {
-		mount, err := c.give(run, name, data, target)
-		args = append(args, mount...)
-		return err
-	}
-
-	roots, err := c.roots(run)
-	if err != nil {
-		return nil, err
-	}
-	args = append(args, roots...)
-
-	// The 1Password CLI, lent for the run rather than built into an image the
-	// internet-facing web container shares. Absent, the mount is too.
-	if op, err := c.LookPath("op"); err == nil {
-		args = append(args, "--mount", readOnly(op, "/usr/bin/op"))
-	}
-
-	if status, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/status"); err == nil {
-		if err := give("tailnet.json", status, "/run/severino-hq/tailnet.json"); err != nil {
-			return nil, err
-		}
-		args = append(args, "--env", "SEVERINO_TAILNET_STATUS=/run/severino-hq/tailnet.json")
-	}
-	// Named whether or not the daemon answered, so a status it refused is a
-	// failed read in HQ that keeps the last one, rather than no reading at all.
-	if lock, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/tka/status"); err == nil {
-		if err := give("tailnet-lock.json", lock, "/run/severino-hq/tailnet-lock.json"); err != nil {
-			return nil, err
+// lendTailnet lends the pass the tailnet daemon's status as it answered it.
+func (c *Controller) lendTailnet(ctx context.Context, run string, to *container) error {
+	status, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/status")
+	if err == nil {
+		if err := c.give(to, run, "tailnet.json", status, "/run/severino-hq/tailnet.json"); err != nil {
+			return err
 		}
 	}
-	args = append(args, "--env", "SEVERINO_TAILNET_LOCK=/run/severino-hq/tailnet-lock.json")
-
-	if chain, err := c.Command(ctx, "nft", "list", "chain", "inet", "host_filter", "input").Output(); err == nil {
-		reading, err := ReadFirewall(chain, c.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := give("firewall.json", reading, "/run/severino-hq/firewall.json"); err != nil {
-			return nil, err
-		}
-		args = append(args, "--env", "SEVERINO_HOST_FIREWALL=/run/severino-hq/firewall.json")
+	// A host with no daemon has no tailnet to read. A status over its bound is
+	// named without its file, so HQ reports the reading as missing.
+	if err == nil || errors.Is(err, errTailnetLimit) {
+		to.tell("SEVERINO_TAILNET_STATUS", "/run/severino-hq/tailnet.json")
 	}
-
-	// Each renderer is named whether or not its document is there: one that
-	// left none is a finding in HQ, an unnamed one would be silence.
-	var named []string
-	for _, renderer := range Renderers {
-		target := "/run/severino-hq/render-status/" + renderer.Name + ".json"
-		named = append(named, renderer.Name+"="+target)
-		status := filepath.Join(c.SecretDir, renderer.Status)
-		info, err := os.Lstat(status)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		data, err := os.ReadFile(status)
-		if err != nil {
-			continue
-		}
-		if err := give("render-status-"+renderer.Name+".json", data, target); err != nil {
-			return nil, err
-		}
+	if errors.Is(err, errTailnetLimit) {
+		fmt.Fprintf(c.Stderr, "The tailnet reading was not taken: %v\n", err)
 	}
-	args = append(args, "--env", "SEVERINO_RENDER_STATUS="+strings.Join(named, ","))
-
-	if shipped, err := Shipped(c.UnitDir()); err == nil {
-		if units, err := Reported(c.UnitDir(), shipped); err == nil {
-			if state, err := c.UnitState(ctx, units); err == nil && len(state) > 0 {
-				if err := give("units", state, "/run/severino-hq/units"); err != nil {
-					return nil, err
-				}
-			}
-			// Empty when nothing restarts or failed; absent when systemd did not say.
-			if state, err := c.Foreign(ctx, units); err == nil {
-				if err := give("units-foreign", state, "/run/severino-hq/units-foreign"); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	args = append(args, "--env", "SEVERINO_HOST_UNITS=/run/severino-hq/units",
-		"--env", "SEVERINO_HOST_FOREIGN_UNITS=/run/severino-hq/units-foreign")
-
-	// Root reads each filesystem's space here, since a statfs in the
-	// container answers for its overlay. Named whether or not it could be
-	// taken, so a table root could not read is a failed read in HQ that keeps
-	// the last one.
-	if table, err := os.ReadFile(c.MountTable); err == nil {
-		if reading, err := hostcore.ReadFilesystems(table, c.Statfs, c.Now()); err == nil {
-			if err := give("filesystems.json", reading, "/run/severino-hq/filesystems.json"); err != nil {
-				return nil, err
-			}
-		}
-	}
-	args = append(args, "--env", "SEVERINO_HOST_FILESYSTEMS=/run/severino-hq/filesystems.json")
-
-	// Root reads the restart flag and asks logind what it has scheduled,
-	// since the container sees neither the host's /run nor its system bus.
-	// Named whether or not it could be taken, as filesystems are.
-	if scheduled, err := c.Command(ctx, hostcore.ScheduledShutdown[0], hostcore.ScheduledShutdown[1:]...).Output(); err == nil {
-		if reading, err := hostcore.ReadReboot(c.RebootRequired, c.Born, scheduled, c.Now()); err == nil {
-			if err := give("reboot.json", reading, "/run/severino-hq/reboot.json"); err != nil {
-				return nil, err
-			}
-		}
-	}
-	args = append(args, "--env", "SEVERINO_HOST_REBOOT=/run/severino-hq/reboot.json")
-
-	// Root's own records of what it last ran, each once there is one: the
-	// dependency run's outcome, and what each page cost in the last
-	// release's rehearsal.
-	for _, kept := range []struct{ path, name, target, env string }{
-		{c.DependencyRun, "dependency-run.json", dependencyRunTarget, "SEVERINO_DEPENDENCY_RUN"},
-		{c.RehearsalPagesPath(), "rehearsal-pages.json", rehearsalPagesTarget, "SEVERINO_REHEARSAL_PAGES"},
-	} {
-		if info, err := os.Lstat(kept.path); err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if data, err := os.ReadFile(kept.path); err == nil {
-			if err := give(kept.name, data, kept.target); err != nil {
-				return nil, err
-			}
-			args = append(args, "--env", kept.env+"="+kept.target)
-		}
-	}
-	return args, nil
+	return nil
 }
 
 // backupTarget is where a pass finds the archive it is lent.
@@ -753,13 +631,14 @@ const backupTarget = "/var/lib/severino-hq/backups"
 // lendArchive is the newest backup archive, for its off-site copy: the
 // ciphertext alone, read-only, so the one process here that reaches a
 // network is never given what the backup encrypted.
-func (c *Controller) lendArchive() []string {
+func (c *Controller) lendArchive(to *container) {
 	archive := newestArchive(c.Backups)
 	if archive == "" {
-		return nil
+		return
 	}
 	target := backupTarget + "/" + filepath.Base(archive)
-	return []string{"--mount", readOnly(archive, target), "--env", "SEVERINO_BACKUP_ARCHIVE=" + target}
+	to.lend(readOnly(archive, target))
+	to.tell("SEVERINO_BACKUP_ARCHIVE", target)
 }
 
 // newestArchive is the newest archive in dir, or "" when it holds none. An

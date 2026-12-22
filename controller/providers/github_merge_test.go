@@ -43,7 +43,7 @@ func TestGitHubMergeSquashesTheApprovedHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := result.Status.(runtime.GitHubMergeStatus); status.MergeSha != "ffff000000000000000000000000000000000000" || !result.Changed {
+	if status := result.Status.(runtime.GitHubPullRequestStatus); status.MergeSha != "ffff000000000000000000000000000000000000" || !result.Changed {
 		t.Fatalf("result %+v", result)
 	}
 	writes := h.writes()
@@ -88,7 +88,7 @@ func TestGitHubMergeRefusalsSayWhy(t *testing.T) {
 			if !ok {
 				t.Fatalf("err %v", err)
 			}
-			if status, _ := refusal.Status.(runtime.GitHubMergeStatus); status.Refused != test.why || status.MergeSha != "" {
+			if status, _ := refusal.Status.(runtime.GitHubPullRequestStatus); deref(status.Refused) != test.why || status.MergeSha != "" {
 				t.Errorf("status %+v, want %q", refusal.Status, test.why)
 			}
 			if merged := len(h.writes()) > 0; merged != test.merges {
