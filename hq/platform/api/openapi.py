@@ -332,14 +332,14 @@ class _Builder:
             )
         for command in self.capabilities:
             capability = command_spec(command["name"])
-            if capability.subject_resource != resource or not capability.target_kind:
+            if capability.subject_resource != resource or not capability.target:
                 continue
             body = {"target": f"{{$response.body#{at}/{identifier}}}"}
             if STALE_WRITE_KEYWORD in capability.takes and UPDATED_AT in carried:
                 body[STALE_WRITE_KEYWORD] = f"{{$response.body#{at}/{UPDATED_AT}}}"
             link = _link(_capability_id(capability.name), {}, body)
-            if capability.target_query:
-                said = " and ".join(f"`{field}` is `{value}`" for field, value in capability.target_query)
+            if capability.target.query:
+                said = " and ".join(f"`{field}` is `{value}`" for field, value in capability.target.query)
                 link["description"] = f"Only for a record whose {said}."
             found[_capability_id(capability.name)] = link
         return found
@@ -365,6 +365,9 @@ class _Builder:
         # What a call needs: the view's own access, or the one capability or
         # resource a concrete operation serves.
         scopes = fields.pop("scopes", view.__hq_requires__.scopes)
+        # What some of its input takes besides, listed as a fuller grant beside the one every call
+        # needs (OpenAPI 3.2, Security Requirement Object: any one listed admits a call).
+        also = fields.pop("also", ())
         links = fields.pop("links", {})
         operation_id = _versioned(operation_id)
         if operation_id in self.operation_ids:
@@ -386,7 +389,7 @@ class _Builder:
             "summary": summary,
             "tags": [tag],
             **fields,
-            "security": [{BEARER: list(scopes)}],
+            "security": [{BEARER: list(scopes)}, *([{BEARER: [*scopes, *also]}] if also else ())],
             "responses": self._responses(view, codes, answer, held, links),
         }
         self.paths.setdefault(path, {})[method.lower()] = operation
@@ -500,6 +503,7 @@ class _Builder:
                 answer=self.answer_of(command_spec(name)),
                 held=views.capability_held(command_spec(name)),
                 scopes=spec["required_capabilities"],
+                also=tuple(command_spec(name).also_takes.values()),
                 **{"x-hq-capability": name, EFFECT_EXTENSION: spec["effect"]},
             )
 

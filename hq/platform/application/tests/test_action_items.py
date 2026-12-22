@@ -220,12 +220,12 @@ class AsideStateTests(TestCase):
 
         # A rule may declare its remedy yours while each of its items carries
         # a press to approve: what an item asks is read from the item.
-        approve = item("approve", steps=press("example.update.approve"))
+        approve = item("approve", steps=press("tailnet.routes.approve"))
         held = item("held", held=True)
         run = item("run", steps=press("example.thing.restart"))
-        refused = item("refused", steps=press("example.update.approve", refusal="Its checks are not passing."))
+        refused = item("refused", steps=press("tailnet.routes.approve", refusal="Its checks are not passing."))
         # Refused only until what HQ watches ends (its checks running), it waits.
-        checking = item("checking", steps=press("example.update.approve", "Its checks are running.", settles=True))
+        checking = item("checking", steps=press("tailnet.routes.approve", "Its checks are running.", settles=True))
         yours = item("yours")
         waiting = item("waiting", steps=press("example.thing.restart"), under_way={"state": "running"})
         # One that settles on its own at a time, with a press to call it off, waits too.
@@ -270,7 +270,7 @@ class AsideStateTests(TestCase):
                 "effect": "remote_write",
                 "url": f"/updates/{name}/approve/",
                 "method": "POST",
-                "capability": "example.update.approve",
+                "capability": "tailnet.routes.approve",
                 "refusal": refusal,
                 "recommended": True,
             }

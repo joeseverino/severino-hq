@@ -13,7 +13,7 @@ from datetime import timedelta
 from unittest import skipUnless
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -26,7 +26,7 @@ from ..adoption import AdoptCommand, adopt
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
-from ..infrastructure import ManagedResourceCommand, save_managed_resource
+from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..inventory import record_identity
 from ..record_errors import PolicyError, RecordNotFound
 from ..report_testing import bridged
@@ -128,14 +128,16 @@ if HYPOTHESIS:
         @rule(key=declarations)
         def apply(self, key):
             if ManagedResource.objects.get(key=key).enabled:
-                request_reconcile(OperationCommand(), consented=consented(self.principal), current_key=key)
+                request_reconcile(
+                    OperationCommand(), consented=consented(self.principal), current=managed().record(key)
+                )
             self._controller("reconcile")
 
         @rule(key=declarations)
         def keep_what_is_live(self, key):
             # Refused when no sweep has listed it: there is nothing live to keep.
             try:
-                accept_observed(OperationCommand(), consented=consented(self.principal), current_key=key)
+                accept_observed(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
             except RecordNotFound:
                 return
             # What it kept is what HQ read, so unless AdGuard changed since,
@@ -155,7 +157,7 @@ if HYPOTHESIS:
 
         @rule(key=consumes(declarations))
         def remove(self, key):
-            request_removal(OperationCommand(), consented=consented(self.principal), current_key=key)
+            request_removal(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
             self._controller("delete")
             assert not ManagedResource.objects.filter(key=key).exists(), "a confirmed removal kept its declaration"
 
@@ -300,7 +302,7 @@ if HYPOTHESIS:
             save_managed_resource(
                 ManagedResourceCommand(key=key, kind=KIND, spec=resource.spec, enabled=enabled),
                 consented=consented(self.principal),
-                current_key=key,
+                current=managed().record(key),
                 sent=frozenset({"enabled"}),
             )
 
@@ -352,6 +354,7 @@ class RecordLifeTests(TestCase):
         super().setUp()
         managing_everything()
 
+    @tag("walk")
     def test_every_order_of_a_record_s_life_keeps_hqs_promises(self):
         # CI's run is derandomized, so it replays the same 25 orders every time
         # and finds a new one only where those reach it; an order a local run

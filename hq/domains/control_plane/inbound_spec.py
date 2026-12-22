@@ -6,13 +6,12 @@ says as a fact. A provider declares its ``INBOUND`` from these.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal
-
-from pydantic import BaseModel
+from typing import Any, Literal, get_args
 
 from hq.platform.application.labels import field_label
 from hq.platform.application.tone import Phrase, words_and_tone
 
+from .observations.contract import ObservationRecord, ObservationSpec
 from .permissions import Permission
 
 
@@ -77,18 +76,24 @@ class Text:
 
 @dataclass(frozen=True, slots=True)
 class EventFact:
-    """What one event's signed body says, which HQ shows as told until the
-    next read of what it is about, and never stores in a reading. What it
-    says asks for its event's readings only where ``asks_when`` names it, or
-    always where it ``always_asks``.
+    """What one event's signed body says, as a partial of the record a read
+    holds of it: HQ shows it laid over that record until the next read of
+    what it is about, and never stores it in a reading. What it says asks for
+    its event's readings only where ``asks_when`` names it, or always where
+    it ``always_asks``.
 
     The Worker forwards the text at each pointer (a number or a true or false
-    as its JSON text), bounded by the bridge contract, and never the body.
-    ``shape`` is what HQ reads the values as.
+    as its JSON text), bounded by the bridge contract, and never the body. A
+    fact names the reading it is of and never a shape, so what an event says
+    has no form but the one its read has.
     """
 
-    shape: type[BaseModel]
-    # Each of the shape's fields, by the JSON pointer its text is at.
+    reading: ObservationSpec
+    # The reading's member it is one of, "" for the record itself.
+    member: str
+    # Each of the record's fields it says, by the JSON pointer its text is at;
+    # one inside a field is named after it and a dot. None for an event that
+    # only names what a read takes afresh.
     values: Mapping[str, str | Text]
     # Where what it is about is, such as the commit a check ran on.
     about: str
@@ -98,6 +103,10 @@ class EventFact:
     # One body as the provider sends it, which the Worker's test and HQ's
     # walk to this fact.
     example: Mapping[str, Any]
+    # The record's field that holds what it is about; "" where none does.
+    about_is: str = ""
+    # What it says of the change and no record holds, by name: the label it added.
+    beside: Mapping[str, str | Text] = field(default_factory=dict)
     # The values, by field, a fact asks for its event's readings at, each
     # field one of its own; with none, a fact only draws. ``asking`` is one
     # body that asks, as ``example`` is one that draws.
@@ -108,14 +117,51 @@ class EventFact:
     always_asks: bool = False
 
     def __post_init__(self) -> None:
-        if not 0 < len(self.values) <= FACT_VALUES or not set(self.values) <= set(self.shape.model_fields):
-            raise ValueError(f"A fact names at most {FACT_VALUES} values by the fields of {self.shape.__name__}.")
+        said = {name.partition(".")[0] for name in (*self.values, *filter(None, [self.about_is]))}
+        held = set(self.record.model_fields)
+        if not 0 < len(self.forwarded) <= FACT_VALUES or not said <= held or held & set(self.beside):
+            raise ValueError(f"A fact names at most {FACT_VALUES} values, each field of {self.record.__name__} as one.")
         if not (self.about and self.said_at and self.example):
             raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
         drawn = self.always_asks or not self.asks(self.read(self.example)["fact"])
         asking = self.asks(self.read(self.asking)["fact"]) if self.asking else not self.asks_when
-        if not set(self.asks_when) <= set(self.values) or not drawn or not asking:
+        if not set(self.asks_when) <= set(self.forwarded) or not drawn or not asking:
             raise ValueError("A fact asks only at values it reads; its example draws, and its asking body asks.")
+
+    @property
+    def record(self) -> type[ObservationRecord]:
+        """The record it is a partial of, as its reading declares it."""
+
+        held = self.reading.record
+        found = _record_in(held.model_fields[self.member].annotation) if self.member else held
+        if found is None:
+            raise ValueError(f"{held.__name__}.{self.member} holds no record an event can be a partial of.")
+        return found
+
+    @property
+    def forwarded(self) -> dict[str, str | Text]:
+        """Every value the Worker forwards, by the name it arrives under."""
+
+        return {**self.values, **self.beside}
+
+    def told(self, fact: Mapping[str, str], about: str) -> ObservationRecord:
+        """``fact``, as the Worker forwarded it, as the partial of its record
+        it is: only what it says is set. A text its body left empty is told
+        empty, as a run that starts again has no conclusion; a number or an
+        instant left out is not told."""
+
+        members = self.record.model_fields
+        texts = {name for name in self.values if name in members and members[name].annotation is str}
+        said: dict[str, Any] = {name: fact.get(name, "") for name in self.values if name in fact or name in texts}
+        if self.about_is:
+            said[self.about_is] = about
+        for name in [name for name in said if "." in name]:
+            held, _, inner = name.partition(".")
+            said.setdefault(held, {})[inner] = said.pop(name)
+        # What a reading's own record always names (its repository) is not an event's to say.
+        unsaid = {name: "" for name, each in members.items() if each.is_required() and name not in said}
+        read = self.record.model_validate(unsaid | said)
+        return self.record.model_construct(set(said), **{name: getattr(read, name) for name in said})
 
     def asks(self, fact: Mapping[str, Any]) -> bool:
         """Whether ``fact``, as the Worker forwarded it, asks for its event's readings."""
@@ -133,10 +179,18 @@ class EventFact:
             "said_at": next((said for path in self.said_at if (said := pointed(body, path))), ""),
             "fact": {
                 field: value
-                for field, at in self.values.items()
+                for field, at in self.forwarded.items()
                 if (value := at.read(body) if isinstance(at, Text) else pointed(body, at))
             },
         }
+
+
+def _record_in(annotation: Any) -> type[ObservationRecord] | None:
+    """The record a field's type holds: itself, or one of a list or an optional."""
+
+    if isinstance(annotation, type) and issubclass(annotation, ObservationRecord):
+        return annotation
+    return next(filter(None, map(_record_in, get_args(annotation))), None)
 
 
 def pointed(body: Any, path: str) -> str:

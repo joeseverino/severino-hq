@@ -1,7 +1,7 @@
 """The compose change HQ writes for a container's unmet checks, and the help on
 every container action item: a button, the exact config, or a stated reason."""
 
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from ..containers.running import containers
 from ..containers.standard import STANDARD
@@ -150,6 +150,7 @@ class NoShellTests(TestCase):
             self.assertEqual(sync.posture.state_of("health-checked"), "met")
 
 
+@tag("walk")
 class SeededFixTests(TestCase):
     """Every seeded container's checks offer Fix exactly where HQ can propose
     the change that meets one, and a Fix held back names what frees it."""

@@ -282,7 +282,8 @@ def _steps(
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
     ``offered``, its remedy's command first where no fix names it, and what
-    is done otherwise where no press would run now; for a playbook's remedy,
+    is done otherwise where no press would run now and the finding says no
+    step of its own for a person; for a playbook's remedy,
     its press, refused where none is adopted, with the command to run by
     hand only while no press is offered; else, where nothing is left, its
     remedy's step in words."""
@@ -297,7 +298,7 @@ def _steps(
         ):
             fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
         steps = offered((*fixes, *adopted), principal, subject, reads)
-        if remedy.otherwise is None or any(isinstance(step, Press) and not step.link.refusal for step in steps):
+        if remedy.otherwise is None or not all(isinstance(step, Press) and step.link.refusal for step in steps):
             return steps
         return (*steps, remedy.otherwise.step)
     steps = offered((*fixes, *adopted), principal, subject, reads)
@@ -796,8 +797,6 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
 # so the only actions considered here are the ones it already declares
 # automatic, and withdrawing one there withdraws it here.
 
-_AUTO_RULES = ("skipped-by-a-sweep", "never-observed")
-
 
 @dataclass(frozen=True, slots=True)
 class Repair:
@@ -836,7 +835,7 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
 
     repairs = []
     for finding in raised:
-        if finding.rule not in _AUTO_RULES or not finding.presses:
+        if not rules.rule_for(finding.rule).unattended or not finding.presses:
             continue
         node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:

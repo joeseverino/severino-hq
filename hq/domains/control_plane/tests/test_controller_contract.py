@@ -67,7 +67,7 @@ class ControllerContractTests(TestCase):
         request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         expected = {"timeout_seconds": 180, "interval_seconds": 5}
         self.assertEqual(bridge_client.call("peek", capability=CERTIFICATE)["verification"], expected)
@@ -79,7 +79,7 @@ class ControllerContractTests(TestCase):
         request_reconcile(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         self.assertEqual(
             bridge_client.call("peek", capability=CERTIFICATE)["verification"],

@@ -48,6 +48,8 @@ UPLOAD = "x-hq-upload"
 ACCEPTS = "x-hq-accepts"
 # The largest file an upload takes, in bytes.
 MAX_BYTES = "x-hq-max-bytes"
+# The permission a flag takes beside its command's own when sent true (``CapabilitySpec.also_takes``).
+TAKES = "x-hq-takes"
 
 
 @dataclass(frozen=True, slots=True)

@@ -1277,7 +1277,11 @@ the values at its pointers, never the body, an author's free text (`Text`,
 such as a commit's message) as its first line cut to the contract's bound,
 and HQ draws them as told the
 moment the event is stored, as a controller applies a watch event before its
-resync confirms it. A told fact stands only until the next read of its
+resync confirms it. A fact is a partial of the record its reading declares:
+it names that reading and the fields its body says, never a shape of its own,
+so what HQ shows between an event and the next read is what the read will say.
+What an event says of the change alone, such as the label it added, goes
+`beside` it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that
 read only where its fact says so (`asks_when`, `always_asks`). GitHub's
 pushes, workflow runs, check suites, pull requests, jobs and deployment
@@ -1920,7 +1924,7 @@ Each supplied manifest is run through a command of its own,
 grant or a rule names the procedures it allows one by one. Its effect is the
 manifest's: a read runs under `read`, and a change or a destructive one needs
 `manage_infrastructure` and waits for a person's approval every time an agent
-asks. No agent rule allows such a run (`waits_for_a_person(every_call)`), so
+asks. No agent rule allows such a run (`waits=every_call`), so
 the Agents page offers none, while a person's own Run in the browser is their
 consent and queues at once. A run passes the
 one capability checkpoint like any command (authority, retry key, validation,
@@ -1977,15 +1981,15 @@ refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`approval_subjects.measured_by`). So a
+validated and its hosts as they resolve then (`CapabilitySpec.measured`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
-(`playbook_about.run_preview`, declared as `measured_by`'s `shown`): the
+(`playbook_about.run_preview`, its command's `shown`): the
 machines, whether it previews, the inputs by their form's labels, what it
 does, its access and the adopted commit, so a person approves what applying
 it runs. Once its subject moved, its card offers no Approve and says so
 (`approvals.offers`). While a scan that changes its playbook waits, its card
-and its held answer say adopting it ends the request (`measured_by`'s `ends`,
+and its held answer say adopting it ends the request (its command's `ends`,
 `automation_sources.waiting_changes`), and the scan's audit entry and the
 Playbooks page list each held run adopting ends. The playbook's command page,
 its `playbooks` read and its notes in `describe_capabilities` name the

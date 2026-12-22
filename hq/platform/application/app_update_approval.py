@@ -27,7 +27,7 @@ lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen
 from .projection import projected
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
@@ -59,7 +59,7 @@ lazy from .app_updates import (
     update_state,
 )
 lazy from .approval_review import ChangePreview
-lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, every_call
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     may_run,
@@ -228,7 +228,9 @@ def _releases(before: Any, after: Any) -> tuple[str, str]:
     return (was, now) if was != now else (str(before or ""), str(after or ""))
 
 
-def _declared(spec: dict[str, Any], save: Callable[[ManagedResourceCommand, str | None], None]) -> ManagedResource:
+def _declared(
+    spec: dict[str, Any], save: Callable[[ManagedResourceCommand, ManagedResource | None], None]
+) -> ManagedResource:
     """The pull request's record, at the head approved, written by ``save``."""
 
     current = (
@@ -237,7 +239,7 @@ def _declared(spec: dict[str, Any], save: Callable[[ManagedResourceCommand, str 
         .first()
     )
     key = current.key if current else suggest_key(PULL_REQUEST_KIND, spec)
-    save(ManagedResourceCommand(key=key, kind=PULL_REQUEST_KIND, spec=spec), key if current else None)
+    save(ManagedResourceCommand(key=key, kind=PULL_REQUEST_KIND, spec=spec), current)
     return ManagedResource.objects.select_for_update().get(key=key)
 
 
@@ -321,8 +323,8 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     hosts = applied_on(manifest, items)
     runnable(manifest, hosts)
 
-    def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
-        save_managed_resource(declared, consented=consented, current_key=current_key)
+    def save(declared: ManagedResourceCommand, current: ManagedResource | None) -> None:
+        save_managed_resource(declared, consented=consented, current=current)
 
     pull, carries = _merging(manifest, updates, command.head_sha, hosts, save)
     row = opened_in(updates[0].repository, updates[0].pull_request, updates[0].branch)
@@ -335,7 +337,7 @@ def _merging(
     updates: tuple[AppUpdate, ...],
     head: str,
     hosts: tuple[str, ...],
-    save: Callable[[ManagedResourceCommand, str | None], None],
+    save: Callable[[ManagedResourceCommand, ManagedResource | None], None],
 ) -> tuple[ManagedResource, dict[str, Any]]:
     """The merge of ``updates`` at ``head``: the pull request's record at
     that head, written by ``save``, and what it carries, the apply after it on ``hosts``."""
@@ -380,8 +382,8 @@ def merge_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) ->
     acting = acting_for(asked)
     may_run(manifest, held_now(acting))
 
-    def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
-        save_carried(declared, principal=acting, current_key=current_key)
+    def save(declared: ManagedResourceCommand, current: ManagedResource | None) -> None:
+        save_carried(declared, principal=acting, current=current)
 
     with own_operation(asked, operation=APPROVE, principal=acting):
         pull, carries = _merging(manifest, updates, head, hosts, save)
@@ -592,9 +594,6 @@ def _applied_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
-    handler = refused_when(_held(APPROVE, _approved_on))(
-        waits_for_a_person(every_call)(measured_by(_measured, shown=_shown)(approve_update))
-    )
     return (
         CapabilitySpec(
             APPROVE,
@@ -603,7 +602,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApproveUpdateCommand,
-            handler,
+            approve_update,
+            refused_when=_held(APPROVE, _approved_on),
+            waits=every_call,
+            approves=True,
+            measured=_measured,
+            shown=_shown,
             execution_notes=(
                 "Refuse unless one adopted playbook applies app updates and you may run it.",
                 "Refuse an update whose head moved, whose diff GitHub did not give, or whose checks are not passing.",
@@ -625,7 +629,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApplyUpdateCommand,
-            refused_when(_held(APPLY, _applied_on))(waits_for_a_person(every_call)(apply_update)),
+            apply_update,
+            refused_when=_held(APPLY, _applied_on),
+            waits=every_call,
             execution_notes=(
                 "Refuse unless one adopted playbook applies app updates and you may run it.",
                 "Refuse an app whose containers each run what the default branch pins, or a head that moved.",

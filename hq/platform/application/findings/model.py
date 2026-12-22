@@ -417,6 +417,9 @@ class FindingRule:
     # finding about such a name is never raised, since nothing it asks
     # changes anything while the name serves nothing.
     unserved_names: bool = False
+    # Whether HQ may queue its press by itself, for an action the controller
+    # already runs unattended (``derived.auto_remediable``).
+    unattended: bool = False
 
     def __post_init__(self) -> None:
         as_members(self)

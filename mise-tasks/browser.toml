@@ -54,7 +54,8 @@ depends = ["setup:lint-tools"]
 vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 
 # What a pull request draws differently from the branch it merges into
-# (CHECK_BASE, the merge commit's first parent in CI): every catalog entry and
+# (CHECK_BASE, the merge commit's first parent in CI, else where this branch
+# left main): every catalog entry and
 # estate page shot there and here at a phone's, a laptop's and a wide
 # window's width, each shot that differs listed with both sides
 # (tools/look/changed.py). A report, read before layout work is called done:
@@ -63,4 +64,4 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 ["browser:changes"]
 description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
-run = 'mise run dev:look --base "${CHECK_BASE:-origin/main}" --only-shots --widths 390,1000,1435 catalog/all estate/all'
+run = 'base=${CHECK_BASE:-$(uv run python -m tools.gate.chain)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

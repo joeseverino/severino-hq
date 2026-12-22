@@ -89,7 +89,7 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
         save_carried(
             ManagedResourceCommand(key=key, kind=DEPLOYMENT_KIND, spec=spec),
             principal=acting,
-            current_key=key if current else None,
+            current=current,
         )
         resource = ManagedResource.objects.get(key=key)
         queue_carried(

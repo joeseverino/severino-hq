@@ -23,7 +23,9 @@ mise prints the tasks live, so this file does not list them:
 What the listing does not say:
 
 - `fast` checks only the files a change touched and runs the tests it
-  reaches through imports, names and the paths and globs a module names. A gate
+  reaches through imports, names and the paths and globs a module names, but
+  the walks (tests tagged `walk`, over every page, seed, rule or kind), which
+  are CI's unless the change edits what one is named for. A gate
   that reads the whole tree whatever changed (the derived files, the
   structural bar) is CI's and `check`'s, and the composed suite is the
   pull request's Composition job's. A check that reads files and can be

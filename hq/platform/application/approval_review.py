@@ -13,7 +13,7 @@ from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, Op
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ends_by, said_by, shown_by
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
@@ -269,9 +269,8 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
         schema = provider.schema() if provider is not None else None
         return grouped(compared["before"], compared["after"], label="Would change", schema=schema)
     spec = capabilities.capability_spec(held.capability)
-    if spec is not None and (shown := shown_by(spec)) is not None:
-        # A handler that measures its own subject may say how it reads.
-        return shown(held)
+    if spec is not None and spec.shown is not None:
+        return spec.shown(held)
     if spec is not None and spec.subject_resource != DECLARATIONS:
         return _record_preview(spec, held, held.baseline, reader)
     declared = dict(held.baseline.get("spec") or {})
@@ -283,17 +282,39 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
         # What it sends beside the settings: whether HQ keeps the record, its key and its type.
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
         return replace(shown, rows=(*shown.rows, *_record_preview(spec, held, filed, reader).rows))
-    if held.capability.endswith(".remove"):
-        return compare(declared, {}, label="Would be removed")
+    if spec is None:
+        return applied(held)
+    # What it does to the record is its own act, never the declaration applied.
+    return _record_preview(spec, held, {}, reader)
+
+
+def _sides(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The settings HQ declared as ``held`` was asked, and what its last read found live, empty for none."""
+
     live = held.baseline.get("observed")
-    if held.capability in _KEEPS and isinstance(live, Mapping) and live:
-        return compare(declared, with_unobserved(held.resource_kind, live, declared), label="Would change")
-    if spec is not None and held.capability not in _APPLIES:
-        # What it does to the record is its own act, never the declaration applied.
-        return _record_preview(spec, held, {}, reader)
-    if isinstance(live, Mapping) and live:
-        return compare(dict(live), declared, label=_headed(held, live, declared, "Live record changes"))
+    return dict(held.baseline.get("spec") or {}), dict(live) if isinstance(live, Mapping) else {}
+
+
+def applied(held: ApprovalRequest) -> ChangePreview:
+    """How a call that makes the live record what is declared reads (``CapabilitySpec.shown``)."""
+
+    declared, live = _sides(held)
+    if live:
+        return compare(live, declared, label=_headed(held, live, declared, "Live record changes"))
     return compare({}, declared, label="Would be applied")
+
+
+def kept_live(held: ApprovalRequest) -> ChangePreview:
+    """How a call that makes what is declared the live record reads."""
+
+    declared, live = _sides(held)
+    return compare(
+        declared, with_unobserved(held.resource_kind, live, declared) if live else declared, label="Would change"
+    )
+
+
+def removed(held: ApprovalRequest) -> ChangePreview:
+    return compare(_sides(held)[0], {}, label="Would be removed")
 
 
 def _headed(held: ApprovalRequest, before: Mapping[str, Any], after: Mapping[str, Any], label: str) -> str:
@@ -305,10 +326,6 @@ def _headed(held: ApprovalRequest, before: Mapping[str, Any], after: Mapping[str
     return said or label
 
 
-# The one act that makes the live record what is declared, and the one that
-# makes what is declared the live record.
-_APPLIES = frozenset({"infrastructure.resource.reconcile"})
-_KEEPS = frozenset({"infrastructure.resource.accept_observed"})
 # Fields that steer a request rather than being written by it.
 _CONTROL_FIELDS = frozenset({"confirm", "idempotency_key", "reason"})
 # A declaration's settings, which ``compare`` reads as the document they are.
@@ -457,8 +474,8 @@ def asked(
     shown = preview(held, reader) if shown is None else shown
     spec = capabilities.capability_spec(held.capability)
     # A switch is said as the side it sets, never as a value moving.
-    moved = _one_move(shown) if spec is not None and spec.target_kind and not switch_field(spec) else None
-    said = said_by(spec) if spec is not None else None
+    moved = _one_move(shown) if spec is not None and spec.target and not switch_field(spec) else None
+    said = spec.said if spec is not None else None
     if said is not None:
         # A handler that measures its own subject says the whole of it.
         phrase = said(held)
@@ -674,11 +691,11 @@ ENDS_ON = "Ends if"
 
 def ends(held: ApprovalRequest) -> str:
     """What waiting elsewhere would end ``held`` once done, as its handler
-    says it (``measured_by``'s ``ends``): "The waiting playbook changes are adopted",
+    says it (``CapabilitySpec.ends``): "The waiting playbook changes are adopted",
     or "" when nothing waits."""
 
     spec = capabilities.capability_spec(held.capability)
-    said = ends_by(spec) if spec is not None else None
+    said = spec.ends if spec is not None else None
     return capfirst(said(held)) if said is not None else ""
 
 

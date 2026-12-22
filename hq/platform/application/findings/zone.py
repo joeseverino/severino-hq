@@ -58,22 +58,11 @@ def _zones(estate: FindingEstate) -> tuple:
 
 
 def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
-    """Challenge records that outlived the issuance they existed for.
-
-    One judgment that needs no declared policy: a challenge record exists for
-    the seconds an authority takes to verify a request. One still present at a
-    sweep was left behind and serves nothing.
-    """
+    """Challenge records that outlived the issuance they existed for."""
 
     found = []
     for zone in _zones(estate):
-        stale = sorted(
-            {
-                record.name
-                for record in zone.records
-                if record.record_type == "TXT" and record.name.startswith("_acme-challenge.")
-            }
-        )
+        stale = sorted({record.name for record in zone.left_over})
         if not stale:
             continue
         found.append(

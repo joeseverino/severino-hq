@@ -78,10 +78,11 @@ def github_told() -> None:
 
     repository, url = "example/homelab", "https://github.com/example/homelab"
     pushed, now = hexed("pushed", repository, length=40), timezone.now()
-    push = {"ref": "refs/heads/main", "pushed_at": iso(timedelta(minutes=6)), "url": f"{url}/commit/{pushed}"}
-    said = {**push, "message": "Pin the backup image by digest", "date": iso(timedelta(minutes=7))}
+    push = {"ref": "refs/heads/main", "pushed_at": iso(timedelta(minutes=6)), "head.url": f"{url}/commit/{pushed}"}
+    said = {**push, "head.message": "Pin the backup image by digest", "head.date": iso(timedelta(minutes=7))}
     inbound_testing.told(repository, "push", pushed, said, at=now - timedelta(minutes=6))
-    run = {"name": "Scan", "event": "schedule", "status": "in_progress", "url": f"{url}/actions/runs/203"}
+    scan = {"id": "203", "url": f"{url}/actions/runs/203"}
+    run = {**scan, "name": "Scan", "event": "schedule", "status": "in_progress"}
     started = {"created_at": iso(timedelta(minutes=5)), "updated_at": iso(timedelta(minutes=4))}
     inbound_testing.told(repository, "workflow_run.in_progress", pushed, run | started, at=now - timedelta(minutes=4))
     pull = {

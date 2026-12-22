@@ -13,7 +13,7 @@ from typing import Any, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.serializers.json import DjangoJSONEncoder
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.utils import timezone
 from jsonschema import Draft202012Validator
 
@@ -69,6 +69,7 @@ def _spec(item: type = dict, fields: tuple[str, ...] = (), **types: Any) -> Reso
 
 
 # HQ's releases are those of the repository its build names.
+@tag("walk")
 @override_settings(SEVERINO_HQ_SOURCE=HQ_SOURCE)
 class RecordTypeTests(TestCase):
     @classmethod

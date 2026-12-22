@@ -390,7 +390,7 @@ class ProviderSpec:
     public_effect: bool = False
     # Keyword-only, so it binds no positional argument and every kind names
     # itself: nothing words a kind from its identifier.
-    label: str = field(kw_only=True)
+    label: Sentence = field(kw_only=True)
     # Many of them, where adding a letter to ``label`` does not say it.
     label_plural: str = ""
 

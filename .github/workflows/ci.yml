@@ -174,6 +174,8 @@ jobs:
         env:
           CHECK_BASE: HEAD^1
         run: mise run lint
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
       - name: Dependency review
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
@@ -218,6 +220,8 @@ jobs:
         id: test
         # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/).
         run: mise run test
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
       # What each test module ran, which fast fetches by the tree it names
       # (tools/gate/ran.py) to select a change's tests on a developer's machine.
       - name: Test record
@@ -288,6 +292,8 @@ jobs:
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
       - name: Findings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -397,6 +403,8 @@ jobs:
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
       - name: Findings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -546,15 +554,16 @@ jobs:
         with:
           category: "/language:python"
       - uses: ./.github/actions/toolchain
-      - name: No secret in the commits this run brings
-        run: mise run scan:secrets
-      - name: No open alert
-        # On the ref the analysis was uploaded for, GITHUB_REF.
-        run: mise run scan:alerts
+      - name: No secret in the commits this run brings, and no open alert
+        # The alerts on the ref the analysis was uploaded for, GITHUB_REF.
+        run: mise run scan
         env:
+          MISE_TASK_SKIP: scan:codeql
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           CODEQL_SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
 
   build:
     name: Build
@@ -647,6 +656,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: mise run build
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
       - name: Publish
         id: publish
         if: env.PROVEN == ''
@@ -776,6 +787,8 @@ jobs:
       - name: Every check an image must pass
         # Every gate named image:verify:* (mise-tasks/image.toml).
         run: mise run build
+      - if: failure()
+        uses: ./.github/actions/gate-verdict
 
   # The one writer of the seeded databases the upgrade drill restores
   # (image:verify:upgrade): each main commit's host image seeds its own at

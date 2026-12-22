@@ -22,7 +22,7 @@ from hq.platform.core.testing import operator
 from hq.platform.mcp.tasks import _held
 
 from ..approval_review import _CONTROL_FIELDS, asked, preview
-from ..approval_subjects import DECLARATIONS, shown_by
+from ..approval_subjects import DECLARATIONS
 from ..approvals import ApproveCommand, approve
 from ..capabilities import capability_registry, command_spec, execute_capability
 from ..integration_specs import capability_fields
@@ -308,7 +308,7 @@ class EveryCapabilityPreviewTests(TestCase):
     def test_every_field_a_change_sends_is_told_blank_false_and_zero_among_them(self):
         blanks = (None, "", 0, False, [])
         for spec in capability_registry():
-            if shown_by(spec) or spec.effect == "destructive":
+            if spec.shown or spec.effect == "destructive":
                 continue
             # A declaration's settings are compared by path, as a document.
             steers = {*_CONTROL_FIELDS, "spec"}

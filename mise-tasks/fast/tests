@@ -6,6 +6,7 @@
 #MISE output="prefix"
 #MISE depends=["setup:lint-tools"]
 #USAGE flag "--parallel <workers>" default="auto" help="Test workers per suite"
+#USAGE flag "--exclude-tag <tag>" help="Leave out the tests tagged so, which fast leaves to CI"
 #USAGE arg "[labels]..." var=#true help="The test labels fast selected"
 
 # fast runs this beside the quick gates, in one run of mise (tools/gate/fast.py).
@@ -16,7 +17,8 @@ set -eu
 # mise hands the words over shell-quoted, one word each.
 eval "set -- ${usage_labels:-}"
 [ "$#" -gt 0 ] || exit 0
-test_arguments="--noinput --parallel ${usage_parallel:-auto} ${usage_labels:-}"
+[ -z "${usage_exclude_tag:-}" ] || set -- "--exclude-tag=${usage_exclude_tag}" "$@"
+test_arguments="--noinput --parallel ${usage_parallel:-auto} ${usage_exclude_tag:+--exclude-tag=${usage_exclude_tag}} ${usage_labels:-}"
 turn_bound=30m
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh

@@ -646,8 +646,7 @@ def _held():
                     {**runbook(f"rb-an-example-runbook-with-a-long-name-{index}"), "title": "An example runbook"}
                     for index in range(12)
                 ],
-                "prune_orphans": True,
-                "confirm_prune": True,
+                "report_orphans": True,
             }
         ),
         principal=agent,

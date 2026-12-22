@@ -1,13 +1,14 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
 
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
+lazy from django.utils.text import get_text_list
 
 from .moments import Fresh, rewords
 from .tone import Phrase
@@ -241,6 +242,13 @@ def human_bytes(value: int | float) -> Sentence:
             return cast("Sentence", f"{amount:.0f} {unit}" if unit in {"B", "KB", "MB"} else f"{amount:.1f} {unit}")
         amount /= 1024
     return cast("Sentence", "0 B")
+
+
+def any_of(nouns: Iterable[Sentence]) -> Sentence:
+    """The nouns one thing may be, mid-sentence: "container or HQ unit"."""
+
+    # Each noun is HQ's own, and so are the words between them.
+    return cast("Sentence", get_text_list([lower_first(noun) for noun in nouns], "or"))
 
 
 # The dot between two parts of one line, as {% dot %} draws it: a reader hears

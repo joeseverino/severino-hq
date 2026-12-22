@@ -224,6 +224,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptCommand,
             adopt,
             subject_resource="infrastructure",
+            copies_live=True,
             execution_notes=(
                 "Read the record again as HQ last found it live, never from the request.",
                 "Write HQ's copy equal to it, so applying it changes nothing.",

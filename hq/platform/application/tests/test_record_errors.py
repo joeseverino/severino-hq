@@ -21,7 +21,7 @@ from hq.platform.core.testing import operator
 
 from ..capabilities import capability_registry, execute_capability
 from ..command_forms import one_type
-from ..integration_specs import TARGET_KINDS, capability_fields, capability_schema
+from ..integration_specs import capability_fields, capability_schema
 from ..security import web_principal
 from .writers import keyed
 
@@ -61,15 +61,13 @@ class RecordRefusalTests(TestCase):
 
     def test_a_missing_record_is_not_found_and_names_nothing_sent(self):
         # Every command that acts on a record, sent what it requires.
-        cases = [spec for spec in capability_registry() if spec.target_kind and spec.name not in NEEDS_NO_RECORD]
+        cases = [spec for spec in capability_registry() if spec.target and spec.name not in NEEDS_NO_RECORD]
         self.assertTrue(cases, "no command acts on a record")
         for spec in cases:
             whole = capability_fields(spec)
             answers = {name: _answered(whole[name]) for name in capability_schema(spec).get("required", ())}
             payload = {name: value for name, value in answers.items() if value is not None}
-            for target in (
-                (SENT, SENT_UID, str(SENT_ID)) if TARGET_KINDS[spec.target_kind].coerce is str else (SENT_ID,)
-            ):
+            for target in (SENT_ID,) if spec.target.sent_as == "integer" else (SENT, SENT_UID, str(SENT_ID)):
                 with self.subTest(spec.name, target=target):
                     sent = {**payload, "confirm": str(target)} if "confirm" in payload else payload
                     error = self.refused(spec.name, sent, target=target)

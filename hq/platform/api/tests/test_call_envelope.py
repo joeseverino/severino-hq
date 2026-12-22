@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from hq.platform.application.call_envelope import ENVELOPE
-from hq.platform.application.integration_specs import TARGET_KINDS
+from hq.platform.application.command_target import TARGET_KINDS
 
 from .. import views
 

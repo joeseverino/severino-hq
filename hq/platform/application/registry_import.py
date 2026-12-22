@@ -80,6 +80,7 @@ class _Planned:
     index: int
     slug: str
     command: Any
+    row: Any  # the stored record it lays over, None for one it creates
     outcome: str  # created, updated or unchanged
     kept: list[dict[str, str]]
 
@@ -209,7 +210,7 @@ def _plan_record(
     errors = _model_errors(kind, command, known_projects)
     if errors:
         return None, errors
-    return _Planned(kind, index, slug, command, _outcome(command, stored), kept), []
+    return _Planned(kind, index, slug, command, row, _outcome(command, stored), kept), []
 
 
 def _plan_kind(
@@ -275,8 +276,7 @@ def _apply(planned: _Planned, principal: Principal) -> None:
         _audit(planned, planned.slug)
         return
     try:
-        current = planned.slug if planned.outcome == "updated" else None
-        result = load(planned.kind.save)(planned.command, principal=principal, current_slug=current)
+        result = load(planned.kind.save)(planned.command, principal=principal, current=planned.row)
     except DjangoValidationError as exc:
         errors = (
             _said(exc) if hasattr(exc, "error_dict") else [(Code.INVALID_INPUT, message) for message in exc.messages]

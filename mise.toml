@@ -440,8 +440,8 @@ outputs = []
 
 [tasks.scan]
 description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
-# CI's scan job, by name.
-depends = ["scan:*"]
+# CI's scan job runs this without scan:codeql, since CodeQL's own action analyzes there.
+run = "uv run python -m tools.gate.verdict scan mise run -c 'scan:*'"
 
 # Whether this checkout can compose its extensions: `mise doctor project` names
 # each gap with its fix. A check that needs the set depends on it, so without

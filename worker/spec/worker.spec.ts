@@ -22,7 +22,7 @@ const pocketId = routes.providers.find((route) => route.provider === "pocket_id"
 const ORIGIN = "https://example.com";
 // What a push's fact forwards of the recorded push, which states no time it
 // was pushed: the commit it moved to, its ref and message, never the body.
-const pushTold = { about: push.after, said_at: "", fact: { ref: push.ref, message: push.head_commit.message } };
+const pushTold = { about: push.after, said_at: "", fact: { ref: push.ref, "head.message": push.head_commit.message } };
 
 /** A listener: the Hub's opening, then each event its socket has been sent, in order. */
 interface Listener {
@@ -180,7 +180,7 @@ describe("a GitHub delivery", () => {
     const response = await deliver({ event: "push", payload, id: "delivery-long-message" });
 
     expect(response.status).toBe(202);
-    expect(await listener.next()).toMatchObject({ delivery_id: "delivery-long-message", fact: { ...pushTold.fact, message: subject } });
+    expect(await listener.next()).toMatchObject({ delivery_id: "delivery-long-message", fact: { ...pushTold.fact, "head.message": subject } });
   });
 
   it("is answered 202 with no listener connected", async () => {

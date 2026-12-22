@@ -13,12 +13,12 @@ from typing import Any, is_typeddict
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, PydanticUndefinedAnnotation, PydanticUserError, ValidationError
 
+from .command_target import CURRENT
 from .connections.contracts import ConnectionAbility, ConnectionSpec
 from .contracts import DJANGO_ROUTE, DOTTED_NAME, SCOPE_NAME
 from .integration_specs import (
     RESERVED_QUERY_FIELD,
     TARGET,
-    TARGET_KINDS,
     CapabilitySpec,
     ResourceSpec,
     command_schema,
@@ -141,16 +141,14 @@ def _validate_capability_identity(spec: CapabilitySpec) -> None:
 
 
 def _validate_capability_target(spec: CapabilitySpec) -> None:
-    if spec.target_kind is not None and spec.target_kind not in TARGET_KINDS:
-        raise ImproperlyConfigured(f"Capability {spec.name!r} has invalid target {spec.target_kind!r}.")
-    if spec.target_query and (not spec.target_kind or not spec.subject_resource):
+    if spec.target and spec.target.query and not spec.subject_resource:
         raise ImproperlyConfigured(f"Capability {spec.name!r} has a target query without a target resource.")
     if any(not note.strip() for note in spec.execution_notes):
         raise ImproperlyConfigured(f"Capability {spec.name!r} has an invalid execution note.")
     if spec.wants and (
         spec.wants != spec.wants.strip()
         or len(spec.wants) > 80
-        or spec.wants.count(TARGET) != (1 if spec.target_kind else 0)
+        or spec.wants.count(TARGET) != (1 if spec.target else 0)
         or "{" in spec.wants.replace(TARGET, "")
     ):
         raise ImproperlyConfigured(
@@ -168,7 +166,7 @@ def _validate_capability_command(spec: CapabilitySpec) -> None:
     if (
         len(spec.target_initial_fields) != len(set(spec.target_initial_fields))
         or any(field not in command_fields for field in spec.target_initial_fields)
-        or (spec.target_initial_fields and not spec.target_kind)
+        or (spec.target_initial_fields and not spec.target)
     ):
         raise ImproperlyConfigured(f"Capability {spec.name!r} has invalid target initial fields.")
 
@@ -187,9 +185,8 @@ def _validate_capability_handler(spec: CapabilitySpec) -> None:
     if not callable(spec.handler):
         raise ImproperlyConfigured(f"Capability {spec.name!r} handler is not callable.")
     kwargs: dict[str, Any] = dict.fromkeys(spec.takes)
-    kind = TARGET_KINDS.get(spec.target_kind) if spec.target_kind else None
-    if kind:
-        kwargs[kind.keyword] = None
+    if spec.target:
+        kwargs[CURRENT] = None
     try:
         inspect.signature(spec.handler, annotation_format=Format.STRING).bind(None, **kwargs)
     except TypeError as exc:

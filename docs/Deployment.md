@@ -219,9 +219,12 @@ answers GitHub.
 
 ### When a run fails
 
-`mise run annotations RUN_ID` prints the annotations of each failed job, one
-per line (level, `path:line`, message): they appear as soon as a step fails,
-before its log can be read. `mise run audit:ci-timings RUN_ID` prints where a run's
+`gh run view RUN_ID` prints the annotations of each failed job, which GitHub
+also shows on its check: one for each gate that failed in CI, with the command
+that reruns it and its failed tests or last lines
+(`tools/gate/verdict.py`, printed by `.github/actions/gate-verdict`). They
+appear as soon as the step ends, before its log can be read. A step shows ten,
+so past that the last one names the rest. `mise run audit:ci-timings RUN_ID` prints where a run's
 time went: each job's and step's seconds, the jobs on its critical path, and
 under each test job the CPU it drew, the share the host's other guests took
 (steal) and each heavy task's wall and CPU time, so a slow run reads as a

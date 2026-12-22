@@ -62,7 +62,6 @@ def approved_since_read() -> Example:
         **standings[deploy_outcomes.AWAITING],
         "created_at": ago(hours=3),
         "url": RUN,
-        "run_id": 9,
     }
     return told_since_read(
         alpha(waiting=waiting(ago(hours=3)), deployments=[queued]), ("deployment_status.created", "abc", began)
@@ -70,8 +69,8 @@ def approved_since_read() -> Example:
 
 
 # A run of CI on main, as its event says it ended, since the read.
-TOLD_FAILED = ("workflow_run.completed", "abc", {"status": "completed", "conclusion": "failure", "url": RUN})
-SUITE_FAILED = ("check_suite.completed", "abc", {"conclusion": "failure"})
+TOLD_FAILED = ("workflow_run.completed", "abc", {"id": "9", "status": "completed", "conclusion": "failure", "url": RUN})
+SUITE_FAILED = ("check_suite.completed", "abc", {"state": "failure"})
 
 
 def admission(*lapses: float) -> list[dict]:
@@ -280,7 +279,7 @@ EXAMPLES = (
             told_since_read(
                 alpha(checks={"state": "failure", "failing": ["lint"]}), ("push", "def", {"ref": "refs/heads/main"})
             ),
-            told_since_read(QUIET, ("check_suite.completed", "old", {"conclusion": "failure"})),
+            told_since_read(QUIET, ("check_suite.completed", "old", {"state": "failure"})),
         ),
     ),
     Examples(

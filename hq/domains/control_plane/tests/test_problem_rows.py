@@ -2,7 +2,7 @@
 is about, in that part's card, or in the problems' place above the page;
 never loose between the page's cards."""
 
-from django.test import TestCase
+from django.test import TestCase, tag
 from django.urls import reverse
 
 from hq.platform.application.action_items import row_value
@@ -23,6 +23,7 @@ def _in_card(element: Element) -> Element | None:
     return next((ancestor for ancestor in reversed(element.ancestors) if "card" in ancestor.classes), None)
 
 
+@tag("walk")
 class ProblemRowTests(TestCase):
     @classmethod
     def setUpTestData(cls):

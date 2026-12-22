@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from django.test import TestCase
 
 from ..capabilities import CapabilitySpec, execute_capability
+from ..command_target import Target
 from ..integration_testing import commands_registered
 from ..security import Capability, cli_principal
 
@@ -34,7 +35,7 @@ class CapabilityCallTests(TestCase):
             Capability.READ,
             ExampleCommand,
             self.handler,
-            target_kind="slug",
+            Target(noun="record", find=str),
         )
         result = self.call(spec, {})
 

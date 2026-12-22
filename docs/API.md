@@ -364,8 +364,8 @@ place a write reads them.
 The optional `resource` field names the `ResourceSpec` the operation acts on,
 giving clients a stable way to connect discovery, reads, and available writes.
 
-Targeted capabilities may also publish `target_label`, `target_help`,
-`target_query`, `execution_notes` and `target_initial_fields`
+Targeted capabilities also publish `target_label` and `target_help`, and may
+publish `target_query`, `execution_notes` and `target_initial_fields`
 ([Extensions](Plugins.md#the-integration)). They are presentation metadata;
 `target` remains the machine identifier contract.
 
@@ -630,7 +630,7 @@ arguments}`, built from what the finding holds and never read out of a URL.
 
 | Action | Call |
 |---|---|
-| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect` |
+| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it |
 | an offer of its subject's own page | `get_resource` of `relationships`, the subject's node id as `identifier` |
 | an investigation | `get_topology` with the subject as `focus`, and the trace `action_links.INVESTIGATIONS` declares |
 | its `check` | the read it asks for, through `execute_capability` with its `payload`, then `get_findings` with the finding's `rule` |
@@ -688,7 +688,10 @@ permission an `insufficient_scope` refusal needed: the token lacks it and its
 person holds it. Granting it to the client on HQ's Agents page and signing
 in again gets the call through. The 403's `WWW-Authenticate` repeats it as
 `scope` (RFC 6750 section 3.1). A permission the person's role lacks, or one no
-token can hold, stays `forbidden`. Branch on the status; the code says which
+token can hold, stays `forbidden`. A flag that takes a permission of its own
+beside its command's (deleting what a sync no longer lists) names it in its
+`description` and `x-hq-takes`, and the operation's `security` lists that fuller
+grant beside the one every call needs. Branch on the status; the code says which
 cause. A code has one status wherever it is answered. `Code` in
 `hq/platform/application/refusal_codes.py` declares each code once, with what
 it means, its status, the doors that can answer it and whether it waits, and

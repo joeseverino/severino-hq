@@ -7104,12 +7104,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The asset to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/AssetUpdateTarget"
           }
         },
         "required": [
@@ -7692,18 +7687,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The asset to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/AssetUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "AssetUpdateTarget": {
+        "description": "The asset, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "AssetVendor": {
         "description": "Who it was bought from. Empty when not recorded.",
@@ -8528,12 +8526,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The event to delete: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarEntryUpdateTarget"
           }
         },
         "required": [
@@ -8702,18 +8695,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The event to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarEntryUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "CalendarEntryUpdateTarget": {
+        "description": "The event, by its UID.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "CalendarEntryWeekdays": {
         "description": "For one that repeats weekly, the days of the week it falls on. Monday as 0. Empty otherwise.",
@@ -8839,12 +8835,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The subscribed calendar to remove: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8870,12 +8861,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The subscribed calendar to read again: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8907,12 +8893,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The subscribed calendar to rename: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
           }
         },
         "required": [
@@ -8920,6 +8901,14 @@
           "target"
         ],
         "type": "object"
+      },
+      "CalendarSubscriptionUpdateTarget": {
+        "description": "The subscribed calendar, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "CallMessage": {
         "description": "What the call did, in a sentence.",
@@ -9408,31 +9397,7 @@
         "type": "object"
       },
       "CertificateRenewRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The certificate to renew: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/TailnetReachAllowRequest"
       },
       "ChallengesCleared": {
         "additionalProperties": false,
@@ -11191,21 +11156,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The message to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ContactSubmissionReviewTarget"
           }
         },
         "required": [
@@ -11241,27 +11192,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The message to review: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ContactSubmissionReviewTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ContactSubmissionReviewTarget": {
+        "description": "The message, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "ContactSubmissionRow": {
         "additionalProperties": false,
@@ -12052,12 +12007,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The content item to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ContentUpdateTarget"
           }
         },
         "required": [
@@ -12572,18 +12522,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The content item to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ContentUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ContentUpdateTarget": {
+        "description": "The content item, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "ControllerSweepRequested": {
         "additionalProperties": false,
@@ -12987,7 +12940,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The machine whose telemetry to show: its key.",
+            "description": "The machine, by its key.",
             "examples": [
               "example-key"
             ],
@@ -14001,12 +13954,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The document to delete: its doc id.",
-            "examples": [
-              "example-doc-id"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/DocumentationUpdateTarget"
           }
         },
         "required": [
@@ -14411,9 +14359,11 @@
                 "type": "array"
               },
               "prune_orphans": {
-                "$ref": "#/components/schemas/PruneOrphans",
                 "default": false,
-                "title": "Delete unlisted docs"
+                "description": "Delete records the manifest no longer lists. Takes the `prune_documentation` permission too.",
+                "title": "Delete unlisted docs",
+                "type": "boolean",
+                "x-hq-takes": "prune_documentation"
               },
               "report_orphans": {
                 "default": false,
@@ -14672,18 +14622,21 @@
             "type": "object"
           },
           "target": {
-            "description": "The document to update: its doc id.",
-            "examples": [
-              "example-doc-id"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/DocumentationUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "DocumentationUpdateTarget": {
+        "description": "The document, by its doc ID.",
+        "examples": [
+          "example-doc-id"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "Doing": {
         "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
@@ -15687,21 +15640,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The expense to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ExpenseUpdateTarget"
           }
         },
         "required": [
@@ -16322,27 +16261,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The expense to update: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ExpenseUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ExpenseUpdateTarget": {
+        "description": "The expense, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "ExpenseVendor": {
         "description": "Who was paid.",
@@ -18866,7 +18809,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The hostname to take off its Access applications: its slug.",
+            "description": "The Access name, by its hostname.",
             "examples": [
               "example-slug"
             ],
@@ -18962,12 +18905,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The record whose live version to keep: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureResourceUpdateTarget"
           }
         },
         "required": [
@@ -19170,58 +19108,10 @@
         "$ref": "#/components/schemas/InfrastructureResourceResetFailedRequest"
       },
       "InfrastructureResourceReconcileRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The record to apply: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureResourceRemoveRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The record to remove: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureResourceResetFailedRequest": {
         "additionalProperties": false,
@@ -19246,7 +19136,7 @@
         "type": "object"
       },
       "InfrastructureResourceResetFailedTarget": {
-        "description": "The HQ unit to act on: its key.",
+        "description": "The HQ unit, by its key.",
         "examples": [
           "example-key"
         ],
@@ -19276,7 +19166,7 @@
         "type": "object"
       },
       "InfrastructureResourceRestartTarget": {
-        "description": "The container or HQ unit to act on: its key.",
+        "description": "The container or HQ unit, by its key.",
         "examples": [
           "example-key"
         ],
@@ -19300,7 +19190,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The container to act on: its key.",
+            "description": "The container, by its key.",
             "examples": [
               "example-key"
             ],
@@ -19443,12 +19333,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The record to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureResourceUpdateTarget"
           }
         },
         "required": [
@@ -19456,32 +19341,16 @@
         ],
         "type": "object"
       },
-      "InfrastructureResourceUploadsAllowRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The proxy record to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
+      "InfrastructureResourceUpdateTarget": {
+        "description": "The record, by its key.",
+        "examples": [
+          "example-key"
         ],
-        "type": "object"
+        "minLength": 1,
+        "type": "string"
+      },
+      "InfrastructureResourceUploadsAllowRequest": {
+        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureServiceAdoptRequest": {
         "additionalProperties": false,
@@ -19530,7 +19399,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Worker, by its script name: its slug.",
+            "description": "The Worker, by its script name.",
             "examples": [
               "example-slug"
             ],
@@ -19579,31 +19448,7 @@
         "type": "object"
       },
       "InfrastructureZoneChallengesDeleteRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
-          },
-          "target": {
-            "description": "The domain whose left-over challenge records to delete: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateRequest"
       },
       "InfrastructureZoneTlsUpdateRequest": {
         "additionalProperties": false,
@@ -19619,18 +19464,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The domain whose TLS settings to raise: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "InfrastructureZoneTlsUpdateTarget": {
+        "description": "The domain, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "InputProblem": {
         "additionalProperties": false,
@@ -26150,12 +25998,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The project to delete: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26208,12 +26051,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project whose repository to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26483,12 +26321,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project to refresh: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26823,12 +26656,7 @@
             "type": "object"
           },
           "target": {
-            "description": "The project to update: its slug.",
-            "examples": [
-              "example-slug"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/ProjectUpdateTarget"
           }
         },
         "required": [
@@ -26836,9 +26664,13 @@
         ],
         "type": "object"
       },
-      "PruneOrphans": {
-        "description": "Delete records the manifest no longer lists.",
-        "type": "boolean"
+      "ProjectUpdateTarget": {
+        "description": "The project, by its slug.",
+        "examples": [
+          "example-slug"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "PublishedAt": {
         "anyOf": [
@@ -28215,21 +28047,7 @@
             "$ref": "#/components/schemas/DeleteCommand"
           },
           "target": {
-            "description": "The receipt to delete: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ReceiptUpdateTarget"
           }
         },
         "required": [
@@ -28717,27 +28535,31 @@
             "type": "object"
           },
           "target": {
-            "description": "The receipt to update: its id.",
-            "examples": [
-              42
-            ],
-            "oneOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "pattern": "^[1-9][0-9]{0,17}$",
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/ReceiptUpdateTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "ReceiptUpdateTarget": {
+        "description": "The receipt, by its ID.",
+        "examples": [
+          42
+        ],
+        "oneOf": [
+          {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "type": "string"
+          }
+        ],
+        "title": "An id"
       },
       "RecordCount": {
         "additionalProperties": false,
@@ -34324,7 +34146,7 @@
         "type": "object"
       },
       "TailnetPolicyRemoveEmptyGroupsTarget": {
-        "description": "The Tailscale policy to change: its key.",
+        "description": "The tailnet policy, by its key.",
         "examples": [
           "example-key"
         ],
@@ -34370,18 +34192,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The certificate used by a machine HQ could not reach: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/TailnetReachAllowTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "TailnetReachAllowTarget": {
+        "description": "The TLS certificate, by its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "TailnetRoutesApproveRequest": {
         "additionalProperties": false,
@@ -34397,7 +34222,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The tailnet device whose routes to approve: its key.",
+            "description": "The tailnet device, by its key.",
             "examples": [
               "example-key"
             ],
@@ -39806,6 +39631,12 @@
           {
             "bearer": [
               "sync_documentation"
+            ]
+          },
+          {
+            "bearer": [
+              "sync_documentation",
+              "prune_documentation"
             ]
           }
         ],
@@ -47324,7 +47155,7 @@
                 }
               },
               "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceEnableV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47343,7 +47174,7 @@
                 }
               },
               "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceResetFailedV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47364,7 +47195,7 @@
                 }
               },
               "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container`.",
+                "description": "Only for a record whose `kind` is `portainer.container`.",
                 "operationId": "infrastructureResourceStopV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
@@ -47521,7 +47352,7 @@
                 }
               },
               "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceEnableV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
@@ -47540,7 +47371,7 @@
                 }
               },
               "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kinds` is `host.unit`.",
+                "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceResetFailedV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
@@ -47561,7 +47392,7 @@
                 }
               },
               "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container`.",
+                "description": "Only for a record whose `kind` is `portainer.container`.",
                 "operationId": "infrastructureResourceStopV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"

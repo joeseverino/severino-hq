@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import timedelta
 from itertools import count
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application import readings
@@ -60,6 +60,7 @@ READERS = 2
 
 
 # Public DNS changes on, so the domain page draws every control its records offer.
+@tag("walk")
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class StoredPageBudgetTests(TestCase):
     """What a reader pays for a page, its whole response, is the same at any

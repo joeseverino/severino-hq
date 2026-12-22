@@ -546,6 +546,23 @@ class VerdictNeedsTests(SimpleTestCase):
     def test_ready_waits_for_every_gate(self):
         self.assertEqual(needed(self.jobs["ready"]), set(self.jobs) - NOT_GATES)
 
+    def test_every_job_that_runs_a_gate_says_which_one_failed(self):
+        gated = {
+            name
+            for name in needed(self.jobs["ready"])
+            if any(step.get("uses") == "./.github/actions/toolchain" for step in steps(self.jobs[name]))
+        }
+        self.assertTrue(gated)
+        said = {
+            name
+            for name, job in self.jobs.items()
+            if any(
+                step.get("uses") == "./.github/actions/gate-verdict" and step.get("if") == "failure()"
+                for step in steps(job)
+            )
+        }
+        self.assertEqual(gated - said, set())
+
     def test_release_waits_for_every_gate_a_push_runs(self):
         skipped_on_push = {name for name, job in self.jobs.items() if pull_request_only(job)}
         self.assertTrue(pull_request_only(self.jobs["ready"]))

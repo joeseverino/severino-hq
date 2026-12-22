@@ -7,7 +7,7 @@ from decimal import Decimal
 from unittest import mock
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.domains.contacts.inbox import Inbox
 from hq.domains.control_plane.models import ManagedResource
@@ -94,6 +94,7 @@ def _comparable(value):
     return (value is not None, value)
 
 
+@tag("walk")
 class EveryPageNamesTheOnesBesideItTests(TestCase):
     """A kind whose query takes a page names the next on every full page with
     more behind it, and the page after it names the way back."""

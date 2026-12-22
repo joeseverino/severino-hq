@@ -9,6 +9,7 @@ schema has nowhere to put them; of a log, only a failing step's last lines
 are (``JobFailure``).
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -35,6 +36,8 @@ REPOSITORY_KIND = "github.repository"
 WORKFLOW_RUN_KIND = "github.workflow_run"
 PULL_REQUEST_KIND = "github.open_pull_request"
 REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_REQUEST_KIND)
+# The workflow run an address of it, or of its log, names.
+_RUN = re.compile(r"/actions/runs/(\d+)")
 # How often each repository is read in full when GitHub's change query sees
 # nothing new: the bound on how stale what the query cannot see gets (alerts,
 # variables, runners, environments, branch rules, access, artifacts).
@@ -256,83 +259,6 @@ class CheckRun(ObservationRecord):
     url: str = ""
 
 
-class CodeScanningAlert(ObservationRecord):
-    """One code scanning alert as its event says it stands, in GitHub's words,
-    with its page."""
-
-    state: str = ""
-    url: str = ""
-
-
-class DeploymentStatus(ObservationRecord):
-    """One deployment's newest status as its event says it, in GitHub's
-    words: the environment it went to, the run or the image its payload
-    names, its state, what its description says and the page of its log."""
-
-    environment: str = ""
-    run: str = ""
-    image: str = ""
-    state: str = ""
-    description: str = ""
-    url: str = ""
-
-
-class WorkflowRun(ObservationRecord):
-    """One workflow run as its event says it stands, in GitHub's words: the
-    workflow, the branch and the event it ran for, where it is and what it
-    came to, its page, and when it began and last changed."""
-
-    name: str = ""
-    branch: str = ""
-    event: str = ""
-    status: str = ""
-    conclusion: str = ""
-    url: str = ""
-    created_at: Stamp = None
-    updated_at: Stamp = None
-
-
-class CheckSuite(ObservationRecord):
-    """One app's checks of a commit as its event says they ended, in GitHub's words."""
-
-    status: str = ""
-    conclusion: str = ""
-
-
-class PullRequest(ObservationRecord):
-    """One pull request as its event says it stands, in GitHub's words: what
-    happened to it, its number, title, page and author, whether it is a
-    draft, open or closed, its branches, the label the event added or
-    removed, and when it was opened and last changed."""
-
-    action: str = ""
-    number: int = 0
-    title: str = ""
-    url: str = ""
-    author: str = ""
-    draft: bool = False
-    state: str = ""
-    branch: str = ""
-    base_branch: str = ""
-    label: str = ""
-    created_at: Stamp = None
-    updated_at: Stamp = None
-
-
-class Push(ObservationRecord):
-    """One push as its event says it: the ref it moved, when, and the commit
-    it moved it to, by its page, its message's subject line, its author's
-    login and name, and its time."""
-
-    ref: str = ""
-    pushed_at: Stamp = None
-    url: str = ""
-    message: str = ""
-    author: str = ""
-    author_name: str = ""
-    date: str = ""
-
-
 class ImageMove(TypedDict, total=False):
     """One service whose image a pull request changes; ``before`` is "" for a
     service it adds."""
@@ -451,14 +377,12 @@ class Deployment(ObservationRecord):
     environment: str = ""
     sha: str = ""
     created_at: Stamp = None
-    # Its newest status: GitHub's state, when it was posted, what it says, the
-    # log it links and the workflow run that log names.
+    # Its newest status: GitHub's state, when it was posted, what it says and
+    # the log it links.
     state: str = ""
     state_at: Stamp = None
     description: str = ""
     url: str = ""
-    run_id: int = 0
-    check_failed: bool = False
     # The digest-pinned image its payload names.
     image: str = ""
     # The outcome deploy/outcomes.json names that its deploy reported, and
@@ -479,6 +403,19 @@ class Deployment(ObservationRecord):
         """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
 
         return outcome(self) is not None or self.state in ENDED_STATES
+
+    @property
+    def check_failed(self) -> bool:
+        """Whether a check its deploy ran failed, as its declared outcome says."""
+
+        return bool((outcome(self) or {}).get("check_failed"))
+
+    @property
+    def run_id(self) -> int:
+        """The workflow run its log names, 0 for a log that names none."""
+
+        named = _RUN.search(self.url)
+        return int(named[1]) if named else 0
 
     @property
     def awaiting(self) -> bool:

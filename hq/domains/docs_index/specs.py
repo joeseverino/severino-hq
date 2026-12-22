@@ -33,8 +33,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             # needs no control-plane authority.
             Capability.SYNC_DOCUMENTATION,
             documentation.DocumentationSyncCommand,
-            documentation.execute_documentation_sync,
+            documentation.sync_documentation,
             subject_resource="documentation",
+            also_takes=frozendict(prune_orphans=Capability.PRUNE_DOCUMENTATION),
             label="Update docs from an export",
             verb="Update docs",
         ),

@@ -13,6 +13,7 @@ from hq.platform.application.projection import page_of
 
 from ..capabilities import CapabilitySpec, describe_capabilities
 from ..command_center import command_center
+from ..command_target import Target
 from ..compiled_graph import compiled
 from ..connections.reachable import ConnectionAbility, ConnectionSpec, describe_connections
 from ..integration_specs import ListRead
@@ -41,8 +42,12 @@ def execute_synthetic(command, *, principal):
     return {"ok": True}
 
 
-def execute_targeted(command, *, principal, current_slug):
+def execute_targeted(command, *, principal, current):
     return {"ok": True}
+
+
+def target(**declared):
+    return Target(noun="record", find=str, sent_as="slug", **declared)
 
 
 class IntegrationGraphTests(TestCase):
@@ -117,9 +122,7 @@ class IntegrationGraphTests(TestCase):
                 Capability.READ,
                 SyntheticCommand,
                 execute_targeted,
-                subject_resource=resource.name,
-                target_kind="slug",
-                target_query=(("unknown", "value"),),
+                target(resource=resource.name, query=(("unknown", "value"),)),
             ),
         )
         connection = ConnectionSpec(
@@ -254,21 +257,21 @@ class IntegrationGraphTests(TestCase):
         self.assertIn("invalid documentation URL", str(raised.exception))
 
     def test_what_a_command_wants_names_its_target_exactly_when_it_takes_one(self):
-        def wanting(name, wants, target_kind=None):
-            handler = execute_targeted if target_kind else execute_synthetic
+        def wanting(name, wants, acts_on=None):
+            handler = execute_targeted if acts_on else execute_synthetic
             return CapabilitySpec(
-                name, "Example.", "remote_write", Capability.READ, SyntheticCommand, handler, target_kind, wants=wants
+                name, "Example.", "remote_write", Capability.READ, SyntheticCommand, handler, acts_on, wants=wants
             )
 
         refused = (
             wanting("example.untargeted.set", "keep {target}"),
-            wanting("example.missing.set", "keep the note", "slug"),
-            wanting("example.twice.set", "move {target} beside {target}", "slug"),
-            wanting("example.other.set", "keep {note}", "slug"),
+            wanting("example.missing.set", "keep the note", target()),
+            wanting("example.twice.set", "move {target} beside {target}", target()),
+            wanting("example.other.set", "keep {note}", target()),
         )
         with self.assertRaises(IntegrationGraphError) as raised:
             compile_integration_graph(
-                capabilities=(wanting("example.keep.set", "keep the note {target}", "slug"), *refused),
+                capabilities=(wanting("example.keep.set", "keep the note {target}", target()), *refused),
                 resources=(),
                 connections=(),
             )

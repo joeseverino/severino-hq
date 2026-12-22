@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.http import QueryDict
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
@@ -197,6 +197,7 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
     )
 
 
+@tag("walk")
 class EveryRuleTests(TestCase):
     """Each rule raises what its examples say and nothing where they say
     nothing, and each finding it raises keeps every finding's promises: in
@@ -341,11 +342,12 @@ class EveryRuleTests(TestCase):
                 finding.presses or finding.subject or finding.subject_link or finding.primary,
                 "it has something to press or a page to open",
             )
-            # An agent reading it is answered each command it offers as that command's call.
+            # An agent reading it is answered each command it offers as that
+            # command's call, with why it would be refused now.
             self.assertLessEqual(
-                {press.capability for press in finding.presses} - {""},
+                {(press.capability, press.refusal) for press in finding.presses if press.capability},
                 {
-                    step["call"]["arguments"]["name"]
+                    (step["call"]["arguments"]["name"], step["refusal"])
                     for step in agent_finding(finding)["steps"]
                     if step["kind"] == "press"
                 },

@@ -1,5 +1,7 @@
 """The receipts' file commands and resource, declared on its domain in application/domains.py."""
 
+from functools import partial
+
 from django.db.models import Q
 
 from hq.domains.expenses.models import Expense
@@ -10,13 +12,16 @@ from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     DetailRead,
+    Kept,
     ListRead,
     ListSort,
     ListToggle,
     ResourceSpec,
 )
 from hq.platform.application.labels import adding
+from hq.platform.application.records.commands import acts_on
 from hq.platform.application.records.fields import RecordId
+from hq.platform.application.records.saves import as_sent
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -53,10 +58,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             authority,
             receipts.ReceiptUploadCommand,
             receipts.replace_receipt,
-            "integer",
-            "receipts",
-            target_label="Receipt",
-            target_help="The receipt whose file to replace.",
+            acts_on(records_of("receipts")),
+            keeps=Kept(partial(as_sent, command=receipts.ReceiptMetadataCommand), always_sent=frozenset({"file"})),
             execution_notes=_FILE_NOTES,
             label="Replace a receipt's file",
         ),

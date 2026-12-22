@@ -14,6 +14,7 @@ from typing import Any
 
 from .tone import Urgency
 lazy from .action_links import read_link, revived, with_lead
+lazy from .capabilities import capability_spec
 lazy from .entity_links import EntityLink
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
@@ -45,9 +46,6 @@ class Doing(StrEnum):
 _FIGURE = re.compile(r"\d[\d,.]*\s+[^\W\d_]+")
 _ASIDE = re.compile(r"\([^)]*\)")
 
-# The verb of a command that says yes to a change someone else proposed.
-_APPROVES = "approve"
-
 
 def doing(item: Mapping[str, Any]) -> Doing:
     """What ``item`` asks of its reader, from its own fields, never its
@@ -63,9 +61,14 @@ def doing(item: Mapping[str, Any]) -> Doing:
     settling = bool(buttons) and not usable and all(action.settles for action in buttons)
     if item.get("under_way") or item.get("until") or settling:
         return Doing.WAITING
-    if item.get("held") or any(action.capability.rpartition(".")[2] == _APPROVES for action in usable):
+    if item.get("held") or any(_approves(action) for action in usable):
         return Doing.APPROVE
     return Doing.RUN if usable else Doing.YOURS
+
+
+def _approves(action: ActionLink) -> bool:
+    spec = capability_spec(action.capability)
+    return spec is not None and spec.approves
 
 
 def _link(action: ActionLink | Mapping[str, Any]) -> ActionLink:

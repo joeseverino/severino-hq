@@ -795,12 +795,10 @@ def _deployment(release: rehearsals.Release) -> dict:
         "image": release.image,
         "state": "success" if running else "inactive" if release.went_live else "failure",
         "outcome": release.outcome,
-        "check_failed": release.outcome != "live",
         "created_at": iso(ended + timedelta(minutes=6)),
         "state_at": iso(ended),
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
-        "run_id": run,
         "approved_by": GITHUB_LOGIN,
         "subject": release.subject,
         **(
@@ -825,7 +823,7 @@ def _queued() -> dict:
     unended = {"outcome", "ended_at", "approved_by"}
     held = {key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in unended}
     awaiting = deploy_outcomes.standings()[deploy_outcomes.AWAITING]
-    return {**held, **awaiting, "check_failed": False, "created_at": recorded, "state_at": recorded}
+    return {**held, **awaiting, "created_at": recorded, "state_at": recorded}
 
 
 def unheld(record: dict) -> dict:

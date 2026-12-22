@@ -416,8 +416,8 @@ and read from there, so a page and the button it describes cannot disagree.
 
 - A link that runs a command is `action_links.command_action`, which takes a
   `variant` of the declared words and no label.
-- Whether a press would succeed is its command's to say, declared once on its
-  handler (`integration_specs.refused_when`). Every press is drawn through
+- Whether a press would succeed is its command's to say, declared once on it
+  (`CapabilitySpec.refused_when`). Every press is drawn through
   `capabilities.refusal`, which asks it without effect of what the press
   names, so one the command would refuse is drawn unusable with that sentence,
   and the runner asks it again before the handler, so a call made anyway is

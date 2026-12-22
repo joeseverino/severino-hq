@@ -9,11 +9,11 @@ own; any other write that changes a record the caller read holds it with ``held`
 
 from annotationlib import Format, call_annotate_function
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cache
-from types import NoneType, UnionType
+from types import MappingProxyType, NoneType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -40,10 +40,9 @@ from ..contracts import pascal
 from ..describe import Describe
 from ..domains import records_of
 from ..host_sections import load
-from ..integration_specs import TARGET_KINDS, Kept, keeps
 from ..json_schemas import Written, as_written
 from ..labels import Listed
-from ..record_errors import RecordConflict, RecordNotFound, Sentence
+from ..record_errors import RecordNotFound, Sentence, StaleRecord
 from ..security import Principal
 from .declaration import Records
 lazy from ..projection import answered, iso
@@ -82,24 +81,6 @@ def _saved_name(records: Records) -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class Held:
-    """What a write says when the record it changes is gone, or changed since it was read.
-
-    Each is a fixed sentence written where the record is declared, so a reader
-    is told which kind of record it was and nothing the request sent.
-    """
-
-    missing: Sentence
-    stale: Sentence
-
-    def not_found(self) -> RecordNotFound:
-        return RecordNotFound(self.missing)
-
-    def conflict(self) -> RecordConflict:
-        return RecordConflict(self.stale)
-
-
-@dataclass(frozen=True, slots=True)
 class Link:
     """A command field that names other records: the field they are named by,
     and what a write says when one it names is not there."""
@@ -111,44 +92,42 @@ class Link:
         return RecordNotFound(self.missing)
 
 
-def held(model: type[Model], refusals: Held, lookup: Mapping[str, Any], expected_updated_at: str | None) -> Any:
-    """The record ``lookup`` names, locked for this transaction, as the caller last read it.
+def held[Row: Model](record: Row, expected_updated_at: str | None) -> Row:
+    """``record``, locked for this transaction, as its caller last read it.
 
     Without ``expected_updated_at`` the record is taken as it is now.
     """
 
-    record = found(model, refusals, lookup, locked=True)
-    if expected_updated_at and record.updated_at.isoformat() != expected_updated_at:
-        raise refusals.conflict()
-    return record
-
-
-def found(model: type[Model], refusals: Held, lookup: Mapping[str, Any], *, locked: bool = False) -> Any:
-    """The record ``lookup`` names, ``locked`` for this transaction or as it is
-    now; a lookup value the key cannot hold names no record."""
-
-    rows = model._default_manager.select_for_update() if locked else model._default_manager
     try:
-        return rows.get(**lookup)
-    except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-        raise refusals.not_found() from exc
+        locked = type(record)._default_manager.select_for_update().get(pk=record.pk)
+    except ObjectDoesNotExist as exc:
+        raise RecordNotFound("That record was not found.") from exc
+    if expected_updated_at and locked.updated_at.isoformat() != expected_updated_at:  # type: ignore[attr-defined]
+        raise StaleRecord("That record changed after it was read.")
+    return locked
 
 
-def as_sent(record: Model, command: type, keys: Mapping[str, str]) -> dict[str, Any]:
+def _key(names: Names) -> str:
+    return names.key or resource_registry()[names.resource].identifier or "pk"
+
+
+def as_sent(record: Model, command: type) -> dict[str, Any]:
     """``record``'s value for each field of ``command``, as a caller sends it:
-    a field that names other records holds each one's key, which ``keys``
-    names, in the keys' own order, as a read of the record lists them."""
+    a field that names other records (``Names``) holds each one's key, in the
+    keys' own order, as a read of the record lists them."""
 
     values: dict[str, Any] = {}
-    for name in (field.name for field in fields(command)):
+    for name, names, _read in _row_fields(command):
         field = record._meta.get_field(name)
-        if name not in keys:
+        if names is None:
             values[name] = field.value_from_object(record)
-        elif field.many_to_many:
-            values[name] = tuple(sorted(getattr(linked, keys[name]) for linked in getattr(record, name).all()))
+            continue
+        key = _key(names)
+        linked = getattr(record, name)
+        if field.many_to_many:
+            values[name] = tuple(sorted(getattr(each, key) for each in linked.all()))
         else:
-            linked = getattr(record, name)
-            values[name] = None if linked is None else getattr(linked, keys[name])
+            values[name] = None if linked is None else getattr(linked, key)
     return values
 
 
@@ -188,7 +167,7 @@ def row(record: Any, shape: Any, **given: Any) -> Any:
 
 def _linked(record: Model, name: str, names: Names) -> Any:
     field = record._meta.get_field(name)
-    key = names.key or records_of(names.resource).lookup
+    key = _key(names)
     if key == field.target_field.name:
         return getattr(record, field.attname)
     linked = getattr(record, name)
@@ -254,35 +233,29 @@ def linked_saver(
     resource: str,
     serialize: Callable[[Any], dict[str, Any]],
     *,
-    refusals: Held,
-    links: Mapping[str, Link],
+    links: Mapping[str, Link] = MappingProxyType({}),
 ) -> Save:
     """The create-or-update service of ``resource``, in the host call contract.
 
     ``links`` maps each command field that names other records to how they are
     named; the model's field says whether it holds one record or a set. An
     update writes only the fields its caller ``sent`` (``written``) and keeps
-    the rest (``Kept``). The answer holds the record, serialized, under the
+    the rest (``CapabilitySpec.keeps``). The answer holds the record, serialized, under the
     domain's noun.
     """
 
     records = records_of(resource)
 
-    def stored(current: Any) -> dict[str, Any]:
-        record = found(load(records.model), refusals, {records.lookup: current})
-        return as_sent(record, load(records.command), {name: link.key for name, link in links.items()})
-
-    @keeps(Kept(stored))
     def save(
         command: Any,
         *,
         principal: Principal,
         expected_updated_at: str | None = None,
         sent: frozenset[str] | None = None,
-        current: Any = None,
+        current: Model | None = None,
     ) -> dict[str, Any]:
         with transaction.atomic():
-            record = _saved(records, command, principal, current, expected_updated_at, sent, refusals, links)
+            record = _saved(records, command, principal, current, expected_updated_at, sent, links)
             done = "created" if current is None else "updated"
             return {
                 "ok": True,
@@ -302,7 +275,6 @@ def linked_saver(
         return annotations
 
     save.__annotate__ = annotate
-    TARGET_KINDS[records.target].binds(save)
     return save
 
 
@@ -310,14 +282,13 @@ def _saved(
     records: Records,
     command: Any,
     principal: Principal,
-    current: Any,
+    current: Model | None,
     expected_updated_at: str | None,
     sent: frozenset[str] | None,
-    refusals: Held,
     links: Mapping[str, Link],
 ) -> Any:
     model = load(records.model)
-    record = model() if current is None else held(model, refusals, {records.lookup: current}, expected_updated_at)
+    record = model() if current is None else held(current, expected_updated_at)
     values = written(command, sent if current is not None else None)
     sets = {}
     for name, link in links.items():

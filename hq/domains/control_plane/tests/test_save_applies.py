@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import managing_everything
@@ -66,7 +66,7 @@ class SavingADeclarationAppliesItTests(TestCase):
         save_managed_resource(
             ManagedResourceCommand(key="example-proxy", kind="npm.proxy_host", spec=dict(PROXY), enabled=False),
             consented=consented(cli_principal()),
-            current_key="example-proxy",
+            current=managed().record("example-proxy"),
         )
 
         self.assertFalse(OperationRequest.objects.exists())

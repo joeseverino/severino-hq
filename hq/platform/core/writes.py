@@ -37,7 +37,7 @@ lazy from hq.platform.application.command_fields import for_agents
 lazy from hq.platform.application.command_forms import command_form_class, switch_field
 lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.entity_links import page_of
-lazy from hq.platform.application.integration_specs import capability_schema, kept_by
+lazy from hq.platform.application.integration_specs import capability_schema
 lazy from hq.platform.application.integrations import held_graph
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.records.declaration import Records
@@ -167,7 +167,7 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     def one_row(self) -> bool:
         """Whether its record is a single row, which its update names by taking no target."""
 
-        return bool(self.updates) and not command_spec(self.updates).target_kind
+        return bool(self.updates) and not command_spec(self.updates).target
 
     def get_object(self, queryset: Any = None) -> Any:
         if self.one_row:
@@ -319,10 +319,10 @@ class CommandForm(CapabilityFormMixin):
         kwargs = super().get_form_kwargs()
         kwargs.pop("instance", None)
         if not self.adding:
-            kept = kept_by(command_spec(self.updates))
-            if kept is None:
+            spec = command_spec(self.updates)
+            if (kept := spec.keeps) is None:
                 raise ImproperlyConfigured(f"{self.updates} keeps nothing of the record, so its form opens empty.")
-            stored = kept.read() if self.one_row else kept.read(self.stored_identity())
+            stored = kept.read(spec.target.record(self.stored_identity())) if spec.target else kept.read()
             kwargs["initial"] = {**stored, **kwargs["initial"]}
             kwargs["held_names"] = {
                 column.name: getattr(self.object, column.name_attname)
@@ -543,7 +543,7 @@ class CommandPress(CapabilityCommandMixin, FormView):
         return kwargs
 
     def target(self) -> str | int | None:
-        if self.target_argument or not command_spec(self.submits).target_kind:
+        if self.target_argument or not command_spec(self.submits).target:
             return super().target()
         return self.request.POST.get("__target") or None
 
@@ -554,7 +554,7 @@ class CommandPress(CapabilityCommandMixin, FormView):
         if self.flips:
             spec = command_spec(self.submits)
             switch = switch_field(spec)
-            if not switch or spec.state is None or spec.target_kind:
+            if not switch or spec.state is None or spec.target:
                 raise ImproperlyConfigured(f"{spec.name} is no switch that says where it stands.")
             sent[switch] = not spec.state()
         return sent

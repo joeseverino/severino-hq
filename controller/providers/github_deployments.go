@@ -56,11 +56,10 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if len(statuses) > 0 {
 		record.State, record.StateAt, record.Description = string(statuses[0].State), statuses[0].CreatedAt, statuses[0].Description
 		record.URL = cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
-		record.RunID = runOf(record.URL)
 	}
 	for _, status := range statuses {
 		if outcome, declared := host.ReportedOutcome(string(status.State), status.Description); declared {
-			record.Outcome, record.EndedAt, record.CheckFailed = outcome.Name, status.CreatedAt, outcome.CheckFailed
+			record.Outcome, record.EndedAt = outcome.Name, status.CreatedAt
 			break
 		}
 	}

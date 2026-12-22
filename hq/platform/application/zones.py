@@ -296,6 +296,13 @@ class Zone:
 
         return tuple(record for record in self.records if not record.ephemeral)
 
+    @property
+    def left_over(self) -> tuple[ZoneRecord, ...]:
+        """The challenge records its last read still held: each exists for the
+        seconds an authority takes to verify a request, so it serves nothing."""
+
+        return tuple(record for record in self.records if record.ephemeral and record.record_type == "TXT")
+
     @cached_property
     def insights(self) -> tuple[ZoneInsight, ...]:
         """What HQ can say about this domain, asked of each contributor.
@@ -629,6 +636,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptZoneCommand,
             adopt_zone,
             subject_resource="infrastructure",
+            copies_live=True,
             execution_notes=(
                 "Adopt the domain as HQ last found it live.",
                 "Adopt every record in it HQ can, in one transaction; the domain stands if none can be.",

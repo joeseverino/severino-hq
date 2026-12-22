@@ -215,7 +215,7 @@ def _offered_at(link: ActionLink) -> Offer:
 
     command = runs_at(link.url) or link.capability
     spec = command_spec(command)
-    if spec.target_kind:
+    if spec.target:
         return Offer(command, link.target)
     named: dict[str, Any] = named_at(link.url)
     return Offer(command, {name: value for name, value in named.items() if name in capability_fields(spec)})

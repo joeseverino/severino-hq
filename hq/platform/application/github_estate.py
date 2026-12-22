@@ -17,9 +17,8 @@ from functools import partial
 from typing import Any, NamedTuple
 
 from django.utils import timezone
-from pydantic import BaseModel
 
-from hq.domains.control_plane.observations.contract import ReadingPart
+from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -31,15 +30,11 @@ from hq.domains.control_plane.observations.github import (
     WORKFLOW_RUN_KIND,
     CheckRun,
     Checks,
-    CheckSuite,
     Deployment,
-    DeploymentStatus,
+    HeadCommit,
     JobFailure,
-    PullRequest,
     PullRequestRecord,
-    Push,
     RepositoryRecord,
-    WorkflowRun,
     WorkflowRunRecord,
     check_word,
 )
@@ -814,8 +809,9 @@ def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
 
 
 # What GitHub's events told of a repository since its read, laid over what was
-# read: each fact stands as told until that repository's next read
-# (``inbound_events.told``), which holds what an event's body cannot carry.
+# read: each fact is a partial of the record it changes, and stands as told
+# until that repository's next read (``inbound_events.told``), which holds
+# what an event's body cannot carry.
 # Security: a fact is only ever one the Worker forwarded from a delivery whose
 # signature it checked, and it never outlives the next read of its subject.
 type _Said = Mapping[str, tuple[Told, ...]]
@@ -827,39 +823,35 @@ _PULL_EVENTS = frozenset({"pull_request", "pull_request_target"})
 _NO_COMMIT = "0" * 40
 
 
-def _said[F: BaseModel](told: _Said, shape: type[F]) -> list[tuple[datetime, str, F]]:
-    """Each fact of ``shape`` told, with when and what it is about, in the order they were said."""
+def _of_record[F: ObservationRecord](told: _Said, record: type[F]) -> list[tuple[Told, F]]:
+    """Each fact told that is a partial of ``record``, in the order they were said."""
 
-    found = [(t.said_at, about, f) for about, said in told.items() for t in said if isinstance(f := t.fact, shape)]
-    return sorted(found, key=lambda each: each[0])
+    found = [(each, fact) for said in told.values() for each in said if isinstance(fact := each.fact, record)]
+    return sorted(found, key=lambda pair: pair[0].said_at)
 
 
-def _told_head(record: RepositoryRecord, told: _Said) -> dict[str, Any]:
-    """The default branch's head commit: the newest pushed to it since the
-    read, as the read states a head, else the read's."""
+def _told_head(record: RepositoryRecord, told: _Said) -> HeadCommit:
+    """The default branch's head commit: the newest pushed to it since the read, else the read's."""
 
     branch = f"refs/heads/{record.default_branch}"
-    pushed = [(sha, push) for _at, sha, push in _said(told, Push) if push.ref == branch and sha != _NO_COMMIT]
-    if not pushed:
-        return record.head
-    sha, push = pushed[-1]
-    said = {"message": push.message, "author": push.author or push.author_name}
-    return {"sha": sha, **said, "date": push.date, "url": push.url}
+    for push, fact in reversed(_of_record(told, RepositoryRecord)):
+        if push.said.get("ref") == branch and push.about != _NO_COMMIT:
+            return {"author": push.said.get("author_name", ""), **fact.head}
+    return record.head
 
 
 def _told_pushed_at(record: RepositoryRecord, told: _Said) -> datetime | None:
     """When the repository was last pushed to, any branch: the newest push told since the read, else the read's."""
 
-    stamps = [stamp for stamp in (record.pushed_at, *(push.pushed_at for *_, push in _said(told, Push))) if stamp]
-    return max(stamps, default=None)
+    pushes = (fact.pushed_at for _, fact in _of_record(told, RepositoryRecord))
+    return max((stamp for stamp in (record.pushed_at, *pushes) if stamp), default=None)
 
 
 def _told_checks(read: Checks | None, commit: str, told: _Said) -> Checks | None:
     """``read``, ``commit``'s checks, failing at once where an app's suite of
     it told since ended failing, which fails the commit whatever the rest come to."""
 
-    suites = _said(told, CheckSuite)
-    if any(about == commit and suite.conclusion in FAILING_CONCLUSIONS for _at, about, suite in suites):
+    if any(each.about == commit and suite.state in FAILING_CONCLUSIONS for each, suite in _of_record(told, Checks)):
         return (read or Checks()).model_copy(update={"state": "failure"})
     return read
 
@@ -872,23 +864,17 @@ def _told_runs(
     kept only while it stands as read."""
 
     found = {(run.name, run.branch): run for run in read}
-    for _at, sha, run in _said(told, WorkflowRun):
+    for _, run in _of_record(told, WorkflowRunRecord):
         if run.branch == record.default_branch and run.event in _PULL_EVENTS:
             continue
         held = found.get((run.name, run.branch))
         same = held if held is not None and held.url == run.url else None
         if held and not same and held.created_at and run.created_at and run.created_at < held.created_at:
             continue
-        kept = same if same and (same.status, same.conclusion) == (run.status, run.conclusion) else None
-        found[run.name, run.branch] = WorkflowRunRecord(
-            connection_ref=record.connection_ref,
-            repository=record.repository,
-            sha=sha,
-            id=same.id if same else 0,
-            jobs=kept.jobs if kept else [],
-            failures=kept.failures if kept else {},
-            **run.model_dump(),
-        )
+        stands = same is not None and (same.status, same.conclusion) == (run.status, run.conclusion)
+        found[run.name, run.branch] = run.over(
+            same or WorkflowRunRecord(connection_ref=record.connection_ref, repository=record.repository)
+        ).model_copy(update={} if stands else {"jobs": [], "failures": {}})
     newest = sorted(found.values(), key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True)
     return tuple(newest)
 
@@ -902,23 +888,19 @@ def _told_pulls(
     since the read has none of the checks or alerts read of the old one."""
 
     found = {pull.number: pull for pull in read}
-    for _at, sha, pull in _said(told, PullRequest):
+    for each, pull in _of_record(told, PullRequestRecord):
         held = found.pop(pull.number, None)
-        if pull.state == "closed":
+        if each.said.get("state") == "closed":
             continue
-        labels = list(held.labels) if held else []
-        if pull.action == "labeled" and pull.label not in labels:
-            labels.append(pull.label)
-        elif pull.action == "unlabeled":
-            labels = [label for label in labels if label != pull.label]
-        stated = pull.model_dump(exclude={"action", "state", "label"}) | {"head": sha, "labels": labels}
-        if held is None:
-            found[pull.number] = PullRequestRecord(
-                connection_ref=record.connection_ref, repository=record.repository, **stated
-            )
-            continue
-        moved: dict[str, Any] = {} if sha == held.head else {"checks": None, "check_runs": [], "alerts": {}}
-        found[pull.number] = held.model_copy(update=stated | moved)
+        held = held or PullRequestRecord(
+            connection_ref=record.connection_ref, repository=record.repository, head=pull.head
+        )
+        action, label = each.said.get("action"), each.said.get("label", "")
+        labels = [name for name in held.labels if name != label or action != "unlabeled"]
+        if action == "labeled" and label not in labels:
+            labels.append(label)
+        moved = {} if pull.head == held.head else {"checks": None, "check_runs": [], "alerts": {}}
+        found[pull.number] = pull.over(held).model_copy(update={"labels": labels, **moved})
     numbers = [pull.number for pull in read]
     order = [number for number in reversed(found) if number not in numbers] + [n for n in numbers if n in found]
     return tuple(
@@ -938,41 +920,35 @@ def _told_deployments(read: Sequence[Deployment], told: _Said) -> list[Deploymen
     deployed again stands over one deployed between."""
 
     found = list(read)
-    for at, sha, fact in _said(told, DeploymentStatus):
-        _tell_deployment(found, sha, fact, at)
+    for each, fact in _of_record(told, Deployment):
+        _tell_deployment(found, fact, each.said_at)
     return found
 
 
-def _tell_deployment(deployments: list[Deployment], sha: str, fact: DeploymentStatus, at: datetime) -> None:
-    """Lay ``fact``, said at ``at``, over the deployment of ``sha`` it is of.
-    One the read holds as ended takes only GitHub's marking it inactive: a
-    status of its own deploy (its run, else the job its log names) is one
-    the read already holds, and any other is a deploy again of the same
-    commit, a deployment of its own. GitHub's own inactive mark, which
-    reports no outcome, marks only a deployment the read holds."""
+def _tell_deployment(deployments: list[Deployment], fact: Deployment, at: datetime) -> None:
+    """Lay ``fact``, said at ``at``, over the deployment it is of. One the
+    read holds as ended takes only GitHub's marking it inactive: a status of
+    its own deploy (its run, else the job its log names) is one the read
+    already holds, and any other is a deploy again of the same commit, a
+    deployment of its own. GitHub's own inactive mark, which reports no
+    outcome, marks only a deployment the read holds."""
 
-    status: dict[str, Any] = {
-        "state": fact.state,
-        "state_at": at,
-        "description": fact.description,
-        "url": fact.url,
-        "told": True,
-    }
+    status: dict[str, Any] = {"state_at": at, "told": True}
     if outcome := deploy_outcomes.reported(fact.state, fact.description):
         status |= {"outcome": outcome, "ended_at": at}
-    named = {"environment": fact.environment, "sha": sha, "run": fact.run, "image": fact.image}
     for index, item in enumerate(deployments):
-        if any(value and getattr(item, key) != value for key, value in named.items()):
+        named = ((getattr(fact, key), getattr(item, key)) for key in ("environment", "sha", "run", "image"))
+        if any(value and value != held for value, held in named):
             continue
         if fact.state == "inactive" or not item.ended:
-            deployments[index] = item.model_copy(update=status)
+            deployments[index] = fact.over(item).model_copy(update=status)
             return
         if fact.run or (fact.url and item.url == fact.url):
             return
         break
     if fact.state == "inactive" and not outcome:
         return
-    deployments.insert(0, Deployment(**named, created_at=at, **status))
+    deployments.insert(0, fact.model_copy(update=status))
 
 
 def repository_for(url: str) -> Repository | None:

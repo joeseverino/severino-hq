@@ -44,6 +44,7 @@ from hq.platform.application.capabilities import (
     key_required,
     run_capability,
 )
+from hq.platform.application.command_target import TARGET_KINDS
 from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
@@ -54,7 +55,6 @@ from hq.platform.application.integration_specs import (
     IDEMPOTENCY_FIELD,
     IDEMPOTENCY_HEADER,
     RESERVED_QUERY_FIELD,
-    TARGET_KINDS,
     CapabilitySpec,
     answer_type,
 )
@@ -275,7 +275,7 @@ def _target(kind: str, words: str) -> dict[str, Any]:
     )
     return {
         **schema,
-        "description": f"{words.rstrip('.')}: its {'id' if kind == 'integer' else kind.replace('_', ' ')}.",
+        "description": words,
     }
 
 

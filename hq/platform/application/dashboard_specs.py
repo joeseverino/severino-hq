@@ -11,7 +11,8 @@ from .contracts import Effect
 from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
 from .domains import queue_sources
 from .freshness import READ_AGAIN
-from .integration_specs import ON_ITS_PAGE, CapabilitySpec, ListRead, ResourceSpec, typed_keys
+from .infrastructure import managed
+from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, ResourceSpec, typed_keys
 from .labels import capfirst
 from .plugins import ATTENTION_ORDER
 from .resources import TEXT_FILTER, BoundedQuery, one_of
@@ -95,6 +96,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.ARRANGE_DASHBOARD,
             glance.DashboardSettingsCommand,
             glance.save_dashboard_settings,
+            keeps=Kept(glance.stored_settings),
             execution_notes=(
                 "Refuse a weather location that is not a latitude and longitude in range.",
                 "Name an unnamed panel by its default.",
@@ -108,11 +110,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.ARRANGE_DASHBOARD,
             glance.DashboardMachineCommand,
             glance.select_dashboard_machine,
-            "key",
-            "infrastructure",
-            target_label="Machine",
-            target_help="The machine whose telemetry to show.",
-            target_query=(("kind", MACHINE_KIND),),
+            managed(MACHINE_KIND),
             execution_notes=("Refuse a record that is not an enabled machine.",),
             label="Show a machine on the dashboard",
             verb="Show on dashboard",

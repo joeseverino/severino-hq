@@ -6,16 +6,12 @@ decides it, so a handler, a policy and a card read them without loading the
 gate.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.utils.crypto import salted_hmac
 
 from hq.platform.core.digests import canonical
-
-if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ApprovalRequest
 
 DECLARATIONS = "infrastructure"
 
@@ -53,73 +49,6 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
     return salted_hmac("approval-request", covered, algorithm="sha256").hexdigest()
 
 
-# Where ``measured_by`` puts a handler's own reading of what it acts on, and
-# what a person deciding it is shown of that reading.
-_MEASURED = "measured"
-_SHOWN = "shown"
-_SAID = "said"
-_ENDS = "ends"
-
-
-def measured_by[Handler: Callable[..., Any]](
-    subject: Callable[[Any, Any], ApprovalSubject | None],
-    *,
-    shown: Callable[[ApprovalRequest], Any] | None = None,
-    said: Callable[[ApprovalRequest], str] | None = None,
-    ends: Callable[[ApprovalRequest], str] | None = None,
-) -> Callable[[Handler], Handler]:
-    """Declare what a held call of a handler is about, read from its validated
-    command and its target, for a command that decides more than its target
-    and payload say: a run's hosts resolve through HQ's facts, and a policy
-    amendment's document through the declared policy, which move while it waits.
-
-    ``shown`` reads a held call back as the comparison its card shows
-    (``approval_review.ChangePreview``), from the baseline ``subject`` measured,
-    and ``said`` as what it wants done, the words after "wants to" that say
-    the whole change (``approval_review.asked``). ``ends`` says what waiting
-    elsewhere would move what it is measured against, and so end it
-    ("the waiting playbook changes are adopted"), or "" when nothing waits.
-    """
-
-    def declare(handler: Handler) -> Handler:
-        setattr(handler, _MEASURED, subject)
-        if shown is not None:
-            setattr(handler, _SHOWN, shown)
-        if said is not None:
-            setattr(handler, _SAID, said)
-        if ends is not None:
-            setattr(handler, _ENDS, ends)
-        return handler
-
-    return declare
-
-
-def subject_by(spec) -> Callable[[Any, Any], ApprovalSubject | None] | None:
-    """The handler's own reading of what a held call is about, when it declares one."""
-
-    return getattr(spec.handler, _MEASURED, None)
-
-
-def shown_by(spec) -> Callable[[ApprovalRequest], Any] | None:
-    """The handler's own reading of a held call for its card, when it declares one."""
-
-    return vars(spec.handler).get(_SHOWN) if hasattr(spec.handler, "__dict__") else None
-
-
-def said_by(spec) -> Callable[[ApprovalRequest], str] | None:
-    """The handler's own words for what a held call wants done, when it declares them."""
-
-    return vars(spec.handler).get(_SAID) if hasattr(spec.handler, "__dict__") else None
-
-
-def ends_by(spec) -> Callable[[ApprovalRequest], str] | None:
-    """The handler's own words for what waiting elsewhere would end a held call, when it declares them."""
-
-    return vars(spec.handler).get(_ENDS) if hasattr(spec.handler, "__dict__") else None
-
-
-# Where ``waits_for_a_person`` puts a handler's test of a call too wide for a standing rule.
-_WAITS = "waits"
 # The key of a measured baseline that holds the comparison a person decides
 # on, as ``{"before": ..., "after": ...}``, with the ``kind`` whose schema words
 # them where they are a kind's settings (``approval_review.preview``).
@@ -130,22 +59,8 @@ COMPARED = "compared"
 WARNINGS = "warnings"
 
 
-def waits_for_a_person[Handler: Callable[..., Any]](
-    always: Callable[[Any], bool],
-) -> Callable[[Handler], Handler]:
-    """Declare that an agent's call of a handler waits for a person unless
-    its own rule allows it, and that a call ``always`` holds true of waits
-    whatever rule it has: a change wider than any standing consent covers."""
-
-    def declare(handler: Handler) -> Handler:
-        setattr(handler, _WAITS, always)
-        return handler
-
-    return declare
-
-
 def every_call(_command: Any) -> bool:
-    """``waits_for_a_person``'s test for a handler whose every call from an agent waits."""
+    """``CapabilitySpec.waits`` for a command whose every call from an agent waits."""
 
     return True
 
@@ -153,12 +68,4 @@ def every_call(_command: Any) -> bool:
 def no_rule_allows(spec) -> bool:
     """Whether every call of ``spec`` an agent asks waits for a person, so no agent rule may allow it."""
 
-    return waits(spec) is every_call
-
-
-def waits(spec) -> Callable[[Any], bool] | None:
-    """The handler's test of a call no rule may let past a person, when it waits for one by default."""
-
-    # Read from the handler's own attributes, so a stand-in that answers every
-    # name (a mock) declares nothing.
-    return vars(spec.handler).get(_WAITS) if hasattr(spec.handler, "__dict__") else None
+    return spec.waits is every_call

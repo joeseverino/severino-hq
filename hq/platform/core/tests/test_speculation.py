@@ -4,7 +4,7 @@ import json
 
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, override_settings, tag
 from django.urls import path, reverse
 
 from hq.platform.core import revisions, speculation
@@ -74,6 +74,7 @@ urlpatterns = [path("example/open/", _open), path("example/closed/", _closed)]
 class SpeculativeRequestTests(TestCase):
     """A speculative request has no effect, on any page there is."""
 
+    @tag("walk")
     def test_no_page_writes_when_it_is_only_prefetched(self):
         seeded = seed(0.05)
         self.client.force_login(seeded.user)

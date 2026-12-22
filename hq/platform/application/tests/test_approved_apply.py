@@ -15,7 +15,7 @@ from ..approvals import ApproveCommand, RejectCommand, approve, reject
 from ..capabilities import execute_capability
 from ..conditions import DRIFTED, holding
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..infrastructure import ManagedResourceCommand, save_managed_resource
+from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..report_testing import bridged
 from ..security import mcp_principal
 from .test_approvals import (
@@ -138,7 +138,7 @@ class ApprovedChangeAppliesTests(TestCase):
                 spec={"domain": "example.test", "answer": "192.0.2.11"},
             ),
             consented=consented(an_operator()),
-            current_key="example-rewrite",
+            current=managed().record("example-rewrite"),
         )
 
         operation = OperationRequest.objects.get()

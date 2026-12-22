@@ -39,7 +39,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.application import pins
 from hq.platform.application.answers.reading import record_filter
-from hq.platform.application.capabilities import CapabilitySpec
+from hq.platform.application.capabilities import CapabilitySpec, capability_spec
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import records_of
 from hq.platform.application.held_answer import HELD
@@ -83,7 +83,17 @@ SHARES = 3
 
 
 def _needs(operation: dict) -> tuple[str, ...]:
-    return tuple(scope for requirement in operation.get("security", ()) for scope in requirement.get(BEARER, ()))
+    """Every scope the document lists for ``operation``, those only some of its input takes among them."""
+
+    listed = (scope for requirement in operation.get("security", ()) for scope in requirement.get(BEARER, ()))
+    return tuple(dict.fromkeys(listed))
+
+
+def _taking(operation: dict, scope: str) -> dict[str, bool]:
+    """The input that makes a call of ``operation`` take ``scope``, where its command asks it of a flag."""
+
+    name = operation.get("x-hq-capability")
+    return {flag: True for flag, needed in capability_spec(name).also_takes.items() if needed == scope} if name else {}
 
 
 def listed(case):
@@ -390,6 +400,8 @@ class APIProperties(InProcessAPITestCase):
 
         for lacked in _needs(operation.definition.raw):
             case = generate_one(operation.as_strategy(generation_mode=GenerationMode.POSITIVE))
+            if taking := _taking(operation.definition.raw, lacked):
+                case.body = {**case.body, "payload": {**case.body["payload"], **taking}}
             case.headers = {**(case.headers or {}), "Authorization": f"Bearer {bearer(scopes - {lacked})}"}
             with transaction.atomic():
                 response = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)

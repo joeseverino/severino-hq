@@ -10,7 +10,6 @@ from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Lower, NullIf, Trim
 from django.utils import timezone
 from django.utils.functional import cached_property
-from pydantic import BaseModel
 
 from hq.domains.jobs.models import JobState
 from hq.platform.application.routes import reverse
@@ -30,6 +29,7 @@ lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 lazy from hq.platform.application.work_runs import operation_name
 
+lazy from .observations.contract import ObservationRecord
 lazy from .providers import registry_label, resource_home
 
 
@@ -351,13 +351,13 @@ class InboundOutcome(TonedChoices):
     IGNORED = "ignored", Tone.NEUTRAL, "Ignored"
 
 
-def told_fact(told: InboundFact) -> BaseModel | None:
-    """What ``told``'s body said, as its event's declaration reads it, or
-    None for an event no declaration gives a fact."""
+def told_fact(told: InboundFact) -> ObservationRecord | None:
+    """What ``told``'s body said, as the partial its event's declaration
+    reads it as, or None for an event no declaration gives a fact."""
 
     spec = INBOUND.get(told.provider)
     declared = spec.facts.get(spec.declared(told.event)) if spec else None
-    return declared.shape.model_validate(told.fact) if declared and told.fact else None
+    return declared.told(told.fact, told.about) if declared and told.fact else None
 
 
 class InboundEvent(TimestampedModel):

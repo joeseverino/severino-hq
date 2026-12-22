@@ -2676,7 +2676,6 @@ type DeployKey struct {
 // Deployment One deployment GitHub records, with its newest status; a release, one to production, also with who approved its run and its commit's subject and pull request. Where it stands is read from its status as the Deploy workflow wrote it, deploy/outcomes.json's standings and outcomes.
 type Deployment struct {
 	ApprovedBy  string       `json:"approved_by"`
-	CheckFailed bool         `json:"check_failed"`
 	CreatedAt   string       `json:"created_at"`
 	Description string       `json:"description"`
 	EndedAt     string       `json:"ended_at"`
@@ -2685,7 +2684,6 @@ type Deployment struct {
 	Outcome     string       `json:"outcome"`
 	PullRequest *ReleasePull `json:"pull_request,omitempty"`
 	Run         string       `json:"run"`
-	RunID       int          `json:"run_id"`
 	Sha         string       `json:"sha"`
 	State       string       `json:"state"`
 	StateAt     string       `json:"state_at"`

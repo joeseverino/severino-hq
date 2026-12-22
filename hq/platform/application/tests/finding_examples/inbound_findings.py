@@ -88,7 +88,7 @@ def releasing(status: str, ended: timedelta, read: timedelta) -> Example:
         "updated_at": ago(seconds=ended.total_seconds()),
     }
     worker = deployed("")
-    release = hq({**CLEAN, "run_id": 9})
+    release = hq(CLEAN)
     return Example(
         readings={
             **release.readings,

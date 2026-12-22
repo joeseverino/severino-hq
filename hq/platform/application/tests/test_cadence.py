@@ -33,6 +33,7 @@ from ..cadence import (
     request_controller_sweep,
 )
 from ..derivation_testing import frozen
+from ..infrastructure import managed
 from ..inventory_testing import whole_sweep
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
@@ -189,7 +190,7 @@ class DoorbellTests(TestCase):
             request_reconcile(
                 OperationCommand(reason=""),
                 consented=consented(cli_principal()),
-                current_key="a-rewrite",
+                current=managed().record("a-rewrite"),
             )
 
         self.assertTrue((self.directory / "doorbell").exists())
@@ -243,7 +244,7 @@ class DoorbellTests(TestCase):
             result = request_reconcile(
                 OperationCommand(reason=""),
                 consented=consented(cli_principal()),
-                current_key="a-rewrite",
+                current=managed().record("a-rewrite"),
             )
 
         self.assertTrue(result["queued"])

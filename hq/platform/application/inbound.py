@@ -163,7 +163,7 @@ def _tell(new: dict[tuple[str, str], InboundEvent], facts: dict[tuple[str, str],
 
 def _told(arrived: InboundArrival) -> dict[str, Any]:
     """The fact ``arrived`` holds, as ``InboundFact`` stores it: one its
-    declaration's shape reads, said at a time its body states; else none,
+    declaration reads, said at a time its body states; else none,
     and the event is only its names."""
 
     spec = INBOUND[arrived["provider"]]
@@ -172,7 +172,7 @@ def _told(arrived: InboundArrival) -> dict[str, Any]:
     if not declared or not arrived.get("fact") or not arrived.get("about", "").strip() or said_at is None:
         return {}
     try:
-        declared.shape.model_validate(arrived["fact"])
+        declared.told(arrived["fact"], arrived["about"])
     except ValidationError:
         return {}
     return {"about": arrived["about"], "said_at": said_at, "fact": arrived["fact"]}

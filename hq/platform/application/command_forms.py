@@ -608,15 +608,15 @@ def _command_page_controls(
     """What the command's own page draws beside its fields: the record it acts
     on, when it acts on one, and where to go once it ran."""
 
-    if spec.target_kind:
+    if spec.target:
         # A list of the records it may act on says what to choose; only a typed
         # target needs its words to say what to type.
         options = {
-            "label": spec.target_label or "Which one",
-            "help_text": spec.target_help if target_options is None else "",
+            "label": spec.target.label,
+            "help_text": spec.target.help if target_options is None else "",
         }
         if target_options is None:
-            target_field = forms.IntegerField if spec.target_kind == "integer" else forms.CharField
+            target_field = forms.IntegerField if spec.target.sent_as == "integer" else forms.CharField
             target: forms.Field = target_field(**options)
         else:
             empty_label = "Choose one…" if target_options else NOTHING_TO_CHOOSE

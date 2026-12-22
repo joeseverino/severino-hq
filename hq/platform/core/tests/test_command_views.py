@@ -209,7 +209,7 @@ class CommandViewTests(SignedInTestCase):
         response = self.client.get("/commands/tailnet.reach.allow/")
 
         (label,) = select(response, "for", "id___target")
-        self.assertEqual(label.words.removesuffix(" *"), "Certificate")
+        self.assertEqual(label.words.removesuffix(" *"), "TLS certificate")
         # A list of the records says what to choose, so the target draws no help.
         self.assertNotIn("The certificate used by a machine HQ could not reach.", text(response))
         self.assertIn("example-certificate", options(response))

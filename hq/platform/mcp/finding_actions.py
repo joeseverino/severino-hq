@@ -33,7 +33,7 @@ from hq.platform.application.sequence_steps import INSTANCE
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 10
+AGENT_FINDINGS_SCHEMA_VERSION = 11
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -130,6 +130,9 @@ class AgentPress(TypedDict):
 
     kind: Annotated[Literal["press"], Describe("A command HQ runs, through `call`.")]
     call: CapabilityCall
+    refusal: Annotated[
+        str, Describe("Why HQ would refuse the call now, in its command's words; empty when it would take it.")
+    ]
 
 
 type AgentStep = AgentPress | Annotated[dict[str, Any], Written(ByHand)] | Annotated[dict[str, Any], Written(Do)]
@@ -175,7 +178,7 @@ def _command(
 ) -> CapabilityCall:
     # A target where the capability takes one, or execute_capability refuses the call.
     spec = command_spec(capability)
-    takes = bool(target) and bool(spec.target_kind)
+    takes = bool(target) and bool(spec.target)
     arguments: CapabilityArguments = {"name": capability, "target": target if takes else None, "payload": payload or {}}
     # The workflow instance the press belongs to, which its address names.
     if instance := next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), ""):
@@ -242,7 +245,8 @@ def _steps(finding: Finding) -> tuple[list[AgentStep], list[ActionLink]]:
         elif not (link := step.link).capability:
             pages.append(link)
         else:
-            steps.append({"kind": "press", "call": _command(link.label, link.capability, link.target, url=link.url)})
+            call = _command(link.label, link.capability, link.target, url=link.url)
+            steps.append({"kind": "press", "call": call, "refusal": link.refusal})
     return steps, pages
 
 

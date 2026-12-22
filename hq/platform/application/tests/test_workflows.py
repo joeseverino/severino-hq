@@ -23,7 +23,7 @@ from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
@@ -869,6 +869,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
+@tag("walk")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):

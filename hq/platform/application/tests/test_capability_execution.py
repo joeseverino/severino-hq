@@ -32,8 +32,9 @@ class KeptDeclarationTests(SimpleTestCase):
 
         from ..capabilities import command_spec
 
-        with self.assertRaisesMessage(TypeError, "declare subject_resource"):
-            replace(command_spec("project.update"), subject_resource=None)
+        with self.assertRaisesMessage(TypeError, "declare its Target's resource"):
+            update = command_spec("project.update")
+            replace(update, target=replace(update.target, resource=None), subject_resource=None)
 
 
 class CapabilityTests(TestCase):

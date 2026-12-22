@@ -3741,14 +3741,6 @@
             "default": "",
             "type": "string"
           },
-          "run_id": {
-            "default": 0,
-            "type": "integer"
-          },
-          "check_failed": {
-            "default": false,
-            "type": "boolean"
-          },
           "image": {
             "default": "",
             "type": "string"
@@ -3798,8 +3790,6 @@
           "state_at",
           "description",
           "url",
-          "run_id",
-          "check_failed",
           "image",
           "outcome",
           "ended_at",

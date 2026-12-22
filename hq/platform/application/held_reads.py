@@ -182,6 +182,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.DECIDE_APPROVALS,
             approvals.ApproveCommand,
             approvals.answered(approvals.approve),
+            approves=True,
             execution_notes=(
                 "Refuse a request already decided or expired, and one you asked for yourself.",
                 "Refuse when what it changes moved on after it was asked for.",

@@ -11,10 +11,12 @@ from pydantic import Field
 from hq.domains.calendars import feeds, services as calendar_entries
 from hq.domains.calendars.models import Entry
 from hq.domains.calendars.services import (
+    ENTRY,
     EntryCommand,
     EntryRecord,
     SourceChoiceCommand,
     choose_source,
+    entry_as_sent,
     save_entry,
 )
 from hq.platform.application.calendar import CHOOSE_SOURCE, EVENT_STATES
@@ -22,7 +24,7 @@ from hq.platform.application.command_fields import Day
 from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand, delete_calendar_entry
 from hq.platform.application.describe import Describe, listed
-from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
+from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, Kept, ListRead, ResourceSpec
 from hq.platform.application.records.commands import EDIT
 from hq.platform.application.resources import BoundedQuery, limit_words
 from hq.platform.application.search_contracts import SearchDefinition
@@ -94,10 +96,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.WRITE_CALENDAR,
             EntryCommand,
             save_entry,
-            "key",
-            "calendar",
-            target_label="Event",
-            target_help="The event to change.",
+            ENTRY,
+            keeps=Kept(entry_as_sent),
             label=f"{EDIT} an event",
             verb=EDIT,
         ),
@@ -108,10 +108,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.DELETE_CALENDAR,
             DeleteCommand,
             delete_calendar_entry,
-            "key",
-            "calendar",
-            target_label="Event",
-            target_help="The event to delete.",
+            ENTRY,
             label="Delete an event",
         ),
         CapabilitySpec(
@@ -135,10 +132,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.WRITE_CALENDAR,
             feeds.RenameCommand,
             feeds.rename_subscription,
-            "key",
-            "calendar",
-            target_label="Calendar",
-            target_help="The subscribed calendar to rename.",
+            feeds.SUBSCRIPTION,
             label="Rename a calendar",
             verb="Rename",
         ),
@@ -149,10 +143,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             (Capability.READ_CALENDAR, Capability.MANAGE_INFRASTRUCTURE),
             feeds.RefreshCommand,
             feeds.refresh_subscription,
-            "key",
-            "calendar",
-            target_label="Calendar",
-            target_help="The subscribed calendar to read again.",
+            feeds.SUBSCRIPTION,
             label="Refresh a calendar",
             verb=CONTROLLER_REFRESH.words(),
         ),
@@ -163,10 +154,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.DELETE_CALENDAR,
             DeleteCommand,
             feeds.remove_subscription,
-            "key",
-            "calendar",
-            target_label="Calendar",
-            target_help="The subscribed calendar to remove.",
+            feeds.SUBSCRIPTION,
             label="Remove a calendar",
         ),
         CapabilitySpec(

@@ -54,6 +54,11 @@ class ObservationRecord(BaseModel):
     def __pydantic_on_complete__(cls) -> None:
         declared_only(cls.__pydantic_core_schema__, f"Record {cls.__qualname__}")
 
+    def over[R: ObservationRecord](self: R, held: R) -> R:
+        """``held`` as this partial of it, an event's (``EventFact.told``), says it stands."""
+
+        return held.model_copy(update={name: getattr(self, name) for name in self.model_fields_set})
+
     @classmethod
     def clean(cls, records: Iterable[Any]) -> tuple[list[dict[str, Any]], int]:
         """The records as the schema admits them, and how many it refused."""

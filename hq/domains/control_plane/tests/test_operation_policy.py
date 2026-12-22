@@ -10,7 +10,7 @@ from django.utils import timezone
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.resource_operations import (
@@ -157,7 +157,7 @@ class OperationPolicyTests(TestCase):
         result = request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
 
         self.assertTrue(result["queued"])
@@ -186,7 +186,7 @@ class OperationPolicyTests(TestCase):
             request_reconcile(
                 OperationCommand(),
                 consented=consented(cli_principal()),
-                current_key="a-domain",
+                current=managed().record("a-domain"),
             )
         self.assertFalse(OperationRequest.objects.exists())
 
@@ -198,12 +198,12 @@ class OperationPolicyTests(TestCase):
         first = request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         second = request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         self.assertTrue(first["queued"])
         self.assertFalse(second["queued"])
@@ -239,9 +239,7 @@ class OperationPolicyTests(TestCase):
     def test_an_operation_answers_how_it_stands_as_every_ask_does(self, _policy):
         from hq.platform.application.asks import Asked
 
-        answer = request_reconcile(
-            OperationCommand(), consented=consented(cli_principal()), current_key=self.resource.key
-        )
+        answer = request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
 
         asked = Asked.of(answer)
         self.assertTrue(asked.standing.live)
@@ -272,7 +270,7 @@ class OperationPolicyTests(TestCase):
         queued = request_reconcile(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         claim_payload = bridge_client.call(
             "claim", controller_id="example-controller", capability=["tls.certificate:reconcile"]
@@ -367,7 +365,7 @@ class QueueHeadTests(TestCase):
         request_removal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key="edge-certificate-target",
+            current=managed().record("edge-certificate-target"),
         )
 
         self.certificate.refresh_from_db()

@@ -359,7 +359,7 @@ On an 8 GB Apple silicon machine:
 | `mise run test <label>` | a few seconds |
 | `mise run lint:prose` | about six seconds; under a second on one file |
 | `mise run lint` | about a minute |
-| `mise run fast` | under a minute |
+| `mise run fast` | under a minute, the walks left to CI |
 
 `mise run fast [BASE]` maps the changed files against a base. One asked for
 (`BASE`, `$CHECK_BASE`) is read as its merge base with HEAD. With none, the
@@ -512,19 +512,22 @@ The tests it selects are:
   directory is one;
 - every test tagged `startup`, which measures what a fresh process loads as
   HQ starts (the module budgets in `test_startup.py`) and so imports nothing
-  it measures, when the change touched a module starting HQ loads
-  (`starting` in `tools/gate/selection.py`): the settings (the module that
-  sets `ROOT_URLCONF`) and each module they name by a dotted string, the
-  module that calls `get_asgi_application`, each app's config module and
-  models, every import an app config's `ready()` makes, and all those import
-  as they load, all the way. A URL module loads on a first request, so it is
-  left out. The imports are read as written, a `lazy` one counted when a
-  statement reads its name as the module loads, so the set holds what the
-  lazy start loads;
+  it measures, when the change touched any module but a test;
 - every module holding a test tagged `source` that spells a glob a changed
   file matches (`rglob("*.html")`), or is at most two imports from one that
   does. A check that walks the checkout names what it reads by that pattern, so one that
   lists every file git tracks spells `":(glob)**/*"`.
+
+A walk is a test class or method tagged `walk`: one that goes over the whole
+estate (every page, seed, rule or kind, or every order of a workflow), so most
+changes reach it. fast leaves it to CI's Test job and says how many modules'
+walks it left, so a pass means every test the change reaches but those. It runs
+a walk when the change edits the walk's module, or a module or package the walk
+is named for (`test_seeds` and `seeds`, `test_finding_examples` and
+`finding_examples`).
+`mise run test <label>` runs one by name. A test is tagged when it goes over
+the estate and CI's record shows it slow (about ten seconds or more) and run
+by a wide share of the function bodies.
 
 A run runs its selection however wide it is. `--whole` runs the whole suite
 with every quick gate instead, whatever
@@ -547,12 +550,13 @@ shell gate also runs when a path the change touched is one
 the base had it), which no glob can say. The same pass lists scripts for
 ShellCheck and checks temporary file templates and pagination of job
 listings, and a suite with a `/bin/sh` shebang runs under that shell and
-under `/bin/dash` where that is a distinct executable. `mise run --tag fast --affected --affected-base <ref>
+under `/bin/dash` where that is a distinct executable. `lint:sdk-breaking` also runs
+when the change touched a module `hq_sdk` imports what it exports from. `mise run --tag fast --affected --affected-base <ref>
 --affected-json` names each gate it would pick and why, running none. A lint gate that reaches the network, or whose check
 fast makes another way, is left untagged, and so is one whose input is the
 whole tree whatever changed: the `lint:drift-*` gates a Django command
 writes, `lint:deploycheck`, `lint:deptry`,
-`lint:sdk-breaking`, `lint:structural` and `test:migrations`. CI's Lint and
+`lint:structural` and `test:migrations`. CI's Lint and
 Test jobs and `mise run check` run them. `lint:mypy` stays, since mypy's
 cache rechecks only a changed module and those whose imports' interfaces
 changed, and so does `lint:imports`, which reads the import graph in about a
@@ -637,7 +641,7 @@ A pass on a checkout that held still through the run records the tree its
 verdict file opens on, as an empty file named by that hash under
 `$(git rev-parse --git-common-dir)/severino/fast-passes/`, which every
 worktree shares and which a re-signed commit keeps. It records one only when
-the run proves the tree: its base's tree has a record, so what the change left
+the run proves the tree but for the walks it left to CI: its base's tree has a record, so what the change left
 unselected had passed, or the run selected every test and quick gate. A base
 with no record here is asked of GitHub once, through `gh`: when CI's last
 completed run of a push of that commit (`ci.yml` on main) passed, its tree is
@@ -1079,7 +1083,8 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    (`tools/gate/tree.py`). It is pushed with git over SSH as a commit on
    HEAD, or HEAD itself when it holds the tree, with each commit an argument
    names (fast's base, `--at`), which are resolved here: a branch there is
-   not this one. The push skips the repository's pre-push hook, which guards
+   not this one. The commit where HEAD left the released branch goes by value
+   (`HQ_GATE_RELEASED`), and a gate there that needs it and was handed none fails. The push skips the repository's pre-push hook, which guards
    a push to its forge, since these refs publish nothing. fast's default base is resolved here too, from this
    checkout's chain of passed trees, which is also synced there,
    so it selects what it would select here. A run that may compose (the

@@ -18,6 +18,7 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
+from hq.platform.application.records.commands import acts_on
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -51,10 +52,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             records_of("projects").write,
             projects.DependencyUpdatesCommand,
             projects.set_dependency_updates,
-            "slug",
-            "projects",
-            target_label="Project",
-            target_help="The project whose repository to update.",
+            acts_on(records_of("projects")),
             execution_notes=(
                 "Refuse a project that names no repository.",
                 "Turn updates on only while the repository passes its vulnerability-alerts check.",
