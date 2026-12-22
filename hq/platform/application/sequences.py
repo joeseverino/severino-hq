@@ -53,14 +53,9 @@ if TYPE_CHECKING:
     from .sequence_reads import SequenceAnswer
     from .workflow_contracts import ActionLink
 
-# What a step queues once the operation it asked ends, however it ended:
-# handed that operation and what it carries, the record of what it queued.
-type FollowOn = Callable[[Any, dict[str, Any]], dict[str, Any]]
 # The held requests a workflow is read with, by the key of the instance each
 # waits in: those its reader may read (``held_answer.holds_of``), else none.
 type Holds = Mapping[str, ApprovalRequest]
-# The key of what an operation carries that names the workflow it follows on in.
-SEQUENCE: Final = "sequence"
 # What a step says once it has stood under way past its ``stalls_after``.
 STALLED: Final = "Stalled"
 # The states a step stands at while it is not done, and those it may stall in.
@@ -133,6 +128,17 @@ type Found = Finds | str
 
 
 @dataclass(frozen=True, slots=True)
+class Then:
+    """What a step's work starts: the action of the operation that work is,
+    and what HQ queues after it, handed the operation as a worker begins it
+    and again once it ended, however it ended, which its state says. It
+    answers what it queued (``resource_operations.follow``)."""
+
+    action: str
+    starts: Callable[[OperationRequest], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
 class StepSpec[Subject]:
     """One step as its workflow declares it: its title, the reader of the one
     record it stands on, and who moves it on, which a reader may say is the
@@ -161,10 +167,11 @@ class StepSpec[Subject]:
     applies: Callable[[Subject], bool] | None = None
     # What asks for it, where the person does not move it and it never
     # stalls: an earlier step of its workflow, whose end HQ moves it on from;
-    # the action whose operation queues it as it starts or ends (a key of its
-    # workflow's ``starts`` or ``follow_ons``); a press a step takes; or
-    # ``PERSON``, the person's press or decision, where its workflow has one.
+    # a press a step takes; or ``PERSON``, the person's press or decision,
+    # where its workflow has one.
     asked: StepSpec[Subject] | str = ""
+    # What its work starts; None where nothing follows it by itself.
+    then: Then | None = None
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
@@ -249,13 +256,6 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Does | None] = field(default=_no_press)
-    # What a step queues once the operation it asked ends, by that
-    # operation's action: handed the operation and what it carries (its
-    # ``then``), it answers what it queued (``resource_operations.follow``).
-    follow_ons: Mapping[str, FollowOn] = field(default_factory=dict)
-    # What a step asks for as the operation it asked starts, by that
-    # operation's action, handed the same (``resource_operations.follow``).
-    starts: Mapping[str, FollowOn] = field(default_factory=dict)
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -300,6 +300,9 @@ class SequenceSpec[Subject]:
                 f"The steps {bare} of {self.name} wait on nobody: name what asks for each (StepSpec.asked), "
                 "or how long it may stand under way (stalls_after)."
             )
+        actions = [step.then.action for step in self.steps if step.then]
+        if len(set(actions)) != len(actions):
+            raise ValueError(f"Two steps of {self.name} say what follows one action of {actions}; one does.")
         if any(step.takes for step in self.steps) and self.press is _no_press and self.offering is None:
             raise ValueError(f"{self.name} has a step a press takes: declare when a subject offers it (press).")
         if (self.subjects is None) == (self.subject is None) or (self.subject and not self.record):
@@ -313,16 +316,17 @@ class SequenceSpec[Subject]:
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
 
     def _asks(self, step: StepSpec[Subject]) -> bool:
-        """Whether ``step`` is the person's, stalls, or names what asks for it (``StepSpec.asked``)."""
+        """Whether ``step`` names what asks for it (``StepSpec.asked``), or
+        needs none: it is the person's or stalls, and no work of its starts any."""
 
-        if step.by == PERSON or step.stalls_after or step.takes:
+        if step.takes or (step.then is None and (step.by == PERSON or step.stalls_after)):
             return True
         earlier = self.steps[: self.steps.index(step)]
         if isinstance(step.asked, StepSpec):
             return step.asked in earlier
         pressed = self.offering is not None or any(each.by == PERSON for each in self.steps)
         taken = {each.takes for each in self.steps if each.takes}
-        return step.asked in {*self.starts, *self.follow_ons, *taken, *((PERSON,) if pressed else ())}
+        return step.asked in {*taken, *((PERSON,) if pressed else ())}
 
     def of(self, subject: Subject, key: str = "") -> Sequence:
         """The way of ``subject``, whose key is ``key``, its steps' readers
@@ -381,16 +385,12 @@ class SequenceSpec[Subject]:
             "url": self.url(instance),
         }
 
-    def then(self, **carried: Any) -> dict[str, Any]:
-        """What an operation carries for the step this workflow follows it
-        with (``follow_on``): ``carried``, named as this workflow's."""
-
-        return {SEQUENCE: self.name, **carried}
-
-    def flow(self, key: str, carries: Carried | None = None, finding: str = "") -> Flow:
+    def flow(
+        self, key: str, carries: Carried | None = None, finding: str = "", hands: Mapping[str, Any] | None = None
+    ) -> Flow:
         """What an operation is queued with to be a step of this workflow's instance ``key``."""
 
-        return Flow(self.name, key, carries, finding)
+        return Flow(self.name, key, carries, finding, hands or {})
 
     def instance(self, key: str, subject: Subject) -> str:
         """The key of the instance the subject ``key`` names is: what its
@@ -668,12 +668,12 @@ def _ids(holds: Holds) -> str:
     return "".join(f":{held.pk}" for held in holds.values())
 
 
-def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> FollowOn | None:
-    """The step the workflow ``then`` names (``SequenceSpec.then``) follows an
-    operation of ``action`` with, or asks for as it starts where ``started``."""
+def after(work: OperationRequest) -> Then | None:
+    """What ``work`` starts, as the step of its instance's workflow that it is declares it; None for nothing."""
 
-    found = named(str(then.get(SEQUENCE) or ""))
-    return (found.starts if started else found.follow_ons).get(action) if found else None
+    spec = named(work.instance.workflow) if work.instance is not None else None
+    steps = spec.steps if spec is not None else ()
+    return next((step.then for step in steps if step.then and step.then.action == work.action), None)
 
 
 def named(name: str) -> SequenceSpec[Any] | None:

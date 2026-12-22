@@ -228,13 +228,9 @@ def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
     # The playbook the real approval applies with.
     manifest = applier()
     updates = [each for each in app_updates() if (each.repository, each.number) == (repository, update["number"])]
-    applies = {
-        "operation": manifest.id,
-        "revision": manifest.revision,
-        "hosts": [MACHINE],
-    }
+    applies = {"operation": manifest.id, "revision": manifest.revision, "hosts": [MACHINE]}
     # The step the real approval files its merge as.
-    filed = UPDATE.flow(updates[0].pull_request)
+    filed = UPDATE.flow(updates[0].pull_request, hands=applies)
     events = [
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
         for task, outcome, said in _REFUSED
@@ -261,14 +257,6 @@ def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
             created_at=queued[step], updated_at=claimed + _TOOK, **times, **finished
         )
 
-    merging = {
-        "head_sha": update["head"],
-        "apps": [app["app"] for app in update["apps"]],
-        THEN: UPDATE.then(
-            **applies,
-            repository=repository,
-        ),
-    }
     if built:
         # The release its machine runs, which an apply before this one brought.
         before = hexed("before", APPS, length=40)
@@ -282,7 +270,7 @@ def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
         kind=delivery.PULL_REQUEST_KIND,
         spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
     )
-    merge = queue(pull, "merge", merging, _MERGE)
+    merge = queue(pull, "merge", {"head_sha": update["head"]}, _MERGE)
     if ended == MERGING:
         return
     merged = hexed("merged", APPS, length=40)

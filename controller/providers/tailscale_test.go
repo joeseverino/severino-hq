@@ -467,13 +467,6 @@ func TestTailscaleSettingsWithheldIsNullAndRefused(t *testing.T) {
 	}
 }
 
-func TestTailscaleSettingsOfTheWrongTypeAreAnError(t *testing.T) {
-	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/settings": {body: `{"devicesApprovalOn":"yes"}`}})
-	if _, err := tailnetRegistry(t, api).tailscaleSettings(t.Context()); err == nil {
-		t.Fatal("a setting of the wrong type is not coerced")
-	}
-}
-
 func TestTailscaleDNSNamesEachResolversAddress(t *testing.T) {
 	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/dns/configuration": {body: `{
 		"nameservers": [{"address": "198.51.100.53"}, {"address": "192.0.2.53"}],

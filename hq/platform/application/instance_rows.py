@@ -156,6 +156,8 @@ class Carried(_Stored):
     weighed: tuple[Weighed, ...] = ()
     # The steps already taken as it was asked, as they stood then.
     steps: tuple[Said, ...] = ()
+    # What each operation filed in it hands the step after it, by the operation's id.
+    hands: dict[str, dict[str, str | list[str]]] = {}
 
 
 _STEPS = TypeAdapter(tuple[Said, ...])
@@ -163,6 +165,18 @@ _STEPS = TypeAdapter(tuple[Said, ...])
 
 def carried(row: WorkflowInstance) -> Carried:
     return Carried.model_validate(row.carries)
+
+
+def named_by(work: OperationRequest) -> Mapping[str, str]:
+    """What the instance ``work`` is of names its subject by (``Carried.names``), nothing for work in none."""
+
+    return carried(work.instance).names if work.instance is not None else {}
+
+
+def handed(work: OperationRequest) -> Mapping[str, str | list[str]]:
+    """What ``work`` hands the step after it, as it was filed (``Flow.hands``)."""
+
+    return carried(work.instance).hands.get(str(work.pk), {}) if work.instance is not None else {}
 
 
 def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
@@ -214,7 +228,8 @@ def by_id(key: str) -> WorkflowInstance | None:
 def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> WorkflowInstance:
     """The open instance ``work`` is filed in as ``flow`` says, opened with it
     where none is: asked for by the first person or agent to, titled as its
-    subject is then, and carrying what that says of it (``SequenceSpec.carries``)."""
+    subject is then, and carrying what that says of it (``SequenceSpec.carries``)
+    and what each work filed in it hands on (``handed``)."""
 
     if (spec := named(flow.sequence)) is None:
         raise ValueError(f"No workflow is named {flow.sequence!r}.")
@@ -224,8 +239,9 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
         carries = spec.carries(found[1])
     new = row is None
     row = row or WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
-    if carries is not None:
-        row.carries = carries.model_dump(mode="json", exclude_defaults=True)
+    kept = carried(row)
+    hands = kept.hands | ({str(work.pk): dict(flow.hands)} if flow.hands else {})
+    row.carries = (carries or kept).model_copy(update={"hands": hands}).model_dump(mode="json", exclude_defaults=True)
     row.asked_by = row.asked_by or asker
     if new:
         row.title = spec.title(row, work)

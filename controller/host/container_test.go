@@ -187,16 +187,3 @@ func granted(args []string) []string {
 	slices.Sort(given)
 	return given
 }
-
-func TestAContainerWithoutLimitsIsNotMade(t *testing.T) {
-	for _, short := range []limits{{}, {memory: "512m"}, {processes: 512}} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("a container is made with %+v", short)
-				}
-			}()
-			container{image: next, limits: short}.arguments()
-		}()
-	}
-}

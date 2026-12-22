@@ -6,6 +6,7 @@ its subjects into these, and every page, queue row, finding and answer reads
 them, none of which needs the declarations."""
 
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -297,6 +298,8 @@ class Flow:
     carries: Carried | None = field(default=None, compare=False)
     # The finding its work is started from, by key; "" for none.
     finding: str = ""
+    # What the work hands the step after it, which the instance holds (``Carried.hands``).
+    hands: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
     @property
     def name(self) -> str:

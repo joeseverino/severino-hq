@@ -170,8 +170,6 @@ class ApproveUpdateTests(TestCase):
         self.assertFalse(self.runs().exists())
         merge = self.merge()
         self.assertEqual(merge.resource.spec, {"repository": "example/alpha", "number": 7, "head_sha": HEAD})
-        self.assertEqual(merge.input["then"]["operation"], APPLY)
-        self.assertEqual(merge.input["then"]["hosts"], [APP])
         self.assertEqual(merge.requested_actor, PERSON.actor)
         self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
 

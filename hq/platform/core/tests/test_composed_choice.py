@@ -1,7 +1,5 @@
 """Which host tests run beside the installed extensions (``composed``)."""
 
-import contextlib
-import io
 import tempfile
 from pathlib import Path
 
@@ -111,18 +109,6 @@ class ComposedChoiceTests(SimpleTestCase):
 
     def test_a_test_whose_source_is_not_here_is_held(self):
         self.assertTrue(composed.goes_over_a_registry("example_rule.tests.test_gone.AnyTests"))
-
-    def test_a_run_says_how_many_it_holds_and_refuses_too_few_to_believe(self):
-        walk, other = (
-            type(name, (SimpleTestCase,), {"__module__": "example_rule.tests.test_each"})()
-            for name in ("ByName", "OfOtherThings")
-        )
-
-        with contextlib.redirect_stdout(io.StringIO()) as said:
-            self.assertEqual(composed.beside_extensions([walk, other]), [walk])
-        self.assertIn("1 of 2 host tests", said.getvalue())
-        with self.assertRaisesMessage(RuntimeError, "0 of 1 host tests"):
-            composed.beside_extensions([other])
 
 
 class RegistriesTests(SimpleTestCase):

@@ -10,6 +10,7 @@ from hq.domains.control_plane.observations import (
     ObservationRecord,
     Stamp,
 )
+from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNREADABLE_WORD
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.tests.sentinel import SENTINEL
@@ -84,6 +85,33 @@ class StampTests(SimpleTestCase):
                             field.annotation is str and not field.metadata,
                             f"{record.__qualname__}.{name} is a stamp: type it Stamp.",
                         )
+
+
+class RenderStatusTests(SimpleTestCase):
+    def test_a_string_that_is_not_one_short_word_is_never_stored_as_what_it_said(self):
+        status = {
+            "last_attempt": {"at": "2026-01-01T00:00:00.123456789Z", "failure": "the token was refused by Connect"},
+            "connect": {
+                "version": "1.8.1 (example build)",
+                "dependencies": [{"service": "sync", "status": "TOKEN NEEDED\nnow"}],
+            },
+        }
+
+        (kept,), _refused = OBSERVATIONS[RENDER_STATUS_KIND].record.clean(
+            [{"renderer": "example", "state": "read", "status": status}]
+        )
+
+        self.assertEqual(
+            kept["status"],
+            {
+                # A host's instant in nanoseconds is kept to the microsecond.
+                "last_attempt": {"at": "2026-01-01T00:00:00.123456+00:00", "failure": UNREADABLE_WORD},
+                "connect": {
+                    "version": UNREADABLE_WORD,
+                    "dependencies": [{"service": "sync", "status": UNREADABLE_WORD}],
+                },
+            },
+        )
 
 
 class IngestTests(TestCase):

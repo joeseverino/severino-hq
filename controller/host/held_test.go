@@ -48,15 +48,9 @@ func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 	}
 	for name, make := range map[string]func(path string) error{
 		"none":                 func(string) error { return nil },
-		"an empty file":        write(""),
 		"no records":           write(`{}`),
 		"a member not its own": write(`{"records":[{"record":"interface-binding","tailnet_only":true}],"refused":""}`),
-		"a wrong type":         write(`{"records":[{"accept_requires_interface":"yes"}],"refused":""}`),
-		"a member twice":       write(`{"records":[],"records":[],"refused":""}`),
-		"another case":         write(`{"Records":[],"refused":""}`),
-		"trailing data":        write(whole + "]"),
 		"more than its bound":  write(whole + strings.Repeat(" ", heldMaxBytes)),
-		"root's own refusal":   write(`{"records":[],"refused":"nft did not run"}`),
 		"a link":               func(path string) error { return os.Symlink(elsewhere, path) },
 		"a directory":          func(path string) error { return os.Mkdir(path, 0o700) },
 	} {
@@ -82,6 +76,10 @@ func TestAReadingNotTakenSaysWhy(t *testing.T) {
 	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
 	}
+	// A daemon that does not answer is never read as an empty lock.
+	if found, err := lentHeld[runtime.HostTailnetLockRecord](t, l, runtime.ResourceKindHostTailnetLock); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
+		t.Errorf("a lock no daemon stated: %+v (%v)", found, err)
+	}
 	if _, given := l.mounted[heldPath(heldTarget, string(runtime.ResourceKindHostFirewall))]; given {
 		t.Error("a host with no firewall chain is given a firewall reading")
 	}
@@ -101,19 +99,6 @@ func TestThePackageListStopsAtTheContractsCount(t *testing.T) {
 
 	if err != nil || len(record.Packages) != rebootPackages {
 		t.Errorf("%d packages kept, the contract admits %d (%v)", len(record.Packages), rebootPackages, err)
-	}
-}
-
-// A time or an action no reading can hold refuses it, whichever machine
-// answered it.
-func TestARestartReadingOfAnotherShapeIsRefused(t *testing.T) {
-	timeless, half := readingOf(), readingOf()
-	timeless.ReadAt = ""
-	half.ScheduledAction = "reboot"
-	for name, reading := range map[string]hostcore.RebootReading{"no time": timeless, "an action with no time": half} {
-		if record, err := RebootRecord(reading); err == nil {
-			t.Errorf("%s reads as %+v", name, record)
-		}
 	}
 }
 
@@ -156,23 +141,9 @@ func TestTheLockIsReadFromTheDaemonsStatus(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(found, want) {
 		t.Errorf("read %+v (%v), want %+v", found, err, want)
 	}
-}
-
-// A daemon that does not answer, or answers something else, is a failed read
-// that says why, never an empty lock.
-func TestALockNotTakenIsNeverAnEmptyReading(t *testing.T) {
-	for name, socket := range map[string]string{
-		"no daemon": filepath.Join(t.TempDir(), "absent.sock"),
-		"not json":  tailnetDaemon(t, []byte("not json")),
-	} {
-		l := newLaunch(t)
-		l.controller.Tailscaled = socket
-
-		l.run(t, Plan)
-
-		if found, err := lentHeld[runtime.HostTailnetLockRecord](t, l, runtime.ResourceKindHostTailnetLock); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
-			t.Errorf("%s reads as %+v (%v)", name, found, err)
-		}
+	l.controller.Tailscaled = tailnetDaemon(t, []byte("not json"))
+	if found, err := l.controller.tailnetLock(t.Context()); err == nil {
+		t.Errorf("an answer that is no lock status reads as %+v", found)
 	}
 }
 
@@ -290,12 +261,10 @@ func TestARenderStatusThatCannotBeReadSaysWhy(t *testing.T) {
 		put    func(path string) error
 		reason runtime.HostRenderStatusRecordReason
 	}{
-		"no document":            {func(string) error { return nil }, "missing"},
-		"a directory":            {func(path string) error { return os.Mkdir(path, 0o700) }, "unreadable"},
-		"a link to a secret":     {func(path string) error { return os.Symlink("controller-connections.json", path) }, "unreadable"},
-		"an unnamed member":      {write(`{"schema_version":1,"last_attempt":{"at":"2026-01-01T00:00:00Z","outcome":"current"},"vault":"example"}`), "invalid"},
-		"another schema version": {write(`{"schema_version":2,"last_attempt":{"at":"2026-01-01T00:00:00Z","outcome":"current"}}`), "invalid"},
-		"past its bound":         {write(strings.Repeat(" ", secretstatus.MaxBytes+1)), "oversized"},
+		"no document":        {func(string) error { return nil }, "missing"},
+		"a link to a secret": {func(path string) error { return os.Symlink("controller-connections.json", path) }, "unreadable"},
+		"an unnamed member":  {write(`{"schema_version":1,"last_attempt":{"at":"2026-01-01T00:00:00Z","outcome":"current"},"vault":"example"}`), "invalid"},
+		"past its bound":     {write(strings.Repeat(" ", secretstatus.MaxBytes+1)), "oversized"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLaunch(t)

@@ -114,9 +114,10 @@ func TestAnEdgeThatDoesNotAnswerHidesNoOther(t *testing.T) {
 // What an edge answers is held to the same contract as the launcher's file.
 func TestAnEdgesAnswerThatIsNotAReadingIsRefused(t *testing.T) {
 	for name, answer := range map[string]string{
-		"not a reading": `{"read_at":"2030-01-01T00:00:00Z","pending":false,"since":"","packages":[],"scheduled_action":"","scheduled_at":"","path":"/run"}`,
-		"no time":       `{"read_at":"","pending":false,"since":"","packages":[],"scheduled_action":"","scheduled_at":""}`,
-		"too large":     strings.Repeat(" ", hostRebootMaxBytes+1),
+		"not a reading":          `{"read_at":"2030-01-01T00:00:00Z","pending":false,"since":"","packages":[],"scheduled_action":"","scheduled_at":"","path":"/run"}`,
+		"no time":                `{"read_at":"","pending":false,"since":"","packages":[],"scheduled_action":"","scheduled_at":""}`,
+		"an action with no time": `{"read_at":"2030-01-01T00:00:00Z","pending":false,"since":"","packages":[],"scheduled_action":"reboot","scheduled_at":""}`,
+		"too large":              strings.Repeat(" ", hostRebootMaxBytes+1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			report, _ := edgeRebootInventory(t, map[string]string{"example-edge": answer})

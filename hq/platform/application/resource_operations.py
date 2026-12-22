@@ -59,14 +59,14 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import close_ended
-lazy from .instances import file_in, flow_of
+lazy from .instances import file_in
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequence_steps import Flow
-lazy from .sequences import follow_on
+lazy from .sequences import after
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
@@ -248,8 +248,7 @@ def refuse_while_drifted(resource: ManagedResource) -> None:
 # The key of a reconcile's input holding the copy of a declaration an apply by
 # hand may only replace.
 REPLACES = "replaces"
-# The key of an operation's input holding the step HQ queues once it ends
-# (``follow``): HQ's own, never told to the worker that runs it.
+# The key of an operation's result saying what HQ queued after it, or why nothing (``follow``).
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
@@ -462,7 +461,7 @@ def _prepared(
 
 
 def acting_for(asked: OperationRequest) -> Principal:
-    """Who the step ``asked`` carries acts as: its requester, and its
+    """Who the step after ``asked`` acts as: its requester, and its
     approval and approver, as the audit row that queued it says them."""
 
     who = asked_by(OperationRequest, (asked,)).get(str(asked.pk))
@@ -484,13 +483,13 @@ def queue_carried(
     asked: OperationRequest,
     once: str,
     carries: dict[str, Any] | None = None,
-    follows: bool = False,
+    flow: Flow | None = None,
 ) -> OperationRequest:
-    """Queue the ``action`` on ``resource`` that ``asked`` carries as its next
-    step, once for ``once``, as its requester and its approver, whose consent
-    is held as a capability's is (``Consent.require``). A key naming the step
-    that carries it means a replay of that step queues nothing. Where it
-    ``follows`` it, it is a step of its workflow (``flow_of``)."""
+    """Queue the ``action`` on ``resource`` that follows ``asked``, once for
+    ``once``, as its requester and its approver, whose consent is held as a
+    capability's is (``Consent.require``). A key naming the step it follows
+    means a replay of that step queues nothing. It is a step of ``flow``,
+    where it is one of its own."""
 
     acting = acting_for(asked)
     with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
@@ -498,8 +497,8 @@ def queue_carried(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=once,
-            flow=flow_of(asked) if follows else None,
-            filed=follows,
+            flow=flow,
+            filed=flow is not None,
         )
     if queued:
         ask()
@@ -892,34 +891,18 @@ def request_route_approval(
     )
 
 
-def request_proposal(
-    command: OperationCommand,
+def request_step(
+    resource: ManagedResource,
+    action: str,
     *,
     consented: Consented,
-    current: ManagedResource,
-    carries: dict[str, Any],
     flow: Flow,
+    carries: dict[str, Any] | None = None,
 ) -> OperationAsked:
-    """Open the pull request a ``github.proposal`` record names, carrying what follows it, a step of ``flow``."""
-
-    resource = held(current, None)
-    return _queue_operation(
-        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries, flow=flow
-    )
-
-
-def request_merge(
-    resource: ManagedResource, *, consented: Consented, carries: dict[str, Any], flow: Flow
-) -> OperationAsked:
-    """Merge the pull request ``resource`` is, carrying what follows it, a step of ``flow``."""
+    """Queue ``action`` on ``resource``, a record its own press just declared, as a step of ``flow``."""
 
     return _queue_operation(
-        resource,
-        OperationCommand(),
-        consented=consented,
-        action=OperationRequest.Action.MERGE,
-        carries=carries,
-        flow=flow,
+        resource, OperationCommand(), consented=consented, action=action, carries=carries, flow=flow
     )
 
 
@@ -936,19 +919,16 @@ def request_certificate_renewal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def follow(operation: OperationRequest, *, started: bool = False) -> None:
-    """Queue the step the workflow ``operation`` carries follows it with now
-    that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
-    and say on it what was queued or why nothing was; where ``started``, what
-    it asks for as it starts (``starts``), which its end's result replaces."""
+def follow(operation: OperationRequest) -> None:
+    """Queue what the step ``operation`` is starts (``sequences.Then``), as it
+    begins and once it ended, however it ended, and say on it what was queued
+    or why nothing was, which its end's result replaces."""
 
-    then = (operation.input or {}).get(THEN)
-    step = follow_on(then, operation.action, started=started) if isinstance(then, dict) else None
-    if step is None:
+    if (then := after(operation)) is None:
         return
     try:
         with transaction.atomic():
-            said = step(operation, then)
+            said = then.starts(operation)
     except STEP_REFUSALS as refused:
         said = {REFUSED: str(refused)}
     if not said:

@@ -576,7 +576,7 @@ def claim_next_operation(
 
 def _started(operation: OperationRequest) -> None:
     with own_operation(operation):
-        follow(operation, started=True)
+        follow(operation)
 
 
 def _next_resolvable(operations):
