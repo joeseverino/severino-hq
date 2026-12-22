@@ -141,11 +141,9 @@ class UnreadableRuleTests(TestCase):
             installed(sibling(identifier="example.broken", findings=(GOOD_RULE, certificates))),
             self.assertLogs(LOGGER, "ERROR") as logs,
         ):
-            gathered = [
-                entry["finding"] for entry in plugins.plugin_attention_items("example.broken", reader=operator())
-            ]
+            gathered = plugins.plugin_attention_items("example.broken", reader=operator())
 
-        self.assertEqual(sorted(item.said for item in gathered), ["Good source item", "Lapsed"])
+        self.assertEqual(sorted(row["label"] for row in gathered), ["Good source item", "Lapsed"])
         (record,) = logs.records
         self.assertIn("example.broken:finding:example-certificate::example.com", record.getMessage())
 

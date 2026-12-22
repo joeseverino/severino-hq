@@ -18,13 +18,11 @@ ACTION_ITEM_FILTERS = ("q", "status", "source", "about")
 _URGENCIES = tuple((tone, tone.urgency) for tone in Tone if tone.acted_on)
 
 
-def _action_items(request, current=None):
-    """Every action item with whether it is set aside, and those the request's filters keep."""
+def _action_items(request):
+    """Every action item, and those the request's filters keep."""
 
-    if current is None:
-        with projection_scope():
-            current = readable_queue(web_principal(request.user))
-    all_items = queue_state.with_aside_state(current, request.user)
+    with projection_scope():
+        all_items = readable_queue(web_principal(request.user))
     items = queue_state.filter_items(
         all_items,
         query=request.GET.get("q", ""),
@@ -96,7 +94,7 @@ class ActionItemCountView(View):
     """
 
     def get(self, request):
-        count = int(waiting(web_principal(request.user), request.user.pk))
+        count = waiting(web_principal(request.user))
         context = {"profile_action_count": count, "show_action_count": True}
         return fragments.render(request, "partials/_site_header.html#action_count", context, revision=count)
 

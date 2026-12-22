@@ -257,7 +257,7 @@
 
   /* Cards become ruled sections: backgrounds are dropped, so the separation
      has to be drawn in ink rather than in a tint. */
-  .card, .two-col > section:not(.section), .two-col > div {
+  .card, .two-col > div {
     background: none;
     --surface-border: 1px solid var(--print-ink);
     --surface-shadow: none;
@@ -299,7 +299,7 @@
      reader wants. */
   /* Secondary grays (dates, reading counts, chart captions) recede on a
      backlit display and disappear on paper. On paper it is all one ink. */
-  .muted, .lede, p, td, th, li, span, small, figcaption, .count,
+  .muted, p, td, th, li, span, small, figcaption, .count,
   .page-lede,
   /* Headings too: a muted gray reads as hierarchy on screen and as faded
      toner on paper. */
@@ -312,13 +312,13 @@
     position: static;
     --rules: none;
   }
-  .table-scroll { overflow: visible; }
+  /* Paper does not scroll, so what scrolls on screen prints whole. */
+  .table-scroll, pre { max-block-size: none !important; overflow: visible !important; }
+  pre { background: none; color: var(--print-ink); }
 
-  /* Disclosures print closed, silently dropping their contents, and those
-     are the numbers behind every drawing. */
-  details { display: block; }
-  details > summary { display: none; }
-  details > *:not(summary) { display: revert; }
+  /* A closed fold holds the numbers behind a drawing, so it prints what it
+     holds, under its own heading. */
+  details::details-content { content-visibility: visible; }
 
   a { color: var(--print-ink); text-decoration: none; }
 

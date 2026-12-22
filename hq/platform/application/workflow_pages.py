@@ -41,7 +41,7 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
             held = (spec.carries(subject) if spec.carries and subject is not None else None) or Carried()
         if sequence is None:
             return {}
-        item = next((item for item in readable_queue(principal) if item["instance"] == name), None)
+        item = next(iter(readable_queue(principal, only=lambda row: row["instance"] == name)), None)
         listed = decision(item) if item is not None else None
         asks = Held.NEEDS_APPROVAL if item is not None and doing(item) == Doing.APPROVE else None
         at = sequence.at or next(iter(sequence.steps[-1:]), None)

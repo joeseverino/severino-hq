@@ -152,15 +152,7 @@
     const entry = why.closest(".row-columns > *");
     entry.querySelector("dt").textContent = why.dataset.label;
     row.toggleAttribute("data-below", true);
-    if (!detail) {
-      line.cells[0].colSpan = [...row.cells].reduce((width, cell) => width + cell.colSpan, 0);
-      row.after(line);
-      return;
-    }
-    const cell = detail.cells[0];
-    const list = cell.querySelector(":scope > .row-columns");
-    if (list) list.append(entry);
-    else cell.append(entry.parentElement);
+    hqOpenLine(row, line, "append");
   };
 
   // What a control the server drew says beyond its own markup: the head's

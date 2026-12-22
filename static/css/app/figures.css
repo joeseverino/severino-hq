@@ -106,7 +106,7 @@ foreignObject > .chart-cats {
   margin: 0;
   padding: var(--space-2) 0 0;
 }
-foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; text-wrap: balance; white-space: normal; }
+foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; white-space: normal; }
 /* A line's last point is the plot's right edge, which is the drawing's, so its label ends there rather than hanging past the frame, whatever its length; a bar's is centered on its bar, half a column in. */
 .chart-frame:has(> .line-chart) .chart-cats .chart-category:last-child { text-anchor: end; }
 /* A picture of a document (a receipt's scan or photo), whose size HQ does not
@@ -514,10 +514,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-inline .fact-label { order: 2; min-width: 0; }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
 .facts-inline .fact-detail { order: 3; margin: 0; }
-.facts-inline .fact-detail::before {
-  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
-  text-align: center; color: var(--muted-2);
-}
 .facts-inline .fact-detail > small { font-size: inherit; }
 .facts-inline .fact-detail > .dot-list { display: inline-flex; vertical-align: top; }
 .facts-inline .fact:has(.fact-value a:is(:hover, :focus-visible)) :is(.fact-value, .fact-label) { color: var(--ink); }

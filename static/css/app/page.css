@@ -122,10 +122,6 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    standing past the box. */
 .dot-list > :not(.line-rest), .dot-list > :not(.line-rest) > .dot-list { min-width: 0; }
 .dot-list > :has(> .dot-list):not(.line-rest) { display: flex; align-items: baseline; }
-.dot-list > * + *::before {
-  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
-  text-align: center; color: var(--muted-2); text-decoration: none;
-}
 /* The same run set at its box's end (a section aside's words, then its link
    to the rest), read as one line of text: the words and the link share a
    line when both fit whole, and otherwise the words take lines of their own
@@ -148,10 +144,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    the run's start and is clipped. */
 .end-run > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
 .end-run > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
-.end-run > :not(:last-child)::after {
-  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
-  text-align: center; color: var(--muted-2); text-decoration: none;
-}
+.end-run > :not(:last-child)::after { margin-inline: 0 calc(-1 * var(--dot-gap)); }
+.end-run > :last-child::before { --dot: none; }
 /* On a phone's screen the run starts at its box's start (surfaces.css). */
 
 /* A page declares its sections; the shell owns how they are traversed. Like

@@ -94,7 +94,7 @@
    the reading drops onto a line of its own under the label, so a word is
    never broken to keep it beside. It stands at the line's end either way. */
 .insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
-.insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
+.insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
@@ -113,10 +113,9 @@
 
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
-.modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
-/* A queue row whose urgency is said only to a screen reader opens it from the
-   rest of its row (app.js). */
-.modifier-held [data-attention-item]:has([data-origin].visually-hidden) > .row-gutter { cursor: pointer; }
+.modifier-held :is(.pill[data-origin], [data-origin] .is-mark) { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
+/* A queue row opens it from anywhere on it but a link or button (app.js). */
+.modifier-held [data-attention-item][data-origin] > .row-gutter { cursor: pointer; }
 /* Hide the tooltip while the origin panel is open: it would cover the panel. */
 :root:has(.origin-panel:popover-open) .chart-tip { display: none; }
 /* One of HQ's modals; what it lists sits flat inside it. */

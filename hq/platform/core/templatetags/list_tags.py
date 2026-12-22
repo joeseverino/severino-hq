@@ -217,7 +217,6 @@ LIST = Part(
             heads_the_page=True,
         ),
     },
-    classes=tuple(kind.css for kind in KINDS.values()),
     draws=(MUTED,),
     partial=LIST_PARTIAL,
     about="A list, each `<li>` an item, read as its kind says.",

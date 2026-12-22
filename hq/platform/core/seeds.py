@@ -25,6 +25,7 @@ lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
 lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.action_items import set_aside
+lazy from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
 lazy from hq.platform.application.dashboard import readable_queue
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
@@ -565,6 +566,22 @@ def _approved(ended: str, *, paired: bool = False, built: bool = False) -> Calla
     return seed
 
 
+# What ``_applied_and_dismissed`` dismisses beside the update it applied: an open problem of a container and of a machine.
+DISMISSED = ("container-image-update", "unit-restarting")
+
+
+def _applied_and_dismissed(owner: AbstractBaseUser) -> None:
+    """The app update applied (``_approved``), and its row and each problem
+    of ``DISMISSED`` dismissed, so the pages of what each is about and Needs
+    you draw what is left of it."""
+
+    _approved("applied")(owner)
+    with projection_scope():
+        queue = readable_queue(web_principal(owner))
+    rules = (UPDATE_FLOW.name, *DISMISSED)
+    set_aside(owner, [item["key"] for item in queue if item["rule"] in rules], aside=True, current=queue)
+
+
 def _unlisted(owner: AbstractBaseUser) -> None:
     example_estate.work.unlisted()
 
@@ -827,6 +844,7 @@ SEEDS: dict[str, Seed] = {
             "apply-queued",
         )
     },
+    "update-applied-dismissed": _on_estate(_applied_and_dismissed),
     # One pull request moving two apps, applying: its run a step of each app's update.
     "update-applying-paired": _on_estate(_approved("applying", paired=True)),
     # An update of the sources a built image comes from, which pins none, past the commit its merge made.

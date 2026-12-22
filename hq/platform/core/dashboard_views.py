@@ -141,7 +141,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             for item in collection:
                 item["published_at"] = stamp_day(item["published_at"])
         # What waits on this person, counted as the header's count endpoint counts it.
-        queue = queue_state.with_aside_state(snapshot["priority"], self.request.user)
+        queue = snapshot["priority"]
         doing, told = queue_state.split_waiting(queue)
         action_queue_count = queue_state.count_waiting(queue)
         # What the card reads of it (``action_items.at_a_glance``): a cut of

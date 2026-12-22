@@ -18,9 +18,8 @@ what no gate measures. A part's own rules are on its `Part` declaration
 The stylesheet is every sheet in `static/css/app`, each one responsibility
 under the file-size ceiling (`SEVERINO_FILE_LINE_LIMIT`), linked in the order
 `hq/platform/core/stylesheets.py` gives, any it leaves out last. The
-first declares the cascade layers (`tokens`, `base`, `components`, `fit`)
-and the rest fill them; `fit` holds what a table lets go as its region
-narrows, so it outranks any component's own display. Inside a layer a later sheet wins a tie, so a sheet is named
+first declares the cascade layers (`tokens`, `base`, `components`) and the
+rest fill them. Inside a layer a later sheet wins a tie, so a sheet is named
 in that order where its rules belong in the cascade, and every check of the
 stylesheet reads it through `SHEETS`.
 
@@ -730,7 +729,7 @@ Decoration:
    saying what it covers and why, and its rules on its `Part`. A page writes only the public classes
    (`template_contract.public_classes`: the layout classes and each part's
    `public_classes`), as an extension does. Every other class is one part's
-   own, declared on its `Part` (`classes`), and reaches a page only through
+   own, read from the partial that writes it, and reaches a page only through
    that part; a part drawn with no tag is a `Part` in
    `hq/platform/core/included_parts.py`, a widget drawn once included.
 3. A new container of content is a surface: add its selector to the surface

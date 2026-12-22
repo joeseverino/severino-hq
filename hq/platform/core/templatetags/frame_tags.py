@@ -147,7 +147,6 @@ slotted(
         told it, until the next read replaces it.
         """,
         example='{% steps %}{% step icon="card" %}Register an example client.{% endstep %}{% endsteps %}',
-        classes=("is-numbered", "is-sequence", "step-list"),
         partial="partials/_steps.html",
         pieces=("partials/_operator_step.html",),
         about="A list of short steps, each a `{% step %}`, in as many columns as fit.",
@@ -166,7 +165,6 @@ STEP = Part(
     purpose=Purpose.PROBLEMS,
     name="step",
     example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
-    classes=("band-icon", "is-done", "is-later", "step-head"),
     draws=(OUTSIDE,),
     partial="partials/_step.html",
     about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
@@ -187,7 +185,6 @@ slotted(
         is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
         items while closed, opening onto a line of its own the row's whole width.
         """,
-        classes=("form-actions",),
         public_classes=("save-bar",),
         partial="partials/_button_row.html",
         about="A row of buttons that stands on its own: a form's closing row, a card's decisions, a page's way on.",
@@ -208,7 +205,6 @@ slotted(
         extension's page is drawn in it and never writes it.
         """,
         example=tags.PAGE_MAIN,
-        classes=("content", "page-print-footer"),
         partial="partials/_page_main.html",
         about="The content column every page and each catalog entry is drawn in, a region answered in place.",
         parts=("content", "print_footer"),

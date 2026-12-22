@@ -19,6 +19,7 @@ lazy from django.template.base import Lexer, TokenType
 lazy from hq.platform.application import file_rules
 lazy from hq.platform.core import template_contract
 lazy from hq.platform.core.hand_drawn import hand_drawn
+lazy from hq.platform.core.template_classes import class_words
 
 # Sentence checks ------------------------------------------------------------
 
@@ -444,7 +445,7 @@ class _Template:
         markup = _TEMPLATE_TAG.sub(lambda tag: "\0" + "\n" * tag.group().count("\n"), text)
         classes = set(self.contract["classes"])
         hooks = set(self.contract["hooks"]) | set(self.contract["styled"])
-        for line, word in template_contract.class_words(text):
+        for line, word in class_words(text):
             if word not in classes:
                 self.problem(line, f"class {word} is not public")
         for match in _HOOK.finditer(markup):

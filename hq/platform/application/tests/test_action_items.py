@@ -20,12 +20,12 @@ from ..action_items import (
     FORGET_AFTER,
     RESTORE,
     SET_ASIDE,
+    count_waiting,
     item_key,
     item_revision,
     named_rows,
     row_value,
     set_aside,
-    waiting_count,
     with_aside_state,
 )
 from ..action_links import read_link
@@ -35,7 +35,7 @@ from ..findings.derived import finding_key
 from ..findings.model import Finding
 from ..findings.steps import Do
 from ..projection import projection_scope
-from ..security import Capability, Principal, cli_principal
+from ..security import Capability, Principal, cli_principal, web_principal
 
 ITEM = {
     "key": "example:widgets",
@@ -57,6 +57,12 @@ ITEM = {
     "consequences": [],
 }
 OTHER = {**ITEM, "key": "example:gadget", "label": "A gadget is stale", "count": 1}
+
+
+def waiting_count(items, user):
+    """How many of ``items`` wait on ``user``, as each count of the queue asks it."""
+
+    return count_waiting(with_aside_state(items, web_principal(user)))
 
 
 class IdentityTests(TestCase):
@@ -97,7 +103,7 @@ class NoticeTests(TestCase):
 
         with projection_scope():
             queue = readable_queue(cli_principal())
-        return [item for item in with_aside_state(queue, self.user) if item["notice"]], queue
+        return [item for item in with_aside_state(queue, web_principal(self.user)) if item["notice"]], queue
 
     def test_a_dismissed_notice_stays_gone_until_what_it_tells_of_moves_then_returns_once(self):
         ContentItem.objects.create(title="A draft", slug="a-draft")
@@ -135,8 +141,8 @@ class AsideStateTests(TestCase):
         reworded = {**ITEM, "label": "Two widgets still need a look", "detail": "changed"}
         revised = {**ITEM, "revision": "r2"}
 
-        self.assertTrue(with_aside_state([reworded], self.user)[0]["aside"])
-        self.assertFalse(with_aside_state([revised], self.user)[0]["aside"])
+        self.assertTrue(with_aside_state([reworded], web_principal(self.user))[0]["aside"])
+        self.assertFalse(with_aside_state([revised], web_principal(self.user))[0]["aside"])
 
     def test_only_current_items_are_marked_and_marking_one_leaves_the_others(self):
         set_aside(self.user, [ITEM["key"], "example:nothing"], aside=True, current=[ITEM, OTHER])
@@ -163,7 +169,8 @@ class AsideStateTests(TestCase):
         # Decided by its Approve or Reject, it waits until then: a mark,
         # however it was made, does not hide it.
         self.assertEqual(
-            [item["key"] for item in with_aside_state([ITEM, held], self.user) if not item["aside"]], [held["key"]]
+            [item["key"] for item in with_aside_state([ITEM, held], web_principal(self.user)) if not item["aside"]],
+            [held["key"]],
         )
         self.assertEqual(waiting_count([ITEM, held], self.user), 1)
 
@@ -198,7 +205,10 @@ class AsideStateTests(TestCase):
         returned = {**OTHER, "since": (now - timedelta(days=1)).isoformat()}
 
         self.assertEqual(
-            [(item["key"], item["aside"]) for item in with_aside_state([still_open, returned], self.user)],
+            [
+                (item["key"], item["aside"])
+                for item in with_aside_state([still_open, returned], web_principal(self.user))
+            ],
             [(ITEM["key"], True), (OTHER["key"], False)],
         )
 
@@ -514,7 +524,7 @@ class PageTests(TestCase):
             self.client.post(reverse("action_items_set_aside"), form_keyed({"key": row_value(OTHER)}))
 
         self.assertEqual(
-            [item["key"] for item in with_aside_state([ITEM, OTHER], self.user) if item["aside"]],
+            [item["key"] for item in with_aside_state([ITEM, OTHER], web_principal(self.user)) if item["aside"]],
             [OTHER["key"]],
         )
 

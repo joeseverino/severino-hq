@@ -5,7 +5,8 @@ import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from functools import wraps
+from functools import cache, wraps
+from pathlib import Path
 from types import ModuleType
 from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints, override
 
@@ -15,7 +16,10 @@ from django.template.context import Context
 from django.utils.safestring import SafeData, SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
+from hq.platform.core.template_classes import CLASSES, class_words
 from hq.platform.core.template_literals import Reader, choices_of, literal, one_of, read, reader_of, reading
+
+_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 
 
 class SlotsNode(template.Node):
@@ -180,8 +184,9 @@ class Part:
     # The module that writes classes on what its function draws, beside its
     # templates (a table's rows, marked by ``table_layout``).
     marked_in: ModuleType | None = None
-    # The classes the partial writes that are this part's alone, and those of
-    # its own any template, an extension's too, may write beside it.
+    # The classes of its own that code writes on what it draws, its partial's
+    # read from the partial (``owned``), and those any template, an
+    # extension's too, may write beside it.
     classes: tuple[str, ...] = ()
     public_classes: tuple[str, ...] = ()
     # The parts whose look the partial draws too, writing their classes.
@@ -251,7 +256,14 @@ class Part:
         return (self.partial.partition("#")[0], *self.pieces) if self.partial else ()
 
     def owned(self) -> frozenset[str]:
-        return frozenset((*self.classes, *self.public_classes))
+        """The classes that are this part's alone: those its templates write,
+        less any template's and those of the parts it draws, and those it
+        declares. A partial inside another part's file is that part's."""
+
+        files = () if "#" in self.partial else self.files()
+        written = frozenset[str]().union(*map(_written_in, files))
+        drawn = (part.owned() for part in self.draws)
+        return written.difference(CLASSES, *drawn).union(self.classes, self.public_classes)
 
     def written(self) -> frozenset[str]:
         """The classes its partial may write: its own, and those of each part
@@ -445,8 +457,15 @@ def answers[F: Callable[..., object]](library: template.Library, *, takes_contex
     return register
 
 
-def included(partial: str, about: str, *classes: str, **declared: Any) -> Part:
-    """A part with no tag, which a template includes as ``partials/_<partial>.html``,
-    writing ``classes``."""
+@cache
+def _written_in(name: str) -> frozenset[str]:
+    """The classes one of the host's templates writes."""
 
-    return Part(name="", partial=f"partials/_{partial}.html", about=about, classes=classes, **declared)
+    text = (_TEMPLATES / name).read_text(encoding="utf-8")
+    return frozenset(word for _, word in class_words(text))
+
+
+def included(partial: str, about: str, **declared: Any) -> Part:
+    """A part with no tag, which a template includes as ``partials/_<partial>.html``."""
+
+    return Part(name="", partial=f"partials/_{partial}.html", about=about, **declared)

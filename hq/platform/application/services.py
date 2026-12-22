@@ -37,6 +37,7 @@ lazy from . import dashboard
 lazy from .exposure import exposure_of_name
 lazy from .findings import contradiction as contradiction_findings
 lazy from .paths import path_to
+lazy from .security import Principal
 lazy from .service_health import service_health
 
 HQ_MARK = "hq"
@@ -224,10 +225,10 @@ def alias_summary(aliases: Sequence[str]) -> str:
     return f"Records for {len(aliases)} other names"
 
 
-def fault_rows(hostname: str, faults: Sequence[str]) -> tuple[dict[str, Any], ...]:
+def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[dashboard.QueueItem]:
     """A service's faults as the queue's row, in the words of the finding they raise."""
 
-    return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),))
+    return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),), reader)
 
 
 def _certificates_in_use() -> dict[str, dict[str, Any]]:

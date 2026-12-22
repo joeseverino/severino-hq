@@ -22,7 +22,6 @@ slotted(
         alone.
         """,
         example='{% command text="example-cli status" %}',
-        classes=("command", "command-code", "operator-command"),
         partial="partials/_command.html",
         about=(
             "Text to paste somewhere else, with the button that copies it: given `text=` a command, one tag "

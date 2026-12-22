@@ -274,9 +274,10 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         context["aliases"] = aliases_table(self.record["alias_records"])
         # When anyone on the internet reaches it unasked, the gate HQ can put in front.
         context["gate_fixes"] = gate_links(self.service) if self.record["exposure"]["level"] == OPEN else ()
-        faults = fault_rows(self.record["hostname"], found) if (found := self.record["faults"]) else ()
+        reader = web_principal(self.request.user)
+        faults = fault_rows(self.record["hostname"], found, reader) if (found := self.record["faults"]) else ()
         # The page's cut of the queue, its faults where nothing is open about it; its head's Refresh reads it again.
-        context["problems"] = problems_about(self.request.path, web_principal(self.request.user)) or faults
+        context["problems"] = problems_about(self.request.path, reader) or faults
         context["alias_summary"] = alias_summary(self.record["aliases"])
         return context
 

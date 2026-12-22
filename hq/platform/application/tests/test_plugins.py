@@ -495,7 +495,7 @@ class AttentionContractTests(DatabaseTestCase):
             ),
         )
         # Severity must beat source ordering, or the urgent item hides below.
-        self.assertEqual([e["finding"].said for e in gathered], ["B urgent", "A watch"])
+        self.assertEqual([e["label"] for e in gathered], ["B urgent", "A watch"])
 
     def test_healthy_and_neutral_items_are_not_attention(self):
         from ..plugin_testing import sibling
@@ -505,7 +505,7 @@ class AttentionContractTests(DatabaseTestCase):
             sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", *found),))
         )
 
-        self.assertEqual([e["finding"].said for e in gathered], ["Broken"])
+        self.assertEqual([e["label"] for e in gathered], ["Broken"])
 
     def test_items_carry_their_source_for_attribution(self):
         from ..plugin_testing import sibling
@@ -529,7 +529,7 @@ class AttentionContractTests(DatabaseTestCase):
             sibling(findings=(raising("alpha-wrong", wrong("Still wrong", rule="alpha-wrong")),), overview=overview)
         )
 
-        self.assertIn("Still wrong", [entry["finding"].said for entry in gathered])
+        self.assertIn("Still wrong", [entry["label"] for entry in gathered])
 
     def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
         """A page that lists the queue's items lists what Needs you shows its
@@ -547,7 +547,7 @@ class AttentionContractTests(DatabaseTestCase):
             set_items_aside(SetAsideCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
 
         self.assertEqual(self._gather(found, reader=dismissing), [])
-        self.assertEqual([e["finding"].said for e in self._gather(found, reader=other)], ["Dismissed"])
+        self.assertEqual([e["label"] for e in self._gather(found, reader=other)], ["Dismissed"])
 
 
 class ComposedPluginTestKitTests(TestCase):

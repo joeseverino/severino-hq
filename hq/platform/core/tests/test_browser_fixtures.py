@@ -205,7 +205,7 @@ def _urgent_dashboard():
     ]
     with (
         _dashboard(populated=False),
-        mock.patch("hq.platform.application.action_items.with_aside_state", return_value=queue),
+        mock.patch("hq.platform.application.dashboard.readable_queue", return_value=queue),
     ):
         yield
 
@@ -249,7 +249,7 @@ def _rechecks():
     ]
     with (
         _dashboard(populated=False),
-        mock.patch("hq.platform.application.action_items.with_aside_state", return_value=queue),
+        mock.patch("hq.platform.application.dashboard.readable_queue", return_value=queue),
     ):
         yield
 

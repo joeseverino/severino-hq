@@ -43,7 +43,7 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
-from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.github_estate import SERIOUS_ALERTS
 from hq.platform.application.inbound_events import channel
@@ -397,5 +397,5 @@ def raised(owner) -> list[str]:
     purpose tells a story Needs you does not."""
 
     with projection_scope():
-        found = estate_rows(estate_findings(principal=cli_principal()))
+        found = estate_rows(raised_findings(principal=cli_principal()), cli_principal())
         return sorted({item["key"] for item in (*found, *readable_queue(web_principal(owner)))})

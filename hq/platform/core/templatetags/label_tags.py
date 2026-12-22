@@ -32,7 +32,6 @@ slotted(
         about="The small quiet name over or beside a control, a `<label>` for the control `control` names.",
         partial="partials/_control_label.html",
         function=control_label,
-        classes=("control-label",),
         states=tags.CONTROL_LABEL_STATES,
     ),
     library=register,

@@ -14,6 +14,7 @@ from django.test import RequestFactory, SimpleTestCase, TestCase, tag
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation as validation, template_contract
 from hq.platform.core.plugin_validation import template_violations
+from hq.platform.core.template_classes import class_words
 from hq.platform.core.tests.browser.catalog.drawings import drawings
 from hq_sdk.money import money
 from hq_sdk.pages import PageAction, PageDialog, page_context
@@ -111,7 +112,7 @@ class TemplateValidationTests(SimpleTestCase):
 class ClassWordsTests(SimpleTestCase):
     def test_attributes_and_tag_options_are_read_outside_comments(self):
         self.assertEqual(
-            template_contract.class_words(
+            class_words(
                 '<p class="note {{ tone }} tone-{{ x }}{% if a == "b" %} on {% endif %}">\n{% card css="frame wide" %}'
                 '{% comment %}<b class="gone">{% endcomment %}{# class="gone" #}{% button link_css=\'link\' %}'
             ),
@@ -119,7 +120,7 @@ class ClassWordsTests(SimpleTestCase):
         )
 
     def test_a_tag_ends_a_word_unless_a_hyphen_joins_it_across(self):
-        words = template_contract.class_words(
+        words = class_words(
             '<a class="tab{% if a %} tab-current{% endif %}"><b class="{% if a %}band{% else %}list{% endif %}">'
             '<i class="table{% if dense %} is-dense{% endif %}"><s class="series-{{ slot }}{% if a %} is-start{% endif %}">'
             '<u class="tone-{% if a %}ok{% endif %} mark-{% if a %}{% endif %} {{ a }}-{{ b }}">'
@@ -141,7 +142,7 @@ class PublicClassTests(TestCase):
         words = {
             word
             for path in (ROOT / "templates").rglob("*.html")
-            for _, word in template_contract.class_words(path.read_text(encoding="utf-8"))
+            for _, word in class_words(path.read_text(encoding="utf-8"))
         }
         for path in (ROOT / "static" / "js").rglob("*.js"):
             words |= set(re.findall(r"[\w-]*\w", path.read_text(encoding="utf-8")))

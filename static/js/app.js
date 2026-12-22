@@ -432,9 +432,8 @@ document.addEventListener("change", (event) => {
   }
 })();
 
-// A key that works a control: any link or button carrying data-hotkey, while
-// nothing is being typed. The control stays the source of truth, so a key
-// does exactly what clicking it would.
+// A key that works a control carrying data-hotkey while nothing is being
+// typed: a link or button is clicked, a field is focused, its words selected.
 document.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
   if (event.target.closest("input, textarea, select, [contenteditable], dialog[open]")) return;
@@ -443,7 +442,9 @@ document.addEventListener("keydown", (event) => {
   const control = document.querySelector(`[data-hotkey~="${CSS.escape(key)}"]`);
   if (!control) return;
   event.preventDefault();
-  control.click();
+  if (!control.matches("input")) return control.click();
+  control.focus();
+  control.select();
 });
 
 // A list field's own controls. The rows are real inputs whether or not this
@@ -570,18 +571,13 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// What raised a card: Cmd- or Ctrl-click on its urgency opens the panel drawn
-// beside it (partials/_urgency_pill.html). A queue row says its urgency aloud
-// only when urgent, so the rest of its row stands in for the word it keeps
-// for a screen reader; a link or button in it keeps its own Cmd-click. A
-// plain click is left alone.
+// What raised a card: Cmd- or Ctrl-click on its urgency (partials/_urgency_pill.html),
+// or on a queue's row, opens the panel drawn beside it; a link or button in
+// the row keeps its own Cmd-click. A plain click is left alone.
 document.addEventListener("click", (event) => {
   if (!(event.metaKey || event.ctrlKey)) return;
-  const pill =
-    event.target.closest("[data-origin]") ||
-    (!event.target.closest("a, button, input, select, label, [popover]") &&
-      event.target.closest("[data-attention-item]")?.querySelector("[data-origin]"));
-  const panel = pill && document.getElementById(pill.dataset.origin);
+  const pressed = event.target.closest("[data-origin], a, button, input, select, label, [popover]");
+  const panel = pressed?.dataset.origin && document.getElementById(pressed.dataset.origin);
   if (!panel) return;
   event.preventDefault();
   panel.showPopover();

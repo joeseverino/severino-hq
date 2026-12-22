@@ -229,13 +229,15 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    on the row's open line (tables.css), where the run stands whole. */
 .line-list { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: var(--space-1); }
 .line-rest, .line-list .line-run { display: contents; }
-/* In a run with separators (page.css) the rest's first part takes the
-   separator its place in the run gives it. */
-.dot-list > .line-rest::before { content: none; }
-.line-run.dot-list > :first-child::before {
-  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
+/* The one dot, before its part or, in a run set at its box's end, after its
+   words (`--dot: none` leaves it out). */
+.dot-list > * + *::before, .line-run.dot-list > :first-child::before, .facts-inline .fact-detail::before,
+.end-run > :not(:last-child)::after, .end-run > :last-child::before {
+  content: var(--dot, "·" / ""); display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
   text-align: center; color: var(--muted-2); text-decoration: none;
 }
+/* The rest's first part takes the separator its place in the run gives it. */
+.dot-list > .line-rest::before { content: none; }
 /* A cell's run of links (`Cell(fit=True)`) wraps where its line is full, its
    lines as far apart as links one to a line are (figures.css). */
 .data-table td .line-list:has(a) { row-gap: calc(var(--target-min) - 1lh); }

@@ -30,9 +30,9 @@ docs/Design.md, "One filter bar".
   </p>{% endif %}
 </form></search>
 
-{% partialdef send %}<div class="filter-bar-send">
+{% partialdef send %}{% layout kind="row" %}
   {% button verb submit=True %}
   {% if clear %}{% button "Clear filters" clear look="ghost" %}{% endif %}
-</div>{% endpartialdef %}
+{% endlayout %}{% endpartialdef %}
 
-{% partialdef search %}{% if search %}<input type="search" name="q" value="{{ query }}" placeholder="{{ search }}" aria-label="{{ search }}"{% if autofocus %} autofocus{% endif %}>{% endif %}{% endpartialdef %}
+{% partialdef search %}{% if search %}<input type="search" name="q" data-hotkey="/" value="{{ query }}" placeholder="{{ search }}" aria-label="{{ search }}"{% if autofocus %} autofocus{% endif %}>{% endif %}{% endpartialdef %}

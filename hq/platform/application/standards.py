@@ -156,7 +156,7 @@ class Measurement:
 
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
-    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
+    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> list[dashboard.QueueItem]:
         """The rows its subject's page draws beside the queue's own, whose
         rules are ``drawn``: each check it does not meet that none of them
         raises (``Check.raised_by``), serious first, as a note, since only the
@@ -193,7 +193,7 @@ class Measurement:
             )
             for result in self.intended
         )
-        return dashboard.finding_rows("standards", "Standards", noted, {})
+        return dashboard.offered_rows(dashboard.finding_rows("standards", "Standards", noted, {}), principal)
 
     def state_of(self, check_id: str) -> str:
         """``met``, ``unmet``, ``intended``, ``unavailable``, or blank for a check that does not apply."""

@@ -22,15 +22,20 @@ from hq.config import sandbox
 from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
+from hq.platform.application.action_items import row_value
+from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
 from hq.platform.application.automation_runs import capability_name, operation_registry
 from hq.platform.application.dashboard import readable_queue
-from hq.platform.application.decisions import Doing, decision, doing
+from hq.platform.application.decisions import Doing, decision, doing, item_anchor
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.held_answer import pending
+from hq.platform.application.instance_rows import carried
 from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
+from hq.platform.application.markup_testing import select
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_ways import way_here
+from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
@@ -41,7 +46,7 @@ from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
 from hq.platform.core.example_estate.names import MACHINE, OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person
 from hq.platform.core.tests import crowding
@@ -213,6 +218,7 @@ class BuiltTests(TestCase):
         alone = {
             "restart-ready": self.a_reader_who_sees_no_machine_is_offered_no_restart,
             "restart-scheduled": self.reading_the_restarts_costs_the_same_however_many_ended_before,
+            "update-applied-dismissed": self.every_surface_agrees_on_what_its_reader_dismissed,
             "unattended": self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,
         }
         compared = {"showcase": "the estate", "reading": "the estate", "held-run-asked": "held-run-asked"}
@@ -256,6 +262,43 @@ class BuiltTests(TestCase):
         with projection_scope():
             self.assertTrue(RESTART.offers(name, web_principal(owner)))
             self.assertEqual(dict(RESTART.offers(name, web_principal(person()))), {})
+
+    def every_surface_agrees_on_what_its_reader_dismissed(self, owner):
+        """Work that ended is gone from every page and read once dismissed; an
+        open problem is told as dismissed on Needs you, which brings it back,
+        and still stands on its record's page and Findings, never to be
+        dismissed twice."""
+
+        reader, client = web_principal(owner), Client()
+        client.force_login(owner)
+        with projection_scope():
+            told = {item["key"]: item for item in readable_queue(reader)}
+            (update,) = [each for each in instances().values() if each.spec.name == UPDATE_FLOW.name]
+            moved = [place.url for place in carried(update.row).on]
+        marked = set(ActionItemRead.objects.values_list("key", flat=True))
+        still = {key: told[key] for key in marked if key in told}
+        self.assertEqual({item["rule"] for item in still.values()}, set(seeds.DISMISSED))
+        (over,) = marked - set(still)
+        for name in ("action_items", "dashboard"):
+            read = list_resource(name, {"limit": 100}, principal=reader, fields=["key", "dismissed"])
+            self.assertEqual({item["key"] for item in read["items"] if item["dismissed"]}, set(still), name)
+            self.assertNotIn(over, {item["key"] for item in read["items"]}, name)
+
+        restore, about = (
+            reverse("action_items_bring_back"),
+            {key: item["subject"]["url"] for key, item in still.items()},
+        )
+        queue, findings = reverse("action_items"), reverse("control_plane:findings")
+        for url in {*about.values(), *moved, queue, findings, "/"}:
+            page = client.get(url)
+            rows = {row.attrs.get("id", "").removeprefix("problem-") for row in select(page, "data-attention-item")}
+            with self.subTest(page=url):
+                self.assertNotIn(item_anchor(over), rows)
+                for key, item in still.items():
+                    if url in (about[key], queue, findings, "/"):
+                        self.assertEqual(item_anchor(key) in rows, url != "/")
+                    presses = {press.attrs["formaction"] for press in select(page, "value", row_value(item))}
+                    self.assertEqual(presses, {restore} if url == queue else set())
 
     def reading_the_restarts_costs_the_same_however_many_ended_before(self, _owner):
         def cost() -> int:

@@ -13,7 +13,6 @@ lazy from hq.platform.application.containers.running import VULNERABLE, containe
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.entity_links import declared_link
-lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
 lazy from hq.platform.application.instances import acting_on, started
 lazy from hq.platform.application.machines import container_context
@@ -94,7 +93,7 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
         parts = {CONTAINERS_CARD: About(urls=(url,), cards=(CONTAINERS_CARD,)), **parts}
     principal = web_principal(request.user)
     found = grouped(problems_by_part(parts, principal))
-    card = [(rule_of(row["key"]), row) for row in found.get(CONTAINERS_CARD, ())]
+    card = [(row["rule"], row) for row in found.get(CONTAINERS_CARD, ())]
     drawn = {rule for rule, _row in card}
     source = (
         *(row for rule, row in card if rule not in (HARDENING, UPDATE)),

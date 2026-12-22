@@ -8,7 +8,8 @@ holds a change to the reader to the check at a ref.
 import inspect
 
 from hq.platform.core.stylesheets import STATIC
-from hq.platform.core.template_contract import class_words, parts, public_classes
+from hq.platform.core.template_classes import class_words
+from hq.platform.core.template_contract import parts, public_classes
 
 # The host's own templates, which no extension's check reads.
 TEMPLATES = STATIC.parent / "templates"

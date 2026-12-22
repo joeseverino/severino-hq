@@ -18,10 +18,10 @@ lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
 lazy from .attention import readable_by
 lazy from .dashboard import gathered_rows, offered_rows, queue_pages
-lazy from .findings.derived import finding_key, rule_of
+lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
-lazy from .security import Principal, person_of
+lazy from .security import Principal
 lazy from .tone import Tone
 
 
@@ -53,7 +53,7 @@ def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
     declares, and never an urgent one, which a page draws above everything
     with its subject's own state."""
 
-    rule = rule_for(rule_of(item["key"]))
+    rule = rule_for(item["rule"])
     return rule is not None and rule.card in cards and item.get("status") != Tone.SERIOUS
 
 
@@ -119,14 +119,14 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     tests = [_Part.of(name, about) for name, about in parts.items()]
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
-    entries = list(zip(kept, gathered_rows(kept, queue_pages()), strict=True))
     found = []
-    for entry, item in entries:
+    for entry, item in zip(kept, gathered_rows(kept, queue_pages()), strict=True):
         for told in readable_by(principal, [item]):
             name = next((test.name for test in tests if test.holds(entry, told)), None)
             if not told["notice"] and name is not None:
-                found.extend((name, row) for row in offered_rows((told,), principal))
-    return tuple(found)
+                found.append((name, told))
+    held = {told["key"]: name for name, told in found}
+    return tuple((held[row["key"]], row) for row in offered_rows((told for _name, told in found), principal))
 
 
 def problems_of(about: About, principal: Principal) -> tuple[dict[str, Any], ...]:
@@ -176,10 +176,10 @@ def problem_counts(principal: Principal) -> dict[str, int]:
     ``about``), less what its person dismissed, so a count and the list it
     links to are the same items."""
 
-    readable = {url: readable_by(principal, list(items)) for url, items in _by_subject().items()}
-    flat = [item for items in readable.values() for item in items]
-    marked = {item["key"]: item for item in with_aside_state(flat, person_of(principal))}
-    counts = {url: count_waiting([marked[item["key"]] for item in items]) for url, items in readable.items()}
+    counts = {
+        url: count_waiting(with_aside_state(readable_by(principal, list(items)), principal))
+        for url, items in _by_subject().items()
+    }
     return {url: count for url, count in counts.items() if count}
 
 

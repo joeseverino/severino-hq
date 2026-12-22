@@ -86,7 +86,6 @@ class DashboardQueueTests(SignedInTestCase):
         with patch("hq.platform.application.dashboard.work_queue", return_value=calm):
             response = self.client.get("/")
 
-        self.assertNotContains(response, "data-triage-routes")
         self.assertNotContains(response, "data-attention-item")
         self.assertEqual(response.context["action_queue_count"], len(calm))
         self.assertIn("/action-items/", hrefs(response))

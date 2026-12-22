@@ -1,7 +1,7 @@
 """The examples of the parts that draw records: lists, readings, calendars and changes."""
 
 from typing import Any
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from dataclasses import asdict
 lazy from datetime import UTC, date, datetime, timedelta
 
@@ -28,7 +28,7 @@ lazy from hq.platform.application.calendar import (
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
-lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows, offered_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
@@ -46,6 +46,7 @@ lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.routes import reverse
+lazy from hq.platform.application.security import cli_principal
 lazy from hq.platform.application.tables import Cell, DataTable, Field, Piece
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
@@ -87,29 +88,28 @@ HOST = "example-host-01"
 HOST_PAGE = f"/example/{HOST}/"
 
 
+def _rows(findings: Iterable[Finding], stands: Mapping[str, Stands] | None = None) -> list[QueueItem]:
+    """``findings`` as an operator's rows of the queue, the work each is of standing as ``stands`` says."""
+
+    return offered_rows(finding_rows("example", "Example", findings, stands or {}), cli_principal())
+
+
 def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[QueueItem]:
     """The queue's items about a thing, each with its meaning: on that
     thing's page each says its claim alone, and elsewhere the thing's name
     leads it."""
 
-    return list(
-        finding_rows(
-            "example",
-            "Example",
-            tuple(
-                Finding(
-                    rule="example",
-                    subject=f"{about} {claim}",
-                    severity=status,
-                    claim=claim,
-                    gist="Last read 3 hours ago; 2 of 5 checks failed.",
-                    family=family,
-                    subject_link=read_link("subject", about, f"/example/{about}/"),
-                )
-                for claim in claims
-            ),
-            {},
+    return _rows(
+        Finding(
+            rule="example",
+            subject=f"{about} {claim}",
+            severity=status,
+            claim=claim,
+            gist="Last read 3 hours ago; 2 of 5 checks failed.",
+            family=family,
+            subject_link=read_link("subject", about, f"/example/{about}/"),
         )
+        for claim in claims
     )
 
 
@@ -946,49 +946,44 @@ def opened_problems() -> list[QueueItem]:
         ("Packages", "example-kernel, example-libc"),
         ("Flagged by", Code("/run/reboot-required")),
     )
-    return list(
-        finding_rows(
-            "example",
-            "Example",
-            (
-                Finding(
-                    rule="example",
-                    subject="example-host-01",
-                    severity=Tone.ATTENTION,
-                    claim="Needs a restart",
-                    subject_link=read_link("subject", HOST, HOST_PAGE),
-                    gist="Waiting since Tuesday for openssl and the kernel.",
-                    evidence=facts,
-                    investigations=_INVESTIGATIONS,
-                    offers=(read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),),
-                    fixes=(
-                        *ByHand.on(
-                            "example-host-01",
-                            "Schedule restart",
-                            "shutdown -r 03:00",
-                            Why.NOT_GRANTED,
-                        ),
-                        *ByHand.on(
-                            "example-host-01",
-                            "Cancel restart",
-                            "shutdown -c",
-                            Why.NOT_GRANTED,
-                            ("HQ reads the time back and shows it here.",),
-                        ),
+    return _rows(
+        (
+            Finding(
+                rule="example",
+                subject="example-host-01",
+                severity=Tone.ATTENTION,
+                claim="Needs a restart",
+                subject_link=read_link("subject", HOST, HOST_PAGE),
+                gist="Waiting since Tuesday for openssl and the kernel.",
+                evidence=facts,
+                investigations=_INVESTIGATIONS,
+                offers=(read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),),
+                fixes=(
+                    *ByHand.on(
+                        "example-host-01",
+                        "Schedule restart",
+                        "shutdown -r 03:00",
+                        Why.NOT_GRANTED,
+                    ),
+                    *ByHand.on(
+                        "example-host-01",
+                        "Cancel restart",
+                        "shutdown -c",
+                        Why.NOT_GRANTED,
+                        ("HQ reads the time back and shows it here.",),
                     ),
                 ),
-                Finding(
-                    rule="example",
-                    subject="example.com",
-                    severity=Tone.SERIOUS,
-                    claim="Example certificate expired",
-                    gist="Expired 2 days ago; it serves no name.",
-                    evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
-                    fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
-                    remedy=Yours(renew, "HQ cannot renew this certificate."),
-                ),
             ),
-            {},
+            Finding(
+                rule="example",
+                subject="example.com",
+                severity=Tone.SERIOUS,
+                claim="Example certificate expired",
+                gist="Expired 2 days ago; it serves no name.",
+                evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
+                fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
+                remedy=Yours(renew, "HQ cannot renew this certificate."),
+            ),
         )
     )
 
@@ -1001,7 +996,7 @@ def _stands(row: Finding, standing: Standing, asked_by: str = "") -> dict[str, S
     }
 
 
-def _on_its_page() -> tuple[QueueItem, ...]:
+def _on_its_page() -> list[QueueItem]:
     """A record's own page's rows, whose titles link nowhere: work whose latest
     word is said whole there, and a finding whose title says it all."""
 
@@ -1014,12 +1009,7 @@ def _on_its_page() -> tuple[QueueItem, ...]:
         primary=opens("Open run", "/jobs/runs/example-here/"),
     )
     alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
-    return finding_rows(
-        "example",
-        "Example",
-        (work, alone),
-        _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"),
-    )
+    return _rows((work, alone), _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"))
 
 
 def _wrapping() -> dict[str, Any]:
@@ -1047,7 +1037,7 @@ def _wrapping() -> dict[str, Any]:
         subject_link=page,
         primary=press,
     )
-    return {"items": list(finding_rows("example", "Example area", (urgent, late), {})), "triage": True}
+    return {"items": _rows((urgent, late)), "triage": True}
 
 
 def _opened(key: str) -> Callable[[], dict[str, Any]]:
@@ -1147,7 +1137,7 @@ def _glance() -> dict[str, Any]:
     for each, state in zip(approved, (QUEUED, RUNNING, DONE, FAILED), strict=True):
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
-    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
+    first, second, *rest = _rows((asked, waiting, *approved, *failing), stands)
     in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
@@ -1181,7 +1171,7 @@ def _unreadable() -> dict[str, Any]:
     gathered = gather_attention(
         (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
     )
-    return {"items": gathered_rows(gathered, {}), "grouped": True}
+    return {"items": offered_rows(gathered_rows(gathered, {}), cli_principal()), "grouped": True}
 
 
 WORK_QUEUE_STATES = {

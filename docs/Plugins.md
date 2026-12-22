@@ -734,10 +734,10 @@ title states what is wrong, with its count where it stands for several; the
 gist says what was read. Needs you groups items by what each asks of its
 reader, never by domain, so `PluginIntegration.attention_url` links nowhere
 and is removed at the next API version. A page of its own draws
-the entries `plugin_attention_items(reader=request.user)` gathers as the
-queue shows its reader, less what they dismissed on Needs you, its own alone
-as `plugin_attention_items(plugin.id, reader=request.user)`:
-`{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
+the rows of its reader's queue, less what they dismissed on Needs you, that
+`plugin_attention_items(reader=request.user)` answers, its own alone as
+`plugin_attention_items(plugin.id, reader=request.user)`:
+`{% include "partials/_work_queue.html" with items=rows only %}`.
 A test reads what its rules raise, as every door reads it, with
 `hq_sdk.testing.raised_by(plugin.id)`.
 

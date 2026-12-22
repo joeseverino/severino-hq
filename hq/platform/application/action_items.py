@@ -8,7 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -23,10 +23,12 @@ from hq.platform.core.models import ActionItemRead, AuditLog
 
 from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
+from .derivations import derivation
+from .derived_inputs import MARK_READS
 from .moments import moment
 from .projection import projection_scope
 from .routes import reverse
-from .security import Principal, person
+from .security import Principal, has_a_person, person, person_of
 from .tone import Tone
 from .url_query import with_query
 lazy from . import dashboard
@@ -107,21 +109,43 @@ def sortable(item: Mapping[str, Any]) -> bool:
     return not item.get("held") and not item.get("under_way")
 
 
-def with_aside_state(items: Sequence[Mapping[str, Any]], user) -> list[dict[str, Any]]:
-    """The items, each with whether ``user`` set it aside. One query.
+def _person(reader: Principal) -> tuple[str, str, str]:
+    return (reader.interface, reader.actor, reader.person_key)
+
+
+@derivation("attention.marks", reads=MARK_READS, vary=_person)
+def _marks(reader: Principal) -> dict[str, tuple[str, datetime]]:
+    """What ``reader``'s person set aside: each item's key, the revision they
+    set aside and when, one read however many parts of a page ask."""
+
+    held = ActionItemRead.objects.filter(user=person_of(reader))
+    return {key: (revision, read_at) for key, revision, read_at in held.values_list("key", "revision", "read_at")}
+
+
+def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> list[dict[str, Any]]:
+    """The items as ``reader``'s person stands with them, and what follows
+    from each: whether they set it aside (``aside``), and without the work
+    that ended well which they did, since nothing of it is left to show.
 
     A mark hides the revision it was made at, and only while the item stands
     as it stood then: one raised anew since (its ``since`` after the mark,
     which a cleared item's return moves) is back in the queue.
     """
 
-    marks = {
-        key: (revision, read_at)
-        for key, revision, read_at in ActionItemRead.objects.filter(
-            user=user, key__in=[item["key"] for item in items]
-        ).values_list("key", "revision", "read_at")
-    }
-    return [{**item, "aside": sortable(item) and _hidden(item, marks.get(item["key"]))} for item in items]
+    marks = _marks(reader) if has_a_person(reader) else {}
+
+    def stood(found: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        told = [
+            {
+                **item,
+                "aside": sortable(item) and _hidden(item, marks.get(item["key"])),
+                "consequences": stood(item["consequences"]),
+            }
+            for item in found
+        ]
+        return [item for item in told if not (item["aside"] and (item.get("standing") or {}).get("state") == DONE)]
+
+    return stood(items)
 
 
 def _hidden(item: Mapping[str, Any], mark: tuple[str, datetime] | None) -> bool:
@@ -131,24 +155,16 @@ def _hidden(item: Mapping[str, Any], mark: tuple[str, datetime] | None) -> bool:
     return since is None or since <= mark[1]
 
 
-def waiting_count(items: list[dict[str, Any]], user) -> int:
-    """How many items wait on ``user``: items, not the numbers they carry.
-
-    An item's ``count`` is what it stands for (four containers failing one
-    check) and is shown on the item, not summed into the badge.
-    """
-
-    return count_waiting(with_aside_state(items, user))
-
-
-def count_waiting(items: list[dict[str, Any]]) -> int:
+def count_waiting(items: Iterable[Mapping[str, Any]]) -> int:
     """How many of ``items``, already carrying their state, wait on their
-    reader: the header's count, the bell's and every count over a list of them."""
+    reader: the header's count, the bell's and every count over a list of
+    them. An item's ``count`` is what it stands for (four containers failing
+    one check) and is shown on the item, not summed into the badge."""
 
     return len(asking(items))
 
 
-def asking(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def asking(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The ``items`` that ``count_waiting`` counts."""
 
     return [item for item in split_waiting(items)[0] if _asks(item)]
@@ -165,7 +181,7 @@ def _asks(item: Mapping[str, Any]) -> bool:
     return not item.get("under_way") and standing.get("state") not in (*LIVE, DONE)
 
 
-def split_waiting(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[Item], list[Item]]:
     """What waits, as what needs doing and what is only being told.
 
     The one place that draws the line, from what each item says of itself, so

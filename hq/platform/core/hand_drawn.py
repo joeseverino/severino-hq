@@ -263,7 +263,7 @@ SHAPES = (
         instead='{% section "Heading" %}body{% endsection %}, or a <div> for one that only groups a layout',
         find=tagged("section"),
         refuses=("<section><h2>A</h2>B</section>",),
-        keeps=('<div class="stack">A</div>',),
+        keeps=('<div class="prose">A</div>',),
         drawn_by={"partials/_topology_map.html": "the map's details pane, a live region titled by the node it shows"},
     ),
     Shape(
@@ -406,7 +406,7 @@ SHAPES = (
             '<ul class="example-links"><li>A</li></ul>',
             '<span class="dot-list"><span>A</span></span>',
         ),
-        keeps=('{% list kind="dots" %}<li>A</li>{% endlist %}', '<div class="stack">A</div>'),
+        keeps=('{% list kind="dots" %}<li>A</li>{% endlist %}', '<div class="prose">A</div>'),
         drawn_by={
             "partials/_list.html": "the list part itself",
             "partials/_facts.html": "the facts part itself",

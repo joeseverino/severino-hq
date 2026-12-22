@@ -17,7 +17,7 @@ class ReachTests(SimpleTestCase):
     def ways(self, line: int) -> set[frozenset[str]]:
         from tools.look import reach
 
-        with mock.patch.object(reach, "_scripted", return_value=frozenset({"data-open"}), create=True):
+        with mock.patch.object(reach, "scripted", return_value=frozenset({"data-open"}), create=True):
             return {way for _, ways in reach._reached(SHEET, [line]) for way in ways}
 
     def test_a_rule_requires_every_word_of_one_of_its_ways(self):

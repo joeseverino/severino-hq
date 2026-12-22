@@ -394,7 +394,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 }
 .filter-bar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
 .filter-bar-query > .filter-bar-controls { flex: 1 1 min-content; }
-.filter-bar-send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 /* The search alone grows, taking what its line leaves: it asks first for its whole placeholder, or what is typed in it (`field-sizing`), so the controls beside it wrap, or fold, before it is cut. Every other control is as wide as what it says, as a native control is. */
 .filter-bar-controls > input[type=search] { flex: 1 1 auto; field-sizing: content; min-width: 0; }
 /* WebKit leaves the button that empties a search out of the size its words ask, and draws it over them. */
@@ -445,7 +444,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   overflow: auto; overscroll-behavior: contain;
 }
 .filter-bar-choices:popover-open > .toggle-set { flex-wrap: wrap; }
-.filter-bar-choices:popover-open > .filter-bar-send { margin-inline-start: auto; }
+.filter-bar-choices:popover-open > .layout-row { margin-inline-start: auto; }
 /* A set of toggles (partials/_toggle_set.html): the checkboxes in a row of their own words, wrapping between them. */
 .toggle-set {
   display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6);

@@ -369,7 +369,7 @@ class EveryRuleTests(TestCase):
             item = causes.get(finding_key(finding), finding)
             if finding_key(item) not in standing:
                 continue
-            row = estate_rows((item,))[0]
+            row = estate_rows((item,), cli_principal())[0]
             status, why = Tone(row["status"]), held_back(item)
             self.assertEqual(
                 item_key(_section(item), finding_key(item)) in walked.queued,

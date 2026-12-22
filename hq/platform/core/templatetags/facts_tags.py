@@ -199,11 +199,7 @@ FACTS = Part(
     A drawing repeats what the value and its detail already say, so the words stay. An `icon` is on
     figures only: headings carry none.
     """,
-    classes=(
-        *("fact", "fact-cut", "fact-detail", "fact-figure", "fact-label", "fact-open", "fact-panel"),
-        *("fact-panel-foot", "fact-panel-head", "fact-shown", "fact-value", "facts-band", "facts-group"),
-        *("facts-heading", "facts-inline", "facts-list", "is-large", "is-lead", "is-small", "is-zero"),
-    ),
+    classes=("fact-cut",),
     draws=(OUTSIDE, STEP),
     marked_in=drawn_facts,
     partial="partials/_facts.html",

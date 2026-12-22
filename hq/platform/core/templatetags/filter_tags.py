@@ -109,10 +109,6 @@ slotted(
         The `filter-bar-summary` and `filter-bar-count` file rules read every `{% filter_bar %}` in the
         templates. They refuse a count written in the summary and a narrowing bar with no count.
         """,
-        classes=(
-            *("filter-bar-choices", "filter-bar-controls", "filter-bar-fit", "filter-bar-query"),
-            *("filter-bar-send", "filter-bar-sizer", "filter-bar-summary"),
-        ),
         partial=FILTER_BAR_PARTIAL,
         parts=("content", "choices", "summary"),
         about=(

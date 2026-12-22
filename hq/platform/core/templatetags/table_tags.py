@@ -181,7 +181,6 @@ TABLE_HEADING = Part(
     On a list, selection follows those keys across searches, page turns and live reads. Even an
     empty result keeps the count and the controls to copy or clear the selection.
     """,
-    classes=("sort-indicator", "table-sort-link"),
     about="One column heading of a table: its kind, the rank it leaves by and its sort control.",
     partial="partials/_table_heading.html",
     function=table_heading,
@@ -201,7 +200,6 @@ ROW_GROUP = Part(
     (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.
     A group folded away is `Group(folds=<id>)`, its rows naming that id.
     """,
-    classes=("row-group",),
     about="The heading row of one group of a table's rows, first in its `tbody`: its name and how many rows.",
     partial="partials/_row_group.html",
     example=tags.ROW_GROUP,
@@ -248,7 +246,6 @@ ROW_SELECT = Part(
     example=tags.ROW_SELECT,
     about="The cell that holds a row's tick-box, first in a row under the heading that selects every row.",
     partial="partials/_row_select.html",
-    classes=("select-column",),
 )
 DATA_TABLE = Part(
     purpose=Purpose.RECORDS,
@@ -494,17 +491,8 @@ DATA_TABLE = Part(
     public=True,
     example=tags.DATA_TABLE,
     states=tags.DATA_TABLE_STATES,
-    # Its box, a row that is open, its open line, its note and the states its rows share.
-    classes=(
-        "data-table",
-        "is-expanded",
-        "is-pane",
-        "row-columns",
-        "row-detail",
-        "table-note",
-        "table-scroll",
-        "table-shared",
-    ),
+    # Its box, and a row that is open.
+    classes=("is-expanded", "table-scroll"),
 )
 slotted(DATA_TABLE, library=register)
 ROW_TOGGLE = Part(
@@ -525,7 +513,6 @@ ROW_TOGGLE = Part(
     it opens, so the names of every table in a region share one edge. The gutter follows from the
     server's markup and the box's width alone.
     """,
-    classes=("row-expand",),
     about="The toggle that opens a row to all it holds, last in the cell that names it, in a table with no headings.",
     partial="partials/_row_toggle.html",
     example=tags.ROW_TOGGLE,

@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest import TestCase
 
 from hq.platform.application.action_links import Press
-from hq.platform.application.dashboard import estate_rows, offered_rows
+from hq.platform.application.dashboard import estate_rows
 from hq.platform.application.findings.derived import offered_finding, serialize_finding
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.security import WEB_INTERFACE, Principal, cli_principal
@@ -19,7 +19,7 @@ OPERATOR = replace(cli_principal(), interface=WEB_INTERFACE)
 
 
 def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
-    """Holds a page's row, the queue's, the API's answer and MCP's to one
+    """Holds its row, the API's answer and MCP's to one
     answer for ``finding``, as a derivation raised it: an operator offered
     each of its presses, an agent with the grant the same ones, held where its
     call would wait, and one without none of them, told each is an operator's.
@@ -42,8 +42,7 @@ def _read(case: TestCase, finding: Finding, reader: Principal) -> list[tuple[str
 
     shown = offered_finding(finding, reader)
     doors = {
-        "page": estate_rows((shown,))[0]["steps"],
-        "queue": offered_rows(estate_rows((finding,)), reader)[0]["steps"],
+        "row": (row := estate_rows((finding,), reader)[0])["steps"],
         "API": serialize_finding(shown)["steps"],
     }
     links = {
@@ -58,11 +57,10 @@ def _read(case: TestCase, finding: Finding, reader: Principal) -> list[tuple[str
         for step in agent_finding(shown)["steps"]
         if step["kind"] == "press"
     ]
-    page, queue = (
-        [each["steps"] for each in row["consequences"]]
-        for row in (estate_rows((shown,))[0], offered_rows(estate_rows((finding,)), reader)[0])
+    beneath = [estate_rows((each,), reader)[0]["steps"] for each in finding.consequences]
+    case.assertEqual(
+        [each["steps"] for each in row["consequences"]], beneath, "what follows from it is offered as it is"
     )
-    case.assertEqual(page, queue, "what follows from it is offered as it is")
     for door, offered in said.items():
-        case.assertEqual(offered, said["queue"], f"{door} offers {reader.actor} what the queue does")
-    return said["queue"]
+        case.assertEqual(offered, said["row"], f"{door} offers {reader.actor} what its row does")
+    return said["row"]

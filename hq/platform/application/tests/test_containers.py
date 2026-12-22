@@ -512,6 +512,7 @@ class PageTests(SignedInTestCase):
         items = [
             {
                 "key": key,
+                "rule": rule_of(key),
                 "status": "serious" if name == "urgent" else "attention",
                 "notice": False,
                 "url": url,

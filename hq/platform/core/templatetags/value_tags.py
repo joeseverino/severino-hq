@@ -567,7 +567,6 @@ CELL_LINE = Part(
     endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
     of its own. No template writes a `<br>`: the `line-break` shape refuses one, in an extension too.
     """,
-    classes=("cell-line", "cell-detail"),
     partial="partials/_cell_line.html",
     parts=("content", "detail"),
     about=(
@@ -830,7 +829,6 @@ def rendered_copy() -> datetime | None:
 OUTSIDE = Part(
     purpose=Purpose.VALUES,
     name="outside_link",
-    classes=("external-link", "tone-*"),
     partial=OUTSIDE_LINK,
     about=(
         "A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); "

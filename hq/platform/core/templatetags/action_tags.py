@@ -33,12 +33,10 @@ lazy from hq.platform.application.action_links import Press, offer
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, offered_rows, queue_pages
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
 lazy from hq.platform.application.problems import problems_about
-lazy from hq.platform.application.request.context import current as current_request
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.tables import DataTable
@@ -92,7 +90,7 @@ def triage(
         return PageAction.command(action_items.SET_ASIDE, query={**shown, "family": family})
     if item is None:
         return None
-    command = action_items.RESTORE if item.get("aside") else action_items.SET_ASIDE
+    command = action_items.RESTORE if item["aside"] else action_items.SET_ASIDE
     return PageAction.post(command, sends={"key": action_items.row_value(item)})
 
 
@@ -176,15 +174,6 @@ def families(items: Iterable[dict[str, Any]] | None, fold: object) -> list[dict[
 @register.filter
 def decision(item: Mapping[str, Any]) -> dict[str, Any]:
     return decisions.decision(item)
-
-
-@register.filter
-def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
-    """The entries ``plugin_attention_items`` gathers as the queue's rows, as
-    the person the page is for is offered them."""
-
-    rows, request = gathered_rows(entries, queue_pages()), current_request()
-    return offered_rows(rows, web_principal(signed_in(request) or AnonymousUser()))
 
 
 @register.filter

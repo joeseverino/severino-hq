@@ -120,6 +120,9 @@ LAYOUT_STATES = {
             "weeks": weeks("Example weeks", "Example minutes each week."),
         },
     ),
+    "row": Framed(
+        '{% layout kind="row" %}{% button "Example save" submit=True %}<span>An example word</span>{% endlayout %}'
+    ),
     # A pair, like beside like: a table beside a list of facts as long.
     "pair": Framed(
         '{% layout kind="pair" %}'

@@ -121,9 +121,10 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
 def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
-        away = triage(item, sorts=where.triage)
+        # On its own thing's page a dismissed item still says all it says, and is brought back on the queue's.
+        away = triage(item, sorts=where.triage and not (item["aside"] and where.here))
         title = _title(context, item, where)
-        if item.get("aside"):
+        if item["aside"] and away:
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
         row = _id(item, where)
@@ -138,7 +139,12 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             put_away=away,
             id=row,
             # A row HQ is acting on is drawn again as that work moves, until it ends.
-            data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
+            data={
+                "attention-item": "",
+                # What raised it opens from its row (app.js).
+                "origin": f"modal-{item['origin']['panel']}",
+                **region("queue", bool(item.get("under_way"))),
+            },
             folded=folded,
         )
 
@@ -185,13 +191,11 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     """The row's line (its title, its urgency, what HQ read of it and how
     old its reading is), and what its open line holds."""
 
-    dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or not _marked(item["status"], where)
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
         tip=origin_tip(item, "mark"),
-        data={"origin": dialog},
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
@@ -201,11 +205,10 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         and item["claim"].casefold().endswith(standing.label.casefold())
     )
     work = _of_work(item)
-    # What raised it opens from its urgency, drawn on its line and never seen
-    # there. A row of work's latest word is cut to the room its line leaves,
+    # A row that says how its work stands says that alone. A row of work's latest word is cut to the room its line leaves,
     # whole in its title, only where the row links to the page that says it.
     line = [
-        mark,
+        *(() if standing and standing.label else (mark,)),
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
         Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item, "facts": origin_facts(item["origin"])}, words="")),
@@ -213,11 +216,15 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item.get("detail"):
         cut = work and bool(title.url)
-        hooks = {"attention-detail": "", **({"phrase": ""} if cut else {})}
         # Its age follows as the next words, so what was read ends its sentence.
         words = ended(detail) if late else detail
         said = Cell(
-            words, shows="gist", data=hooks, title=words if cut else "", cut=cut, parts=Listed(late, join="spaced")
+            words,
+            shows="gist",
+            data={"attention-detail": "", **({"phrase": ""} if cut else {})},
+            title=words if cut else "",
+            cut=cut,
+            parts=Listed(late, join="spaced"),
         )
         line.insert(-1, said)
     elif late:

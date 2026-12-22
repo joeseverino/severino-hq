@@ -229,6 +229,9 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
     "docs_index.DocumentationRecord_related_expenses",
 )
 
+# What each person dismissed of it, and whose a mark is (``security.person_of``).
+MARK_READS = ("core.ActionItemRead", "core.LinkedAccount", "auth.User")
+
 
 # The dashboard's cards and overviews: the queue, whose items about HQ its own
 # service carries in its health, each record domain's headline reading,

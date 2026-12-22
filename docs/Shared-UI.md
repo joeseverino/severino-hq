@@ -142,7 +142,7 @@ and those that hold across parts in [Design](Design.md).
 | `filter_bar` | `data_*` | | | Each a `data-` attribute. |
 | `layout` | `aside` | `False` | `False`, `True` | Drawn as an `<aside>`, a split's companion. |
 | `layout` | `id` |  |  | The layout's own id, for a region refreshed in place. |
-| `layout` | `kind` | `"flow"` | `flow`, `charts`, `pair`, `split` | `flow`, as many to a row as keep each at least 22rem wide: the sections that close a page, a run of cards; `charts`, the flow at the width a chart keeps its scale, 30rem: a domain's charts; `pair`, two columns at most, like beside like: a table beside a table, a chart beside a chart; `split`, a main and its companion, sized to what it holds, sharing a row while both keep a readable width. |
+| `layout` | `kind` | `"flow"` | `flow`, `charts`, `pair`, `split`, `row` | `flow`, as many to a row as keep each at least 22rem wide: the sections that close a page, a run of cards; `charts`, the flow at the width a chart keeps its scale, 30rem: a domain's charts; `pair`, two columns at most, like beside like: a table beside a table, a chart beside a chart; `split`, a main and its companion, sized to what it holds, sharing a row while both keep a readable width; `row`, a line of small things (buttons, a name and its marks), wrapping where it is full. |
 | `layout` | `data_*` | | | Each a `data-` attribute. |
 | `list` | `below` |  |  | The open row's label, for a `down` list the open row shows under it. |
 | `list` | `kind` | `"down"` | `down`, `dots`, `prose`, `chips`, `codes`, `labeled` | `down`, read down, each item a line of its own: the notes under a row's name, a record's statuses; `dots`, a run on one line, a dot between each that no line opens on: a fact's links, a row's context line; `prose`, sentences, each marked as the browser marks it; `chips`, places to go, each item one link drawn as a chip of its own; `codes`, names in code, wrapping between them: policy names, ports, permissions; `labeled`, each item a label then its value, the labels in one column: addresses. |
@@ -230,7 +230,7 @@ and those that hold across parts in [Design](Design.md).
 | `words` | `capability`, first and unnamed | required |  | The command, by name. |
 | `words` | `variant` |  |  | Which of its words, where it has more than one. |
 
-Host filters: `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
+Host filters: `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
 
 Classes: `actions-col`, `allocation`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `wide-only`.
 
@@ -343,6 +343,8 @@ width and wrap to a column when they cannot. A month as the main takes the room,
 keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
 under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
 a table beside a table, a chart beside a chart, so each row ends together.
+
+A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
 
 Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
 member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
@@ -1400,14 +1402,16 @@ of it. The line beneath holds, in order:
 
 The survey holds "words swapped for a glyph".
 
-The word is `partials/_urgency_pill.html`. A Cmd- or Ctrl-click on it opens what raised it, read
+A Cmd- or Ctrl-click on a row opens what raised it, read
 from the code rather than written down. That is the finding rule, its severity and the line its
 detector is defined at, or the domain and key of anything else.
 
 A next step an owner names as a short label with a `url` is a link to that page; one it writes as
 a sentence is shown as a sentence. Each action renders once, by method and URL, through the
 page-action renderer and the shared POST form, and the transport keeps the owner's full workflow.
-A dismissed row is its title and the way back. A link to a row (`/action-items/#…`) lands on it
+Under Dismissed a row is its title and the way back; work that ended well is gone from every page
+once dismissed, and an open problem stays on its record's, with no second Dismiss. A row that says
+how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
 open.
 
 Several items of one family (`Insight(family=...)`) fold under a row saying how bad, what kind

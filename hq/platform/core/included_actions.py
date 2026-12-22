@@ -8,8 +8,6 @@ from hq.platform.core.template_parts import Purpose, included as _part
 ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
-    *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
-    *("ask-sentence", "ask-why", "ask-word", "is-refused"),
     purpose=Purpose.CONTROLS,
     public=True,
     rules="""
