@@ -17,6 +17,7 @@ import schemathesis
 from django.core.wsgi import get_wsgi_application
 from django.db import transaction
 from django.test import override_settings
+from django.urls import reverse
 from hypothesis import HealthCheck, settings, strategies as st
 from schemathesis.config import SchemathesisConfig
 from schemathesis.generation import GenerationMode
@@ -62,6 +63,8 @@ AGENT = "example-properties"
 PERSON = "5b1e8c2a-7d3f-4a6e-9b0c-1f2e3d4c5b6a"
 # The document's one security scheme, whose requirement lists what a call needs.
 BEARER = "bearer"
+# How long a signed token is sent again: less than the five minutes it stands.
+TOKEN_SECONDS = 240
 # What generates and what judges: the configuration Schemathesis reads.
 SETTINGS = Path(__file__).with_name("schemathesis.toml")
 # How many shares the live operations are exercised in, side by side, each by a worker of its own.
@@ -76,8 +79,11 @@ def listed(case):
     """The operation the document lists for ``case``'s concrete path, if any:
     the path itself, else the template with the fewest parameters that matches
     it, as a router prefers ``/resources/calendar/{identifier}/`` to
-    ``/resources/{name}/{identifier}/``."""
+    ``/resources/{name}/{identifier}/``. Only a route that takes a ``{name}``
+    stands for others."""
 
+    if "{name}" not in case.operation.path:
+        return case.operation
     schema, method = case.operation.schema, case.method.lower()
     matching = [
         path
@@ -271,16 +277,28 @@ class APIProperties(InProcessAPITestCase):
             environ_overrides=LOOPBACK,
             config=SchemathesisConfig.from_path(SETTINGS),
         )
-        schema.auth(refresh_interval=None)(Grant)
+        # Signed once for each authority while it stands, as a client holds its token.
+        schema.auth(refresh_interval=TOKEN_SECONDS, cache_by_key=lambda case, _context: " ".join(required(case)))(Grant)
         # Each shapes a valid call alone. Named from its spec, which reading it loads: hooks.py's own
         # import of the specs is lazy here.
         for name, hook in ((map_case.__name__, as_issued), (flatmap_case.__name__, by_name)):
             schema.hooks.hook(name).apply_to(generation_mode=GenerationMode.POSITIVE)(hook)
         return schema
 
+    def get(self, path, *, scope=()):
+        """What HQ answers the agent at ``path``, asked under ``scope``."""
+
+        answer = Client(get_wsgi_application()).get(
+            path, headers={"Authorization": f"Bearer {bearer(scope)}", **UNCOMPRESSED}, environ_overrides=LOOPBACK
+        )
+        self.assertEqual(answer.status_code, HTTPStatus.OK)
+        return answer
+
     def exercise(self, operation, *, examples=None, after=None):
         config = operation.schema.config
         examples = examples or config.generation_for(operation=operation, phase=FUZZING).max_examples
+        # What a read leaves is its derived answers, which the next case finds as the next request does.
+        reads = operation.method.upper() == "GET"
         kwargs = {"headers": UNCOMPRESSED, "environ_overrides": LOOPBACK}
 
         @settings(
@@ -298,8 +316,11 @@ class APIProperties(InProcessAPITestCase):
                 case.validate_response(response, transport_kwargs=kwargs)
                 if after is not None:
                     after(case, response)
-                transaction.set_rollback(True)
+                transaction.set_rollback(not reads)
 
+        # The agent has called before under this authority, as any agent past its first call has, so no
+        # case writes who it is.
+        self.get(reverse("hq_api:root"), scope=_needs(operation.definition.raw))
         modes = [mode for mode in PHASES if operation.is_testable_in(mode)]
         create_test(operation=operation, test_func=run, config=HypothesisTestConfig(project=config, modes=modes))()
 
@@ -374,11 +395,7 @@ class _LiveOperations(APIProperties):
             if method in {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
         }
         # Schemathesis excludes the schema-serving operation itself.
-        live = Client(schema.app).get(
-            DOCUMENT, headers={"Authorization": f"Bearer {bearer(())}", **UNCOMPRESSED}, environ_overrides=LOOPBACK
-        )
-        self.assertEqual(live.status_code, 200)
-        self.assertEqual(live.json, schema.raw_schema)
+        self.assertEqual(self.get(DOCUMENT).json, schema.raw_schema)
         covered = {schema.raw_schema["paths"][DOCUMENT]["get"]["operationId"]}
         for result in schema.get_all_operations():
             operation = result.ok()

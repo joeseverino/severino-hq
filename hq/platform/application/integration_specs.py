@@ -612,6 +612,16 @@ class ListFilter:
         if not self.pattern:
             object.__setattr__(self, "pattern", several_of(str(value) for value, _ in self.choices))
 
+    @property
+    def offered(self) -> tuple[str, ...]:
+        """Each value it takes where every one is declared; none for one read or typed."""
+
+        return (
+            ()
+            if self.typed or callable(self.choices)
+            else tuple(dict.fromkeys(str(value) for value, _ in self.choices))
+        )
+
     def options(self) -> tuple[tuple[str, str], ...]:
         """Each value it takes as it is sent, and its words; none for one typed."""
 

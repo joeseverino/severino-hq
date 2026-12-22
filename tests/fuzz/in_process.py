@@ -4,6 +4,7 @@ Schemathesis is the fuzz group's alone, so each module the group's task runs
 loads the document itself, and this one, which it imports, never names it.
 """
 
+import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
@@ -36,6 +37,9 @@ class InProcessAPITestCase(TestCase):
         self.enterContext(
             patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset({"192.0.2.1"}))
         )
+        # Schemathesis asks for Flask on every call (transport/wsgi.py, _capture_server_exception), and Python
+        # searches the whole path each time for a module it does not have. None answers that it is not there.
+        self.enterContext(patch.dict(sys.modules, {"flask": None}))
         # Match Django's ClientHandler: WSGI request signals must keep the test
         # runner's transaction rather than close its SQLite connection.
         for signal in (signals.request_started, signals.request_finished):

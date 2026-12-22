@@ -43931,29 +43931,55 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:active|retired|sold|returned|replaced)(?:,(?:active|retired|sold|returned|replaced))*$",
+              "items": {
+                "enum": [
+                  "active",
+                  "retired",
+                  "sold",
+                  "returned",
+                  "replaced"
+                ],
+                "type": "string"
+              },
+              "maxItems": 5,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:networking|server_hardware|software|subscription|domain|hosting|camera_audio|office|tools|training|other)(?:,(?:networking|server_hardware|software|subscription|domain|hosting|camera_audio|office|tools|training|other))*$",
+              "items": {
+                "enum": [
+                  "networking",
+                  "server_hardware",
+                  "software",
+                  "subscription",
+                  "domain",
+                  "hosting",
+                  "camera_audio",
+                  "office",
+                  "tools",
+                  "training",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 11,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -44244,29 +44270,58 @@
           },
           {
             "description": "Only the records whose where is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "source",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:hq|outside|deploy|container)(?:,(?:hq|outside|deploy|container))*$",
+              "items": {
+                "enum": [
+                  "hq",
+                  "outside",
+                  "deploy",
+                  "container"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Where",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose action is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "action",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:created|updated|deleted|login|logout|login_failed|uploaded|exported|imported|done|failed|settings_changed|viewed|denied|observed)(?:,(?:created|updated|deleted|login|logout|login_failed|uploaded|exported|imported|done|failed|settings_changed|viewed|denied|observed))*$",
+              "items": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted",
+                  "login",
+                  "logout",
+                  "login_failed",
+                  "uploaded",
+                  "exported",
+                  "imported",
+                  "done",
+                  "failed",
+                  "settings_changed",
+                  "viewed",
+                  "denied",
+                  "observed"
+                ],
+                "type": "string"
+              },
+              "maxItems": 15,
+              "minItems": 1,
               "title": "Action",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -45239,29 +45294,51 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:draft|published|archived)(?:,(?:draft|published|archived))*$",
+              "items": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "content_type",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:article|video|lab_writeup|guide|review|portfolio_page|service_page|case_study|page)(?:,(?:article|video|lab_writeup|guide|review|portfolio_page|service_page|case_study|page))*$",
+              "items": {
+                "enum": [
+                  "article",
+                  "video",
+                  "lab_writeup",
+                  "guide",
+                  "review",
+                  "portfolio_page",
+                  "service_page",
+                  "case_study",
+                  "page"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -45715,57 +45792,103 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:draft|active|deprecated|archived)(?:,(?:draft|active|deprecated|archived))*$",
+              "items": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "deprecated",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose environment is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "environment",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:homelab|vps|wordpress|cloudflare|tailscale|adguard|unifi|local_mac|other)(?:,(?:homelab|vps|wordpress|cloudflare|tailscale|adguard|unifi|local_mac|other))*$",
+              "items": {
+                "enum": [
+                  "homelab",
+                  "vps",
+                  "wordpress",
+                  "cloudflare",
+                  "tailscale",
+                  "adguard",
+                  "unifi",
+                  "local_mac",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Environment",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "doc_type",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:runbook|architecture_note|deployment_guide|troubleshooting_guide|recovery_procedure|public_article_draft|decision_record|report|queue)(?:,(?:runbook|architecture_note|deployment_guide|troubleshooting_guide|recovery_procedure|public_article_draft|decision_record|report|queue))*$",
+              "items": {
+                "enum": [
+                  "runbook",
+                  "architecture_note",
+                  "deployment_guide",
+                  "troubleshooting_guide",
+                  "recovery_procedure",
+                  "public_article_draft",
+                  "decision_record",
+                  "report",
+                  "queue"
+                ],
+                "type": "string"
+              },
+              "maxItems": 9,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose sensitivity is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "sensitivity",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:public|internal|sensitive|restricted)(?:,(?:public|internal|sensitive|restricted))*$",
+              "items": {
+                "enum": [
+                  "public",
+                  "internal",
+                  "sensitive",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
               "title": "Sensitivity",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -46213,15 +46336,32 @@
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:hosting|domains|software|hardware|networking|office|education|subscriptions|content_production|consulting_tools|professional_services|miscellaneous)(?:,(?:hosting|domains|software|hardware|networking|office|education|subscriptions|content_production|consulting_tools|professional_services|miscellaneous))*$",
+              "items": {
+                "enum": [
+                  "hosting",
+                  "domains",
+                  "software",
+                  "hardware",
+                  "networking",
+                  "office",
+                  "education",
+                  "subscriptions",
+                  "content_production",
+                  "consulting_tools",
+                  "professional_services",
+                  "miscellaneous"
+                ],
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -46672,29 +46812,44 @@
           },
           {
             "description": "Only the records whose source is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "source",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:worker|local|host)(?:,(?:worker|local|host))*$",
+              "items": {
+                "enum": [
+                  "worker",
+                  "local",
+                  "host"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
               "title": "Source",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose outcome is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "outcome",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:applied|ignored)(?:,(?:applied|ignored))*$",
+              "items": {
+                "enum": [
+                  "applied",
+                  "ignored"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 1,
               "title": "Outcome",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -46946,15 +47101,47 @@
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "kinds",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "items": {
+                "enum": [
+                  "tls.certificate",
+                  "tls.uploaded_certificate",
+                  "npm.proxy_host",
+                  "github.delivery",
+                  "github.pull_request",
+                  "github.proposal",
+                  "github.deployment",
+                  "portainer.container",
+                  "tailscale.device",
+                  "tailscale.policy",
+                  "network",
+                  "pki.authority",
+                  "machine",
+                  "tls.delivery_target",
+                  "caddy.route",
+                  "adguard.rewrite",
+                  "cloudflare.dns_record",
+                  "cloudflare.zone",
+                  "cloudflare.contact_inbox",
+                  "cloudflare.zone_tls",
+                  "cloudflare.workers_dev",
+                  "cloudflare.access_names",
+                  "automation.operation",
+                  "automation.source",
+                  "calendar.subscription",
+                  "pocket_id.api",
+                  "host.unit"
+                ],
+                "type": "string"
+              },
+              "maxItems": 27,
+              "minItems": 1,
               "title": "Type",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -47795,29 +47982,57 @@
           },
           {
             "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:idea|active|paused|completed|published|archived)(?:,(?:idea|active|paused|completed|published|archived))*$",
+              "items": {
+                "enum": [
+                  "idea",
+                  "active",
+                  "paused",
+                  "completed",
+                  "published",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
               "title": "Status",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
           {
             "description": "Only the records whose category is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:wordpress_security|cloudflare|dns_email_security|homelab|vps|tailscale|adguard|networking|tls_certificates|automation|cybersecurity_labs|other)(?:,(?:wordpress_security|cloudflare|dns_email_security|homelab|vps|tailscale|adguard|networking|tls_certificates|automation|cybersecurity_labs|other))*$",
+              "items": {
+                "enum": [
+                  "wordpress_security",
+                  "cloudflare",
+                  "dns_email_security",
+                  "homelab",
+                  "vps",
+                  "tailscale",
+                  "adguard",
+                  "networking",
+                  "tls_certificates",
+                  "automation",
+                  "cybersecurity_labs",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
               "title": "Category",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },
@@ -50270,15 +50485,26 @@
           },
           {
             "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
-            "explode": true,
+            "explode": false,
             "in": "query",
             "name": "state",
             "required": false,
             "schema": {
-              "maxLength": 2000,
-              "pattern": "^(?:queued|running|succeeded|failed|lost|cancelled)(?:,(?:queued|running|succeeded|failed|lost|cancelled))*$",
+              "items": {
+                "enum": [
+                  "queued",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "lost",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
               "title": "State",
-              "type": "string"
+              "type": "array"
             },
             "style": "form"
           },

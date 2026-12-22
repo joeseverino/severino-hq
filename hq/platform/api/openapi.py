@@ -535,6 +535,7 @@ class _Builder:
             # The machine API reads a list's paging from the query string, beside its filters.
             parts = [listing["query_schema"], *([listing["paging"]] if "paging" in listing else [])]
             query = [field for part in parts for field in part.get("properties", {})]
+            offered = {each.name: each.offered for each in self.resource_specs[name].listing.filters}
             self.operation(
                 template.replace("{name}", name),
                 method,
@@ -547,7 +548,7 @@ class _Builder:
                 description=spec["summary"],
                 # Emit usable client filters and retain the whole strict query contract.
                 parameters=[
-                    self.filter(part, field, required=field in part.get("required", []))
+                    self.filter(part, field, required=field in part.get("required", []), offered=offered.get(field, ()))
                     for part in parts
                     for field in part.get("properties", {})
                 ]
@@ -588,15 +589,27 @@ class _Builder:
 
         return None if record is None else (record.__name__, self.typed(record))
 
-    def filter(self, query: dict[str, Any], field: str, *, required: bool) -> dict[str, Any]:
+    def filter(
+        self, query: dict[str, Any], field: str, *, required: bool, offered: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
         """The query parameter for ``field`` of a list's query schema.
 
         A field typed by a named alias is the parameter component of that
         name, written once for every list that takes it; the alias's words
-        are the parameter's.
+        are the parameter's. One narrowed to several of the values ``offered``
+        is the array of them that its comma-separated text is.
         """
 
         schema = query["properties"][field]
+        if offered:
+            several = {"type": "array", "items": {"type": "string", "enum": list(offered)}}
+            schema = {
+                **{key: value for key, value in schema.items() if key in {"title", "description"}},
+                **several,
+                "minItems": 1,
+                "maxItems": len(offered),
+            }
+            return _query_parameter(field, schema, required=required, style="form", explode=False)
         ref = schema.get("$ref", "")
         alias = ref.removeprefix(LOCAL) if ref.startswith(LOCAL) else ""
         if alias:
