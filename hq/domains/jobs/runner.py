@@ -24,7 +24,6 @@ from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.security import CLI_ACTOR, JOB_INTERFACE
 from hq.platform.core.attribution import OperationContext, own_operation
 from hq.platform.core.audit import Outcome, tallied, work_ended
-from hq.platform.core.database import gives_way
 from hq.platform.core.facets import Counts, Failure
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import OutboundInRequest, serving_request
@@ -212,9 +211,7 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
     # Around the whole try/except, not inside each branch: a
     # `@contextmanager` is a single-use generator, and a second `with` would
     # raise on the failure path.
-    # An import writes transaction after transaction; this lets the
-    # controller's report and a person saving a form have the lock between them.
-    with gives_way(), own_operation(job, requester=_requester(job)), tallied() as written:
+    with own_operation(job, requester=_requester(job)), tallied() as written:
         # The audit row is written before the state changes, both ways round:
         # anything that sees a job finished can rely on the record of how it
         # finished already existing. The other order is a race that hides,
