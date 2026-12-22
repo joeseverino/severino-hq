@@ -18,19 +18,26 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
+from pydantic_core import to_jsonable_python
 
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
 from hq.platform.core.attribution import own_operation
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
-lazy from hq.platform.core.models import AuditLog
 
 from .answer_clock import reached
 from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import as_of
-from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
+from .held_answer import (
+    HELD,
+    ApprovalApplied,
+    ApprovalRejected,
+    HeldCall,
+    ended_under,
+    own_held_request,
+    serialize_approval,
+)
 from .linked import Linked
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .references import Kind, Reference
@@ -38,8 +45,6 @@ from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refusal_of, refuse
 from .sealing import Sealed, sealer
 from .security import (
-    INTERNAL_INTERFACE,
-    OPERATOR_INTERFACES,
     AuthorizationError,
     Capability,
     Principal,
@@ -51,12 +56,13 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles, sequences
 lazy from .action_links import command_action, held_back
 lazy from .approval_review import asked, ends, work
+lazy from .automation_runs import CHECK
 lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instances import file_in, filed_in
-lazy from .integration_specs import capability_fields
+lazy from .integration_specs import capability_fields, kept_by
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
@@ -144,7 +150,13 @@ def _window() -> timedelta:
 
 
 def hold_for_approval(
-    spec, payload: dict[str, Any], command: Any, target: Any, *, principal: Principal, filed: Iterable[Flow] = ()
+    spec,
+    payload: dict[str, Any],
+    command: Any,
+    target: Any,
+    *,
+    principal: Principal,
+    filed: Callable[[], Iterable[Flow]] = tuple,
 ) -> HeldCall | RefusalEnvelope | None:
     """Hold this call for a person, or return nothing if it needs no holding.
 
@@ -153,7 +165,9 @@ def hold_for_approval(
     caller that may not do this at all is told so, and a malformed request is
     still malformed, rather than either becoming a decision for somebody to read.
     What it is about is read from ``command``; ``payload`` is kept to replay.
-    It is filed under each instance of ``filed`` as it is held, never later.
+    It is filed under each instance ``filed`` answers as it is held, never
+    later, and that is asked only of a new request: a repeat is the request
+    already waiting, whose instance may offer no second one.
     """
 
     # Every non-interactive adapter runs a capability through the one runner,
@@ -173,6 +187,7 @@ def hold_for_approval(
         # that is already waiting, so a caller that retries learns nothing new
         # and creates nothing new.
         return _awaiting(existing, repeated=True)
+    flows = filed()
     # A call its command would refuse now is refused now, as its handler
     # would refuse it, rather than held for an Approve that could not run.
     named = capabilities.named_by(spec, command, target)
@@ -212,7 +227,7 @@ def hold_for_approval(
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
-                file_in(held, filed)
+                file_in(held, flows)
         except IntegrityError:
             # The same caller's identical ask, written between the read above
             # and this one: answered as the repeat it is.
@@ -278,24 +293,6 @@ def _awaiting(held: ApprovalRequest, *, repeated: bool) -> HeldCall:
     }
 
 
-def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalRequest | None:
-    """The held request ``principal`` itself asked for, by its id, or None.
-
-    None as much for another caller's request as for an id nothing holds, so
-    a caller learns nothing of a request that is not its own.
-    """
-
-    try:
-        return ApprovalRequest.objects.filter(
-            pk=approval_id,
-            requested_actor=principal.actor,
-            requested_interface=principal.interface,
-            requested_person_key=principal.person_key,
-        ).first()
-    except ValueError, DjangoValidationError:
-        return None
-
-
 # How a request that ran nothing ended, as the refusal its caller is answered with.
 _UNAPPLIED = {
     ApprovalRequest.State.EXPIRED: (
@@ -349,80 +346,34 @@ def lapse_expired() -> int:
 
     principal = internal_principal("approvals")
     lapsed = 0
-    for approval_id in ApprovalRequest.objects.filter(APPROVAL_LAPSE.q(timezone.now())).values_list("pk", flat=True):
-        # One at a time, so each lapse is audited as part of its request.
-        with transaction.atomic():
-            held = (
-                ApprovalRequest.objects.select_for_update()
-                .filter(APPROVAL_LAPSE.q(timezone.now()), pk=approval_id)
-                .first()
-            )
-            if held is not None:
-                # HQ's own lapse of the request, whoever runs the sweep.
-                _settle(
-                    held,
-                    ApprovalRequest.State.EXPIRED,
-                    _LAPSED_NOTE,
-                    operation=LAPSE,
-                    principal=principal,
-                )
-                lapsed += 1
-    # And every request whose workflow instance ended, as stale: nothing waits on it.
+    now = timezone.now()
     for held in ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).prefetch_related("filings"):
-        if ended_under(held):
-            _settle(held, ApprovalRequest.State.STALE, ENDED_NOTE, operation=OVERTAKE, principal=principal)
-            lapsed += 1
+        if APPROVAL_LAPSE.holds(held, now):
+            settled = _settle(held, ApprovalRequest.State.EXPIRED, _LAPSED_NOTE, operation=LAPSE, principal=principal)
+        else:
+            settled = ended_under(held) and _settle(
+                held, ApprovalRequest.State.STALE, ENDED_NOTE, operation=OVERTAKE, principal=principal
+            )
+        lapsed += settled
     return lapsed
 
 
-def reads_every_hold(principal: Principal) -> bool:
-    """Whether ``principal`` reads every held request, rather than only its own.
+def _settle(held: ApprovalRequest, state: str, note: str, *, operation: str, principal: Principal) -> bool:
+    """Record an outcome nobody chose, in a savepoint of its own, and say
+    whether it was: a request decided since ``held`` was read keeps its
+    decision, read again here under the lock.
 
-    A person decides them, and HQ composes the person's queue, so both read
-    them all. Any other caller is a credential, which reads only what it asked
-    for: another caller's requests, and who made them, are not its business.
-    An allowlist, so an interface added later reads only its own.
-    """
-
-    return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
-
-
-def pending(*, principal: Principal, limit: int | None = 50, capability: str = "") -> tuple[ApprovalRequest, ...]:
-    """Every request still waiting for a person that ``principal`` may read,
-    oldest first: only those of ``capability``, when one is named.
-
-    A read: one past its expiry is left out whether or not the sweep has
-    marked it lapsed (``lapse_expired``), so it is never offered for a
-    decision ``approve`` would refuse.
-    """
-
-    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
-    if capability:
-        waiting = waiting.filter(capability=capability)
-    if not reads_every_hold(principal):
-        waiting = waiting.filter(
-            requested_actor=principal.actor,
-            requested_interface=principal.interface,
-            requested_person_key=principal.person_key,
-        )
-    # The answer changes as the first of them expires.
-    live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
-    # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
-    found = [held for held in live.prefetch_related("filings") if not ended_under(held)]
-    return tuple(found[:limit])
-
-
-def _settle(held: ApprovalRequest, state: str, note: str, *, operation: str, principal: Principal) -> None:
-    """Record an outcome nobody chose, in a savepoint of its own.
-
-    The two callers below go on to raise ``Settled``, which must not leave the
-    caller's transaction raised: rolled back, the mark the refusal explains is
+    A caller that goes on to raise ``Settled`` must not leave its own
+    transaction raised: rolled back, the mark the refusal explains is
     gone and the request is found still pending, offering the next reader a
     decision that cannot be taken.
     """
 
     with own_operation(held, operation=operation, principal=principal), transaction.atomic():
-        _record(held, state, decision_note=note)
+        waiting = ApprovalRequest.objects.select_for_update().filter(pk=held.pk, state=ApprovalRequest.State.PENDING)
+        if (locked := waiting.first()) is not None:
+            _record(locked, state, decision_note=note)
+    return locked is not None
 
 
 def _refuse_decided(row: ApprovalRequest) -> None:
@@ -828,26 +779,6 @@ def for_audit_event(event) -> ApprovalRequest | None:
         return None
 
 
-def entry_event(approval_id) -> Any:
-    """The audit row that records this request being made."""
-
-    return (
-        AuditLog.objects.filter(
-            object_type=AUDIT_LABEL,
-            object_id=str(approval_id),
-            action=AuditLog.Action.CREATED,
-        )
-        .order_by("id")
-        .first()
-    )
-
-
-def awaiting_ids() -> tuple[str, ...]:
-    """pending(), as audit object ids."""
-
-    return tuple(str(held.pk) for held in pending(principal=internal_principal("approvals"), limit=None))
-
-
 def baseline_of(resource: ManagedResource) -> dict[str, Any]:
     """The declaration as it stands, in the three terms a change moves, and the
     live record as the spec it reproduces, which an apply is compared against.
@@ -881,15 +812,18 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     return _record_subject(spec, target)
 
 
-def overtake(capability: str, filed: Iterable[sequences.Flow], result: Mapping[str, Any], *, by: Principal) -> None:
+def overtake(
+    capability: str, command: Any, filed: Iterable[sequences.Flow], result: Mapping[str, Any], *, by: Principal
+) -> None:
     """Settle stale every other request held for ``capability`` in a
     workflow instance of ``filed``, now that a call of it ran there (a
     person's own press, or another request approved, ``by``): what each asks
     is under way without it, so nobody is asked to decide it. Its note names
-    the work that overtook it, and its asker hears ``stale``."""
+    the work that overtook it, and its asker hears ``stale``. A preview
+    (``CHECK``) does nothing a request asked for, so it overtakes none."""
 
     instances = [(flow.sequence, key) for flow in filed for key in flow.keys]
-    if not instances or not result.get("ok", True):
+    if not instances or not result.get("ok", True) or getattr(command, CHECK, False):
         return
     overtaken = (
         ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)
@@ -918,23 +852,6 @@ def moved(held: ApprovalRequest, spec, command: Any) -> bool:
     current = approval_subject(spec, command, target)
     baseline = current.baseline if current is not None else {}
     return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or ended_under(held)
-
-
-def ended_under(held: ApprovalRequest) -> bool:
-    """Whether a workflow instance ``held`` was filed in, as the press of a
-    step of it, has ended with its subject, or no longer needs what it asks
-    (``SequenceSpec.needs``), so nothing waits on it: it is stale, left out
-    wherever requests are listed, judged moved by its Approve and its
-    approval, and settled so by ``lapse_expired``."""
-
-    for filed in held.filings.all():
-        spec = sequences.named(filed.sequence)
-        if spec is None or not spec.presses(held.capability):
-            continue
-        found = spec.subject_of(filed.key)
-        if found is None or (spec.needs is not None and not spec.needs(found[1])):
-            return True
-    return False
 
 
 def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:
@@ -972,7 +889,11 @@ def _record_subject(spec, target: Any) -> ApprovalSubject | None:
         # A change shows the fields it sends, as they are now, and the record's
         # name; the rest of a read (a last push, open pulls) moves with sweeps.
         read = baseline.get("resource", baseline)
-        sent = {key: baseline[key] for key in capability_fields(spec) if key in baseline}
+        # A field is as its save keeps it, whole, over what the read tells of it:
+        # each reader is told theirs as it is said (``approval_review.preview``).
+        kept = kept_by(spec)
+        held = {**baseline, **(to_jsonable_python(kept.read(target)) if kept else {})}
+        sent = {key: held[key] for key in capability_fields(spec) if key in held}
         baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
     return ApprovalSubject(kind, str(target), baseline)
 

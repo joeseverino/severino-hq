@@ -16,16 +16,16 @@ from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.observations.host import BOOT_KIND, EDGE_REBOOT_KIND, PROVIDER as HOST, REBOOT_KIND
 
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
 from .findings.reboot import RebootState, states
 from .findings.steps import Do, Does, Yours
-from .instances import HELD, held_in
+from .integration_specs import Offer
 from .labels import dotted, lower_first
 from .moments import moment
 from .projection import projected
 from .quoted import Quoted
 from .references import Kind
-from .sequences import PERSON, UNLESS_STALLED, Example, Read, SequenceSpec, StepSpec, held_step
+from .sequences import PERSON, UNLESS_STALLED, Example, Holds, Read, SequenceSpec, StepSpec
 from .tone import Tone
 from .ui import counted, ended
 lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
@@ -34,16 +34,14 @@ lazy from .facts import stored_snapshots
 lazy from .findings.derived import read_gate
 lazy from .findings.model import Finding, opens
 lazy from .playbook_reach import reachable
-lazy from .run_evidence import run_events, stopped_at
 lazy from .topology import derive_topology
 lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import OperationRequest
+    from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
     from .automation_manifest import OperationManifest
-    from .integration_specs import Named
     from .security import Principal
     from .workflow_contracts import ActionLink
 
@@ -60,11 +58,13 @@ _HOUR = timedelta(hours=1)
 @dataclass(frozen=True)
 class Restart:
     """One machine's restart for one waiting period: its node, when its flag
-    was written, and the machine's restart reading now."""
+    was written, the machine's restart reading now, and the request to
+    schedule it that waits for a person, where its reader may read one."""
 
     node: str
     since: str
     reading: RebootState | None
+    asked: ApprovalRequest | None = None
 
     @property
     def key(self) -> str:
@@ -115,12 +115,6 @@ class Restart:
         """The page of its newest check, "" before any."""
 
         return run_url(str(self.checks[0].pk)) if self.checks else ""
-
-    @property
-    def asked(self) -> str:
-        """The held request asking to schedule it, by its id, while one waits for a person; "" for none."""
-
-        return next(iter(held_in().get(f"{NAME}:{self.key}", ())), "")
 
     @cached_property
     def boot(self) -> dict[str, Any] | None:
@@ -216,15 +210,13 @@ def _readied(restart: Restart) -> bool:
 def _schedule(restart: Restart) -> Read | None:
     if not restart.waiting or restart.scheduled_at:
         return Read(Standing(DONE))
-    if asked := restart.asked:
-        return held_step(asked)
+    if restart.asked is not None:
+        return Read(waits_for_person(restart.asked))
     ready = not _readied(restart) or (restart.ready is not None and restart.ready.standing.state == DONE)
     run = restart.schedules[0] if restart.schedules else None
     said = standing(run) if run is not None else Standing(IDLE)
-    if said.state == FAILED and run is not None:
-        # The playbook's failed task, by its name, and what it said, in its own words.
-        task, told = stopped_at(run_events(run.result or {})) or ("", Quoted(""))
-        return Read(Standing(FAILED, task or said.note, word="Refused", stated=told, url=said.url), yours=ready)
+    if said.state == FAILED:
+        return Read(replace(said, word="Refused"), yours=ready)
     read_at = moment(restart.reading.read_at) if restart.reading else None
     if said.state == DONE and run and run.completed_at and (read_at is None or read_at < run.completed_at):
         return Read(Standing(RUNNING, since=run.completed_at, word="Waiting on a reading", url=said.url))
@@ -290,7 +282,7 @@ BACK = StepSpec("Back", _back, HOST, waiting="Once HQ checks", asked=SCHEDULED, 
 VERIFIED = StepSpec("Verified", _verified, HOST, asked=BACK, applies=_verifies)
 
 
-def _subjects() -> dict[str, Restart]:
+def _subjects(holds: Holds) -> dict[str, Restart]:
     """Each machine's one restart: the one its reading shows the flag of,
     else the newest any work was filed under; an older one ended with it."""
 
@@ -301,12 +293,12 @@ def _subjects() -> dict[str, Restart]:
         node, _, since = key.rpartition("@")
         if node not in found or (not found[node].waiting and since > found[node].since):
             found[node] = Restart(node, since, states().get(node))
-    return {restart.key: restart for restart in found.values()}
+    return {each.key: replace(each, asked=holds.get(each.key)) for each in found.values()}
 
 
-def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, Named]:
+def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
     """Each restart on a machine ``reader`` sees that offers a run of
-    ``capability`` now, with the machine its form opens holding: an adopted
+    ``capability`` now, on that machine: an adopted
     check while it is open, and an adopted fix while its schedule is the person's."""
 
     found = playbook_named(capability)
@@ -314,7 +306,7 @@ def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, Na
         return {}
     hosts = _checkers().get(found.id) or reachable(found)
     return {
-        name: {"hosts": (restart.host,)}
+        name: (Offer(capability, {"hosts": (restart.host,)}),)
         for name, restart in RESTART.now().items()
         if key in ("", name) and restart.host in hosts and _sees(reader, restart.node)
         if (way := RESTART.of(restart, name)).at is not None
@@ -354,7 +346,7 @@ RESTART = SequenceSpec(
     offering=_offering,
     row_of=_row_of,
     # A schedule asked for waits only while its machine waits on a restart none has scheduled.
-    needs=lambda restart: restart.waiting and restart.scheduled_at is None,
+    needs=lambda restart, _held: restart.waiting and restart.scheduled_at is None,
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
@@ -374,7 +366,6 @@ RESTART = SequenceSpec(
 _WHY = "A restart takes down everything on the machine, so HQ checks it before and after."
 _UNDER_WAY = Yours(UNLESS_STALLED, _WHY)
 _FAILED = Yours(Do("Read what its check said, then run the check again.", label="Refresh"), _WHY)
-_ASKED = Yours(Do("Approve or reject the restart asked for.", label="Open request"), HELD)
 
 
 def _speaks(restart: Restart, finding: Finding) -> Finding:
@@ -397,8 +388,6 @@ def _speaks(restart: Restart, finding: Finding) -> Finding:
         )
     if way.yours:
         return finding
-    if restart.asked:
-        return replace(finding, remedy=_ASKED, fixes=())
     return replace(finding, under_way=at.standing, remedy=_UNDER_WAY, fixes=())
 
 

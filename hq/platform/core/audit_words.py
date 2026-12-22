@@ -30,7 +30,6 @@ lazy from .models import AuditLog
 REDACTED = "«redacted»"
 # A message is one short line: past this many fields it counts the rest.
 FIELDS_SAID = 3
-VALUE_WORDS = 40
 MESSAGE_CHARS = 160
 
 
@@ -63,30 +62,18 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
     before, after = (str(value) for value in pair)
     if REDACTED in (before, after):
         return ChangeRow(label=field, before="", after="", change="changed", redacted=True)
-    change = "added" if not before else "removed" if not after else "changed"
+    change = "added" if not before else "cleared" if not after else "changed"
     return ChangeRow(label=field, before=before, after=after, change=change)
 
 
 def changes_said(changes: Any) -> str:
-    """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
+    """What a row's ``changes`` moved, in one short line: "State from queued to claimed"."""
 
     rows = change_rows(changes)
-    said = [_said(row) for row in rows[:FIELDS_SAID]]
+    said = [row.said for row in rows[:FIELDS_SAID]]
     if len(rows) > FIELDS_SAID:
         said.append(counted(len(rows) - FIELDS_SAID, "more field", "more fields"))
     return Truncator("; ".join(said)).chars(MESSAGE_CHARS)
-
-
-def _said(row: ChangeRow) -> str:
-    field = row.label
-    if row.redacted or not (row.before or row.after):
-        return f"{field} changed"
-    before, after = Truncator(row.before).chars(VALUE_WORDS), Truncator(row.after).chars(VALUE_WORDS)
-    if not before:
-        return f"{field}: {after}"
-    if not after:
-        return f"{field}: cleared, was {before}"
-    return f"{field}: {before} to {after}"
 
 
 def _titled() -> dict[str, str]:

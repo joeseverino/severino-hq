@@ -10,32 +10,37 @@ from unittest import mock
 
 from django.apps import apps
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import UUIDField
 from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
+from hq.domains.control_plane.models import Filing, OperationRequest
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
-from hq.platform.application.approvals import pending
+from hq.platform.application.automation_runs import capability_name, operation_registry
 from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing
+from hq.platform.application.held_answer import pending
 from hq.platform.application.instances import instances, row
 from hq.platform.application.labels import restates
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_ways import way_here
+from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
 from hq.platform.application.sequences import declared
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
-from hq.platform.core.example_estate.names import OWNER_USERNAME
+from hq.platform.core.example_estate.names import MACHINE, OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
 from hq.platform.core.stored_json import refusals
+from hq.platform.core.testing import person
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
 
@@ -79,37 +84,6 @@ class BuiltTests(TestCase):
 
         self.assertEqual(settings.SEVERINO_POSTURE, "")
 
-    def test_every_build_of_a_set_gives_each_record_the_same_address(self):
-        # A page found on one build (a look's walk, each of its shares) is the
-        # page another build answers only where every id in an address agrees.
-        def ids():
-            with transaction.atomic(), throwaway_media(), seeds.built("held-run-asked"):
-                drawn = {
-                    (model._meta.label, field.name): set(model.objects.values_list(field.attname, flat=True))
-                    for model in apps.get_models()
-                    for field in model._meta.concrete_fields
-                    if isinstance(field, UUIDField)
-                }
-                transaction.set_rollback(True)
-            return drawn
-
-        first = ids()
-        self.assertTrue(first[("control_plane.ApprovalRequest", "id")])
-        self.assertEqual(ids(), first)
-
-    def test_a_run_waiting_on_a_silent_playbook_worker_is_drawn_and_kept_on_the_dashboard(self):
-        """The run's wait quotes how long the worker has been silent, kept as
-        the moment it was, so the dashboard derived around it is stored."""
-
-        with throwaway_media(), seeds.built("unattended") as owner:
-            self.client.force_login(owner)
-            first = self.client.get(reverse("dashboard"))
-            with derivations.counting() as (ran, _served):
-                again = self.client.get(reverse("dashboard"))
-
-        self.assertEqual((first.status_code, again.status_code), (200, 200))
-        self.assertEqual(dict(ran), {})
-
     def test_only_a_set_that_scales_is_planted_at_a_scale(self):
         with self.assertRaises(seeds.SeedRefused):
             seeds.plant("empty", example_owner(), 2)
@@ -121,7 +95,10 @@ class BuiltTests(TestCase):
         row on Needs you in the group it says, offering the person the press it says, which rests where it did what it asked on
         every page a step names (``estate_pages.press_each``). A set that
         scales is planted at a tenth, where every variant it cycles through is
-        still stored."""
+        still stored. What one set alone shows is held on this build of it
+        (``alone``), and every build gives each record the same address: the
+        estate built for the showcase's settings and for the others', where
+        ``reading`` adds no record to it, and a set planted on it twice."""
 
         examples: dict[str, list] = {}
         for spec in declared():
@@ -136,7 +113,7 @@ class BuiltTests(TestCase):
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)
-                # A row carries a held request only while it waits (``instances.held_in``), so
+                # A row carries a held request only while it waits (``held_answer.held_in``), so
                 # a set where none waits and no example stands has nothing on Needs you to hold.
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
@@ -148,9 +125,13 @@ class BuiltTests(TestCase):
             # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(
-                    sorted(pk for item in queue for pk in item["asked"]), sorted(str(row.pk) for row in waiting)
+                    sorted(item["asked"] for item in queue if item["asked"]), sorted(str(row.pk) for row in waiting)
                 )
                 self.assertEqual(sorted({str(each) for each in filed if filed.count(each) > 1}), [])
+                # A row a request is decided on says who asked and how it stands, whoever raised the row.
+                self.assertEqual(
+                    [each["key"] for each in queue if each["asked"] and not (each["asked_by"] and each["standing"])], []
+                )
                 # A row under Waiting asks the person for nothing: it offers no press.
                 self.assertEqual(
                     [
@@ -163,9 +144,10 @@ class BuiltTests(TestCase):
                 )
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():
-                    subject = spec.now().get(example.key)
+                    reader = web_principal(owner)
+                    subject = spec.now(reader).get(example.key)
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
-                    sequence = spec.read(example.key) if subject else listed(instance)
+                    sequence = spec.read(example.key, reader) if subject else listed(instance)
                     # Its instance has one row on Needs you, in the group its step puts it in,
                     # leading, while it waits on work under way, to that work.
                     rows = [item for item in queue if item["instance"] == instance]
@@ -220,16 +202,65 @@ class BuiltTests(TestCase):
                 pressed.append(self.presses_rest_where_they_did_what_they_asked(seed, owner, pages))
 
         pressed: list[int] = []
+        alone = {
+            "restart-ready": self.a_reader_who_sees_no_machine_is_offered_no_restart,
+            "restart-verified": self.reading_the_restarts_costs_the_same_however_many_ended_before,
+            "unattended": self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,
+        }
+        compared = {"showcase": "the estate", "reading": "the estate", "held-run-asked": "held-run-asked"}
+        addresses: dict[str, list] = {}
         with throwaway_media():
             scaled = {name for name, seed in seeds.SEEDS.items() if seed.at_scale is not None}
-            for seed, owner in seeds.each_built(sorted(set(seeds.SEEDS) - scaled)):
+            for seed, owner in seeds.each_built([*sorted(set(seeds.SEEDS) - scaled), "held-run-asked"]):
+                if of := compared.get(seed):
+                    addresses.setdefault(of, []).append(_ids())
+                    if of == seed and len(addresses[of]) > 1:
+                        continue
                 holds(seed, owner)
+                if seed in alone:
+                    with self.subTest(alone[seed].__name__):
+                        alone[seed](owner)
             for seed in sorted(scaled):
                 with transaction.atomic():
                     seeds.plant(seed, owner := example_owner(), 0.1)
                     holds(seed, owner)
                     transaction.set_rollback(True)
         self.assertTrue(sum(pressed), "no page a step names drew a press")
+        self.assertTrue(addresses["held-run-asked"][0]["control_plane.ApprovalRequest", "id"])
+        for built, (first, again) in addresses.items():
+            with self.subTest("each record's address", built=built):
+                self.assertEqual(first, again)
+
+    def a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard(self, owner):
+        """The run's wait quotes how long the worker has been silent, kept as
+        the moment it was, so the dashboard derived around it is stored."""
+
+        self.client.force_login(owner)
+        first = self.client.get(reverse("dashboard"))
+        with derivations.counting() as (ran, _served):
+            again = self.client.get(reverse("dashboard"))
+        self.assertEqual((first.status_code, again.status_code, dict(ran)), (200, 200, {}))
+
+    def a_reader_who_sees_no_machine_is_offered_no_restart(self, owner):
+        name = next(
+            capability_name(each.id) for each in operation_registry().values() if "reboot-pending" in each.fixes
+        )
+        with projection_scope():
+            self.assertTrue(RESTART.offers(name, web_principal(owner)))
+            self.assertEqual(dict(RESTART.offers(name, web_principal(person()))), {})
+
+    def reading_the_restarts_costs_the_same_however_many_ended_before(self, _owner):
+        def cost() -> int:
+            with projection_scope(), CaptureQueriesContext(connection) as queries:
+                # One machine is one restart: the ones it ended before go with them.
+                ((key, restart),) = RESTART.now().items()
+                RESTART.of(restart, key)
+            return len(queries)
+
+        run, once = OperationRequest.objects.filter(filings__sequence=RESTART.name).first(), cost()
+        keys = [f"machine:{MACHINE}@2026-11-{day:02}T03:00:00Z" for day in range(1, 21)]
+        Filing.objects.bulk_create(Filing(operation=run, sequence=RESTART.name, key=key) for key in keys)
+        self.assertEqual(cost(), once)
 
     def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:
         def signed_in():
@@ -254,6 +285,17 @@ def listed(name):
     """The way of the instance ``name`` names, among those Needs you lists."""
 
     return instances()[name].sequence
+
+
+def _ids() -> dict[tuple[str, str], set]:
+    """Every id an address can hold, by the model and field that keeps it."""
+
+    return {
+        (model._meta.label, field.name): set(model.objects.values_list(field.attname, flat=True))
+        for model in apps.get_models()
+        for field in model._meta.concrete_fields
+        if isinstance(field, UUIDField)
+    }
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

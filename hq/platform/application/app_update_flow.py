@@ -7,7 +7,7 @@ first two, and for the rest the operation each press queued, filed under the
 update's identity."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
@@ -29,7 +29,7 @@ from .moments import when
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, Example, Holds, Read, SequenceSpec, Step, StepSpec
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, pull_applied, waits_on
@@ -113,35 +113,6 @@ def _read(merge: OperationRequest | None = None, apply: OperationRequest | None 
     rows = run_rows(operations) if found else []
     approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
     return _Asked(merge, apply, {row.id: row for row in rows}, approver.named if approver else "")
-
-
-def _ran(run: WorkRun, *, ended: str = "") -> Standing:
-    """A step that is a run, as every list of work says it, said ``ended``
-    with where it stopped once it ended badly."""
-
-    standing = standing_of(run)
-    if standing.state != FAILED and not ended:
-        return standing
-    task, said = run.stopped
-    evidence = run.evidence
-    # A run that stated readings says what went wrong in their words, which
-    # its failed task's own message (a receipt, however its playbook printed it) only repeats.
-    if task and evidence.stated:
-        said = ""
-    # A note worded from its readings says their records to act on already.
-    # A task's warning says where a run that failed went wrong; one that ended well stands beside its task.
-    amiss = (
-        ()
-        if said and said == evidence.told
-        else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
-    )
-    lines = (said, *(line for line, _tone in amiss))
-    # What the playbook said in its own words stays apart from HQ's.
-    stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
-    words = (task, *(line for line in lines if not isinstance(line, Quoted)))
-    return Standing(
-        FAILED, str(dotted(*words)), since=standing.since, word=ended or standing.label, url=standing.url, stated=stated
-    )
 
 
 def _ended_badly(asked: _Asked) -> bool:
@@ -239,10 +210,7 @@ def _merge(state: UpdateState) -> Read:
         return WAITING
     stands = standing_of(asked.run(merge))
     if stands.live:
-        standing = _ran(asked.run(merge))
-        return Read(
-            Standing(standing.state, str(dotted(standing.note, waits_on(merge))), standing.since, word=standing.label)
-        )
+        return Read(Standing(stands.state, str(dotted(stands.note, waits_on(merge))), stands.since, word=stands.label))
     if stands.state == DONE:
         return Read(Standing(DONE, word="Done", url=state.update.url if state.update else ""))
     result = merge.result or {}
@@ -271,12 +239,12 @@ def _apply(state: UpdateState) -> Read:
     parts = deployed(apply)
     stands = standing_of(run)
     if stands.live:
-        return Read(_ran(run), parts)
+        return Read(stands, parts)
     if stands.state != DONE:
-        return Read(_ran(run, ended="Failed"), parts, yours=True)
+        return Read(replace(stands, word="Failed"), parts, yours=True)
     # Applied only where every machine's pull released every app.
     if not pull_applied(run.evidence.stated):
-        return Read(_ran(run, ended="Incomplete"), parts, yours=True)
+        return Read(replace(stands, state=FAILED, word="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_items(state), apply) if _behind(item)]:
         said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
@@ -358,7 +326,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
-def _subjects() -> dict[str, UpdateState]:
+def _subjects(_holds: Holds) -> dict[str, UpdateState]:
     """Each update HQ moves through its steps, by the subject its way is keyed
     by (``UpdateState.way``): one for every container it moves."""
 
@@ -397,15 +365,13 @@ def _about(state: UpdateState) -> str:
     if state.update is not None and len(_items(state)) > 1:
         return f"Update {state.update.pull_request}"
     app = state.update.app if state.update is not None else state.managed.app if state.managed else ""
-    return (
-        _titled([(app, state.target)]) if app and state.target else f"Update {state.move}" if state.move else "Update"
-    )
+    return _titled([(app, state.target)]) if app and (state.target or not state.move) else f"Update {state.move}"
 
 
 def _titled(moves: list[tuple[str, str]]) -> str:
-    """An update's title, by each app it moves and the release it moves it to."""
+    """An update's title, by each app it moves and the release it moves it to, where it moves a pin."""
 
-    return f"Update {get_text_list([f'{app} to {_tag(target)}' for app, target in moves], 'and')}"
+    return f"Update {get_text_list([f'{app} to {_tag(target)}' if target else app for app, target in moves], 'and')}"
 
 
 # The example estate's updates, by the subject each seed leaves its way at
@@ -437,8 +403,7 @@ def _moved_about(work: tuple[OperationRequest, ...]) -> str:
 
     carried = (each.input.get(THEN, {}).get("targets") for each in work)
     targets = next((list(found) for found in carried if found), [])
-    moved = [(app, target) for app, target in targets if target]
-    return _titled(moved) if moved else ""
+    return _titled(targets) if targets else ""
 
 
 UPDATE = SequenceSpec(
@@ -474,7 +439,7 @@ UPDATE = SequenceSpec(
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
         "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING, row="waiting"),
-        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="yours"),
+        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="run"),
         "merging": Example("update-merging", _UPDATED, MERGE, QUEUED, row="waiting"),
         # Its machine refused the login the apply plays as, so it is refused before it is asked.
         "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE, row="yours"),
@@ -492,9 +457,9 @@ UPDATE = SequenceSpec(
         "applied-behind": Example("update-applied-behind", _APPLYING, APPLY, FAILED, APPLY, row="run"),
         # Approved, merged, and its apply queued behind the runs on its machine.
         "apply-queued": Example("update-apply-queued", _APPLYING, APPLY, QUEUED, row="waiting"),
-        # Applied: its container runs the release it moved to, so its row says the apply for a while.
         # Applied, its Health check waits on HQ's next read of its containers.
         "health-unread": Example("update-applied-unread", _APPLYING, HEALTH, QUEUED, row="waiting"),
+        # Its container runs the release it moved to, so its row says the apply for a while.
         "applied": Example("update-applied", _APPLIED, row="yours"),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
         # Another playbook releases it on its machine, so its apply is held back saying so.

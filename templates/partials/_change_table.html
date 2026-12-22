@@ -10,12 +10,12 @@ lets do more has its rows marked for attention. The rows keep the change's
 own order, so no heading sorts them. The count is of what moves as a reader
 sees it, a record as one. Status says how each row stands, as the
 preview words it: what a made change did, what a held one would do, or how
-a settled one stands, and is the row's state, which a phone keeps beside After, the key;
-Before leaves a narrow box for the row's open line. Where nothing stood before, every row would say the same, so the table
+a settled one stands, and is the row's state. Before and After are keys, so the
+value replaced is in view at every width, each on a line of its own on a phone. Where nothing stood before, every row would say the same, so the table
 is Field and Value alone, with Status once its request is settled. The preview's more link names the whole change
 where its rows are only part of it. Drawn without its `section`, the rows
 stand in the section around them, and its foot says the more link too.
-{% endcomment %}{% if not preview.empty %}
+{% endcomment %}{% if preview.empty %}{% if preview.nothing %}{% include "partials/_empty_state.html" with message=preview.nothing|add:"." only %}{% endif %}{% else %}
 {% partialdef rows %}
   {% if table %}{% data_table table %}{% endif %}
   {% if preview.lines %}

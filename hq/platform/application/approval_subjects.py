@@ -10,7 +10,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from hq.platform.core.digests import digest
+from django.utils.crypto import salted_hmac
+
+from hq.platform.core.digests import canonical
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest
@@ -35,9 +37,12 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
     baseline is what a person compared it to, so a declaration that moves while
     the request waits makes the comparison they were shown untrue, and an
     approval of an untrue comparison is not an approval of anything.
+
+    Keyed, since the caller is answered with it: the baseline may hold what
+    the caller may not read, which a plain digest would let it guess and check.
     """
 
-    return digest(
+    covered = canonical(
         {
             "capability": capability,
             "target": "" if target is None else str(target),
@@ -45,6 +50,7 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
             "baseline": baseline,
         }
     )
+    return salted_hmac("approval-request", covered, algorithm="sha256").hexdigest()
 
 
 # Where ``measured_by`` puts a handler's own reading of what it acts on, and
@@ -115,7 +121,8 @@ def ends_by(spec) -> Callable[[ApprovalRequest], str] | None:
 # Where ``waits_for_a_person`` puts a handler's test of a call too wide for a standing rule.
 _WAITS = "waits"
 # The key of a measured baseline that holds the comparison a person decides
-# on, as ``{"before": ..., "after": ...}`` (``approval_review.preview``).
+# on, as ``{"before": ..., "after": ...}``, with the ``kind`` whose schema words
+# them where they are a kind's settings (``approval_review.preview``).
 COMPARED = "compared"
 # The key of a measured baseline that holds what the change reaches that a
 # person should weigh before approving it, each a sentence the card warns with

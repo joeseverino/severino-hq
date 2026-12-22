@@ -24,9 +24,12 @@ from hq.config.sandbox import DOORBELL
 from hq.platform.application import derivation_testing
 lazy from hq.platform.application import (
     agent_limits,
+    arrivals,
     automation_adoption,
     cadence,
+    denials,
     derivations,
+    first_seen,
     plugins,
     process_caches,
 )
@@ -222,11 +225,32 @@ def clock_from(at: datetime) -> None:
     _CLOCK.at = at
 
 
+def _forget() -> None:
+    """Hold no catalog, as the rolled back database holds none, no question,
+    and nothing this process noted of what it last looked at, counted or refused."""
+
+    automation_adoption.forget()
+    derivations.forget()
+    first_seen._looked.clear()
+    arrivals._pending.clear()
+    denials._windows.clear()
+
+
+def forget_this_process() -> None:
+    """Leave this process as a new one starts, its clock as it stands: what
+    ``_forget`` drops, a new set of agent limits, never used, and no
+    controller's markers. For a test that runs many orders of events, before
+    each, since a rollback undoes only the database."""
+
+    _forget()
+    agent_limits._LIMITS = agent_limits.Limits()
+    cadence._used = None
+    _hold_markers({})
+
+
 def fresh() -> None:
-    """Leave this process as a new one starts: no catalog adopted, as the
-    rolled back database holds none, no question remembered, a new set of agent
-    limits, no controller's markers and the clock held at the moment the class
-    begins.
+    """Leave this process as a new one starts (``forget_this_process``), its
+    clock held at the moment the class begins.
 
     The suite calls it before each class sets up (``run_report.ClassTimedSuite``),
     the one point every class passes whatever the class before it did: its
@@ -236,11 +260,7 @@ def fresh() -> None:
     from.
     """
 
-    automation_adoption.forget()
-    derivations.forget()
-    agent_limits._LIMITS = agent_limits.Limits()
-    cadence._used = None
-    _hold_markers({})
+    forget_this_process()
     _hold_clock()
     _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), derivation_testing.TICK
 
@@ -268,7 +288,7 @@ class CompositionIsolation:
         automation_adoption.forget()
         # Admitting forgets every question, so it happens here, never mid-test.
         plugins.composition()
-        derivations.forget()
+        _forget()
         if type(test) is not self._class:
             # The first of its class: what the set holds is what its setup left.
             self._class, self._class_limits = type(test), agent_limits.limits()

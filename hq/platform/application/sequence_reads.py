@@ -90,12 +90,12 @@ class InstanceAnswer(SequenceAnswer):
 
 
 def list_sequences(*, principal: Principal, limit: int = 50) -> dict[str, Any]:
-    """Every subject of every declared workflow, workflow by workflow."""
+    """Every subject of every declared workflow ``principal`` may read (``SequenceSpec.now``), workflow by workflow."""
 
     with projection_scope():
-        page = page_of([(spec, key) for spec in declared() for key in spec.now()], limit)
+        page = page_of([(spec, key) for spec in declared() for key in spec.now(principal)], limit)
         rows = _rows(principal)
-        return {**page, "items": [_answer(spec, key, rows) for spec, key in page["items"]]}
+        return {**page, "items": [_answer(spec, key, rows, principal) for spec, key in page["items"]]}
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
@@ -104,10 +104,12 @@ def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
     name, _, subject = key.partition(":")
     with projection_scope():
         spec = named(name)
-        own = (subject if subject in spec.now() else (spec.subject_of(subject) or ("",))[0]) if spec else ""
+        own = ""
+        if spec is not None:
+            own = subject if subject in spec.now(principal) else (spec.subject_of(subject, principal) or ("",))[0]
         if spec is None or not own:
             raise RecordNotFound("No workflow's subject answers to that key.")
-        return _answer(spec, own, _rows(principal))
+        return _answer(spec, own, _rows(principal), principal)
 
 
 def _rows(principal: Principal) -> Mapping[str, Mapping[str, Any]]:
@@ -116,11 +118,13 @@ def _rows(principal: Principal) -> Mapping[str, Mapping[str, Any]]:
     return {item["instance"]: item for item in readable_queue(principal) if item["instance"]}
 
 
-def _answer(spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, Any]]) -> InstanceAnswer:
-    subject = spec.now()[key]
+def _answer(
+    spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, Any]], reader: Principal
+) -> InstanceAnswer:
+    subject = spec.now(reader)[key]
     instance = f"{spec.name}:{spec.instance(key, subject)}"
     row = rows.get(instance)
-    pressed = next_press.capability if (next_press := spec.press(subject)) and spec.read(key).next else ""
+    pressed = next_press.capability if (next_press := spec.press(subject)) and spec.read(key, reader).next else ""
     link = next(
         (
             step["link"]
@@ -142,7 +146,7 @@ def _answer(spec: SequenceSpec[Any], key: str, rows: Mapping[str, Mapping[str, A
         else None
     )
     return {
-        **spec.answer(key),
+        **spec.answer(key, reader),
         "instance": instance,
         "row": str(doing(row)) if row is not None else "",
         "press": press,

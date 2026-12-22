@@ -21,7 +21,7 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ReadRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 lazy from hq.domains.jobs.models import JobState
@@ -200,6 +200,13 @@ class Standing:
             "percent": self.percent,
             "url": self.url,
         }
+
+
+def waits_for_person(held: ApprovalRequest) -> Standing:
+    """How a request held for a person stands until one decides, linked to its page."""
+
+    page = reverse("approvals:request", kwargs={"approval_id": held.pk})
+    return Standing(since=held.created_at, word=Held.NEEDS_APPROVAL, url=page)
 
 
 @dataclass(frozen=True, slots=True)

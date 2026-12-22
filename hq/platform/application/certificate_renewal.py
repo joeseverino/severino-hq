@@ -27,7 +27,7 @@ from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .work_runs import run_url, seen_as_runs, standings
+lazy from .work_runs import run_url, standings
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = CERTIFICATE.issued_by
@@ -91,7 +91,7 @@ class Certificate:
 
 
 @projected
-def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
+def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
@@ -99,7 +99,7 @@ def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
     newest_runs = renewals.filter(pk=Subquery(newest)).select_related("resource")
     # A taken renewal is seen lost once its lease runs out.
     now = as_of(OPERATION_LAPSE, newest_runs)
-    found = list(seen_as_runs(newest_runs, now))
+    found = list(newest_runs)
     return {each.resource_id: (each, run) for each, run in zip(found, standings(found, now), strict=True)}
 
 

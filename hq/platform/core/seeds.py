@@ -486,6 +486,17 @@ def _policy_change(owner: AbstractBaseUser) -> None:
     example_estate.agents.asks_to_open_the_policy()
 
 
+def _record_change(owner: AbstractBaseUser) -> None:
+    """The example estate with an agent's edit of a record held, one that
+    renames it, clears a field, sets a figure to zero and sends one as it
+    stands, and two acts that send no value, on a domain left to drift, so
+    what each changes is told on the page it is approved from."""
+
+    _neglected_domain(owner)
+    example_estate.agents.asks_to_keep_and_raise(owner)
+    example_estate.agents.asks_to_edit_the_server_s_record(owner)
+
+
 def _told_again(owner: AbstractBaseUser) -> None:
     """A fresh install with one problem, its playbook worker stopped, and a
     notice of a draft its owner dismissed, which a newer draft has since told
@@ -737,6 +748,7 @@ SEEDS: dict[str, Seed] = {
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
+    "record-change": _on_estate(_record_change),
     "readings-aged": _on_estate(_readings_aged),
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "read-changed": _on_estate(_read_changed),

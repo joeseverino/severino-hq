@@ -23,15 +23,16 @@ from .infrastructure import ResourceState, declared_resources, resource_health
 from .labels import capfirst, say
 from .projection import projected
 from .references import Kind
-from .security import Principal, cli_principal, internal_principal
+from .security import Principal, cli_principal
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
-lazy from .approvals import Offer, offers, pending, reads_every_hold
+lazy from .approvals import Offer, offers
 lazy from .domains import all_domains
 lazy from .entity_links import EntityLink
+lazy from .held_answer import held_in, pending
 lazy from .history import asked_by
 
 # The section that raises a finding about the estate, which its subject gates.
@@ -167,20 +168,25 @@ def approval_queue() -> str:
 
 def rows() -> tuple[Finding, ...]:
     """The row of each listed instance no domain's finding is the row of,
-    and, for each held request filed only in instances none of which has a
-    row, its ask as the row of the first, so every open instance and every
-    held request is on the queue once."""
+    and the ask of each held request no row is decided on
+    (``instances.evidence``), one of several that wait in one instance among
+    them, so every open instance and every held request is on the queue once."""
 
-    raised = {name for found in _raised().values() for finding in found for name in instances.names_of(finding)}
-    listed = instances.instances()
-    held = instances.held_in()
-    covered = {pk for name in listed.keys() | raised for pk in held.get(name, ())}
-    drawn = [row for name, each in listed.items() if name not in raised and (row := instances.row(each))]
-    waiting = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
-    for name, ids in sorted(held.items()):
-        if (orphan := next((pk for pk in ids if pk not in covered), None)) is not None:
-            covered.update(ids)
-            drawn.append(instances.asked_row(waiting[orphan], name))
+    raised = [(finding, instances.names_of(finding)) for found in _raised().values() for finding in found]
+    spoken = {name for _finding, names in raised for name in names}
+    held = held_in(instances.composer())
+    drawn = [
+        row
+        for name, each in instances.instances().items()
+        if name not in spoken and len(held.get(name, ())) < 2 and (row := instances.row(each))
+    ]
+    deciding = [*drawn, *(finding for finding, names in raised if not held.keys().isdisjoint(names))]
+    asked = {instances.evidence(row).asked for row in deciding}
+    for name, waiting in sorted(held.items()):
+        for each in waiting:
+            if str(each.pk) not in asked:
+                asked.add(str(each.pk))
+                drawn.append(instances.asked_row(each, name, among=len(waiting) > 1))
     return tuple(drawn)
 
 
@@ -216,28 +222,25 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
     The queue is composed once at the operator's authority, so each door to one
     reader takes out here what that reader may not be told, and adds the
     decisions ``approvals.offers`` offers it on each row a held request is
-    evidence on (``instances.held_in``): a request's own row, which it may
+    evidence on (``held_answer.held_in``): a request's own row, which it may
     not read, goes.
     """
 
     items = [told for item in items for told in _told(principal, item)]
-    asks = {pk for item in items for pk in item.get("asked", ())}
+    asks = {pk for item in items if (pk := item.get("asked"))}
     if not asks:
         return items
-    held = {str(row.pk): row for row in pending(principal=internal_principal("action-queue"), limit=None)}
-    if not reads_every_hold(principal):
-        own = {str(row.pk) for row in pending(principal=principal, limit=None)}
-        held = {pk: row for pk, row in held.items() if pk in own}
-    seen = {pk: held[pk] for pk in asks if pk in held}
+    seen = {pk: row for row in pending(principal=principal, limit=None) if (pk := str(row.pk)) in asks}
     offered = offers(principal, seen.values())
     askers = asked_by(ApprovalRequest, list(seen.values()))
     shown = []
     for item in items:
-        rows = [seen[pk] for pk in item.get("asked", ()) if pk in seen]
-        if rows:
-            shown.append(_offering(item, rows, offered, askers))
-        elif not (item.get("held") and item.get("asked")):
+        if not (pk := item.get("asked")):
             shown.append(item)
+        elif (row := seen.get(pk)) is not None:
+            shown.append(_offering(item, row, offered[row.pk], askers.get(pk)))
+        elif not item.get("held"):
+            shown.append(cast(Item, {**item, "asked": "", "asked_by": "", "standing": None}))
     return shown
 
 
@@ -256,28 +259,18 @@ def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Ite
     return [cast(Item, {**item, "facts": [fact for fact in item["facts"] if fact not in untold], "consequences": told})]
 
 
-def _offering[Item: Mapping[str, Any]](
-    item: Item, rows: list[ApprovalRequest], offered: Mapping[Any, Offer], askers: Mapping[str, Any]
-) -> Item:
-    """``item`` with the decisions its reader may take on each held request
+def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: Offer, asker: Any) -> Item:
+    """``item`` with the decisions its reader may take on the held request
     it carries, and why any other is withheld; on a row the request is
     evidence on, what was asked too, in place of the press it asked; a row
     that is a held request (``held``) says that itself."""
 
-    actions, facts = [*item.get("actions", ())], [*item.get("facts", ())]
-    for row in rows:
-        offer = offered[row.pk]
-        actions.extend(map(asdict, offer.actions))
-        if offer.withheld:
-            facts.append(written_fact("Decision", offer.withheld))
+    actions = [*item.get("actions", ()), *map(asdict, offer.actions)]
+    withheld = (written_fact("Decision", offer.withheld),) if offer.withheld else ()
+    facts = [*item.get("facts", ()), *withheld]
     if item.get("held"):
         return cast(Item, {**item, "actions": actions, "facts": facts})
-    pressed = {row.capability for row in rows}
-    entries = [
-        written_fact("Asked", EntityLink(str(asked(row, who=askers.get(str(row.pk)))), url=entry))
-        for row in rows
-        for entry in (reverse("approvals:request", args=[row.id]),)
-    ]
+    entry = EntityLink(str(asked(row, who=asker)), url=reverse("approvals:request", args=[row.id]))
     return cast(
         Item,
         {
@@ -288,8 +281,8 @@ def _offering[Item: Mapping[str, Any]](
             "steps": [
                 step
                 for step in item.get("steps", ())
-                if not (step["kind"] == "press" and step["link"]["capability"] in pressed)
+                if not (step["kind"] == "press" and step["link"]["capability"] == row.capability)
             ],
-            "facts": [*facts, *entries],
+            "facts": [*facts, written_fact("Asked", entry)],
         },
     )

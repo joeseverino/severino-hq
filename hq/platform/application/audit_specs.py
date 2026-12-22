@@ -21,7 +21,8 @@ from .routes import reverse
 from .search_contracts import SearchDefinition
 from .security import Capability
 from .ui import ended
-lazy from .approvals import AUDIT_LABEL, awaiting_ids
+lazy from .approvals import AUDIT_LABEL
+lazy from .held_answer import awaiting_ids
 lazy from .records.timeline import record_timeline
 
 

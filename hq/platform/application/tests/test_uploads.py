@@ -17,12 +17,15 @@ from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.testing import declare, managing_everything
 
-from ..capabilities import execute_capability
+from ..approval_subjects import COMPARED
+from ..approvals import approval_subject
+from ..capabilities import command_spec, execute_capability
 from ..command_fields import NonEmpty, RequiredText, Upload
 from ..integration_specs import CapabilitySpec
 from ..integration_testing import override_integration_graph
 from ..integrations import compile_integration_graph
 from ..projection import projection_scope
+from ..resource_operations import OperationCommand
 from ..security import Capability, Principal, mcp_principal
 
 HQ = "hq.example.com"
@@ -40,13 +43,19 @@ class ProxyInFrontOfHQTests(TestCase):
 
         with projection_scope():
             (raised,) = estate_findings(principal=EVERYTHING, rule="proxy-refuses-uploads")
-        (press,) = raised.presses
+            (press,) = raised.presses
+            held = approval_subject(command_spec(press.capability), OperationCommand(), "example-proxy")
         answer = execute_capability(
             press.capability, {"idempotency_key": "once"}, principal=mcp_principal(), target="example-proxy"
         )
         self.assertTrue(answer["ok"], answer)
 
         limit = ManagedResource.objects.get(key="example-proxy").spec["client_max_body_size"]
+        # Held for a person, it shows the limit it holds and the one it is given.
+        shown = held.baseline[COMPARED]
+        self.assertEqual(
+            (shown["before"], shown["after"]), ({"client_max_body_size": 1}, {"client_max_body_size": limit})
+        )
         # A receipt fits, with room for the form around it, and so does one sent as base64 in a call.
         self.assertGreater(limit, math.ceil(MAX_RECEIPT_BYTES / 1024**2))
         self.assertGreaterEqual(limit * 1024**2, 4 * math.ceil(MAX_RECEIPT_BYTES / 3))

@@ -5,6 +5,7 @@ one property that has to hold for that, and would fail quietly if it did not.
 """
 
 import json
+from unittest.mock import patch
 
 from django.contrib.messages import get_messages
 from django.test import TestCase
@@ -19,10 +20,10 @@ from ..approvals import (
     ApproveCommand,
     RejectCommand,
     approve,
-    pending,
     reject,
 )
 from ..capabilities import execute_capability
+from ..held_answer import pending
 from ..infrastructure import save_adopted
 from ..plugin_testing import form_keyed
 from ..security import (
@@ -170,8 +171,14 @@ class DecisionTests(TestCase):
         self.assertEqual(lapse_expired(), 0)
         self.assertEqual(pending(principal=cli_principal()), (held,))
 
+        def decided_meanwhile(row):
+            return bool(ApprovalRequest.objects.filter(pk=row.pk).update(state="rejected", decided_at=timezone.now()))
+
+        with patch("hq.platform.application.approvals.ended_under", side_effect=decided_meanwhile):
+            self.assertEqual(lapse_expired(), 0, "a decision taken meanwhile was overwritten")
         held.expires_at = timezone.now() - timezone.timedelta(minutes=1)
-        held.save(update_fields=("expires_at",))
+        held.state, held.decided_at = ApprovalRequest.State.PENDING, None
+        held.save(update_fields=("expires_at", "state", "decided_at"))
 
         self.assertEqual(lapse_expired(), 1)
         held.refresh_from_db()
