@@ -288,8 +288,9 @@ class DeviceActsAsItsPersonTests(TestCase):
 
     def test_a_device_approves_what_an_agent_asked_for(self):
         from hq.domains.control_plane.models import ApprovalRequest
-        from hq.platform.application.approvals import ApproveCommand, approve
+        from hq.platform.application.approvals import ApproveCommand
         from hq.platform.application.capabilities import execute_capability
+        from hq.platform.application.tests.decisions import approve
         from hq.platform.application.tests.test_approvals import POLICY_KEY, reconcile_payload
 
         agent = AGENT

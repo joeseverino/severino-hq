@@ -17,10 +17,11 @@ from pydantic import ValidationError
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.projects.models import Project
-from hq.platform.application.approvals import ApproveCommand, approve
+from hq.platform.application.approvals import ApproveCommand
 from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.security import web_principal
+from hq.platform.application.tests.decisions import approve
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.application.tests.test_page_projections import page_lists, populate, served_lists
 from hq.platform.core import database

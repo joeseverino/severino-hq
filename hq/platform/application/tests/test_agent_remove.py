@@ -101,20 +101,6 @@ class RemovalTests(TestCase):
         self.assertEqual(again, first)
         self.assertEqual(AuditLog.objects.filter(metadata__operation=REMOVE).count(), recorded)
 
-    def test_a_blocked_agent_is_refused_and_stays_with_its_devices(self):
-        blocked = execute_capability(
-            BLOCK, keyed({"blocked": True}), principal=web_principal(self.person), target=self.subject
-        )
-        self.assertTrue(blocked["ok"], blocked)
-
-        answer = self._remove()
-
-        self.assertEqual(answer["error"]["code"], "precondition")
-        self.assertIn("Allow this agent", answer["error"]["message"])
-        self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT, blocked_at__isnull=False).exists())
-        self.assertTrue(AgentDevice.objects.exists())
-        self.assertTrue(CapabilityRule.objects.filter(subject=self.subject).exists())
-
 
 class WhoMayRemoveTests(TestCase):
     def setUp(self):

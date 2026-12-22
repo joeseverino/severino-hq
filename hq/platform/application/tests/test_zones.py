@@ -14,11 +14,11 @@ from pydantic import ValidationError
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_TYPES, DNS_RECORD_TYPES_BY_ID
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
-from hq.platform.application.tests.consent import consented
+from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.testing import declare, managing_everything, operator
 
-from ..adoption import AdoptCommand, adopt, unmanaged, unmanaged_services
-from ..infrastructure import PolicyError, save_managed_resource, suggest_key
+from ..adoption import ADOPT, unmanaged, unmanaged_services
+from ..infrastructure import save_managed_resource, suggest_key
 from ..report_testing import bridged
 from ..security import cli_principal
 from ..services import prospects
@@ -137,13 +137,12 @@ class UnmanagedTests(TestCase):
         self.assertEqual(hostnames, {"example.com"})
 
     def test_a_record_is_adopted_by_identity_not_by_name(self):
-        principal = cli_principal()
         target = next(
             item
             for item in unmanaged()
             if item.kind == RECORD_KIND and item.spec["record_type"] == "MX" and item.spec["priority"] == 20
         )
-        adopt(AdoptCommand(kind=RECORD_KIND, token=target.token), principal=principal)
+        pressed(ADOPT, kind=RECORD_KIND, token=target.token)
         stored = ManagedResource.objects.get(kind=RECORD_KIND)
         self.assertEqual(stored.spec["content"], "mx02.mail.example.net")
         self.assertEqual(stored.spec["priority"], 20)
@@ -183,10 +182,10 @@ class ZoneViewTests(TestCase):
         self.assertEqual(cards["Email"].value, "example.net")
 
     def test_adopting_a_whole_zone_is_all_or_nothing(self):
-        result = adopt_zone_records("example.com", principal=cli_principal())
-        self.assertEqual(len(result["adopted"]), len(APEX))
+        adopted = adopt_zone_records("example.com", principal=cli_principal())
+        self.assertEqual(len(adopted), len(APEX))
         self.assertEqual(ManagedResource.objects.filter(kind=RECORD_KIND).count(), len(APEX))
-        self.assertEqual(len(set(result["adopted"])), len(APEX))
+        self.assertEqual(len(set(adopted)), len(APEX))
 
 
 class PublicDNSPolicyTests(TestCase):
@@ -219,34 +218,6 @@ class PublicDNSPolicyTests(TestCase):
         # while preventing no change to anything.
         self._save(ZONE_KIND, {"zone": "example.com"}, "d")
         self.assertTrue(ManagedResource.objects.filter(key="d").exists())
-
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
-    def test_a_record_is_still_refused_while_it_is_switched_off(self):
-        with self.assertRaises(PolicyError):
-            self._save(
-                RECORD_KIND,
-                {
-                    "zone": "example.com",
-                    "name": "app.example.com",
-                    "record_type": "A",
-                    "content": "203.0.113.1",
-                },
-                "r",
-            )
-
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-    def test_a_record_is_allowed_once_it_is_switched_on(self):
-        self._save(
-            RECORD_KIND,
-            {
-                "zone": "example.com",
-                "name": "app.example.com",
-                "record_type": "A",
-                "content": "203.0.113.1",
-            },
-            "r",
-        )
-        self.assertTrue(ManagedResource.objects.filter(key="r").exists())
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)

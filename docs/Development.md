@@ -1487,11 +1487,10 @@ stay where it printed them. A page that could not be looked at (refused, no
 `main`, a rule that could not run) is shot as it stands, as
 `<page>-<width>.failed.png`.
 
-The look keeps its test database in `var/dev-look/` through Django's
-`--keepdb`, so a second run creates nothing; an edited migration needs
-`rm -r var/dev-look`. Each run works on a copy of its own and hands it back
-as it ends, so looks started together share no database. A composed look
-keeps its database in `var/dev-look/composed/`.
+The look keeps a migrated test database in `var/dev-look/`, so a second run
+migrates nothing, and an edited migration starts it afresh. Each run works on
+a copy of its own, so no look sees what another wrote. A composed look keeps
+its database in `var/dev-look/composed/`.
 
 A look holds still: the page's clock is frozen at the moment the run began
 (its `--base` run shares that instant), and each screenshot is taken with

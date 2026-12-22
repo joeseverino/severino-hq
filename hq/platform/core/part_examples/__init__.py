@@ -7,14 +7,8 @@ part's examples builds nothing of HQ's records."""
 
 from typing import Any
 
-from django.utils import timezone
-
 lazy from hq.platform.application.drawings import Dot, Dots
 lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
-
-# The moment every example is drawn at, and its times are told from, so a
-# time a part counts from now draws the same between two renders.
-DRAWN_AT = timezone.now()
 
 # A narrow section's body: a few facts, as the connection panel's identity draws them.
 NARROW = (

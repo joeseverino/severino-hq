@@ -33,11 +33,13 @@ class HostRefusal(Exception):
 
     code: ClassVar[Code]
 
-    def __init__(self, reason: Sentence, *, details: RefusalDetails | None = None) -> None:
+    def __init__(self, reason: Sentence, *, details: RefusalDetails | None = None, settles: bool = False) -> None:
         super().__init__(reason)
         self.reason = reason
         # What gets past the refusal, as the envelope's ``details`` carries it.
         self.details = details
+        # Whether what refuses it ends by itself while HQ watches.
+        self.settles = settles
 
     # Its words are ``reason`` as written: words worded afresh where they are
     # read (``moments.Fresh``) stay so, where ``Exception`` would copy them

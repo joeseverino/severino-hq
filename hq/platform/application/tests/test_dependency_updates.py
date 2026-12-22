@@ -126,12 +126,6 @@ class RunNowTests(TestCase):
     def run_now(self, payload: dict, *, principal: Principal | None = None) -> dict:
         return execute_capability(dependency_updates.RUN_NOW, payload, principal=principal or cli_principal())
 
-    def test_nothing_opted_in_is_refused(self):
-        Project.objects.update(dependency_updates=False)
-
-        self.assertEqual(self.run_now({})["error"]["code"], "precondition")
-        self.assertIsNone(dependency_updates.asked_at())
-
 
 class ReadingTests(TestCase):
     """The reading keeps what root said of a run, and nothing a run could leak."""

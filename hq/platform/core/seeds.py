@@ -6,6 +6,7 @@ sandboxed process, so production never takes one.
 """
 
 import os
+from base64 import b64encode
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -713,8 +714,15 @@ RESTART_STANDS = (
     "verified",
 )
 # Each builder is reached through a function, so reading the registry imports none.
-# The example estate is a set-up HQ, so public DNS changes are on, as its installer sets them.
-_SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
+# The example estate is a set-up HQ, so public DNS changes are on and HQ holds
+# its controller's key to seal to, as its installer sets them. The key is
+# X25519's base point beside a zero ML-KEM one, which no controller holds.
+_SET_UP = frozendict(
+    {
+        "SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1",
+        "SEVERINO_SEAL_PUBLIC_KEY": b64encode(bytes(1184) + b"\x09" + bytes(31)).decode(),
+    }
+)
 
 
 def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:

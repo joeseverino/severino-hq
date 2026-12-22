@@ -28,9 +28,7 @@ from hq.domains.control_plane.provider_adapters.tls import (
 )
 from hq.domains.control_plane.providers import reported
 from hq.platform.application.json_schemas import MESSAGE
-from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
-from hq.platform.core.secrets import NO_SEAL_KEY
 
 from .answer_fields import CallMessage
 from .command_fields import Describe
@@ -38,7 +36,7 @@ from .derivations import written_with
 from .infrastructure import delivery_targets
 from .moments import moment, when_day
 from .projection import iso, projected
-from .record_errors import CertificateError, PolicyError
+from .record_errors import CertificateError
 from .records.saves import held
 from .sealed_secrets import sealed_slots, set_secret
 from .security import Principal
@@ -160,19 +158,14 @@ def store_certificate(
 ) -> CertificateStored:
     """Hold an uploaded pair against an existing certificate declaration.
 
-    The ``certificate.upload`` capability, which authorizes it. The key is
-    sealed to the controller, and the upload is refused before touching
-    anything when HQ has no key to seal to: a store that quietly degrades to
+    The ``certificate.upload`` capability, which authorizes it and needs the
+    controller's key to seal to (``SEALS``): a store that quietly degrades to
     plaintext is worse than none, because the operator would believe otherwise.
     """
 
     resource = held(current, None)
     details = inspect(command.fullchain, command.private_key)
-    try:
-        set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
-    except secrets.SecretsUnavailable as exc:
-        # Sealing fails only for want of the controller's key.
-        raise PolicyError(NO_SEAL_KEY) from exc
+    set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
 
     CertificateMaterial.objects.update_or_create(
         resource=resource,

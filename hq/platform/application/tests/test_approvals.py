@@ -15,13 +15,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.platform.core.testing import operator
 
-from ..approvals import (
-    MAX_PENDING_PER_ACTOR,
-    ApproveCommand,
-    RejectCommand,
-    approve,
-    reject,
-)
+from ..approvals import MAX_PENDING_PER_ACTOR, ApproveCommand, RejectCommand
 from ..capabilities import execute_capability
 from ..held_answer import pending
 from ..infrastructure import save_adopted
@@ -33,6 +27,7 @@ from ..security import (
     mcp_principal,
     web_principal,
 )
+from .decisions import approve, reject
 from .writers import keyed
 
 POLICY_KEY = "access-policy"

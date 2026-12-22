@@ -12,8 +12,12 @@ from hq.domains.control_plane.models import ManagedResource, SealedSecret
 from hq.platform.core import secrets
 lazy from hq.platform.core.audit import say_on_save
 
+from .checks import Need
 from .security import Principal
 lazy from .entity_links import record_name
+
+# What HQ must hold for a command that stores a secret.
+SEALS = Need("seals", lambda _subject: secrets.sealing_available(), secrets.NO_SEAL_KEY)
 
 
 @transaction.atomic

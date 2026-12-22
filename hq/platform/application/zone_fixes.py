@@ -1,7 +1,7 @@
 """The changes to a domain its findings name, each derived from what HQ read of
 the domain's account, never from the caller's input.
 
-Each names the domain and writes a kind of its own (``CapabilitySpec.writes``),
+Each names the domain and writes a kind of its own (``approval_subjects.Declares``),
 which decides who waits for a person (``default_hold``), and each writes
 through the ordinary declaration write and the controller's own action under
 the one Cloudflare token, so asking again changes nothing. TLS settings are
@@ -15,7 +15,7 @@ held by a declaration of their own, beside the domain's.
   is under way, whose records those may be. No other record is ever named.
 """
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from django.db import transaction
 
@@ -24,19 +24,17 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND, ZONE_KIND, ZONE_TLS_KIND
 
 from .answer_fields import CallMessage
-from .approval_subjects import COMPARED, WARNINGS, ApprovalSubject
+from .approval_subjects import Change, Declaration, Declares
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused
+from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError
-from .records.saves import held
-from .resource_operations import OperationAsked, OperationCommand, ResourceSaved
-from .security import Capability, Principal
+from .resource_operations import OperationCommand, declare
+from .security import Capability
 from .ui import counted, ended
-lazy from .approvals import baseline_of
 lazy from .capabilities import Consented
 lazy from .infrastructure import ManagedResourceCommand, managed, save_managed_resource, suggest_key
-lazy from .resource_operations import declare_applied, request_removal
+lazy from .resource_operations import request_removal
 lazy from .zone_insights import SSL_MODES, stronger_postures, tls_mode, zone_postures
 lazy from .zones import find_zone
 
@@ -49,8 +47,10 @@ def _version(found: dict) -> tuple[int, ...]:
     return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
-def _raised(zone: ManagedResource) -> tuple[dict, dict]:
-    """The TLS settings ``zone`` is raised to, and those it holds now."""
+def _raised(zone: ManagedResource) -> Change:
+    """The domain's TLS settings raised to the stronger of its own and the
+    strongest other domain's. A raise to strict takes down a site whose origin
+    has no valid certificate, so its request warns of it."""
 
     name = normalized_hostname(zone.spec.get("zone"))
     postures = zone_postures()
@@ -64,38 +64,16 @@ def _raised(zone: ManagedResource) -> tuple[dict, dict]:
     if not minimum:
         raise PolicyError("HQ has not read the minimum TLS version of either domain.")
     holds = {"zone": name, "ssl": tls_mode(mine), "min_tls_version": mine.get("min_tls_version", "")}
-    return {"zone": name, "ssl": mode, "min_tls_version": minimum}, holds
-
-
-def _tls_measured(_command: OperationCommand, zone: ManagedResource) -> ApprovalSubject:
-    """What a held raise is measured against: the domain's declaration and the
-    settings it raises, with the warning a raise to strict carries, since
-    strict refuses an origin without a valid certificate and so takes its site
-    down."""
-
-    try:
-        spec, holds = _raised(zone)
-    except PolicyError:
-        return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), WARNINGS: []})
-    raises_to_strict = spec["ssl"] == "strict" and holds["ssl"] != "strict"
-    warnings = [STRICT_TAKES_DOWN.format(zone=spec["zone"])] if raises_to_strict else []
-    raised = {"before": holds, "after": spec, "kind": ZONE_TLS_KIND}
-    return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), COMPARED: raised, WARNINGS: warnings})
-
-
-@transaction.atomic
-def raise_tls(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-    expected_updated_at: str | None = None,
-) -> ResourceSaved | OperationAsked:
-    """Hold the domain to the stronger of its own TLS settings and the strongest
-    other domain's, and apply them."""
-
-    spec, _holds = _raised(held(current, expected_updated_at))
-    return declare_applied(ZONE_TLS_KIND, spec, command, consented=consented)
+    spec = {"zone": name, "ssl": mode, "min_tls_version": minimum}
+    return Change(
+        kind=zone.kind,
+        key=zone.key,
+        before=holds,
+        after=spec,
+        worded_by=ZONE_TLS_KIND,
+        warnings=(STRICT_TAKES_DOWN.format(zone=name),) if mode == "strict" != holds["ssl"] else (),
+        declares=(Declaration(spec=spec),),
+    )
 
 
 class ChallengesCleared(TypedDict):
@@ -106,62 +84,59 @@ class ChallengesCleared(TypedDict):
     message: CallMessage
 
 
-def _clear_refused(named: Named, _asker: Principal | None) -> Refused | None:
-    """Why the domain's challenge records may not be deleted now."""
+def _left_over(zone: ManagedResource) -> Change:
+    """The domain's left-over ACME challenge records gone, each as last read."""
 
-    zone = ManagedResource.objects.filter(key=str(named), kind=ZONE_KIND).first()
-    if zone is None:
-        return None
-    found = find_zone(normalized_hostname(zone.spec.get("zone")))
+    name = normalized_hostname(zone.spec.get("zone"))
+    found = find_zone(name)
     if found is None or not found.left_over:
-        return Refused("The domain holds no left-over challenge record.", settles=False)
+        raise PolicyError("The domain holds no left-over challenge record.")
     if any(record.observed_only for record in found.left_over):
-        return Refused(
-            "HQ reads this domain through a connection that only observes, so it deletes nothing there.", settles=False
-        )
+        raise PolicyError("HQ reads this domain through a connection that only observes, so it deletes nothing there.")
     if OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED).exists():
-        return Refused(
+        raise PolicyError(
             "A certificate is being issued, and these may be its challenges. Ask again once it ends.", settles=True
         )
-    return None
 
-
-@transaction.atomic
-def clear_challenges(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-    expected_updated_at: str | None = None,
-) -> ChallengesCleared:
-    """Delete the domain's left-over ACME challenge records, each as last read."""
-
-    zone = normalized_hostname(held(current, expected_updated_at).spec.get("zone"))
-    found = find_zone(zone)
-    keys = []
-    for record in found.left_over if found else ():
+    def gone(record: Any) -> Declaration:
         spec = {
-            "zone": zone,
+            "zone": name,
             "name": record.name,
             "record_type": "TXT",
             "content": record.content,
             "ttl": int(record.ttl or 1),
             "proxied": False,
         }
-        key = record.resource_key or suggest_key(DNS_RECORD_KIND, spec)
-        if not record.resource_key:
-            # Switched off, so nothing applies it while its deletion waits.
+        # Switched off, so nothing applies it while its deletion waits.
+        return Declaration(key=record.resource_key or suggest_key(DNS_RECORD_KIND, spec), spec=spec, enabled=False)
+
+    return Change(
+        kind=zone.kind,
+        key=zone.key,
+        before={"Challenge records": [f"{record.name} {record.content}" for record in found.left_over]},
+        after={"Challenge records": []},
+        label="Would be removed",
+        declares=tuple(gone(record) for record in found.left_over),
+    )
+
+
+@transaction.atomic
+def clear_challenges(command: OperationCommand, *, consented: Consented, change: Change) -> ChallengesCleared:
+    """Delete each challenge record the change names, declaring first one HQ does not manage."""
+
+    managing, keys = managed(), [each.key for each in change.declares]
+    for each in change.declares:
+        if managing.find(each.key) is None:
             save_managed_resource(
-                ManagedResourceCommand(key=key, kind=DNS_RECORD_KIND, spec=spec, enabled=False), consented=consented
+                ManagedResourceCommand(key=each.key, kind=each.kind, spec=dict(each.spec), enabled=False),
+                consented=consented,
             )
-        request_removal(command, consented=consented, current=managed().record(key))
-        keys.append(key)
+        request_removal(command, consented=consented, current=managing.record(each.key))
+    records = counted(len(keys), "left-over challenge record", "left-over challenge records")
     return {
         "ok": True,
         "records": keys,
-        "message": ended(
-            f"Deleting {counted(len(keys), 'left-over challenge record', 'left-over challenge records')} from {zone}"
-        ),
+        "message": ended(f"Deleting {records} from {change.declares[0].spec['zone']}"),
     }
 
 
@@ -173,12 +148,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OperationCommand,
-            raise_tls,
+            declare,
             managed(ZONE_KIND),
-            writes=(ZONE_TLS_KIND,),
-            measured=_tls_measured,
+            change=Declares(ZONE_TLS_KIND, _raised),
             execution_notes=(
-                "Read every domain's TLS settings as last read, and refuse when none is stronger than this one.",
+                "Read every domain's TLS settings as last read.",
                 "Hold the domain to the stronger of its own and the strongest one's mode and minimum version, never lower.",
                 "Apply them at Cloudflare as a floor, raising only a setting held weaker there.",
                 "A raise to strict takes down a site whose origin lacks a valid certificate.",
@@ -198,11 +172,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OperationCommand,
             clear_challenges,
             managed(ZONE_KIND),
-            writes=(DNS_RECORD_KIND,),
-            refused_when=_clear_refused,
+            change=Declares(DNS_RECORD_KIND, _left_over),
             execution_notes=(
-                "Read the domain's _acme-challenge TXT records as last read, and refuse when it holds none.",
-                "Refuse while a certificate is being issued, whose challenges they may be.",
+                "Read the domain's _acme-challenge TXT records as last read.",
                 "Delete each at Cloudflare by its name and value, and no other record.",
             ),
             label="Delete left-over challenge records",

@@ -23,7 +23,6 @@ from .security import Principal
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
-lazy from .adoption import with_unobserved
 lazy from .asks import DONE, Standing
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
@@ -255,66 +254,36 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
     (``_rows_for``). None is any reader: an AI-facing surface's, or whoever
     reads a sentence HQ keeps, so one left out never tells more.
 
-    Two different comparisons, because two different things are being asked.
-    Amending a declaration is a change to what HQ intends, so it is read against
-    what HQ intends now. Applying one is a change to the world, so it is read
-    against what the world was last seen holding, which is the only reading
-    that answers "what happens to the network if I click this".
+    The comparison is what the call would change as it was asked
+    (``approval_subjects.Change``): amending a declaration is read against
+    what HQ intends, and applying one against what was last found live.
     """
 
+    spec = capabilities.capability_spec(held.capability)
     compared = held.baseline.get(COMPARED)
     if isinstance(compared, Mapping):
-        # A handler that measures its own subject says what it compares.
         provider = PROVIDERS.get(compared.get("kind", ""))
-        schema = provider.schema() if provider is not None else None
-        return grouped(compared["before"], compared["after"], label="Would change", schema=schema)
-    spec = capabilities.capability_spec(held.capability)
-    if spec is not None and spec.shown is not None:
-        return spec.shown(held)
-    if spec is not None and spec.subject_resource != DECLARATIONS:
-        return _record_preview(spec, held, held.baseline, reader)
-    declared = dict(held.baseline.get("spec") or {})
-    requested = held.payload.get(_SETTINGS)
-    if isinstance(requested, dict):
-        shown = compare(declared, requested, label=_headed(held, declared, requested, "Would change"), amends=True)
-        if spec is None:
+        before, after = compared["before"], compared["after"]
+        shown = grouped(
+            before,
+            after,
+            label=_headed(held, before, after, compared["label"]),
+            schema=provider.schema() if provider is not None else None,
+        )
+        if spec is None or _SETTINGS not in held.payload:
             return shown
         # What it sends beside the settings: whether HQ keeps the record, its key and its type.
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
-        return replace(shown, rows=(*shown.rows, *_record_preview(spec, held, filed, reader).rows))
+        rows = (*shown.rows, *_record_preview(spec, held, filed, reader).rows)
+        return replace(shown, amends=True, rows=rows)
+    if spec is not None and spec.shown is not None:
+        return spec.shown(held)
     if spec is None:
-        return applied(held)
-    # What it does to the record is its own act, never the declaration applied.
-    return _record_preview(spec, held, {}, reader)
-
-
-def _sides(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The settings HQ declared as ``held`` was asked, and what its last read found live, empty for none."""
-
-    live = held.baseline.get("observed")
-    return dict(held.baseline.get("spec") or {}), dict(live) if isinstance(live, Mapping) else {}
-
-
-def applied(held: ApprovalRequest) -> ChangePreview:
-    """How a call that makes the live record what is declared reads (``CapabilitySpec.shown``)."""
-
-    declared, live = _sides(held)
-    if live:
-        return compare(live, declared, label=_headed(held, live, declared, "Live record changes"))
-    return compare({}, declared, label="Would be applied")
-
-
-def kept_live(held: ApprovalRequest) -> ChangePreview:
-    """How a call that makes what is declared the live record reads."""
-
-    declared, live = _sides(held)
-    return compare(
-        declared, with_unobserved(held.resource_kind, live, declared) if live else declared, label="Would change"
-    )
-
-
-def removed(held: ApprovalRequest) -> ChangePreview:
-    return compare(_sides(held)[0], {}, label="Would be removed")
+        # Its command left the catalog, and its fields' words with it.
+        return grouped({}, {}, label="Would change")
+    # What a call does to a declaration beside its settings is its own act, never a value of the record.
+    holds = {} if spec.subject_resource == DECLARATIONS else held.baseline
+    return _record_preview(spec, held, holds, reader)
 
 
 def _headed(held: ApprovalRequest, before: Mapping[str, Any], after: Mapping[str, Any], label: str) -> str:
@@ -481,7 +450,7 @@ def asked(
         phrase = said(held)
     elif moved is not None:
         expected = "expected " if spec.subject_resource == DECLARATIONS else ""
-        phrase = _move_words(moved, f"the {expected}{lower_first(moved.label)} of {TARGET}")
+        phrase = _move_words(moved, f"the {expected}“{moved.label}” of {TARGET}")
     else:
         phrase = _wanted(spec, held)
     if not held.target:
@@ -512,7 +481,7 @@ def _named(held: ApprovalRequest) -> str:
 def title(held: ApprovalRequest) -> str:
     """What the audit log calls ``held``: its command, and what it acts on as a
     reader knows it: the record it names, the machines a run is bound to
-    (``automation_runs.run_subject``), or what the request holds of its
+    (``automation_runs.running``), or what the request holds of its
     subject (``_about``). The key HQ files it under links the record and is
     never its title."""
 

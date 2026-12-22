@@ -6,6 +6,7 @@ import time
 from django.db.models import Manager
 
 from hq.domains.jobs.testing import held_jobs
+from hq.platform.application.command_testing import CommandExample, walked
 from hq.platform.application.demo import demo_scope
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import (
@@ -76,6 +77,7 @@ def plain(text: str | bytes) -> str:
 # real request.
 
 __all__ = [
+    "CommandExample",
     "ComposedPluginTestCase",
     "OutboundInRequest",
     "audit_writer",
@@ -95,5 +97,6 @@ __all__ = [
     "sibling",
     "text",
     "texts",
+    "walked",
     "within",
 ]

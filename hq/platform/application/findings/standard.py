@@ -9,12 +9,13 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from ..checks import Check
 from ..labels import lower_first
-from ..standards import Check, CheckResult, Measurement
+from ..standards import CheckResult, Measurement
 from ..tone import Tone
 from ..workflow_contracts import ActionLink
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Advice, Does, Yours
+from .steps import Advice, Press, Yours
 
 
 class Per(StrEnum):
@@ -149,12 +150,12 @@ def worded(
         ),
         primary=primary,
         fixes=(
-            *dict.fromkeys(fix for help in helped for fix in help.fixes if isinstance(fix, Does)),
+            *dict.fromkeys(fix for help in helped for fix in help.fixes if isinstance(fix, Press)),
             *(
                 step
                 for check, help in zip(checks, helped, strict=True)
                 for step in (
-                    tuple(fix for fix in help.fixes if not isinstance(fix, Does))
+                    tuple(fix for fix in help.fixes if not isinstance(fix, Press))
                     or ((replace(check.fix, notes=why(check, reached)),) if check.fix else ())
                 )
             ),

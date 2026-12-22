@@ -5,7 +5,9 @@ there kept beside the shot."""
 import functools
 import json
 import re
+import tempfile
 from collections.abc import Callable
+from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -579,18 +581,43 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         cut = shoot_page(self.page, shot, extent=extent, animations="disabled")
         said = [shows, cut]
         files: list[Band] = []
+        window = self.page.viewport_size["height"]
         # Shots only compared (`changed`) are read side by side whole, so they are cut into no bands.
-        cuts = [] if _asked().switch("only_shots") else _bands(tall, self.page.viewport_size["height"])
-        for number, band in enumerate(cuts, start=1):
-            path = shot.with_name(f"{shot.stem}.band-{number:02}.png")
-            try:
-                shoot_page(self.page, path, extent=(wide, tall), band=band, animations="disabled")
-            except BrowserError as moved:
-                said.append(f"its bands end at {band[0]} px, where it moved ({str(moved).splitlines()[0]})")
-                break
-            files.append((path.name, *band))
+        cuts = [] if _asked().switch("only_shots") else _bands(tall, window)
+        each = TALLEST // window
+        with tempfile.TemporaryDirectory() as folder:
+            for first in range(0, len(cuts), each):
+                # The engine draws a stretch out of the watch's sight, so a page of many reads as idle.
+                stall_watch.mark(f"dev:look shooting {shot.name} from band {first + 1}")
+                top, stretch = first * window, shot
+                if first:
+                    stretch, held = Path(folder, shot.name), (top, min(each * window, tall - top))
+                    try:
+                        shoot_page(self.page, stretch, extent=extent, band=held, animations="disabled")
+                    except BrowserError as moved:
+                        said.append(f"its bands end at {top} px, where it moved ({str(moved).splitlines()[0]})")
+                        break
+                with self.sheet_of(stretch, wide) as sheet:
+                    for number, (at, height) in enumerate(cuts[first : first + each], start=first + 1):
+                        path = shot.with_name(f"{shot.stem}.band-{number:02}.png")
+                        shoot_page(sheet, path, extent=extent, band=(at - top, height))
+                        files.append((path.name, at, height))
         self.shots.append((_shown(shot), _with(", ".join(filter(None, said)), len(files))))
         return files or [(shot.name, 0, min(tall, TALLEST))]
+
+    @contextmanager
+    def sheet_of(self, image, wide):
+        """A page that shows only ``image``, a shot of this one ``wide`` across, at its size: a band is cut from it,
+        since each shot costs WebKit a restyle of all it draws, seconds on the API reference."""
+
+        scale = self.page.evaluate("devicePixelRatio")
+        with self.browser.new_context(viewport=self.page.viewport_size, device_scale_factor=scale) as context:
+            sheet = context.new_page()
+            sheet.route("**/*", lambda route: route.fulfill(path=image))
+            sheet.set_content(
+                f'<body style="margin:0"><img src="http://shot.example/" style="display:block;width:{wide}px">'
+            )
+            yield sheet
 
     def shoot_failure(self, name, width, said) -> list[str]:
         """``said`` as the finding, with the page as it stands kept beside the

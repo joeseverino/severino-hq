@@ -56,7 +56,7 @@ class UnrecognizedContainerTests(TestCase):
         (finding,) = self.found()
         operator(self.client)
 
-        self.client.post(finding.presses[0].url, form_keyed())
+        self.client.post(finding.offered[0].url, form_keyed())
 
         self.assertTrue(ManagedResource.objects.filter(kind="portainer.container", spec__name="a-stray").exists())
         self.assertEqual(self.found(), [])

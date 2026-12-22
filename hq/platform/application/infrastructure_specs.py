@@ -13,7 +13,6 @@ from hq.domains.control_plane.providers import PROVIDERS, spec_withheld
 from . import (
     app_update_approval,
     app_update_open,
-    approval_review,
     cloudflare_fixes,
     infrastructure,
     resource_context,
@@ -21,7 +20,14 @@ from . import (
     services,
     zone_fixes,
 )
-from .adoption import ADOPT_SERVICE, AdoptServiceCommand, adopt_service
+from .adoption import (
+    ADOPT_SERVICE,
+    FOUND_SERVICE,
+    SERVICE_MANAGED,
+    AdoptServiceCommand,
+    adopt_service,
+    adopting_service,
+)
 from .answers.managed import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
@@ -31,13 +37,15 @@ from .entity_links import kind_label, page_url, record_name
 from .infrastructure import managed
 from .integration_specs import CapabilitySpec, DetailRead, Kept, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
-from .policy_fixes import amend, amended, empty_groups, loopback_ports, paths_shut_for
+from .policy_fixes import amends, opened_paths, without_empty_groups, without_loopback_ports
+from .record_needs import EDITED_HERE, REMOVABLE, acting
 from .records.commands import EDIT
 from .records.saves import as_sent
 from .references import Reference
-from .resource_capabilities import MACHINE_DETAILS, refused_by_verb
+from .resource_capabilities import MACHINE_DETAILS
 from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of
+from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, TAILNET_KIND
@@ -64,6 +72,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             infrastructure.ManagedResourceCommand,
             infrastructure.save_managed_resource,
             subject_resource="infrastructure",
+            change=infrastructure.saved,
             label=adding("record"),
             # A machine page's own create: details for a machine the tailnet's
             # declaration names, or a machine declared from nothing. A service
@@ -87,6 +96,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             infrastructure.save_managed_resource,
             RECORD,
             keeps=Kept(partial(as_sent, command=infrastructure.ManagedResourceCommand)),
+            needs=(EDITED_HERE,),
+            change=infrastructure.saved,
             target_initial_fields=("key", "kind", "spec", "enabled"),
             label=f"{EDIT} a record",
             verb=EDIT,
@@ -100,6 +111,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptServiceCommand,
             adopt_service,
             subject_resource="infrastructure",
+            addressed=FOUND_SERVICE,
+            needs=(SERVICE_MANAGED,),
+            change=adopting_service,
             copies_live=True,
             execution_notes=(
                 "Find the hostname's records that HQ does not manage yet.",
@@ -116,7 +130,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.OperationCommand,
             operations.accept_observed,
             RECORD,
-            shown=approval_review.kept_live,
+            change=operations.kept_live,
             label="Keep the live version",
             wants="keep the live version of {target}",
         ),
@@ -126,9 +140,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.REMOTE_WRITE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            operations.allow_uploads,
+            operations.declare,
             RECORD,
-            measured=operations.uploads_measured,
+            change=operations.lets_uploads_through,
             label="Let HQ's uploads through",
             wants="let HQ's uploads through {target}",
         ),
@@ -140,8 +154,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.OperationCommand,
             operations.request_reconcile,
             RECORD,
-            shown=approval_review.applied,
-            refused_when=refused_by_verb(OperationRequest.Action.RECONCILE),
+            needs=acting(OperationRequest.Action.RECONCILE),
+            change=infrastructure.applied,
             label=OperationRequest.Action.RECONCILE.label,
             # Applying a record that only reports on itself reads it again.
             variants=((operations.READS_AGAIN, CONTROLLER_REFRESH.words()),),
@@ -155,7 +169,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.OperationCommand,
             operations.request_removal,
             RECORD,
-            shown=approval_review.removed,
+            needs=REMOVABLE,
+            change=infrastructure.removed,
             label="Remove a record",
             verb=OperationRequest.Action.DELETE.label,
             # A record HQ only watches is forgotten, and nothing live is touched.
@@ -170,11 +185,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 operations.OperationCommand,
                 partial(operations.request_lifecycle, action=action),
                 target,
-                refused_when=refused_by_verb(action),
-                execution_notes=(
-                    "Refuse a record switched off in HQ, or one its kind cannot do this to.",
-                    "Queue it once for the controller, which does it outside this request.",
-                ),
+                needs=acting(action),
+                execution_notes=("Queue it once for the controller, which does it outside this request.",),
                 label=said.format(one(target.noun)),
                 verb=action.label,
             )
@@ -225,7 +237,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.request_route_approval,
             managed(TAILNET_KIND),
             approves=True,
-            refused_when=refused_by_verb(OperationRequest.Action.APPROVE_ROUTES),
+            needs=acting(OperationRequest.Action.APPROVE_ROUTES),
             execution_notes=(
                 "Read what the device currently advertises and what is already approved.",
                 "Queue one approval for the controller; the API call runs outside this request.",
@@ -241,17 +253,16 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            partial(amend, reads=paths_shut_for),
+            operations.declare,
             # Scoped to what it acts on, not to what it changes. The amendment
             # lands on the tailnet policy, but the thing an operator selects is the
             # certificate whose consumer went unread: the same split that keeps
             # `certificate.renew` off the tailnet ability.
             managed(CERTIFICATE_KIND),
-            writes=(TAILNET_POLICY_KIND,),
-            measured=partial(amended, reads=paths_shut_for),
+            change=amends(opened_paths),
             execution_notes=(
                 "Read the addresses and ports the last reading could not reach.",
-                "Ask the policy whether it refuses each one, and keep only those it does.",
+                "Open only those the policy itself refuses.",
                 "Propose the change to the Tailscale policy. Nothing reaches the tailnet until an operator approves it.",
             ),
             label="Allow a blocked Tailscale connection",
@@ -264,12 +275,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            partial(amend, reads=empty_groups),
+            operations.declare,
             managed(TAILNET_POLICY_KIND),
-            measured=partial(amended, reads=empty_groups),
+            change=amends(without_empty_groups),
             execution_notes=(
                 "Read HQ's copy of the policy and find the groups with no members that a rule names.",
-                "Refuse when such a group is named anywhere else, since removing it would change what the policy means.",
                 (
                     "Strike them from their rules, drop any rule left empty, and propose the "
                     "changed policy for an operator to approve."
@@ -284,9 +294,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            partial(amend, reads=loopback_ports),
+            operations.declare,
             managed(TAILNET_POLICY_KIND),
-            measured=partial(amended, reads=loopback_ports),
+            change=amends(without_loopback_ports),
             execution_notes=(
                 "Read HQ's copy of the policy, and each grant port every machine it names binds only to loopback.",
                 "Strike those ports from their grants and drop any grant left with none.",
@@ -306,7 +316,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.OperationCommand,
             operations.request_certificate_renewal,
             managed(CERTIFICATE_KIND),
-            refused_when=refused_by_verb(OperationRequest.Action.RENEW),
+            needs=acting(OperationRequest.Action.RENEW),
             execution_notes=(
                 "Read the certificate's settings and check its renewal rules.",
                 "Queue one renewal for the controller, which does the work outside this request.",
@@ -325,9 +335,10 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             UploadCertificateCommand,
             store_certificate,
             managed(UPLOADED_CERTIFICATE_KIND),
+            needs=(SEALS,),
             execution_notes=(
                 "Refuse a certificate that has expired or a key that does not match it.",
-                "Seal the key to the controller, refusing when HQ has no sealing key.",
+                "Seal the key to the controller.",
                 "Record the names it covers and queue its install.",
             ),
             label="Upload a certificate",

@@ -146,6 +146,12 @@ def _asker(principal: Principal) -> dict[str, str]:
     }
 
 
+def asked_it(held: ApprovalRequest, principal: Principal) -> bool:
+    """Whether ``principal`` itself asked for ``held``."""
+
+    return all(getattr(held, name) == value for name, value in _asker(principal).items())
+
+
 def asked_as(principal: Principal) -> Q:
     """The held requests ``principal`` itself asked for."""
 
@@ -172,14 +178,14 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
     asker = {} if reads_every_hold(principal) else _asker(principal)
     found = [
         held
-        for held in _waiting()
+        for held in all_waiting()
         if capability in ("", held.capability) and all(getattr(held, name) == value for name, value in asker.items())
     ]
     return tuple(found[:limit])
 
 
 @projected
-def _waiting() -> tuple[ApprovalRequest, ...]:
+def all_waiting() -> tuple[ApprovalRequest, ...]:
     """Every request still waiting for a person, whoever asked, read once per projection.
 
     A read: one past its expiry is left out whether or not the sweep has

@@ -330,7 +330,6 @@ class DeclarationTests(SimpleTestCase):
             {"label": ""},
             {"label": "x" * 61},
             {"effect": "read"},
-            {"refuse": "never"},
             {"run": lambda progress, *, other: {}},
             {"every": timedelta(0)},
             {"every": timedelta(hours=-1)},
@@ -457,8 +456,8 @@ class JobWordingTests(ComposedExample):
     def test_an_ask_is_answered_in_the_works_own_words(self):
         principal = internal_principal("test")
         for each in (work for work in self.declared() if work.offered):
-            # Asked for as it is when nothing refuses it.
-            work = replace(each, refuse=None)
+            # Asked for as it is when it needs nothing.
+            work = replace(each, needs=())
             with self.subTest(work.name), held_jobs():
                 started = outbound_work.request_work(work, "one", principal=principal)
                 again = outbound_work.request_work(work, "one", principal=principal)

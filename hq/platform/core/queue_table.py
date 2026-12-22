@@ -9,9 +9,9 @@ from typing import Any
 from django.utils.text import slugify
 
 from hq.platform.application import action_items
-from hq.platform.application.action_links import read_now_link
+from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
-from hq.platform.application.cadence import CONTROLLER_REFRESH
+from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.labels import Listed
@@ -283,14 +283,12 @@ def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str)
     if not asked:
         return None
     every = any(read.get("every_connection") for read in asked)
-    read = read_now_link(
-        principal,
-        connection_refs=()
-        if every
-        else dict.fromkeys(ref for read in asked for ref in read.get("connection_refs", ())),
-        kinds=() if every else dict.fromkeys(kind for read in asked for kind in read.get("kinds", ())),
-        every_connection=every,
-    )
+    named = {
+        each: tuple(dict.fromkeys(one for read in asked for one in read.get(each, ())))
+        for each in ("connection_refs", "kinds")
+    }
+    wanted = ControllerSweepCommand(every_connection=True) if every else ControllerSweepCommand(**named)
+    read = offer(read_now(wanted), principal)
     if read is None:
         return None
     return read_ask(CONTROLLER_REFRESH.words(), with_query(read.url, {"next": here}), title=read.reason)

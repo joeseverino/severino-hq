@@ -26,7 +26,7 @@ from django.test.utils import setup_databases, teardown_databases
 
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.derivations import DERIVATIONS, TABLES_READ, forget
-from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.core import page_costs
@@ -74,7 +74,7 @@ class Command(BaseCommand):
         def derive() -> tuple[Any, ...]:
             forget()
             with uncached():
-                return estate_findings(principal=principal)
+                return raised_findings(principal=principal)
 
         timings = []
         for _ in range(runs):

@@ -27,7 +27,7 @@ none open about it.
 {% if gate_fixes and not read_only %}
   {% notice tone="warning" %}
     <p>Anyone on the internet can open this without signing in.</p>
-    <p>{% for fix in gate_fixes %}{% button fix.label fix.url look="compact" title=fix.reason %} {% endfor %}</p>
+    <p>{% for fix in gate_fixes|offered_to:user %}{% button fix.label fix.url look="compact" title=fix.reason %} {% endfor %}</p>
   {% title %}No sign-in{% endnotice %}
 {% endif %}
 {% for route, parts in route_tables %}

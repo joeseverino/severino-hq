@@ -23,7 +23,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import operator
 
 from ..approval_review import asked
-from ..approvals import ApproveCommand, RejectCommand, approve, lapse_expired, reject
+from ..approvals import ApproveCommand, RejectCommand, lapse_expired
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, run_capability
 from ..dashboard import readable_queue
@@ -32,6 +32,7 @@ from ..record_errors import RecordNotFound
 from ..security import MCP_INTERFACE, Capability, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
 from ..tokens import token_principal
+from .decisions import approve, reject
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
 GRANT = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})

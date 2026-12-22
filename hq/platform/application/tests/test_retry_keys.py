@@ -87,7 +87,7 @@ class PolicyTests(TestCase):
     def test_a_handlers_own_refusal_keeps_nothing_under_its_key(self):
         from hq.domains.projects.services import DEPENDENCY_UPDATES
 
-        project = Project.objects.create(name="Example", slug="example")
+        project = Project.objects.create(name="Example", slug="example", dependency_updates=True)
         payload = {"dependency_updates": False, IDEMPOTENCY_FIELD: "switch-once"}
 
         def switch():

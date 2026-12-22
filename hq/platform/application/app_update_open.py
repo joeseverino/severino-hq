@@ -60,7 +60,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 from django.db import transaction
 from pydantic import Field
@@ -70,29 +70,30 @@ from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, P
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
-from .app_update_approval import App, Holder
+from .app_update_approval import RUNS_ITS_PLAYBOOK, App, Holder
 from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
+from .checks import Need
 from .command_fields import Describe
+from .command_target import Addressed
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused
+from .integration_specs import CapabilitySpec, Refused
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
+lazy from .action_links import Press
 lazy from .app_update_approval import applies_on, held_back, merge_fix
 lazy from .app_update_flow import UPDATE as SEQUENCE, acted_on
-lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
-lazy from .approval_subjects import every_call
+lazy from .app_updates import UpdateKind, UpdateState, managed_by, of_app, update_state
+lazy from .approval_subjects import Change, Declaration, Declares, every_call
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
-lazy from .dependency_updates import Branch, asked_at, last_run, request_open
+lazy from .dependency_updates import Branch, asked_at, last_run, opted_in, request_open
 lazy from .findings.model import matter_key
-lazy from .findings.steps import Does
 lazy from .infrastructure import declare, save_managed_resource
 lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
 lazy from .projection import read_once
-lazy from .refusal_status import RefusalEnvelope
 lazy from .resource_operations import (
     REFUSED,
     STEP_REFUSALS,
@@ -104,6 +105,15 @@ lazy from .resource_operations import (
 lazy from .standards import Standing as Met
 lazy from .topology_estate import machine_nodes
 lazy from .ui import ended
+
+if TYPE_CHECKING:
+    from .containers.running import Container
+
+OPTED_IN = Need(
+    "opted-in",
+    lambda states: all(opted_in(each.managed.repository) for each in states if each.managed),
+    "Its repository is not opted in to dependency updates",
+)
 
 OPEN = "app_update.open"
 # What its button says: it has a pull request made, where "Open" opens a page.
@@ -119,20 +129,33 @@ class OpenUpdateCommand:
     app: App
 
 
+def _held_branch(states: tuple[UpdateState, ...]) -> Branch | None:
+    return next((state.branch for state in states if state.kind is UpdateKind.HELD and state.branch), None)
+
+
+def _pending(named: Mapping[str, Any]) -> tuple[UpdateState, ...] | None:
+    """Where the update of each container of the app ``named`` stands, None
+    where Renovate holds or opened nothing for it."""
+
+    items = of_app(named.get("repository", ""), named.get("app", ""))
+    states = tuple(state for item in items if (state := update_state(item)) is not None)
+    offered = _held_branch(states) or any(
+        (state.pull and state.pull.live) or state.kind in {UpdateKind.OPEN, UpdateKind.MERGED} for state in states
+    )
+    return states if offered else None
+
+
 @transaction.atomic
-def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
+def open_update(command: OpenUpdateCommand, *, current: tuple[UpdateState, ...]) -> AskedAnswer:
     """Ask a run of the app's repository that opens the branch Renovate holds it under."""
 
-    states = [state for item in of_app(command.repository, command.app) if (state := update_state(item)) is not None]
     # Asked again while it is under way, or once Renovate opened it, it is
     # the same request: answered with where it stands, never refused.
-    if under_way := next((state.pull for state in states if state.pull and state.pull.live), None):
+    if under_way := next((state.pull for state in current if state.pull and state.pull.live), None):
         return Asked(under_way, message=ended(f"Already asked. {dotted(under_way.label, under_way.note)!s}")).answer()
-    held = next((state.branch for state in states if state.kind is UpdateKind.HELD and state.branch), None)
+    held = _held_branch(current)
     if held is None:
-        if {state.kind for state in states} & {UpdateKind.OPEN, UpdateKind.MERGED}:
-            return Asked(Standing(DONE, OPENED), message=OPENED).answer()
-        raise RecordNotFound("Renovate has no pending update for that app.")
+        return Asked(Standing(DONE, OPENED), message=OPENED).answer()
     return request_open(command.repository, held.branch if held.held else "", message=ASKED)
 
 
@@ -181,7 +204,7 @@ class ProposeFixCommand:
     check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
 
 
-def fix_press(item: Any, check_id: str) -> Does | None:
+def fix_press(item: Any, check_id: str) -> Press | None:
     """The press of Fix for ``item``'s unmet ``check_id``, built only where
     ``proposal_of`` makes its proposal, so no press is offered without the
     repository it proposes in."""
@@ -190,16 +213,29 @@ def fix_press(item: Any, check_id: str) -> Does | None:
         proposal_of(item, check_id)
     except PolicyError, RecordNotFound:
         return None
-    return Does(FIX, {"address": item.address, "check": check_id}, method="POST")
+    return Press(FIX, {"address": item.address, "check": check_id})
 
 
-def _fix_refused(named: Named, _asker: object) -> Refused | None:
-    """Why a Fix of the container ``named`` is held back now: what would
-    apply it cannot (``held_back``)."""
+class _Fixing(NamedTuple):
+    """A container, and the hardening check its fix would meet."""
 
-    address = named.get("address") if isinstance(named, Mapping) else None
-    item = next((each for each in containers() if each.address == address), None)
-    return held_back((item,)) if item is not None else None
+    item: Container
+    check: str
+
+
+def _fixing(named: Mapping[str, Any]) -> _Fixing | None:
+    item = next((each for each in containers() if each.address == named.get("address")), None)
+    return _Fixing(item, named.get("check", "")) if item is not None else None
+
+
+def _proposing(current: _Fixing) -> Change | Refused:
+    """The proposal that meets the check, refused where its fix could not be applied now."""
+
+    spec = proposal_of(current.item, current.check)
+    if (held := held_back((current.item,))) is not None:
+        return held
+    address = {"address": current.item.address}
+    return Change(kind=PROPOSAL_KIND, key="", read=address, declares=(Declaration(spec=spec),), again=True)
 
 
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
@@ -233,13 +269,11 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
 
 
 @transaction.atomic
-def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> OperationAsked:
+def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _Fixing) -> OperationAsked:
     """Declare the proposal that meets the check and ask the controller to
     open it, handing its merge the file it proposes and the playbook and machines its apply runs."""
 
-    item = next((each for each in containers() if each.address == command.address), None)
-    if item is None:
-        raise RecordNotFound("HQ reads no container at that address.")
+    item = current.item
     spec = proposal_of(item, command.check)
     applies = applies_on((item,), consented=consented)
     save = partial(save_managed_resource, consented=consented)
@@ -329,8 +363,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             OpenUpdateCommand,
             open_update,
+            addressed=Addressed(
+                find=_pending, missing="Renovate has no pending update for that app.", by=("repository", "app")
+            ),
+            needs=(OPTED_IN,),
             execution_notes=(
-                "Refuse an app Renovate holds no branch of and has opened no pull request for.",
                 "Ask a run of the app's repository alone.",
                 "Where Renovate holds its branch, the run opens it, as if its box on the Dependency Dashboard were ticked.",
                 "The run's outcome names the pull request it opened, which comes back with the repository's next read.",
@@ -346,21 +383,19 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
             propose_fix,
-            refused_when=_fix_refused,
+            addressed=Addressed(
+                find=_fixing, missing="HQ reads no container at that address.", by=("address", "check")
+            ),
+            change=Declares(PROPOSAL_KIND, _proposing),
             waits=every_call,
             execution_notes=(
-                "Refuse a met check, one HQ writes no change for, or a Compose file no repository holds.",
-                (
-                    "Refuse as an app update's approval is refused: no one adopted playbook applies it, you may not "
-                    "run it, or it does not run where the container runs."
-                ),
+                RUNS_ITS_PLAYBOOK,
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
                     "Once every check on the commit HQ made has passed, merge at that commit and apply the merge "
                     "where the container runs, each as you. A head that moved since stops it."
                 ),
-                "An agent's call waits for an operator's approval.",
             ),
             label="Fix hardening check",
             verb="Fix",

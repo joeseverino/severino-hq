@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.platform.application.routes import reverse
 
+from ..checks import Check
 from ..display_words import Code
 from ..entity_links import entity_link
 from ..exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
@@ -36,7 +37,6 @@ from ..images import fixed_in
 from ..labels import capfirst, dotted, short_commit
 from ..projection import projected
 from ..references import Kind
-from ..standards import Check
 from ..tone import Tone
 from ..ui import agreed, ended
 from ..workflow_contracts import ActionLink

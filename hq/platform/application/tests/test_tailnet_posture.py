@@ -9,7 +9,6 @@ from hq.platform.application.markup_testing import texts
 from hq.platform.core.testing import connection, declare, operator
 
 from ..findings.derived import findings
-from ..infrastructure import managed
 from ..inventory_testing import store
 from ..security import Capability, Principal
 from ..tailnet import TAILNET_KIND
@@ -259,9 +258,8 @@ class GrantReachesOnlyLoopbackTests(TestCase):
         from hq.domains.control_plane.models import ManagedResource
         from hq.platform.core.testing import managing_everything
 
-        from ..policy_fixes import amend, loopback_ports
-        from .consent import consented
-        from .test_approvals import POLICY_KEY, an_operator, declare_policy
+        from .consent import pressed
+        from .test_approvals import POLICY_KEY, declare_policy
 
         phone = {"src": ["example-phone"], "dst": ["example-host"], "ip": ["tcp:8000"]}
         written = {**self.GRANT, "srcPosture": ["posture:latest"]}
@@ -272,7 +270,7 @@ class GrantReachesOnlyLoopbackTests(TestCase):
         self.containers(self.proxy())
 
         with _own("100.64.0.5"):
-            amend(None, consented=consented(an_operator()), current=managed().record(POLICY_KEY), reads=loopback_ports)
+            self.assertTrue(pressed("tailnet.policy.loopback_ports.remove", POLICY_KEY)["ok"])
 
         stored = json.loads(ManagedResource.objects.get(key=POLICY_KEY).spec["document"])
         self.assertEqual(stored["grants"], [{**written, "ip": ["tcp:443"]}])

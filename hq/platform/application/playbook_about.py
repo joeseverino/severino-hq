@@ -123,7 +123,7 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
     """What a held run would do, as its card shows it: its machines and its
     inputs, each by its form's label, then what it does, its access and the
     commit adopted. Read from what the run was measured against
-    (``run_subject``), so it shows what approving it applies; only the
+    (``running``), so it shows what approving it applies; only the
     inputs' labels come from ``manifest``, the catalog adopted now."""
 
     pinned = dict(held.baseline.get("spec") or {})
@@ -147,7 +147,7 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
 def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
     """What a held run wants done, after "wants to": its playbook by its own
     title, the machines it is bound to and the commit it applies, where it
-    takes one, read from what the run was measured against (``run_subject``)."""
+    takes one, read from what the run was measured against (``running``)."""
 
     hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
     revision = str(dict(held.baseline.get("parameters") or {}).get(REVISION_INPUT) or "")

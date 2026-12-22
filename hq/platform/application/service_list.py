@@ -11,7 +11,7 @@ from typing import Any
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 
-from .adoption import ADOPT, AdoptCommand, adopt
+from .adoption import ADOPT, ADOPTABLE, FOUND, AdoptCommand, adopt, adopting
 from .answers.path import PathRecord
 from .answers.service import (
     AliasRecordPart,
@@ -224,9 +224,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptCommand,
             adopt,
             subject_resource="infrastructure",
+            addressed=FOUND,
+            needs=ADOPTABLE,
+            change=adopting,
             copies_live=True,
             execution_notes=(
-                "Read the record again as HQ last found it live, never from the request.",
+                "Read the record as HQ last found it live, never from the request.",
                 "Write HQ's copy equal to it, so applying it changes nothing.",
             ),
             label="Manage a record in HQ",

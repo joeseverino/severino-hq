@@ -1,8 +1,9 @@
 from django.test import SimpleTestCase, TestCase
 
+from ..checks import Check, Reading, Standing
 from ..findings.steps import Do, Yours
 from ..security import Capability, Principal
-from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
+from ..standards import CheckResult, Measurement, measure
 from ..tone import Tone
 
 READER = Principal("test", "read", frozenset({Capability.READ}))
@@ -185,10 +186,10 @@ class ExamplesTests(TestCase):
         from django.test import override_settings
 
         from .. import github_posture, supply_chain
+        from ..checks import Break
         from ..connections import security as connection_security
         from ..containers import running as containers_running
         from ..request import standard as request_standard
-        from ..standards import Break
 
         for examples in (
             containers_running.EXAMPLES,

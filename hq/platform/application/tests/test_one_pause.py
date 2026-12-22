@@ -18,10 +18,12 @@ from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import AGENT
 
-from ..approvals import ApprovalError, ApproveCommand, approve
+from ..approvals import ApproveCommand
 from ..capabilities import execute_capability
 from ..controller import claim_next_operation
+from ..record_errors import PolicyError
 from ..security import AGENT_SURFACES
+from .decisions import approve
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, declare_policy, reconcile_payload
 
 HELPER = "hq.platform.application.agent_access.paused_interfaces"
@@ -70,7 +72,7 @@ class OnePauseTests(TestCase):
         with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertFalse(_mcp_allowed())
             self.assertEqual(self._api_status(), (403, "agents_paused"))
-            with self.assertRaises(ApprovalError):
+            with self.assertRaises(PolicyError):
                 approve(ApproveCommand(str(held.id)), principal=self.operator)
         approve(ApproveCommand(str(held.id)), principal=self.operator)
         with patch(HELPER, return_value=AGENT_SURFACES):

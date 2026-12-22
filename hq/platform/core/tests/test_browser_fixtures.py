@@ -185,8 +185,8 @@ def _urgent_dashboard():
         rule="approval",
         subject=str(held),
         severity="serious",
-        claim="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
-        gist="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
+        claim="example-agent wants to change the expected “Points at” of photos.example.com from 192.0.2.10 to 198.51.100.20",
+        gist="Points at: 192.0.2.10 to 198.51.100.20",
         primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
         held=True,
     )

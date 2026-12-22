@@ -13,7 +13,7 @@ lazy from django.http import HttpRequest
 lazy from django.test import RequestFactory
 
 from hq.platform.application.doors import NOBODY, Attribution
-from hq.platform.core.part_examples import DRAWN_AT, table
+from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example, Part
 lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
 lazy from hq.domains.projects.models import Project
@@ -28,22 +28,25 @@ lazy from hq.platform.application.approval_review import (
     grouped,
     settled,
 )
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, Refusal, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, _decision_link
 lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
+lazy from hq.platform.application.checks import Check, Counted, Reading, tallied
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
+lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.security import MCP_INTERFACE
-lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
+lazy from hq.platform.application.standards import CheckResult
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 lazy from hq.platform.core.part_examples.records import RUN_IN_THE_WAY, absences
 
 # The fields of an example record, as a change sets them and as two records hold them.
@@ -195,17 +198,19 @@ def _approval(
             "resource_url": applies_url,
             "resource_label": applies,
             # As an operator is offered it: both decisions while it waits.
-            "offer": Offer(tuple(_decision_link(held.id, each, _refused(each, refused)) for each in DECISIONS), "")
+            "offer": Offer(
+                tuple(
+                    _decision_link(
+                        held.id, each, Refused(refused, settles=False) if refused and each == APPROVE else None
+                    )
+                    for each in DECISIONS
+                ),
+                "",
+            )
             if pending
             else NO_OFFER,
         }
     }
-
-
-def _refused(decision: str, words: str) -> Refusal | None:
-    """Approve's refusal of the request's state now, where it has ``words``; no other decision's."""
-
-    return Refusal(words, now=True) if decision == APPROVE and words else None
 
 
 def _arranged_rows() -> DataTable:
@@ -745,7 +750,14 @@ def _check_results() -> dict[str, Any]:
     not read with only why."""
 
     def result(label: str, reading: Reading) -> CheckResult:
-        check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", None, unmet=label)
+        check = Check(
+            "example",
+            label,
+            lambda _subject: reading,
+            "an example stranger reaching HQ",
+            None,
+            unmet="an example is not met",
+        )
         return CheckResult(check, reading)
 
     counts = (

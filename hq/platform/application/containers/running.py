@@ -30,13 +30,13 @@ from hq.domains.control_plane.observations.public_registry import (
 )
 
 from .. import attestations
+from ..checks import Check, Examples
 from ..display_words import as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..labels import say
 from ..moments import Age, moment, when
 from ..projection import projected, projection_scope
-from ..standards import Check, Examples
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .image_findings import SERIOUS, Aim, ImageFindings, ranked

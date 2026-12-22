@@ -18,53 +18,53 @@ which reads first and sends only what differs, so asking again changes
 nothing. An agent's call waits for a person.
 """
 
-from django.db import transaction
-
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND, WorkerRecord
 
-from .approval_subjects import COMPARED, ApprovalSubject, every_call
+from .approval_subjects import Change, Declaration, Declares, every_call
+from .checks import Need, Reading
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError
-from .resource_operations import OperationAsked, OperationCommand, ResourceSaved
+from .resource_operations import OperationCommand, declare
 from .security import Capability
 from .workers import WORKER
-lazy from .capabilities import Consented
 lazy from .facts import inventory_records
 lazy from .paths import answers_at
-lazy from .resource_operations import declare_applied
 
 CLOSE_WORKERS_DEV = "infrastructure.worker.workers_dev.close"
 REMOVE_ACCESS_NAME = "infrastructure.access_name.remove"
 
 
-def _worker_measured(_command: OperationCommand, worker: WorkerRecord) -> ApprovalSubject:
-    """What a held close is measured against: the Worker's switches as read."""
+WORKER_ACCOUNT = Need(
+    "worker-account",
+    lambda worker: (
+        Reading.met() if worker.account_id else Reading.unavailable("HQ has not read which account the Worker runs in.")
+    ),
+    "No account runs the Worker",
+)
+CUSTOM_DOMAIN = Need(
+    "worker-custom-domain",
+    lambda worker: bool(worker.domains),
+    "The Worker answers at no custom domain, so workers.dev is the only address it has",
+)
+
+
+def _off_workers_dev(worker: WorkerRecord) -> Change:
+    """The Worker's switches as read, both off, kept so by a declaration of its own."""
 
     switches = {"workers.dev address": worker.on_workers_dev, "Preview URLs": worker.previews}
-    closed = {"before": switches, "after": dict.fromkeys(switches, False)}
-    return ApprovalSubject(WORKER_KIND, worker.name, {COMPARED: closed})
-
-
-@transaction.atomic
-def close_workers_dev(
-    command: OperationCommand, *, consented: Consented, current: WorkerRecord
-) -> ResourceSaved | OperationAsked:
-    """Keep a Worker that answers on workers.dev and at a custom domain off workers.dev."""
-
-    if not (current.on_workers_dev or current.previews):
-        raise PolicyError("The Worker answers at neither its workers.dev address nor Preview URLs.")
-    if not current.domains:
-        raise PolicyError("The Worker answers at no custom domain, so workers.dev is the only address it has.")
-    if not current.account_id:
-        raise PolicyError("HQ has not read which account the Worker runs in.")
-    spec = {"account_id": current.account_id, "worker": current.name}
-    return declare_applied(WORKERS_DEV_KIND, spec, command, consented=consented)
+    return Change(
+        kind=WORKER_KIND,
+        key=worker.name,
+        before=switches,
+        after=dict.fromkeys(switches, False),
+        declares=(Declaration(spec={"account_id": worker.account_id, "worker": worker.name}),),
+    )
 
 
 def _names_of(record: dict) -> list[str]:
@@ -89,37 +89,32 @@ def _named(sent: str | int) -> str | None:
 ACCESS_NAME = Target(noun="Access name", find=_named, sent_as="slug", named_by="hostname")
 
 
-def _name_measured(_command: OperationCommand, name: str) -> ApprovalSubject:
-    """What a held removal is measured against: the names of each application
-    naming it, as read, and those it would be left with."""
+def _without_name(name: str) -> Change:
+    """The names of each application naming it, as read, and those it would be
+    left with, kept off by a declaration for each."""
 
-    fronts = {str(record.get("name") or record.get("id", "")): _names_of(record) for record in _naming(name)}
-    left = {app: [host for host in hosts if host != name] for app, hosts in fronts.items()}
-    return ApprovalSubject(ACCESS_APP_KIND, name, {COMPARED: {"before": fronts, "after": left}})
-
-
-@transaction.atomic
-def remove_access_name(
-    command: OperationCommand, *, consented: Consented, current: str
-) -> ResourceSaved | OperationAsked:
-    """Take a name nothing routes off every Access application that names it."""
-
-    if answers_at(current):
+    if answers_at(name):
         raise PolicyError("Something answers at that name, so its Access applications keep it.")
-    answers = []
-    for record in _naming(current):
-        held = (
-            ManagedResource.objects.filter(
-                kind=ACCESS_NAMES_KIND, spec__account_id=record.get("account_id"), spec__app_id=record.get("id")
-            )
-            .values_list("spec__removed", flat=True)
-            .first()
+
+    def kept_off(record: dict) -> Declaration:
+        application = {"account_id": record.get("account_id"), "app_id": record.get("id")}
+        held = ManagedResource.objects.filter(
+            kind=ACCESS_NAMES_KIND, **{f"spec__{field}": value for field, value in application.items()}
         )
+        waiting = held.values_list("spec__removed", flat=True).first() or ()
         # A removal still waiting keeps only the names nothing answers at now.
-        removed = sorted({*(each for each in held or () if not answers_at(each)), current})
-        spec = {"account_id": record.get("account_id"), "app_id": record.get("id"), "removed": removed}
-        answers.append(declare_applied(ACCESS_NAMES_KIND, spec, command, consented=consented))
-    return answers[-1]
+        removed = sorted({*(each for each in waiting if not answers_at(each)), name})
+        return Declaration(spec={**application, "removed": removed})
+
+    naming = _naming(name)
+    fronts = {str(record.get("name") or record.get("id", "")): _names_of(record) for record in naming}
+    return Change(
+        kind=ACCESS_APP_KIND,
+        key=name,
+        before=fronts,
+        after={app: [host for host in hosts if host != name] for app, hosts in fronts.items()},
+        declares=tuple(map(kept_off, naming)),
+    )
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -130,13 +125,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OperationCommand,
-            close_workers_dev,
+            declare,
             WORKER,
-            writes=(WORKERS_DEV_KIND,),
+            needs=(WORKER_ACCOUNT, CUSTOM_DOMAIN),
+            change=Declares(WORKERS_DEV_KIND, _off_workers_dev),
             waits=every_call,
-            measured=_worker_measured,
             execution_notes=(
-                "Refuse a Worker HQ does not read, one already off workers.dev, or one with no custom domain.",
                 "Keep it off workers.dev and Preview URLs, sending only what differs; nothing is deployed.",
             ),
             label="Turn off a Worker's workers.dev address",
@@ -149,13 +143,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OperationCommand,
-            remove_access_name,
+            declare,
             ACCESS_NAME,
-            writes=(ACCESS_NAMES_KIND,),
+            change=Declares(ACCESS_NAMES_KIND, _without_name),
             waits=every_call,
-            measured=_name_measured,
             execution_notes=(
-                "Refuse a name any DNS record answers for, wildcards included, or one no Access application names.",
                 "Take it off each application's destinations, keeping every other field as Cloudflare holds it.",
                 "Refuse an application it would leave in front of nothing.",
             ),

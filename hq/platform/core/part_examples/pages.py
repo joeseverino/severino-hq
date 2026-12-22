@@ -12,7 +12,7 @@ lazy from django.http import HttpRequest
 lazy from django.template import engines
 lazy from django.test import RequestFactory
 
-from hq.platform.core.part_examples import DRAWN_AT, forms
+from hq.platform.core.part_examples import forms
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.platform.application.absence import Unreadable
@@ -27,6 +27,7 @@ lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColum
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
 lazy from hq.platform.core import source
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 

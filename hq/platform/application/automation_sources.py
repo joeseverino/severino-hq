@@ -60,7 +60,7 @@ from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .titled import Titled
 from .ui import ended
 lazy from . import asks, automation_adoption, held_answer, pages
-lazy from .action_links import capability_action_link
+lazy from .action_links import Press, offer
 lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_runs import (
     CHECK,
@@ -509,8 +509,8 @@ def _deciding(principal: Principal) -> tuple[bool, bool]:
     """Whether ``principal`` may adopt, and whether they may reject."""
 
     return (
-        capability_action_link(automation_adoption.ADOPT, principal=principal) is not None,
-        capability_action_link(automation_adoption.REJECT, principal=principal) is not None,
+        offer(Press(automation_adoption.ADOPT), principal) is not None,
+        offer(Press(automation_adoption.REJECT), principal) is not None,
     )
 
 

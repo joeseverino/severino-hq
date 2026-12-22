@@ -146,48 +146,15 @@ class _ThingCommand:
     name: str = ""
 
 
+def _named(thing: _ThingCommand) -> capabilities.Reading:
+    return capabilities.Reading.judged(bool(thing.name))
+
+
 def keeping(thing: models.Model) -> None:
     capabilities.as_sent(thing, "example")  # type: ignore[arg-type]
     capabilities.written(_ThingCommand(), ["name"])  # type: ignore[arg-type]
-
-
-def _thing(name: str) -> _ThingCommand | None:
-    return _ThingCommand(name) if name else None
-
-
-THING = capabilities.Target(noun="thing", named_by="name", find=_thing)
-
-
-def _refuses(named: object, asker: object) -> capabilities.Refused | None:
-    return capabilities.Refused("The thing is in use.", settles=True) if named else None
-
-
-def _measures(command: _ThingCommand, current: _ThingCommand) -> capabilities.ApprovalSubject:
-    return capabilities.ApprovalSubject("example.thing", current.name, {"name": current.name})
-
-
-def _renames(command: _ThingCommand, *, current: _ThingCommand) -> dict[str, Any]:
-    return {"ok": True, "name": current.name}
-
-
-def everything_a_command_says() -> None:
-    """A command's target, refusal and hold, each a field of its one declaration."""
-
-    capabilities.CapabilitySpec(
-        "example.thing.rename",
-        "Rename a thing.",
-        capabilities.Effect.REMOTE_WRITE,
-        "example.write",
-        _ThingCommand,
-        _renames,
-        THING,
-        keeps=capabilities.Kept(lambda thing: {"name": thing.name}),
-        refused_when=_refuses,
-        waits=capabilities.every_call,
-        measured=_measures,
-    )
     capabilities.Target(noun="thing")  # type: ignore[call-arg]
-    capabilities.Refused("The thing is in use.")  # type: ignore[call-arg]
+    capabilities.Need("named", _named)  # type: ignore[call-arg]
 
 
 def from_a_form(request: HttpRequest) -> None:
@@ -428,9 +395,9 @@ def a_subscribed_calendars_events(note: Note) -> None:
 
 
 def a_finding_press() -> None:
-    # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
-    findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
-    findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
+    # A press names a command HQ has and the record it runs on by its identity; its words are its command's.
+    findings.Press("example.grade.record", target=3)  # type: ignore[arg-type]
+    findings.Press("example.grade.record", label="Record it")  # type: ignore[call-arg]
 
 
 def an_allocation(cash: Decimal, owed: Decimal) -> None:

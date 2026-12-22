@@ -4,8 +4,9 @@ and the standard as an agent and Needs you read it."""
 
 from django.test import TestCase
 
+from ..checks import Standing
 from ..containers.running import EXAMPLES, containers
-from ..standards import INTENDED, Standing
+from ..standards import INTENDED
 from .test_containers import HIGH, estate, inventory
 
 

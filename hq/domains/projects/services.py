@@ -29,6 +29,8 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
+from hq.platform.application.approval_subjects import Change
+from hq.platform.application.checks import Need, Standing
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.dependency_updates import Updater, last_run, updated_by
 from hq.platform.application.domains import by_repository, records_of
@@ -41,10 +43,8 @@ from hq.platform.application.records.commands import acts_on
 from hq.platform.application.records.fields import Notes, PublishedUrl, Slug, one_of
 from hq.platform.application.records.links import linked
 from hq.platform.application.records.saves import held, linked_saver, row
-from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import RefusalEnvelope, refusal_of, refuse
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
-from hq.platform.application.standards import Standing
 from hq.platform.application.ui import counted
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
@@ -54,6 +54,7 @@ lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
+lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
@@ -377,33 +378,42 @@ def set_dependency_updates(
     *,
     current: Project,
     expected_updated_at: str | None = None,
-) -> DependencyUpdatesSet | RefusalEnvelope:
-    """Opt a project's repository in to dependency updates, or out.
-
-    Only a project that names a repository, and turning updates on only while
-    the repository passes ``UPDATES_NEED``. The switch records intent; the run
-    that acts on it reads it later.
-    """
+) -> DependencyUpdatesSet:
+    """Opt a project's repository in to dependency updates, or out. The switch
+    records intent; the run that acts on it reads it later."""
 
     project = held(current, expected_updated_at)
-    refused = _updates_refusal(project, enabling=command.dependency_updates)
-    if refused:
-        return refuse(Code.PRECONDITION, refused)
-    if project.dependency_updates != command.dependency_updates:
-        project.dependency_updates = command.dependency_updates
-        project.full_clean()
-        project.save()
+    project.dependency_updates = command.dependency_updates
+    project.full_clean()
+    project.save()
     # A project serialized with its relationships is its record, as a read of one answers it.
     return {"ok": True, "project": cast(ProjectRecord, serialize_project(project, relationships=True))}
 
 
-def _updates_refusal(project: Project, *, enabling: bool) -> str:
-    """Why the switch cannot be set as asked; "" when it can."""
+NAMES_REPOSITORY = Need(
+    "names-repository", lambda project: bool(project.repository_url), "Add a repository to this project first"
+)
 
-    if not project.repository_url:
-        return "Add a repository to this project first."
-    if not enabling:
-        return ""
+
+def switched(command: DependencyUpdatesCommand | None, project: Project) -> Change | Refused | None:
+    """The switch as it stands and as it is asked for, which goes on only
+    while the repository passes ``UPDATES_NEED``."""
+
+    if command is None:
+        return None
+    if command.dependency_updates and (refused := _updates_refusal(project)):
+        return Refused(refused, settles=False)
+    return Change(
+        kind="projects",
+        key=project.slug,
+        before={"dependency_updates": project.dependency_updates},
+        after={"dependency_updates": command.dependency_updates},
+    )
+
+
+def _updates_refusal(project: Project) -> str:
+    """Why the switch cannot be turned on; "" when it can."""
+
     repository = repository_for(project.repository_url)
     if (updater := updated_by(False, repository)) is None and repository is not None:
         return "HQ has not read this repository's workflows yet. Turn it on once it has."

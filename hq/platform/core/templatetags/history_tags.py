@@ -8,13 +8,14 @@ lazy from datetime import timedelta
 from django import template
 
 from hq.platform.application.describe import Describe
-from hq.platform.core.part_examples import DRAWN_AT, tags
+from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 lazy from hq.platform.application import history, security
 lazy from hq.platform.application.records.timeline import row_timeline
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.service_context import recent_changes
 lazy from hq.platform.core.models import AuditLog
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
 register = template.Library()
 

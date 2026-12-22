@@ -49,8 +49,8 @@ class AuditDetailPageTests(SignedInTestCase):
 
     def test_a_row_stored_with_hq_s_own_fields_reads_as_one_stored_without(self):
         own = {"desired_fingerprint": ["a" * 64, "b" * 64], "generation": [1, 2]}
-        listed = f"Desired fingerprint from {'a' * 39}… to {'b' * 39}…"
-        answer = "Spec › Answer from 192.0.2.10 to 192.0.2.11"
+        listed = f"Desired fingerprint: {'a' * 39}… to {'b' * 39}…"
+        answer = "Spec › Answer: 192.0.2.10 to 192.0.2.11"
         for changes, message, reads in (
             ({"spec": {"Answer": ["192.0.2.10", "192.0.2.11"]}, **own}, f"{answer}; {listed}", answer),
             (own, listed, ""),

@@ -5,7 +5,7 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.test import TestCase
@@ -16,12 +16,13 @@ from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Man
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
-from ..approvals import ApproveCommand, Settled, approve
+from ..approvals import ApproveCommand, Settled
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..resource_operations import serialize_operation
 from ..security import Capability, PolicyDenied, Principal
+from .decisions import approve
 from .procedures import APPROVER, Supply, manifest
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store
@@ -215,15 +216,9 @@ class ApproveUpdateTests(TestCase):
         )
         # Drawn once, on the update's row where the page lists it, else in its step.
         self.assertContains(page, urlsplit(approve.url).path, count=1)
-        # It names the update it is the press of, so a press of another, or of none, files nothing.
-        instance = f"app_update:{page.context['container']['state'].identity}"
-        forged = approve.url.replace(quote(instance, safe=""), quote("app_update:example-other", safe=""))
-        self.assertNotEqual(forged, approve.url)
-        self.client.post(forged, {"__retry_key": "example-forged"})
-        self.assertFalse(OperationRequest.objects.exists())
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.merge().input["head_sha"], HEAD)
-        self.assertEqual(self.merge().instance.name, instance)
+        self.assertEqual(self.merge().instance.name, f"app_update:{page.context['container']['state'].identity}")
 
     def test_an_agents_call_waits_for_a_person(self):
         answer = self.press(principal=AGENT)

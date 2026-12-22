@@ -720,11 +720,11 @@ RULES = (
 
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
 command, in the words its declaration gives. A finding that runs a command on
-its own record carries it in `fixes` as `Does(<capability>, target=<identity>)`,
+its own record carries it in `fixes` as `Press(<capability>, target=<identity>)`,
 or the fields its route takes as a mapping for a command about no one record,
 pressed for a reader who may run it, in the command's words or its `intent`,
 and drawn with the command's own refusal while it would refuse
-(`refused_when`); the rule's remedy for it becomes that command. `Does`
+(`needs`); the rule's remedy for it becomes that command. `Press`
 refuses a command HQ does not have and one that is destructive. A rule emits `serious` or
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
@@ -775,7 +775,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | Field | For |
 | --- | --- |
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.fixes` | what to do about it, in order: a `Does` names an HQ command, which HQ offers as a press to a reader who may run it, and a `Do` says a step in words |
+| `Finding.fixes` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
@@ -820,6 +820,26 @@ record, read inside the call's transaction; one shared with a create takes
 a stale write declares `expected_updated_at` to receive the caller's token. An
 outbound work's `run` likewise receives `subject` and `principal` only where
 it names them.
+
+What that record must hold for the command to run is the command's `needs`,
+each a `Need`:
+
+```python
+UNPINNED = Need("unpinned", lambda note: not note.pinned, "A pinned note stays")
+```
+
+HQ asks them as a press of the command is drawn, before a call is held, as
+Approve is drawn and pressed, and as the command runs, and refuses in the one
+sentence each time, so the handler holds no check of its own. A `Need` answers
+with a `Reading` where a refusal says what it read, and one it could not read
+(`Reading.unavailable`) is refused like one unmet. A
+`CommandExample` in the extension's tests names a record that keeps them and
+what breaks each, and `hq_sdk.testing.walked(self, EXAMPLES, under="example.")`
+holds every one of those places to it, for each command under that name.
+Commands that share a need, a change or an address share its example. Under
+test, a handler that refuses its record for what the command does not declare
+fails the call (`UndeclaredRefusal`), whichever test makes it. One whose field
+names nothing HQ has raises `RecordNotFound`, answered as 404.
 
 A handler refuses with one of the host's error codes, the ones the API
 reference lists on each operation (`Code` in
@@ -1254,9 +1274,8 @@ beside its field, at the refusal's status, and a form sent with what it
 refuses answers 400.
 A service refuses in words the person reads by raising
 `hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
-and a record the call names that is not there by
-raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`.
-Neither sentence names what the caller sent. Any
+that never names what the caller sent. A record that is not there is its
+command's `target` to refuse. Any
 other exception's text stays in the log, and the person reads that the
 capability could not be executed.
 A form that posts beside another on its page takes its fields from its

@@ -10,11 +10,11 @@ lazy from django.templatetags.static import static
 from hq.platform.application.action_links import read_link
 from hq.platform.application.linked import Linked
 from hq.platform.application.tone import Phrase, Tone
-from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
+from hq.platform.core.part_examples import NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
@@ -37,7 +37,7 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.instances import Stands
-lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.integration_specs import ListSort, Refused
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
@@ -47,6 +47,7 @@ lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -1142,13 +1143,13 @@ def _glance() -> dict[str, Any]:
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
     first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
-    blocked = Refusal(RUN_IN_THE_WAY, now=True)
+    in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
             "actions": [
-                asdict(_decision_link(behind, each, blocked if each == APPROVE else None)) for each in DECISIONS
+                asdict(_decision_link(behind, each, in_the_way if each == APPROVE else None)) for each in DECISIONS
             ],
         },
         *rest,

@@ -44,7 +44,7 @@ from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules
 from hq.platform.application.findings.derived import estate_findings
-from hq.platform.application.findings.steps import Plays, Press, Runs
+from hq.platform.application.findings.steps import OfferedPress, Plays, Runs
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
 from hq.platform.application.security import web_principal
@@ -175,7 +175,7 @@ class Command(BaseCommand):
             drawn: list[tuple[str, ActionLink | _Head]] = [
                 (finding.rule, link)
                 for finding in found
-                for link in (step.link for step in finding.steps if isinstance(step, Press))
+                for link in (step.link for step in finding.steps if isinstance(step, OfferedPress))
             ]
             drawn.extend(_record_presses(owner))
             drawn.extend(_command_presses())

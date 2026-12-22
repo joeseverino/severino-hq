@@ -11,7 +11,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -28,16 +27,15 @@ from .readings import stored
 from .security import Principal, cli_principal
 from .sequence_steps import INSTANCE, PERSON
 from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, named
+lazy from .action_links import Press
 lazy from .capabilities import command_spec
-lazy from .command_routes import named_at, runs_at
-lazy from .findings.derived import estate_findings, finding_key, rule_of
+lazy from .findings.derived import finding_key, raised_findings, rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
     from .automation_manifest import OperationManifest
     from .findings.model import Finding, LookInto
-    from .workflow_contracts import ActionLink
 
 
 @dataclass(frozen=True)
@@ -103,7 +101,7 @@ def said_of(key: str) -> str:
 
 
 def _found(key: str) -> Finding | None:
-    every = estate_findings(principal=cli_principal(), rule=rule_of(key))
+    every = raised_findings(principal=cli_principal(), rule=rule_of(key))
     return next((finding for finding in every if finding_key(finding) == key), None)
 
 
@@ -114,7 +112,7 @@ def _asks_still(way: FindingRun, _held: ApprovalRequest) -> bool:
     rule = rule_of(way.key)
     # A finding another folds or stands for is told only where its rule is asked alone, and the reverse.
     for asked in (rule, ""):
-        for finding in estate_findings(principal=cli_principal(), rule=asked):
+        for finding in raised_findings(principal=cli_principal(), rule=asked):
             if finding_key(finding) == way.key or (finding.rule == COULD_NOT_RUN.name and finding.part == rule):
                 return True
     return False
@@ -171,11 +169,12 @@ def at_work(finding: Finding) -> bool:
 
 def finding_offers(capability: str, principal: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
     """Each finding ``principal`` sees that offers a press of ``capability``
-    now, or the one ``key`` names, by its key, with each such press, read from
-    its own link (``_offered_at``); a playbook's run names the inputs the
-    finding fills too. A press of any other command is filed only where its
-    link named its finding."""
+    now, or the one ``key`` names, by its key, with each such press; a
+    playbook's run names the inputs the finding fills too. A press of any
+    other command is filed only where its link named its finding."""
 
+    if not command_spec(capability).permitted_to(principal):
+        return {}
     manifest = playbook_named(capability)
     if manifest is not None:
         named = (*manifest.fixes, *manifest.investigates)
@@ -186,7 +185,7 @@ def finding_offers(capability: str, principal: Principal, key: str = "") -> dict
     return {
         found: offers
         for rule in dict.fromkeys(named)
-        for finding in (estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
+        for finding in (raised_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
         if key in ("", found := finding_key(finding))
         if (offers := tuple(_offered(finding, capability, manifest)))
     }
@@ -197,28 +196,24 @@ def _offered(finding: Finding, capability: str, manifest: OperationManifest | No
     (``SequenceSpec.naming``), a cause folding several findings building its
     one over every member's machine (``fold._steps``)."""
 
-    instance = [f"{NAME}:{finding_key(finding)}"]
-    for link in (*finding.offers, *finding.presses):
-        if link.refusal or parse_qs(urlsplit(link.url).query).get(INSTANCE) != instance:
+    instance = f"{NAME}:{finding_key(finding)}"
+    for press in (*finding.offers, *finding.presses):
+        if not isinstance(press, Press) or press.capability != capability or press.given.get(INSTANCE) != instance:
             continue
-        if (offer := _offered_at(link)).command != capability:
-            continue
-        if manifest is not None and isinstance(offer.on, Mapping):
-            offer = replace(offer, on={**offer.on, **_filled(manifest, finding.look_into)})
-        yield offer
+        if press.refused is None:
+            yield _offered_as(press, manifest, finding.look_into)
 
 
-def _offered_at(link: ActionLink) -> Offer:
-    """The press ``link`` is, as its address answers it: the command its route
-    runs, where one does, on the link's record, or on the fields that
-    address names."""
+def _offered_as(press: Press, manifest: OperationManifest | None, look_into: LookInto) -> Offer:
+    """``press`` as its instance offers it: on its record, or on the fields
+    of its command it is given and those the finding fills."""
 
-    command = runs_at(link.url) or link.capability
-    spec = command_spec(command)
-    if spec.target:
-        return Offer(command, link.target)
-    named: dict[str, Any] = named_at(link.url)
-    return Offer(command, {name: value for name, value in named.items() if name in capability_fields(spec)})
+    if press.spec.target:
+        return Offer(press.capability, press.subject)
+    named = {**(press.target if isinstance(press.target, Mapping) else {}), **press.given}
+    known = capability_fields(press.spec)
+    filled = _filled(manifest, look_into) if manifest is not None else {}
+    return Offer(press.capability, {name: value for name, value in named.items() if name in known} | filled)
 
 
 def _filled(manifest: OperationManifest, look_into: LookInto) -> dict[str, Any]:

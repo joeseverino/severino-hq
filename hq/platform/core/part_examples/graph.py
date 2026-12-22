@@ -3,7 +3,6 @@
 from datetime import timedelta
 from typing import Any
 
-from hq.platform.core.part_examples import DRAWN_AT
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import Applied
 lazy from hq.domains.control_plane.topology_views import TopologyView
@@ -11,6 +10,7 @@ lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.topology_lenses import apply_trace
 lazy from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode, TopologyRecord
 lazy from hq.platform.core.included_parts import TOPOLOGY_MAP as PARTS_MAP
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
 
 def _graph() -> Topology:

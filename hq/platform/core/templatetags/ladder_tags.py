@@ -1,5 +1,5 @@
 """The check ladder: checks read down one after another, each a rung that
-is met, unmet or unavailable (``standards.Standing``), and opens to say why:
+is met, unmet or unavailable (``checks.Standing``), and opens to say why:
 the connection panel's path to HQ, and inside each of its hops the checks it
 rests on."""
 
@@ -7,8 +7,9 @@ from typing import Any
 
 from django import template
 
+from hq.platform.application.checks import Standing
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.standards import CheckResult, Standing
+from hq.platform.application.standards import CheckResult
 from hq.platform.application.status_pill import tone_class
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted

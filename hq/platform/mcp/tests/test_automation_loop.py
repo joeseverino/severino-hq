@@ -10,9 +10,10 @@ from mcp import Client, types
 from mcp.shared.exceptions import MCPError
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.platform.application.approvals import ApproveCommand, approve
+from hq.platform.application.approvals import ApproveCommand
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.security import Principal, web_principal
+from hq.platform.application.tests.decisions import approve
 from hq.platform.application.tests.procedures import APP, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core.testing import AGENT, operator, run_ended
 

@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDAB
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
+from ..checks import Check
 from ..derivations import reached
 from ..github_estate import (
     ALERT_PAGES,
@@ -35,7 +36,6 @@ from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_
 from ..github_public import repository_key
 from ..labels import short_commit
 from ..moments import Span, length, moment
-from ..standards import Check
 from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url

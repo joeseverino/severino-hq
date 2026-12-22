@@ -50,8 +50,8 @@ from .sequence_steps import PERSON, Step
 from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase, Tone
 from .ui import ended
+lazy from .action_links import Press
 lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, waits_on
-lazy from .findings.steps import Does
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .work_runs import run_rows, standing_of
@@ -605,7 +605,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
     about=_about,
     subjects=_subjects,
-    press=lambda state: Does(state.action.capability, state.action.target) if state.action else None,
+    press=lambda state: Press(state.action.capability, state.action.target) if state.action else None,
     filed_as=lambda state: state.identity,
     reads=_reads,
     carries=_carries,

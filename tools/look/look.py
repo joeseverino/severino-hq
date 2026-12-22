@@ -25,7 +25,6 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.core.management import call_command
 from django.test import Client
 from django.urls import Resolver404, resolve
 lazy from playwright.sync_api import Error as BrowserError
@@ -33,7 +32,7 @@ lazy from playwright.sync_api import Error as BrowserError
 from demo.serve import serving
 from hq.platform.application import fragments
 from hq.platform.application.ui import counted
-from hq.platform.core import append_only, seeds
+from hq.platform.core import seeds
 from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.stalls import stall_watch
@@ -168,9 +167,14 @@ _TRANSPORT = frozenset({"host", "cookie", "content-length", "connection", "accep
 _REGION = fragments.HEADER.lower()
 
 
-def _flush() -> None:
-    with append_only.lifted():
-        call_command("flush", interactive=False, verbosity=0)
+# What a page measures with ``performance.now`` (the connection panel's round
+# trip), which the fixed clock leaves real, comes out one number: each read is
+# 12 ms on from the last. A probe reads the real one, for the run's ledger.
+_ONE_ROUND_TRIP = """(() => {
+  const now = performance.now;
+  let read = 0;
+  performance.now = () => (globalThis[Symbol.for('hq.probing')] ? now() : (read += 12));
+})();"""
 
 
 def _stopped(broke: Exception) -> str:
@@ -355,6 +359,7 @@ class Look(States):
         super().start(**options)
         # Date reads the same instant all run, timers still run.
         self.page.clock.set_fixed_time(self.clock_at)
+        self.page.add_init_script(_ONE_ROUND_TRIP)
 
     @classmethod
     def rule_asked(cls):
@@ -397,19 +402,14 @@ class Look(States):
         with ``--as viewer``, answering as production does, until the class
         is done.
 
-        The estate is committed to the run's own test database, which the
-        runner destroys after it: `respond` runs in Playwright's event loop,
+        The estate is committed to the run's own test database, which goes
+        with the run: `respond` runs in Playwright's event loop,
         where Django opens a connection of its own, and that one sees only
         what is committed.
         """
 
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
-        # Last out, once the browser is gone: the committed estate, as Django
-        # empties the database after a test that commits, so a class run after
-        # this one builds its estates into the database the runner made. The
-        # audit log's guard refuses that flush, so it is lifted for it.
-        stack.callback(_flush)
         # Django takes Playwright's event loop for async code sharing a
         # connection. It is this one thread, and nothing else runs while a
         # request is answered.

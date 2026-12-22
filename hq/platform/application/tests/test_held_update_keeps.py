@@ -5,9 +5,10 @@ from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 
-from ..approvals import ApproveCommand, approve
+from ..approvals import ApproveCommand
 from ..capabilities import execute_capability
 from ..security import mcp_principal
+from .decisions import approve
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, declare_policy, policy_document
 from .writers import keyed
 
