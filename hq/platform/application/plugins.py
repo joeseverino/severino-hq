@@ -5,7 +5,6 @@ import os
 import re
 import sys
 import threading
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
@@ -27,7 +26,7 @@ from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
-from .ui import DomainOverview
+from .ui import DomainOverview, ended
 lazy from .action_items import item_key, with_aside_state
 lazy from .action_links import open_link, read_link
 lazy from .dashboard import work_queue
@@ -527,7 +526,7 @@ def source_attention(
 
     return read_source(
         source_id,
-        lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))),
+        lambda: shown_attention(source_id, tuple(provider())),
         lambda error: unreadable_attention(source_id, label, error, read_capabilities),
     )
 
@@ -564,66 +563,57 @@ def source_overview(source_id: str, provider: Callable[[], Any]) -> DomainOvervi
     return read_source(source_id, lambda: checked_overview(source_id, provider()), lambda _: None)
 
 
-# What one source's answer must be, by the provider that gives it: a source
-# whose answer is not is that source's failure (``read_source``), and the
-# extension kit names it (``plugin_testing.providers_derived_again``).
-def checked_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
-    for item in items:
-        if not isinstance(item, finding_model.Finding):
-            raise ImproperlyConfigured(f"{source_id!r} produced an attention item that is not a Finding: {item!r}.")
-        # An item the queue shows is never a problem alone: a step or remedy,
-        # the page the work is done on, the reason HQ cannot help, or a held
-        # request's decision.
-        helped = item.steps or item.fixes or item.primary or item.remedy or item.held
-        if item.asks and not helped:
-            raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
-    return items
+def judged_attention(source_id: str, items: tuple[Any, ...]) -> tuple[tuple[Finding, ...], tuple[str, ...]]:
+    """A source's items the queue may show, and why each other one is refused.
 
-
-def repeated_keys(source_id: str, items: tuple[Finding, ...]) -> tuple[str, ...]:
-    """Each queue key (``action_items.item_key``) more than one of a source's items share."""
-
-    counts = Counter(item_key(source_id, finding_key(item)) for item in items)
-    return tuple(key for key, count in counts.items() if count > 1)
-
-
-def distinct_attention(source_id: str, items: tuple[Finding, ...]) -> tuple[Finding, ...]:
-    """A source's items, one per queue key: the worst of each, where it stood.
-
-    A key is what the queue knows an item by (its row, its dismissal), so two
-    items under one are one to every reader. The source is still read: one
-    repeat in live data must not hide the source's other items, so the rest
-    of a key's items are dropped and logged as the source's defect.
+    An item is a ``Finding`` that is never a problem alone (a step or
+    remedy, the page the work is done on, the reason HQ cannot help, or a
+    held request's decision), one per queue key (``action_items.item_key``),
+    the worst of each, since a key is what the queue knows an item by. A
+    refusal is the source's defect: its own suite raises it
+    (``SOURCE_CHECKS``), and a page keeps the source's other items and logs it
+    (``shown_attention``).
     """
 
+    refused: list[str] = []
     worst: dict[str, Finding] = {}
     for item in items:
+        if not isinstance(item, finding_model.Finding):
+            refused.append(f"{source_id!r} produced an attention item that is not a Finding: {item!r}.")
+            continue
+        if item.asks and not (item.steps or item.fixes or item.primary or item.remedy or item.held):
+            refused.append(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
+            continue
         key = item_key(source_id, finding_key(item))
         held = worst.get(key)
+        if held is not None:
+            refused.append(ended(f"{source_id!r} produced two attention items with one key: {key}"))
         if held is None or _urgency(item) < _urgency(held):
             worst[key] = item
-    if len(worst) < len(items):
-        logger.error(
-            "%s gave more than one attention item under %s; the queue keeps the worst of each.",
-            source_id,
-            ", ".join(repeated_keys(source_id, items)),
-            extra={"event": "composition.source.repeated_key"},
-        )
     kept = {id(item) for item in worst.values()}
-    return tuple(item for item in items if id(item) in kept)
+    return tuple(item for item in items if id(item) in kept), tuple(dict.fromkeys(refused))
+
+
+def shown_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
+    """A source's items as a page shows them: one refused item never hides the rest."""
+
+    shown, refused = judged_attention(source_id, items)
+    if refused:
+        logger.error(" ".join(refused), extra={"event": "composition.source.refused_item"})
+    return shown
 
 
 def _urgency(item: Finding) -> tuple[int, bool]:
     return item.severity.rank, item.notice is not None
 
 
-def _refused_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Any, ...]:
-    """What a source's own suite holds it to: no two items under one key."""
+def _refused_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
+    """What a source's own suite holds it to: every item shown (``judged_attention``)."""
 
-    checked = checked_attention(source_id, items)
-    if repeated := repeated_keys(source_id, checked):
-        raise ImproperlyConfigured(f"{source_id!r} produced two attention items with one key: {', '.join(repeated)}.")
-    return checked
+    shown, refused = judged_attention(source_id, items)
+    if refused:
+        raise ImproperlyConfigured(" ".join(refused))
+    return shown
 
 
 def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any], ...]:

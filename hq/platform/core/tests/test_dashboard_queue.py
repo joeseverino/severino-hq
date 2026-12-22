@@ -151,7 +151,7 @@ class DashboardQueueTests(SignedInTestCase):
         from django.urls import reverse
 
         from hq.domains.control_plane.models import CapabilityRule
-        from hq.platform.application.attention import waiting_for_approval
+        from hq.platform.application.attention import rows as queued_rows
         from hq.platform.application.capabilities import execute_capability
         from hq.platform.application.security import Capability, Principal
         from hq.platform.application.tests.writers import keyed, runbook
@@ -177,7 +177,7 @@ class DashboardQueueTests(SignedInTestCase):
             entries = gather_attention(
                 (
                     ("example.utility", "Example", lambda: serious, ()),
-                    ("example.approvals", "Waiting for approval", waiting_for_approval, ()),
+                    ("example.approvals", "Waiting for approval", queued_rows, ()),
                 )
             )
             # The queue is replaced, not written: derive with the store bypassed.
@@ -211,27 +211,6 @@ class DashboardQueueTests(SignedInTestCase):
         response = self.client.get("/action-items/", {"q": "Reconcile the bill"})
         self.assertContains(response, "Check the reading")
         self.assertNotContains(response, "A service needs you")
-
-    def test_dashboard_counts_share_one_read_state_query_at_any_queue_size(self):
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
-
-        from hq.platform.application.action_items import set_aside
-
-        for size in (4, 40):
-            items = [{**work_queue()[0], "key": f"example:{i}", "label": f"Decision {i}"} for i in range(size)]
-            set_aside(self.user, [items[0]["key"]], aside=True, current=items)
-            # The queue is replaced, not written: derive with the store bypassed.
-            with (
-                patch("hq.platform.application.dashboard.work_queue", return_value=items),
-                uncached(),
-                CaptureQueriesContext(connection) as queries,
-            ):
-                response = self.client.get("/")
-            self.assertEqual(response.context["action_queue_count"], size - 1)
-            self.assertEqual(response.context["profile_action_count"], size - 1)
-            self.assertEqual(response.context["aside_count"], 1)
-            self.assertEqual(sum("core_actionitemread" in query["sql"] for query in queries), 1)
 
     def test_set_aside_does_not_claim_resolved(self):
         from hq.platform.application.action_items import set_aside

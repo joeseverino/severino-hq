@@ -17,22 +17,21 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db.models import QuerySet, UUIDField
+from django.db.models import F, QuerySet, UUIDField
 from django.utils import timezone
 from pydantic import MISSING
 
 from hq.domains.control_plane.models import (
-    AdoptedCatalog,
     ApprovalRequest,
     CapabilityRule,
     ManagedResource,
     OperationHost,
     OperationRequest,
     ReadRequest,
-    SourceProposal,
 )
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
+from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
@@ -50,6 +49,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
+from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
@@ -66,7 +66,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, assistant_claims, ruled, signed_in
-from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
+from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
 from .preview import PREVIEW
 from .sweep import amend
 
@@ -177,6 +177,23 @@ PROCEDURES = (
             },
         },
     ),
+    _procedure(
+        "reboot_verify",
+        "uptime",
+        {
+            "id": "homelab.reboot_verify",
+            "effect": "read",
+            "timeout_seconds": 60,
+            "retry": "safe",
+            "recovery": ["Nothing to recover. It only reads, so run it again."],
+            "investigates": ["reboot-pending"],
+            "readings": ["host.boot"],
+        },
+        title="Check a machine came back",
+        preconditions=[],
+        verification=[],
+        argument_spec={"short_description": "Read how the machine started", "options": {}},
+    ),
 )
 
 
@@ -253,7 +270,7 @@ def _renamed(procedure: dict[str, Any], name: str, **found: Any) -> dict[str, An
     )
 
 
-_FLUSH, _REPORT, _UPGRADE = PROCEDURES
+_FLUSH, _REPORT, _UPGRADE, _VERIFY = PROCEDURES
 # The newest commit: emptying a cache escalates now, the disk role grows a
 # procedure that frees space, so adopting it widens what a run may do, and
 # the upgrade leaves the repository; reading a mount's use stays as it is.
@@ -285,6 +302,7 @@ WIDENED = (
             }
         ],
     ),
+    _VERIFY,
 )
 WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire the upgrade.")
 # The commit before it, which HQ can't adopt: it holds a plugins directory,
@@ -294,6 +312,7 @@ WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire
 UNREADY = (
     _FLUSH,
     _REPORT,
+    _VERIFY,
     _moved(_UPGRADE, problems=["Role packages_v2 is missing. Add it at roles/packages_v2/ in the repository."]),
     _renamed(_FLUSH, "cache_warm", title="Warm a cache", preconditions=[], verification=[]),
 )
@@ -447,6 +466,37 @@ def restarts(person: Principal) -> None:
 
     found = catalog((*PROCEDURES, _RESTART), RESTART_REVISION)
     _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
+
+
+SCHEDULE_REVISION = _commit("Schedule a restart for a quiet hour.")
+_SCHEDULE_RESTART = _procedure(
+    "restart_schedule",
+    "reboot",
+    {
+        "id": "homelab.restart_schedule",
+        "effect": "infrastructure_change",
+        "timeout_seconds": 300,
+        "retry": "safe",
+        "recovery": ["Cancel it on the machine with shutdown -c."],
+        "fixes": ["reboot-pending"],
+        "inputs": {"restart_schedule_at": {"pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "max_length": 5}},
+    },
+    title="Schedule a restart",
+    preconditions=["Nothing on the machine holds off a restart."],
+    verification=["The machine reports the restart scheduled."],
+    argument_spec={
+        "short_description": "Schedule a restart",
+        "options": {"restart_schedule_at": {"type": "str", "required": True, "description": "When, as hh:mm."}},
+    },
+)
+
+
+def schedules_restarts(person: Principal) -> None:
+    """A later commit of the example repository that adds the playbook
+    scheduling a machine's restart at a time it asks, scanned and adopted by ``person``."""
+
+    found = catalog((*PROCEDURES, _SCHEDULE_RESTART), SCHEDULE_REVISION)
+    _adopt(_scanned("example-scan-schedule", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
 TAILSCALE_REVISION = _commit("Update the Tailscale client.")
@@ -746,8 +796,9 @@ def approved_held(owner, ended: str) -> None:
     """The package upgrade on the edge machine that ``owner``'s assistant
     asked for them once the runs there ended, waiting for ``owner`` while
     ``ended`` is "asked", else approved by them and under way while it is
-    "running", failed while "failed", else done: an approval whose work its
-    entry and its card follow, by a person approving their own agent's ask."""
+    "running", failed while "failed", else done ("done-earlier": twenty minutes
+    ago): an approval whose work its entry and its card follow, by a person
+    approving their own agent's ask."""
 
     person = web_principal(owner)
     # A set planted beside another, rolled back, reads the estate's own adoption again.
@@ -761,6 +812,12 @@ def approved_held(owner, ended: str) -> None:
     approver = None if ended == "asked" else person
     with numbered(_APPROVED):
         _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=approver)
+    if ended == "done-earlier":
+        ran = OperationRequest.objects.filter(approval__isnull=False).latest("created_at")
+        ago = timedelta(minutes=20)
+        OperationRequest.objects.filter(pk=ran.pk).update(
+            created_at=F("created_at") - ago, claimed_at=F("claimed_at") - ago, completed_at=F("completed_at") - ago
+        )
 
 
 def asks_to_approve(update: dict[str, Any], repository: str) -> None:
@@ -802,10 +859,11 @@ def fixed_from_finding(owner) -> None:
     _adopt_widened(person)
     for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
         _outlived(working)
-    found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
+    # Pressed from the finding's row, whose link names it.
+    found = f"finding_run:finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["homelab.disk_cleanup"]
     with numbered(_FIXES):
-        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
+        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, instance=found)
 
 
 def asked_from_finding(owner) -> None:
@@ -820,8 +878,8 @@ def asked_from_finding(owner) -> None:
         observe(agent)
     restart = operation_registry()[_RESTART["declaration"]["id"]]
     ruled(owner, capability_name(restart.id), CapabilityRule.Rule.APPROVE)
-    found = f"finding:reboot-pending:machine:{MACHINE}"
-    _asked(restart, MACHINE, agent, timedelta(minutes=5), _reported(DONE), approver=None, finding=found)
+    # Asked with no link, it is filed under the one finding that offers that run.
+    _asked(restart, MACHINE, agent, timedelta(minutes=5), _reported(DONE), approver=None)
 
 
 def moved_since_asked(owner) -> None:
@@ -1211,7 +1269,7 @@ def _asked(
     *,
     approver: Principal | None,
     correlation="",
-    finding="",
+    instance: str | None = None,
     parameters=None,
     check=False,
 ) -> None:
@@ -1229,11 +1287,10 @@ def _asked(
         asked = {
             "hosts": [host],
             "correlation": correlation,
-            **({"finding": finding} if finding else {}),
             **({"parameters": parameters} if parameters else {}),
             **({"check": True} if check else {}),
         }
-        answer = _ran(name, asked, principal=principal, key=key)
+        answer = _ran(name, asked, principal=principal, key=key, instance=instance)
     queued = at
     if is_held(answer):
         if approver is None:
@@ -1245,7 +1302,7 @@ def _asked(
         with (
             stamped(lambda *_: {"created_at": queued}),
             frozen(queued),
-            doors.page("core:approval_entry", approval_id=held),
+            doors.page("approvals:request", approval_id=held),
         ):
             answer = _ran(APPROVE, {"approval_id": held}, principal=approver, key=f"{key}-approved")["result"]
         ApprovalRequest.objects.filter(pk=held).update(created_at=at)
@@ -1282,12 +1339,21 @@ def ran_again(manifest: OperationManifest, host: str, person: Principal) -> None
 
 
 def _ran(
-    name: str, payload: dict[str, Any], *, principal: Principal, key: str | None, target: str | None = None
+    name: str,
+    payload: dict[str, Any],
+    *,
+    principal: Principal,
+    key: str | None,
+    target: str | None = None,
+    instance: str | None = None,
 ) -> dict[str, Any]:
-    """What ``principal`` pressing ``name`` answers, through the runner as its page asks it;
-    the estate stops where a step it builds on is refused."""
+    """What ``principal`` pressing ``name`` answers, through the runner as its
+    page asks it, pressed for the workflow ``instance`` where its link names
+    one; the estate stops where a step it builds on is refused."""
 
-    answer = run_capability(name, payload, principal=principal, target=target, idempotency_key=key).answer
+    answer = run_capability(
+        name, payload, principal=principal, target=target, idempotency_key=key, instance=instance
+    ).answer
     if refused(answer):
         raise RuntimeError(f"The estate's {name} was refused: {answer}")
     return answer
@@ -1468,3 +1534,133 @@ def _tried(host: str, profile: str, *, refused: bool) -> dict[str, str]:
     if not refused:
         return {**found, "outcome": "reached"}
     return {**found, "outcome": "refused", "said": f"{user}@192.0.2.10: Permission denied (publickey)."}
+
+
+CHECKS_REVISION = _commit("Check a machine before and after its restart.")
+_CHECKS = (
+    _procedure(
+        "reboot_readiness",
+        "reboot_inhibitors",
+        {
+            "id": "homelab.reboot_readiness",
+            "effect": "read",
+            "timeout_seconds": 60,
+            "retry": "safe",
+            "recovery": ["Repeat the check once the machine's login manager answers."],
+            "investigates": ["reboot-pending"],
+        },
+        title="Check nothing holds off a restart",
+        preconditions=[],
+        verification=[],
+        argument_spec={"short_description": "Count the locks that hold off a shutdown", "options": {}},
+    ),
+)
+# What a check of logind's locks states, and what a schedule refused for want of its unit says.
+NOTHING_BLOCKS = Ended(Ending.SUCCEEDED, "0 blocking and 1 delaying shutdown locks")
+LOCK_BLOCKS = Ended(Ending.SUCCEEDED, "1 blocking and 0 delaying shutdown locks")
+UNIT_MISSING = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Ask systemd whether the restart unit loads from its template", "ok", ""),
+        (
+            "Require the restart unit to load",
+            "failed",
+            (
+                f"restart-at@03:00.service does not load on {MACHINE} (LoadState=not-found), "
+                "so apply host.yml's host-jobs play through host_apply first."
+            ),
+        ),
+    ),
+)
+WAITING_SINCE = "2026-12-01T03:00:00Z"
+SCHEDULED_AT = Ended(Ending.SUCCEEDED, "restarts at 03:00 (03:00 on its clock), with 1 delaying shutdown locks")
+
+
+def _came_back(uptime: timedelta) -> Ended:
+    """A check of a machine that started ``uptime`` ago, with nothing failed."""
+
+    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
+    return Ended(Ending.SUCCEEDED, readings={"host.boot": [{**boot, "uptime_seconds": int(uptime.total_seconds())}]})
+
+
+def restarting(owner, stand: str) -> None:
+    """The machine's waiting restart with ``owner``'s playbooks that check it
+    and schedule it adopted, standing as ``stand`` says: "unread" before
+    HQ's check, "ready" once it found nothing blocking, "blocked" once it
+    found a lock, "asked" with the agent's schedule held for ``owner``,
+    "cleared" once the flag went while that schedule waited, and HQ asked its check,
+    "refused" once ``owner``'s schedule failed for want of its unit,
+    "scheduled" once it holds, "cancelled" once a reading after it holds
+    none, "verifying" once the machine is back and HQ's check runs, and
+    "verified" once that check found it came back."""
+
+    person = web_principal(owner)
+    found = catalog((*PROCEDURES, _SCHEDULE_RESTART, *_CHECKS), CHECKS_REVISION)
+    _adopt(_scanned("example-scan-checks", found, "Read the playbooks.", timedelta(days=2)), person)
+    _freed(MACHINE)
+    # One moment, so each build's restart is filed under the same key.
+    _restart_read(since=WAITING_SINCE)
+    key = f"{RESTART.name}:{next(name for name, each in RESTART.now().items() if each.host == MACHINE)}"
+    if stand == "unread":
+        return
+    _checked(LOCK_BLOCKS if stand == "blocked" else NOTHING_BLOCKS, timedelta(hours=10))
+    schedule = operation_registry()[_SCHEDULE_RESTART["declaration"]["id"]]
+    at = {"restart_schedule_at": "03:00"}
+    if stand in ("asked", "cleared"):
+        agent = token_principal(CLAIMS, MCP_INTERFACE)
+        with doors.mcp():
+            observe(agent)
+        ruled(owner, capability_name(schedule.id), CapabilityRule.Rule.APPROVE)
+        _asked(schedule, MACHINE, agent, timedelta(minutes=5), _reported(SCHEDULED_AT), approver=None, parameters=at)
+        if stand == "cleared":
+            _restart_read(pending=False, since="", packages=[])
+            with doors.controller("sweep"):
+                ask_due(("host.reboot",), principal=internal_principal(doors.CONTROLLER))
+        return
+    if stand in ("ready", "blocked"):
+        return
+    ended = UNIT_MISSING if stand == "refused" else SCHEDULED_AT
+    with numbered(_FIXES):
+        _asked(
+            schedule,
+            MACHINE,
+            person,
+            timedelta(hours=9),
+            _reported(ended),
+            approver=person,
+            instance=key,
+            parameters=at,
+        )
+    if stand == "refused":
+        return
+    if stand == "scheduled":
+        _restart_read(scheduled_action="reboot", scheduled_at=stamp(-timedelta(hours=7)))
+    elif stand == "cancelled":
+        _restart_read()
+    else:
+        _restart_read(pending=False, since="", packages=[], read_at=stamp(timedelta(minutes=10)))
+        _checked(_came_back(timedelta(minutes=6)), timedelta(minutes=5), working=stand == "verifying")
+
+
+def _restart_read(**change: Any) -> None:
+    """The machine's restart read again now, as ``change`` says it stands."""
+
+    for kind in ("host.reboot", "host.edge_reboot"):
+        amend(kind, change={"read_at": stamp(), **change})
+
+
+def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
+    """HQ's checks of the restart asked ``ago`` as a sweep would ask them,
+    each carried out as ``ended`` says, or still running where ``working``."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"):
+        ask_due(("host.reboot",), principal=hq)
+    for run in OperationRequest.objects.filter(filings__sequence=RESTART.name, state=OperationRequest.State.QUEUED):
+        at = timezone.now() - ago
+        # Ahead of every other run waiting, so the worker's claim takes it however long ago the estate was built.
+        waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exclude(pk=run.pk)
+        if (first := waiting.order_by("created_at").values_list("created_at", flat=True).first()) and first <= at:
+            at = first - timedelta(seconds=1)
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+        _carry_out(run, at, _working(()) if working else _reported(ended))

@@ -1,16 +1,15 @@
 {% comment %}
 Messages: what a post said of how it went, first in the page's content
-(base.html), each line a notice of its message's tone. fragment.js adds a
+(base.html) and standing over the page in the window's corner (routes.css),
+each line a notice of its message's tone. fragment.js adds a
 line an answer in place brings by cloning `#frame`: the list with its one
 error line, or the line alone where the list is drawn. The frame is drawn
 with the script (scripts/fragment.html), outside the content an answer
-replaces.
+replaces. Its lines are the fragment `lines`, which the component catalog
+draws in place, as it draws Search's results outside their dialog.
 {% endcomment %}
 {% if messages %}
-  <ul class="messages">
-    {% for message in messages %}
-      <li>{% notice tone=message.level_tag %}{{ message.message }}{% endnotice %}</li>
-    {% endfor %}
-  </ul>
+  <ul class="messages">{% partial lines %}</ul>
 {% endif %}
+{% partialdef lines %}{% for message in messages %}<li>{% notice tone=message.level_tag %}{{ message.message }}{% endnotice %}</li>{% endfor %}{% endpartialdef %}
 {% partialdef frame %}<template data-messages><ul class="messages"><li>{% notice tone="error" %}{% endnotice %}</li></ul></template>{% endpartialdef %}

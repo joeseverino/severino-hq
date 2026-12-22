@@ -42,6 +42,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
+lazy from .instances import Evidence, evidence, instances
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -104,7 +105,11 @@ def work_queue() -> list[QueueItem]:
     a change to one composes the rest from what is stored.
     """
 
-    return gathered_rows(domain_attention_items())
+    url = reverse("control_plane:findings")
+    return [
+        _queue_item(entry["source_id"], entry["source"], entry["finding"], url, evidence(entry["finding"]))
+        for entry in domain_attention_items()
+    ]
 
 
 def _reader(principal: Principal) -> tuple[Any, ...]:
@@ -121,6 +126,14 @@ def readable_queue(principal: Principal) -> list[QueueItem]:
 
     devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal))
     return [*readable_by(principal, work_queue()), *devices]
+
+
+@derivation("attention.going", reads=QUEUE_READS)
+def going() -> tuple[str, ...]:
+    """Each workflow instance a person set going whose row stands, by name
+    (``instances.instances``), derived once per change."""
+
+    return tuple(sorted(instances()))
 
 
 def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:
@@ -166,9 +179,19 @@ class QueueItem(TypedDict):
     notice: bool
     # A request a person decides, never set aside (``Finding.held``).
     held: bool
+    # The workflow instance it is the row of, as ``<workflow>:<key>``, or ""
+    # (``instances.evidence``); and the held request it is decided on, by id,
+    # or "", whose decisions its reader is offered (``attention.readable_by``).
+    instance: str
+    asked: str
     # How the work HQ does on it now stands, so its row says it and asks
     # again (``Finding.under_way``); null while none is under way.
     under_way: StandingAnswer | None
+    # How the step it stands at stands, the mark its row draws on its line;
+    # null where it stands at none.
+    standing: StandingAnswer | None
+    # Who asked for the work or the request it is the row of (``Finding.asked_by``), or "".
+    asked_by: str
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
     # ISO 8601 of when it settles on its own (``Finding.until``), or "".
@@ -234,9 +257,13 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     return [row for entry in entries for row in finding_rows(entry["source_id"], entry["source"], (entry["finding"],))]
 
 
-def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str) -> QueueItem:
+def _queue_item(
+    source_id: str, source: str, finding: Finding, findings_url: str, carried: Evidence | None = None
+) -> QueueItem:
+    """``finding`` as a row, on Needs you with its instance's evidence (``instances.evidence``)."""
+
     rule = rule_for(finding.rule)
-    primary = finding.primary
+    primary = (carried.lead if carried else None) or finding.primary
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
     url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
     # What it leads with: the page it opens, else the first command HQ runs
@@ -254,7 +281,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "label": finding.said,
         "claim": finding.said_here,
         "in_family": finding.named if finding.named and finding.claim == family else finding.said,
-        "detail": finding.gist,
+        "detail": (carried.said if carried else "") or finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
         "action": action,
@@ -270,8 +297,17 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "subject": as_written(finding.subject_link) if finding.subject_link else None,
         "notice": finding.notice is not None,
         "held": finding.held,
-        "under_way": finding.under_way.as_json() if finding.under_way else None,
-        "says_its_work": finding.says_its_work,
+        "instance": carried.instance if carried else "",
+        "asked": carried.asked if carried else "",
+        "under_way": under_way.as_json()
+        if (under_way := carried.under_way if carried else finding.under_way)
+        else None,
+        # Its step's own standing, else the work it waits on: the one mark its row draws.
+        "standing": standing.as_json()
+        if (standing := (carried.standing if carried else None) or finding.standing or under_way)
+        else None,
+        "asked_by": (carried.asked_by if carried else "") or finding.asked_by,
+        "says_its_work": finding.says_its_work or bool(carried and carried.said),
         "until": iso(finding.until) or "",
         "family": family,
         "why": finding_why(finding, rule),

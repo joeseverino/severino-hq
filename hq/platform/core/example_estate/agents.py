@@ -18,6 +18,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import F
 from django.test import override_settings
 
+from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID, ROLE_CLAIMS
 from hq.platform.application import (
@@ -60,9 +61,13 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, P
 from . import doors
 from .infra import CERTIFICATE
 from .names import HQ, LAPTOP_NAME, MACHINE, PHONE_NAME, TAILNET, now, tailnet_v4
-from .network import POLICY, POLICY_KEY
+from .network import POLICY, POLICY_KEY, ZONE_KEY
+from .records import SERVER_ASSET
+from .sweep import amend
 
 AGENT = "ops-agent"
+# The name whose rewrite was edited in AdGuard's own screen.
+EDITED = "streaming.example.com"
 # What its token carries: reading HQ, mirroring the documentation index, and
 # keeping the infrastructure records.
 CLAIMS = {"client_id": AGENT, "sub": f"client-{AGENT}", "scope": "read sync_documentation manage_infrastructure"}
@@ -154,6 +159,56 @@ def seen(owner=None):
     # Its last call, a few minutes ago, from the server.
     AgentIdentity.objects.filter(client_id=AGENT).update(last_seen=now() - timedelta(minutes=4))
     AgentDevice.objects.filter(identity__client_id=AGENT).update(last_seen=now() - timedelta(minutes=4))
+
+
+def asks_to_edit_the_server_s_record(owner):
+    """The agent, let to write assets for this one ask, renaming the server's
+    record, clearing who it was bought from, marking none of it as business
+    and sending the projects it has as they stand: held for the owner."""
+
+    claims = {**CLAIMS, "scope": f"{CLAIMS['scope']} write_assets"}
+    agent = _from(token_principal(claims, MCP_INTERFACE), MACHINE)
+    with doors.mcp():
+        agent_registry.observe(agent, _device(MACHINE))
+    ruled(owner, "asset.update", CapabilityRule.Rule.APPROVE)
+    projects = Asset.objects.get(slug=SERVER_ASSET).related_projects
+    with doors.mcp():
+        update = run_capability(
+            "asset.update",
+            {
+                "item_name": "Rack server",
+                "vendor": "",
+                "business_use_percentage": 0,
+                "related_projects": sorted(projects.values_list("slug", flat=True)),
+            },
+            principal=agent,
+            target=SERVER_ASSET,
+            idempotency_key="example-asset-update",
+        ).answer
+    _expect(update, is_held(update), "held for the operator")
+
+
+def asks_to_keep_and_raise(owner):
+    """A rewrite's answer edited in AdGuard's own screen and the domain left
+    weaker than its neighbor, and the agent asking to keep the one as it
+    answers now and to raise the other: each act sends no value, and each is
+    held for the owner."""
+
+    amend("adguard.rewrite", change={"answer": TAILNET}, domain=EDITED)
+    rewrite = ManagedResource.objects.get(kind="adguard.rewrite", spec__domain=EDITED)
+    rewrite.status = {**rewrite.status, "answer": TAILNET}
+    rewrite.save(update_fields=["status"])
+    agent = _from(token_principal(CLAIMS, MCP_INTERFACE), MACHINE)
+    for capability, target in (
+        ("infrastructure.resource.accept_observed", rewrite.key),
+        ("infrastructure.zone.tls.update", ZONE_KEY),
+    ):
+        ruled(owner, capability, CapabilityRule.Rule.APPROVE)
+        with doors.mcp():
+            asked = run_capability(
+                capability, {}, principal=agent, target=target, idempotency_key=f"example-{target}"
+            ).answer
+        _expect(asked, is_held(asked), "held for the operator")
 
 
 def asks_to_open_the_policy():

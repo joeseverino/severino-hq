@@ -5,7 +5,8 @@ from io import StringIO
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 
-from hq.domains.control_plane.models import AdoptedCatalog, ManagedResource
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.playbook_models import AdoptedCatalog
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media

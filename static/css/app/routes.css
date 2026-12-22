@@ -16,11 +16,27 @@ kbd {
 
 /* ── Messages ───────────────────────────────────────────────────── */
 
-.messages { margin: 0 0 var(--space-8); }
-/* Among the page's messages a notice is a toast: the same part, set close,
-   one to a line. */
-.messages > li + li { margin-top: var(--space-3); }
+/* The page's messages stand over the page, fixed in the window's bottom
+   corner away from the demo's chip, as Atlassian's flags and Carbon's toasts
+   do: a line an answer brings takes no room, so nothing on the page moves.
+   Among them a notice is a toast: the same part, set close, one to a line,
+   floating as what stands over the page does (surfaces.css). A line that
+   says how a post went leaves after a while; an error stays until the next
+   answer, since only it asks for something. Leaving is a step in time, never
+   a motion, so it holds where motion is reduced (base.css). */
+.messages {
+  position: fixed; z-index: 50;
+  inset-inline-end: max(var(--space-6), env(safe-area-inset-right, 0px));
+  inset-block-end: max(var(--space-6), env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; gap: var(--space-3);
+  inline-size: min(24rem, 100vw - 2 * var(--space-6));
+  --surface-shadow: var(--shadow-pop);
+}
+.messages > li { animation: messages-arrive .16s ease-out; }
+.messages > li:not(:has(> [role=alert])) { animation: messages-arrive .16s ease-out, messages-leave 0s 6s forwards; }
 .messages .notice { margin: 0; padding: var(--space-4) var(--space-6); }
+@keyframes messages-arrive { from { opacity: 0; translate: 0 var(--space-4); } }
+@keyframes messages-leave { to { visibility: hidden; } }
 /* A notice ({% notice %}): a callout in one of the tones, for anything that
    needs saying before the content it is about. It reads the same tone
    contract as `.pill`, at the wash fill level, so a success notice and a

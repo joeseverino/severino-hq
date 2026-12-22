@@ -17,4 +17,4 @@ never draws its own (`queue_table.refresh`); a `refresh` given is drawn as it is
 {% else %}
 <p class="attention-clear">{% include "partials/_empty_state.html" with message=empty|default:"Nothing needs you." inline=True only %}</p>
 {% endif %}
-{% partialdef refresh %}{% if not refresh %}{% queue_refresh items also groups=groups as refresh %}{% endif %}{% if refresh %}{% include "partials/_page_action.html" with action=refresh only %}{% endif %}{% endpartialdef %}
+{% partialdef refresh %}{% if not refresh %}{% queue_refresh items also groups=groups as refresh %}{% endif %}{% if refresh %}{% include "partials/_page_action.html" with action=refresh extra="compact" only %}{% endif %}{% endpartialdef %}

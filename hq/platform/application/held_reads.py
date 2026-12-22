@@ -3,7 +3,7 @@
 One read for every door: the API's record route, MCP's ``get_resource`` and
 ``hq://approvals/{id}``, and the MCP task a held call becomes, which says the
 same standing as a task's state. Only the caller that asked reads a request
-(``approvals.own_held_request``); another caller's reads as an id nothing holds.
+(``held_answer.own_held_request``); another caller's reads as an id nothing holds.
 The commands that decide or withdraw one are declared here too, on the same domain.
 """
 
@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-from . import approval_review, approvals
+from . import approval_review, approvals, held_answer
+from .call_envelope import FiledIn
 from .contracts import Effect
 from .describe import Describe
 from .held_answer import HELD, HeldRequest
@@ -29,6 +30,7 @@ from .ui import ended
 lazy from .asks import DONE
 lazy from .doors import Attribution
 lazy from .history import asked_by
+lazy from .instances import filed_in
 lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:
@@ -64,6 +66,7 @@ class HeldRequestRecord(HeldRequestItem):
             "empty until then."
         ),
     ]
+    instance: FiledIn
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,32 +124,33 @@ def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *,
     return refuse(Code.OPERATION_FAILED, failed, answered)
 
 
-def _item(held: ApprovalRequest, who: Attribution | None = None) -> dict[str, Any]:
-    return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held, who=who))}
+def _item(held: ApprovalRequest, principal: Principal, who: Attribution | None = None) -> dict[str, Any]:
+    return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held, principal, who=who))}
 
 
 def list_held(*, principal: Principal) -> dict[str, Any]:
     """The changes waiting for a person that ``principal`` may read: an agent's own, or every one for a person."""
 
-    held = approvals.pending(principal=principal)
+    held = held_answer.pending(principal=principal)
     askers = asked_by(ApprovalRequest, held)
-    return page_of(held, each=lambda each: _item(each, askers.get(str(each.pk))))
+    return page_of(held, each=lambda each: _item(each, principal, askers.get(str(each.pk))))
 
 
 def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
     """The held request ``principal`` asked for, by its id."""
 
-    held = approvals.own_held_request(approval_id, principal=principal)
+    held = held_answer.own_held_request(approval_id, principal=principal)
     if held is None:
         # The same answer for another caller's request as for none at all.
         raise RecordNotFound(approvals.NOT_YOURS)
     now = standing(held)
     return {
-        **_item(held),
+        **_item(held, principal),
         "said": now.said,
         "done": now.answer is not None,
         "operation": now.run.id if now.run is not None else "",
         "answer": now.answer or {},
+        "instance": filed_in(held),
     }
 
 

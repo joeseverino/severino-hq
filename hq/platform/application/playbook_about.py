@@ -24,15 +24,15 @@ from .integration_specs import CommandAbout, CommandFact
 from .labels import short_commit
 from .security import Principal
 from .tone import Tone
-lazy from . import approvals, automation_adoption
+lazy from . import automation_adoption, held_answer
 lazy from .approval_review import ChangePreview
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .history import asked_by
-lazy from .json_schemas import fields as whole_fields, json_schema
+lazy from .json_schemas import json_schema
 lazy from .moments import when
-lazy from .payload_words import ChangeRow, field_words, value_words
+lazy from .payload_words import changed_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
 lazy from .run_readings import wording
@@ -59,7 +59,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
     ``principal`` may read, each linked to the request it is decided on; None
     when none waits."""
 
-    waiting = approvals.pending(principal=principal, capability=capability_name(manifest.id))
+    waiting = held_answer.pending(principal=principal, capability=capability_name(manifest.id))
     who = asked_by(ApprovalRequest, waiting)
     records = tuple(
         (
@@ -67,7 +67,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
             Cell.toned(
                 "Waiting for approval",
                 Tone.ATTENTION,
-                reverse("core:approval_entry", kwargs={"approval_id": held.id}),
+                reverse("approvals:request", kwargs={"approval_id": held.id}),
             ),
             Cell(when(held.created_at), muted=True),
             Cell(who.get(str(held.pk), NOBODY).words),
@@ -127,23 +127,21 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
     inputs' labels come from ``manifest``, the catalog adopted now."""
 
     pinned = dict(held.baseline.get("spec") or {})
-    inputs = whole_fields(json_schema(manifest.input_type))
-    hosts = [str(host) for host in held.baseline.get("hosts") or ()]
-    said = (
-        ("Playbook", run_title(manifest.id, automation_adoption.playbook_titles())),
-        (str(MACHINES.title), get_text_list(hosts, "and")),
-        (str(PREVIEW.title), value_words(True) if held.baseline.get(CHECK) else ""),
-        *(
-            (field_words(name, inputs.get(name)), value_words(value, inputs.get(name)))
-            for name, value in dict(held.baseline.get("parameters") or {}).items()
-        ),
-        ("Effect", Effect(pinned["effect"]).label if pinned.get("effect") in Effect else ""),
-        ("Access", access_words(str(pinned.get("privilege", "")))),
-        ("Adopted commit", short_commit(pinned.get("revision"))),
-        (field_words("correlation"), str(held.payload.get("correlation") or "")),
+    title = run_title(manifest.id, automation_adoption.playbook_titles())
+    hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
+    # Its title names the playbook and its machines, so its queue row says the inputs.
+    leads = (
+        *changed_words({}, {str(PREVIEW.title): held.baseline.get(CHECK) or None}),
+        *changed_words({}, held.baseline.get("parameters") or {}, schema=json_schema(manifest.input_type)),
     )
-    rows = tuple(ChangeRow(label=label, before="", after=value, change="added") for label, value in said if value)
-    return ChangePreview(label="Asked with", rows=rows, lines=())
+    pins = {
+        "effect": Effect(pinned["effect"]).label if pinned.get("effect") in Effect else "",
+        "access": access_words(str(pinned.get("privilege", ""))),
+        "adopted_commit": short_commit(pinned.get("revision")),
+        "correlation": str(held.payload.get("correlation") or ""),
+    }
+    rows = (*changed_words({}, {"playbook": title, str(MACHINES.title): hosts}), *leads, *changed_words({}, pins))
+    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads)
 
 
 def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:

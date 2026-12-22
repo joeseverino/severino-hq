@@ -34,14 +34,12 @@ from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
 from hq.platform.application.security import web_principal
-from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
 
-# A queue of this many or fewer is read on the dashboard itself, each card
-# with its button; a longer one is a count and a link to its page, beneath
-# the held requests, which are read there at any length.
+# What is urgent is read on the dashboard itself, beside the held requests
+# and the work a person set going, while all of it is this many or fewer.
 NEEDS_YOU_IN_PLACE = 3
 # What the links chooser says above its boxes, in its dialog and on its page.
 LINKS_LEDE = "Check the links to show. With none checked, all of them show."
@@ -141,22 +139,13 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         for collection in (snapshot["draft_content"], snapshot["recent_published"]):
             for item in collection:
                 item["published_at"] = stamp_day(item["published_at"])
-        # What waits on this person, counted as the header's count endpoint
-        # counts it: everything open that needs doing and is not set aside.
+        # What waits on this person, counted as the header's count endpoint counts it.
         queue = queue_state.with_aside_state(snapshot["priority"], self.request.user)
         doing, told = queue_state.split_waiting(queue)
-        action_queue_count = len(doing)
-        # What an agent waits on this person to decide is always shown in
-        # place, first: nothing is written until they do. What is serious
-        # joins it only while the whole stays short enough to read there.
-        # Everything else is the count above it and in the header.
-        held, serious = [], []
-        for item in doing:
-            if item.get("held"):
-                held.append(item)
-            elif item["status"] == Tone.SERIOUS:
-                serious.append(item)
-        needs_you = [*held, *serious] if len(held) + len(serious) <= NEEDS_YOU_IN_PLACE else held
+        action_queue_count = queue_state.count_waiting(queue)
+        # What the card reads of it (``action_items.at_a_glance``): a cut of
+        # the list Needs you draws, so a row there is the row here.
+        needs_you = queue_state.at_a_glance(doing, NEEDS_YOU_IN_PLACE)
         hour = timezone.localtime().hour
         greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
         if name := self.request.user.first_name:
@@ -222,6 +211,8 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             draft_content_count=snapshot["kpis"]["draft_content"],
             action_queue_count=action_queue_count,
             needs_you=needs_you,
+            # While work on a row is under way its count follows it, as the row does.
+            queue_moving=any(item.get("under_way") for item in doing),
             # The setup steps a new HQ has left; empty once they are done.
             # Every step while any is left, the done ones marked, so the row
             # shows how far a new HQ has come.
@@ -229,7 +220,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             getting_started_left=len(left),
             install_guide=docs_url("Install.md") if left else "",
             notice_count=len(told),
-            aside_count=len(queue) - action_queue_count - len(told),
+            aside_count=sum(1 for item in queue if item["aside"]),
             profile_action_count=action_queue_count,
             show_action_count=True,
             dashboard_cards=highlights["compact"],

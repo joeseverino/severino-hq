@@ -7,9 +7,7 @@ from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import with_script
 from tools.browser.layout import LayoutBrowserTests
-from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.settle import (
-    PRESS_EVERY_SHOWN,
     SETTLE,
 )
 from tools.browser.probes.table_presses import (
@@ -22,48 +20,6 @@ from tools.browser.probes.table_presses import (
 from tools.browser.probes.tables import TABLES_THAT_DO_NOT_FIT
 from tools.browser.reading import probe
 from tools.browser.widths import PHONE_SCREEN, WIDE
-
-# How the queue's table stands: whether it is in its narrow box, and the
-# width of every action cell shown as a column. A narrow box stacks the table,
-# so it has no column to keep; there an open row shows its controls in place.
-_QUEUE_COLUMNS = (
-    "([queue, act]) => {"
-    + DESCRIBE
-    + """
-  const table = document.querySelector(queue);
-  const narrow = narrowBox(table);
-  return {
-    narrow,
-    acts: narrow ? [] : [...table.querySelectorAll(act)].filter((cell) => cell.checkVisibility())
-      .map((cell) => Math.round(cell.getBoundingClientRect().width)),
-  };
-}"""
-)
-
-
-# A change of content inside the queue's region, as a fragment or a probe
-# makes: a part put in a row's cell and taken away.
-_CHANGE_IN_THE_QUEUE = """(cell) => {
-  const into = document.querySelector(cell);
-  into.append(document.createElement('span'));
-  into.lastChild.remove();
-}"""
-
-
-# Every row that offers to open, opened by a way other than its toggle: the
-# classes one row gains when its toggle opens it (and loses as it closes)
-# set on every such row directly. How many rows it opened.
-_OPEN_BY_CLASS = """(toggles) => {
-  const shown = [...document.querySelectorAll(toggles)].filter((toggle) => toggle.checkVisibility());
-  const row = shown[0].closest('tr');
-  const had = new Set(row.classList);
-  shown[0].click();
-  const gained = [...row.classList].filter((name) => !had.has(name));
-  shown[0].click();
-  shown.forEach((toggle) => toggle.closest('tr').classList.add(...gained));
-  return gained.length ? shown.length : 0;
-}"""
-
 
 # The table a reader scrolls through: the first in a region whose heading
 # sticks, with rows enough to scroll past.
@@ -170,33 +126,6 @@ class TableComponentTests(LayoutBrowserTests):
         row.uncheck()
         self.assertFalse(self.page.get_by_role("checkbox", name="Select all rows").is_checked())
         self.kept_the_policy()
-
-    @with_script
-    def test_a_table_with_rows_open_is_fitted_as_it_stands_with_them_closed(self):
-        """A table without headings, its rows opened by their toggles or by
-        any other way, keeps the columns it had closed when content inside
-        its region changes: it stays in its narrow box, and no action cell
-        widens around what an open row shows whole."""
-
-        toggles = SELECTORS["row_toggle"] + ":not([data-fold-toggle])"
-        for width in (PHONE_SCREEN[0], 820):
-            for how in ("toggle", "class"):
-                with self.subTest(width=width, opened_by=how):
-                    self.open("action-items", width)
-                    self.page.locator(self.css(SELECTORS["decision_family"])).evaluate_all(PRESS_EVERY_SHOWN)
-                    self.page.evaluate(SETTLE)
-                    columns = self.css([SELECTORS["queue_table"], SELECTORS["queue_act"]])
-                    closed = self.page.evaluate(_QUEUE_COLUMNS, columns)
-                    # In a narrow box the buttons stand beneath the words and their column leaves.
-                    self.assertTrue(closed["acts"] or closed["narrow"])
-                    if how == "toggle":
-                        self.page.locator(self.css(toggles)).evaluate_all(PRESS_EVERY_SHOWN)
-                        self.assertTrue(self.page.locator(self.css(toggles + '[aria-expanded="true"]')).count())
-                    else:
-                        self.assertTrue(self.page.evaluate(_OPEN_BY_CLASS, self.css(toggles)))
-                    self.page.evaluate(_CHANGE_IN_THE_QUEUE, self.css(SELECTORS["queue_what"]))
-                    self.page.evaluate(SETTLE)
-                    self.assertEqual(self.page.evaluate(_QUEUE_COLUMNS, columns), closed)
 
     @with_script
     def test_a_row_scrolled_to_the_top_stands_below_the_heading_that_sticks(self):

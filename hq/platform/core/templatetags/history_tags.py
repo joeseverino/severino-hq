@@ -66,7 +66,7 @@ def _chain() -> dict[str, Any]:
             object_id=approval,
             object_repr="Example run on example-host-01",
             operation_id=approval,
-            message="State: pending to approved",
+            message="State from pending to approved",
             created_at=decided,
             metadata={"actor": "example-person", "interface": "web"},
         ),
@@ -82,7 +82,7 @@ def _chain() -> dict[str, Any]:
         created_at=decided + timedelta(seconds=52),
         metadata={"actor": "example-worker", "interface": "controller"},
     )
-    approving = history.HistoryLine(decided, events=rows, opens=reverse("core:approval_entry", args=[approval]))
+    approving = history.HistoryLine(decided, events=rows, opens=reverse("approvals:request", args=[approval]))
     finished = history.HistoryLine(ended.created_at, events=(ended,), opens="/example/run/", began=decided)
     return {"groups": (history.HistoryGroup((approving, finished)),)}
 

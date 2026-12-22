@@ -275,7 +275,7 @@
     const fold = button.closest("tr[id]");
     const rows = fold ? document.querySelectorAll(`[data-folded="${fold.id}"]`) : button.closest("section")?.querySelectorAll("[data-attention-item]") || [];
     return [...rows].filter((row) => !row.closest("[data-set-aside]"))
-      .map((row) => row.querySelector(':scope > .row-actions button[name="key"]')?.value).filter(Boolean);
+      .map((row) => row.querySelector('.row-actions button[name="key"]')?.value).filter(Boolean);
   };
   // A count the build saved, less the dismissals kept here, in its own words.
   const lessDismissed = (count) => {

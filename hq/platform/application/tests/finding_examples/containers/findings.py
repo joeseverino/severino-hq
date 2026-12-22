@@ -11,7 +11,6 @@ from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
 from ....machines import Machine
-from ....sequences import UNLESS_STALLED
 from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
@@ -25,7 +24,7 @@ PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64
 SOCKET = {"type": "bind", "source": "/var/run/docker.sock", "destination": "/var/run/docker.sock", "read_only": True}
 # Nothing routes to it, and HQ read everything that could.
-ADOPT = "infrastructure.resource.create"
+ADOPT = "infrastructure.resource.adopt"
 UNROUTED = mock.patch("hq.platform.application.paths.reads_every_route", return_value=True)
 
 
@@ -456,8 +455,8 @@ STATES = (
         pulled=("kuma",),
         raises=(held_by(NOT_RELEASED, APPLY),),
     ),
-    # Its own work under way: the row opens the update, and nothing is asked until it stalls.
-    update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
+    # Its own work under way, which a person set going: its workflow instance's row speaks of it, so nothing is raised here.
+    update(pull(moves=[moved()]), queued=True, raises=()),
     # The worker that would run its apply has gone silent: its press is held back for as long as it stays so.
     update(
         pull(moves=[moved()]),

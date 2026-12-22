@@ -24,6 +24,7 @@ from .provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     FAILURES,
     PERMISSION_REFUSAL,
+    REFUSALS,
     UNOFFERED,
 )
 lazy from .providers import PROVIDERS
@@ -88,6 +89,15 @@ class RefusedPart:
         setting's fact that hides nothing, rather than a read that failed."""
 
         return self.refusal == UNOFFERED
+
+    @property
+    def passing(self) -> bool:
+        """Whether the next read may answer what this one did not: it failed,
+        rather than being refused a permission, not offered, or told no."""
+
+        status = _STATUS.fullmatch(self.reason.rstrip("."))
+        told_no = status is not None and status["code"].startswith("4") and status["code"] != "429"
+        return bool(self.reason) and self.refusal not in (*REFUSALS, UNOFFERED) and not told_no
 
     @property
     def missing(self) -> tuple[str, ...]:

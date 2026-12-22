@@ -17,6 +17,7 @@ from hq.platform.application.labels import dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.problems import problems_about
 from hq.platform.application.references import reference_of, referenced_by_row
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import status_pill
@@ -102,6 +103,8 @@ class AssetDetailView(RecordPageMixin, TemplateView):
         asset = self.stored
         documents = related_documents(asset.documentation_records.all(), listed=asset.related_projects.all())
         principal = web_principal(self.request.user)
+        # The page's cut of the queue, which its head's Refresh reads again.
+        context["problems"] = problems_about(self.request.path, principal)
         context["thing"] = reference_of(asset, "infrastructure", principal=principal)
         # A domain asset with no link is matched to the domain of its name.
         context["domain"] = None if asset.infrastructure else managed_domain(asset)

@@ -4,7 +4,7 @@ Apart from ``approvals``, which holds, fingerprints and decides a request, so
 the words and the diff move without touching the gate.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
@@ -17,21 +17,24 @@ from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ends_by, said_b
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
-from .payload_words import ChangeRow, changed_words, document, field_words, value_words
+from .payload_words import UNREAD, ChangeRow, changed_words, document, path_words
+from .quoted import Quoted
 from .security import Principal
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
+lazy from .adoption import with_unobserved
 lazy from .asks import DONE, Standing
+lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
-lazy from .integration_specs import TARGET, capability_fields
-lazy from .labels import capfirst, lower_first
+lazy from .integration_specs import TARGET, capability_fields, capability_schema
+lazy from .labels import capfirst, lower_first, say
+lazy from .moments import when
 lazy from .pages import PageAction
-lazy from .resource_capabilities import LIFECYCLE_VERBS
-lazy from .resource_operations import ACTION_CAPABILITY
+lazy from .sensitivity import readable_records, reads_whole
 lazy from .tables import Cell
 lazy from .work_runs import operation_cancel, standing as run_standing
 
@@ -92,6 +95,11 @@ class ChangePreview:
     # and the change is not made (``settled``): how the work making it stands,
     # or how the request ended; None while it is held or once it is made.
     stands: Phrase | None = None
+    # What the card says where no row or line is shown, so an empty
+    # comparison is never one left out; "" where nothing was compared to decide on.
+    nothing: str = ""
+    # The rows a queue's row says, where its title says the others (a run's inputs).
+    leads: tuple[ChangeRow, ...] = ()
     # The whole change where the rows show part of it (an update's files on
     # GitHub), the section's quiet link; "" for none.
     more_label: str = ""
@@ -126,7 +134,13 @@ class ChangePreview:
     def compares(self) -> bool:
         """Whether there is a before to show, or only what would be written."""
 
-        return any(row.change != "added" for row in self.changes)
+        return any(row.change not in ("", "added") for row in self.changes)
+
+
+# What an empty comparison says: every value sent is the one held, or what a
+# deletion takes was not read. An act that sends none is said whole by its title.
+NO_CHANGE = "No value changes"
+NOT_READ = "What it holds was not read"
 
 
 def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ...]:
@@ -149,15 +163,23 @@ def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ..
     )
 
 
-def compare(before: dict[str, Any], after: dict[str, Any], *, label: str, amends: bool = False) -> ChangePreview:
+def compare(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    label: str,
+    amends: bool = False,
+    schema: Mapping[str, Any] | None = None,
+) -> ChangePreview:
     """The values that differ between two specs, each named and said in words,
-    and a line diff where a document will not parse.
+    through the ``schema`` of their kind when there is one, and a line diff
+    where a document will not parse.
     """
 
     text = _text_fields(before, after)
     structural_before = {key: value for key, value in before.items() if key not in text}
     structural_after = {key: value for key, value in after.items() if key not in text}
-    rows = changed_words(structural_before, structural_after)
+    rows = changed_words(structural_before, structural_after, schema=schema)
     lines: list[str] = []
     for field in text:
         lines.extend(
@@ -170,7 +192,7 @@ def compare(before: dict[str, Any], after: dict[str, Any], *, label: str, amends
                 n=2,
             )
         )
-    return ChangePreview(label=label, rows=rows, lines=tuple(lines), amends=amends)
+    return ChangePreview(label=label, rows=rows, lines=tuple(lines), amends=amends, nothing=NO_CHANGE)
 
 
 def _records(value: Any) -> bool:
@@ -207,7 +229,9 @@ def _group(name: Any, was: Any, now: Any) -> ChangeGroup:
     return ChangeGroup(label=label, rows=changed_words(_fields(was), _fields(now)), summary=shown)
 
 
-def grouped(before: Mapping[str, Any], after: Mapping[str, Any], *, label: str) -> ChangePreview:
+def grouped(
+    before: Mapping[str, Any], after: Mapping[str, Any], *, label: str, schema: Mapping[str, Any] | None = None
+) -> ChangePreview:
     """``compare``, with each record of a field that holds many (a catalog's
     playbooks) a group of its own: its fields that move, none when it stays."""
 
@@ -217,6 +241,7 @@ def grouped(before: Mapping[str, Any], after: Mapping[str, Any], *, label: str) 
         {key: value for key, value in before.items() if key not in held},
         {key: value for key, value in after.items() if key not in held},
         label=label,
+        schema=schema,
     )
     groups = []
     for key in held:
@@ -225,8 +250,10 @@ def grouped(before: Mapping[str, Any], after: Mapping[str, Any], *, label: str) 
     return replace(rest, groups=tuple(groups))
 
 
-def preview(held: ApprovalRequest) -> ChangePreview:
-    """What approving this request would change, as a person needs to read it.
+def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePreview:
+    """What approving this request would change, as ``reader`` may read it
+    (``_rows_for``). None is any reader: an AI-facing surface's, or whoever
+    reads a sentence HQ keeps, so one left out never tells more.
 
     Two different comparisons, because two different things are being asked.
     Amending a declaration is a change to what HQ intends, so it is read against
@@ -238,24 +265,32 @@ def preview(held: ApprovalRequest) -> ChangePreview:
     compared = held.baseline.get(COMPARED)
     if isinstance(compared, Mapping):
         # A handler that measures its own subject says what it compares.
-        return grouped(compared["before"], compared["after"], label="Would change")
+        provider = PROVIDERS.get(compared.get("kind", ""))
+        schema = provider.schema() if provider is not None else None
+        return grouped(compared["before"], compared["after"], label="Would change", schema=schema)
     spec = capabilities.capability_spec(held.capability)
     if spec is not None and (shown := shown_by(spec)) is not None:
         # A handler that measures its own subject may say how it reads.
         return shown(held)
     if spec is not None and spec.subject_resource != DECLARATIONS:
-        return _record_preview(spec, held)
+        return _record_preview(spec, held, held.baseline, reader)
     declared = dict(held.baseline.get("spec") or {})
-    requested = held.payload.get("spec")
+    requested = held.payload.get(_SETTINGS)
     if isinstance(requested, dict):
-        return compare(declared, requested, label=_headed(held, declared, requested, "Would change"), amends=True)
+        shown = compare(declared, requested, label=_headed(held, declared, requested, "Would change"), amends=True)
+        if spec is None:
+            return shown
+        # What it sends beside the settings: whether HQ keeps the record, its key and its type.
+        filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
+        return replace(shown, rows=(*shown.rows, *_record_preview(spec, held, filed, reader).rows))
     if held.capability.endswith(".remove"):
         return compare(declared, {}, label="Would be removed")
-    if held.capability in _lifecycle_capabilities():
-        # A start, stop or restart leaves the declaration as it is: what is
-        # approved is the act its sentence names.
-        return ChangePreview(label="", rows=(), lines=())
     live = held.baseline.get("observed")
+    if held.capability in _KEEPS and isinstance(live, Mapping) and live:
+        return compare(declared, with_unobserved(held.resource_kind, live, declared), label="Would change")
+    if spec is not None and held.capability not in _APPLIES:
+        # What it does to the record is its own act, never the declaration applied.
+        return _record_preview(spec, held, {}, reader)
     if isinstance(live, Mapping) and live:
         return compare(dict(live), declared, label=_headed(held, live, declared, "Live record changes"))
     return compare({}, declared, label="Would be applied")
@@ -270,57 +305,115 @@ def _headed(held: ApprovalRequest, before: Mapping[str, Any], after: Mapping[str
     return said or label
 
 
-def _lifecycle_capabilities() -> frozenset[str]:
-    return frozenset(ACTION_CAPABILITY[OperationRequest.Action(verb)] for verb in LIFECYCLE_VERBS)
-
-
+# The one act that makes the live record what is declared, and the one that
+# makes what is declared the live record.
+_APPLIES = frozenset({"infrastructure.resource.reconcile"})
+_KEEPS = frozenset({"infrastructure.resource.accept_observed"})
 # Fields that steer a request rather than being written by it.
 _CONTROL_FIELDS = frozenset({"confirm", "idempotency_key", "reason"})
+# A declaration's settings, which ``compare`` reads as the document they are.
+_SETTINGS = "spec"
 
 
-def _record_preview(spec, held: ApprovalRequest) -> ChangePreview:
-    """A record's fields, as they are and as they would be. No document diffing:
-    a project's description is a value, not a policy to parse.
-    """
-
-    fields = {
-        key: value
-        for key, value in held.payload.items()
-        if key not in _CONTROL_FIELDS and value not in ("", None, [], {})
-    }
-    schemas = capability_fields(spec)
-    if spec.effect is Effect.DESTRUCTIVE:
-        return _field_rows(held.baseline, {}, schemas, label="Would be deleted")
-    if not held.target:
-        # The sentence says what it wants; these are the values it sends.
-        return _field_rows({}, fields, schemas, label="Asked with")
-    if fields:
-        return _field_rows(
-            {key: held.baseline.get(key) for key in fields}, fields, schemas, label="Would change", amends=True
-        )
-    return ChangePreview(label="", rows=(), lines=())
+# Said beside every field that names docs, to a reader not every doc is told
+# to: always, so it never tells whether the request links one.
+DOCS_UNTOLD = "Sensitive docs are not shown"
 
 
-def _field_rows(
-    before: dict[str, Any], after: dict[str, Any], schemas: dict[str, Any], *, label: str, amends: bool = False
-) -> ChangePreview:
-    """Each field that moves, named and valued through the command's schema."""
+def _names_docs(field: Mapping[str, Any]) -> bool:
+    named = named_records(field)
+    return named is not None and named["resource"] == "documentation"
 
-    rows = []
-    for key in sorted(set(before) | set(after)):
-        was, now = before.get(key), after.get(key)
-        if (was or "") == (now or ""):
+
+def _rows_for(
+    reader: Principal | None, before: Mapping[str, Any], after: Mapping[str, Any], schema: Mapping[str, Any]
+) -> tuple[ChangeRow, ...]:
+    """The values that differ as ``reader`` may read them. To one who reads
+    not every doc, a field that names docs (``Names``) compares only those it
+    may, says so, and is said to change where none of those moves."""
+
+    fields = schema["properties"]
+    docs = () if reads_whole(reader) else [name for name in {**before, **after} if _names_docs(fields.get(name, {}))]
+    if not docs:
+        return changed_words(before, after, schema=schema)
+    rest = [{name: value for name, value in side.items() if name not in docs} for side in (before, after)]
+    rows = [*changed_words(*rest, schema=schema)]
+    for name in docs:
+        if name not in before and not after.get(name):
+            # A record made with none.
             continue
-        schema = schemas.get(key)
-        rows.append(
-            ChangeRow(
-                label=field_words(key, schema),
-                before=value_words(was, schema),
-                after=value_words(now, schema),
-                change="added" if was is None else "removed" if now is None else "changed",
-            )
+        key = named_records(fields[name]).get("key") or "doc_id"
+        told = [{name: _readable(side[name], key, reader)} if name in side else {} for side in (before, after)]
+        unmoved = ChangeRow(
+            label=path_words((name,), schema),
+            before="",
+            after="",
+            change="changed" if name in before else "added",
+            redacted=True,
         )
-    return ChangePreview(label=label, rows=tuple(rows), lines=(), amends=amends)
+        rows += [replace(row, note=DOCS_UNTOLD) for row in changed_words(*told, schema=schema) or (unmoved,)]
+    return tuple(rows)
+
+
+def _readable(value: Any, key: str, reader: Principal | None) -> Any:
+    """The docs ``value`` names by ``key``, one or several, that ``reader`` may read."""
+
+    if not value or value is UNREAD:
+        return value
+    several = isinstance(value, (list, tuple))
+    named = value if several else (value,)
+    readable = set(readable_records(reader).filter(**{f"{key}__in": named}).values_list(key, flat=True))
+    kept = [each for each in named if each in readable]
+    return kept if several else next(iter(kept), None)
+
+
+def _record_preview(spec, held: ApprovalRequest, holds: Mapping[str, Any], reader: Principal | None) -> ChangePreview:
+    """Each field the call sends, as the record ``holds`` it and as it would be,
+    in the order the command declares them. A field sent blank clears the
+    record's (``saves.written``), so it is a value like any other, and one
+    not read is shown as sent."""
+
+    fields = capability_fields(spec)
+    schema = {**capability_schema(spec), "properties": fields}
+    if spec.effect is Effect.DESTRUCTIVE:
+        rows = _rows_for(reader, holds, {}, schema)
+        return ChangePreview(label="Would be deleted", rows=rows, lines=(), nothing=NOT_READ)
+    order = [*(name for name in fields if name in held.payload), *(name for name in held.payload if name not in fields)]
+    sent = {name: held.payload[name] for name in order if name not in {*_CONTROL_FIELDS, _SETTINGS}}
+    amends = bool(held.target)
+    before = {name: holds.get(name, UNREAD) for name in sent} if amends else {}
+    return ChangePreview(
+        # With no target the sentence says what it wants; these are the values it sends.
+        label="Would change" if amends else "Asked with",
+        rows=_rows_for(reader, before, sent, schema),
+        lines=(),
+        amends=amends,
+        nothing=NO_CHANGE if amends and sent else "",
+    )
+
+
+def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
+    """What approving ``held`` moves, as ``reader`` may read it (``preview``),
+    in the one phrase its queue row says: its one value from and to, or how
+    many and then each one's name, so a line cut short never hides that there
+    are more; every input of a run; that nothing changes; else when it was
+    asked, for an act its title says whole."""
+
+    shown = preview(held, reader)
+    if shown.leads:
+        return Phrase(Quoted(", ".join(row.said for row in shown.leads)))
+    # A record that goes is its title's, and what a change interrupts is no value of it.
+    moves = [row for row in shown.changes if row.change in CHANGE_KINDS and (shown.amends or row.change != "removed")]
+    if moves:
+        if len(moves) == 1:
+            return Phrase(Quoted(moves[0].said))
+        names = Quoted(", ".join(lower_first(row.named) for row in moves))
+        return say(t"{len(moves)} changes: {names}")
+    if shown.lines:
+        return Phrase(shown.label)
+    if shown.empty and shown.nothing == NO_CHANGE:
+        return Phrase(NO_CHANGE)
+    return say(t"Asked {when(held.created_at)}")
 
 
 # Held requests are decided on their audit entry. State stays on ApprovalRequest.
@@ -347,15 +440,21 @@ class Asked:
 _SAID_INLINE = 60
 
 
-def asked(held: ApprovalRequest, shown: ChangePreview | None = None, who: Attribution | None = None) -> Asked:
+def asked(
+    held: ApprovalRequest,
+    reader: Principal | None = None,
+    *,
+    shown: ChangePreview | None = None,
+    who: Attribution | None = None,
+) -> Asked:
     """The sentence for ``held``: who asked for it, as the audit row that
     holds the ask names them (``Attribution.named``), and what its capability
     says it wants (``CapabilitySpec.wanted``), a switch as the side it sets,
     and a change of one value as that change; it wants it while it waits for
-    a decision, and asked for it once decided. ``shown`` is its preview and
-    ``who`` its asker, each when already read."""
+    a decision, and asked for it once decided. ``shown`` is ``reader``'s
+    preview of it and ``who`` its asker, each when already read."""
 
-    shown = preview(held) if shown is None else shown
+    shown = preview(held, reader) if shown is None else shown
     spec = capabilities.capability_spec(held.capability)
     # A switch is said as the side it sets, never as a value moving.
     moved = _one_move(shown) if spec is not None and spec.target_kind and not switch_field(spec) else None
@@ -365,7 +464,7 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None, who: Attrib
         phrase = said(held)
     elif moved is not None:
         expected = "expected " if spec.subject_resource == DECLARATIONS else ""
-        phrase = f"change the {expected}{lower_first(moved.label)} of {TARGET} from {moved.before} to {moved.after}"
+        phrase = _move_words(moved, f"the {expected}{lower_first(moved.label)} of {TARGET}")
     else:
         phrase = _wanted(spec, held)
     if not held.target:
@@ -395,13 +494,51 @@ def _named(held: ApprovalRequest) -> str:
 
 def title(held: ApprovalRequest) -> str:
     """What the audit log calls ``held``: its command, and what it acts on as a
-    reader knows it, the record it names or the machines a run is bound to
-    (``automation_runs.run_subject``). The key HQ files it under links the
-    record and is never its title."""
+    reader knows it: the record it names, the machines a run is bound to
+    (``automation_runs.run_subject``), or what the request holds of its
+    subject (``_about``). The key HQ files it under links the record and is
+    never its title."""
 
     hosts = held.baseline.get("hosts")
-    on = _named(held) if held.target else ", ".join(map(str, hosts)) if isinstance(hosts, list) else ""
-    return f"{capabilities.capability_title(held.capability)}{f' on {on}' if on else ''}"
+    on = _named(held) if held.target else hosts if isinstance(hosts, list) else ()
+    return titled(capabilities.capability_title(held.capability), on or _about(held))
+
+
+# The fields that say what a request is about where it targets no record HQ
+# holds. A record still to be made has none of them: anyone may read a title,
+# and what a document is called may be restricted.
+_ABOUT = ("app", "hostname", "zone", "login", "address")
+
+
+def _about(held: ApprovalRequest) -> tuple[str, ...]:
+    """What ``held`` says it is about, each thing once: as read when it was
+    asked, else as sent. A value written and never shown again (a feed's
+    address) is never said."""
+
+    spec = capabilities.capability_spec(held.capability)
+    fields = capability_fields(spec) if spec else {}
+    sent = {
+        name: held.payload[name]
+        for name, field in fields.items()
+        if name in held.payload and not field.get("writeOnly")
+    }
+    lists = (value for value in held.baseline.values() if isinstance(value, list))
+    return _names((held.baseline, *(each for listed in lists for each in listed))) or _names((sent,))
+
+
+def _names(reads: Iterable[object]) -> tuple[str, ...]:
+    found = (
+        next((str(read[field]) for field in _ABOUT if read.get(field)), "") for read in reads if isinstance(read, dict)
+    )
+    return tuple(dict.fromkeys(filter(None, found)))
+
+
+def titled(what: str, on: str | Iterable[object]) -> str:
+    """What work is and where, the same words while it is asked, runs and
+    once it ended: "Write a note on scratch-host"."""
+
+    where = on if isinstance(on, str) else ", ".join(map(str, on))
+    return f"{what} on {where}" if where else what
 
 
 def _wanted(spec, held: ApprovalRequest) -> str:
@@ -415,14 +552,24 @@ def _wanted(spec, held: ApprovalRequest) -> str:
     return spec.wanted()
 
 
+def _move_words(row: ChangeRow, what: str) -> str:
+    """``row`` as what is asked of ``what``: cleared, set where nothing is
+    known to have stood, or changed from one value to the other."""
+
+    if not row.after:
+        return f"clear {what}"
+    return f"change {what} from {row.before} to {row.after}" if row.before else f"set {what} to {row.after}"
+
+
 def _one_move(shown: ChangePreview) -> ChangeRow | None:
     """The one value an amendment moves, when it moves one short enough to say."""
 
     if not shown.amends or len(shown.changes) != 1 or shown.lines:
         return None
     (row,) = shown.changes
-    said = (row.before, row.after)
-    if row.change != "changed" or any(len(value) > _SAID_INLINE or "\n" in value for value in said):
+    # A value cleared is said without the one it held, however long.
+    said = (row.before, row.after) if row.after else ()
+    if row.redacted or row.note or any(len(value) > _SAID_INLINE or "\n" in value for value in said):
         return None
     return row
 
@@ -469,18 +616,19 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     decisions it offers them (``approvals.offers``)."""
 
     standing = queued[1] if (queued := work(held)) is not None else None
-    shown, warnings = marked(settled(preview(held), held, standing), _warnings(held))
+    shown, warnings = marked(settled(preview(held, principal), held, standing), _warnings(held))
     asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
     # (lapsed, superseded, withdrawn) nobody decided.
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
-    sentence = asked(held, shown, who)
+    sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
     cancel = operation_cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
+    shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
     return {
         "held": held,
         "who": who,
@@ -488,15 +636,25 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "tone": Tone.ATTENTION if held.state == ApprovalRequest.State.PENDING else "",
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if held.state == ApprovalRequest.State.PENDING else NO_OFFER,
-        "asked": sentence,
         "preview": shown,
         "warnings": warnings,
         "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
-        "resource_url": record.url if record else "",
-        "resource_label": _resource_label(held, record, sentence),
+        "resource_url": url,
+        "resource_label": label,
         # Once approved, it follows its work and cancels it while nothing has taken it.
         **following(shown, standing, cancel),
     }
+
+
+def applies_to(shown: ChangePreview, label: str, url: str) -> tuple[ChangePreview, str, str]:
+    """``shown``, and the record it applies to as its card's fact names it
+    (``label`` at ``url``), said once: where a field's value already names
+    the record, that value opens it and the fact is left out."""
+
+    if not url or all(row.after != label for row in shown.rows):
+        return shown, label, url
+    rows = tuple(replace(row, url=url) if row.after == label else row for row in shown.rows)
+    return replace(shown, rows=rows), "", ""
 
 
 def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
@@ -564,6 +722,8 @@ CHANGE_KINDS = {
     "added": ChangeKind("New", "Would add", Tone.GOOD),
     "changed": ChangeKind("Changed", "Pending", Tone.ATTENTION),
     "removed": ChangeKind("Removed", "Would remove", Tone.SERIOUS),
+    "cleared": ChangeKind("Cleared", "Would clear", Tone.SERIOUS),
+    "sent": ChangeKind("Set", "Would set", Tone.ATTENTION),
 }
 
 

@@ -28,6 +28,7 @@ from .answers.managed import (
     RequestedInterface,
 )
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
+from .call_envelope import FiledIn
 from .conditions import READY
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
@@ -52,7 +53,7 @@ from .work_runs import (
     work,
     work_kinds,
 )
-lazy from . import sequence_reads
+lazy from .instances import filed_in
 lazy from .resource_operations import enqueue, serialize_operation
 
 RUNS = "runs"
@@ -256,6 +257,7 @@ class RunItem(OperationItem):
         list[StatedPreview],
         Describe("Ansible's output of what its playbook changes, by machine. Empty when it wrote nothing."),
     ]
+    instance: FiledIn
 
 
 def work_item(run: WorkRun) -> WorkItem:
@@ -287,6 +289,7 @@ def get_run(run_id: str) -> RunItem:
     return {
         **serialize_operation(operation, run),
         "preview": [{"host": host, "lines": text.splitlines()} for host, text in written],
+        "instance": filed_in(operation),
     }
 
 
@@ -453,6 +456,4 @@ def resources() -> tuple[ResourceSpec, ...]:
             identifier="id",
             web_route="jobs:list",
         ),
-        # Each step of a workflow links the run that holds it.
-        *sequence_reads.resources(),
     )

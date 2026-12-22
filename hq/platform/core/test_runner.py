@@ -334,7 +334,7 @@ class FileClonedParallelSuite(ParallelTestSuite):
 NEUTRAL_IDENTITY = {
     "DJANGO_ALLOWED_HOSTS": "127.0.0.1,testserver",
     "DJANGO_CSRF_TRUSTED_ORIGINS": "",
-    "SEVERINO_SITE_HOST": "",
+    "SEVERINO_SITE_HOST": "127.0.0.1",
 }
 
 
@@ -467,7 +467,7 @@ class SeverinoTestRunner(DiscoverRunner):
             os.environ[PROFILES] = str(folder)
         settings.ALLOWED_HOSTS = ["127.0.0.1", "testserver"]
         settings.CSRF_TRUSTED_ORIGINS = []
-        settings.SEVERINO_SITE_HOST = ""
+        settings.SEVERINO_SITE_HOST = NEUTRAL_IDENTITY["SEVERINO_SITE_HOST"]
         super().setup_test_environment(**kwargs)
         sys.breakpointhook = breakpoint_on_the_terminal
         prepare_this_process()

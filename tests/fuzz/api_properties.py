@@ -8,6 +8,7 @@ and a request without a good token refused.
 
 import re
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated
 from unittest.mock import Mock, patch
@@ -153,6 +154,8 @@ def as_issued(context, case):
     # one names no version.
     if isinstance(case.body, dict):
         case.body.pop(STALE_WRITE_KEYWORD, None)
+        # So is the workflow instance a press belongs to: a drawn one is no instance, so its press is refused.
+        case.body.pop("instance", None)
     # So is a connection a declaration names: a sweep reported it, and a drawn
     # one names none, so the change is refused for want of a connection.
     spec = payload.get("spec") if isinstance(payload, dict) else None
@@ -342,6 +345,10 @@ class APIPropertyTests(APIProperties):
                     return
                 second = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)
                 self.assertEqual(second.content, first.content)
+                if first.status_code == HTTPStatus.NOT_FOUND:
+                    # A drawn workflow instance names none, so the call never ran and is refused again.
+                    handler.assert_not_called()
+                    return
                 self.assertEqual(second.headers["idempotency-replayed"], ["true"])
                 handler.assert_called_once()
 

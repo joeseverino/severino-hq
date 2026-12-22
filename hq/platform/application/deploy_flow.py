@@ -292,7 +292,7 @@ ON_ITS_WAY = Finds(
     notice=_carried,
 )
 
-MERGED = StepSpec("Merged", _merged, GITHUB)
+MERGED = StepSpec("Merged", _merged, GITHUB, stalls_after=STALLED_AFTER)
 COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
     "Approval",
@@ -301,10 +301,10 @@ APPROVAL = StepSpec(
     stalls_after=WAITING_SERIOUS_AFTER.value,
     finds=WAITING_RULE,
 )
-SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY)
+SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY, asked=APPROVAL)
 REHEARSE = StepSpec("Rehearse", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
-PRODUCTION = StepSpec("Production", _production, GITHUB)
+PRODUCTION = StepSpec("Production", _production, GITHUB, asked=DEPLOY)
 
 # The example estate's one delivery.
 _DELIVERY = "delivery"
@@ -320,10 +320,10 @@ DEPLOYS = SequenceSpec(
     explains=frozenset({"NotDelivered", REPORTED}),
     examples={
         "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
-        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),
-        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED),
-        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSE, FAILED),
-        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING),
+        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="waiting"),
+        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="yours"),
+        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSE, FAILED, row="yours"),
+        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="waiting"),
         "live": Example("deploy-live", _DELIVERY),
     },
 )

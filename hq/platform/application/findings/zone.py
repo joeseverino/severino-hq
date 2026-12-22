@@ -23,7 +23,7 @@ from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do, Outside, Runs, Yours
+from .steps import Do, Does, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..infrastructure import enabled_resources
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
@@ -218,8 +218,11 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
 
     found = []
     for zone in _zones(estate):
-        if mail_overview(zone).dmarc_tags.get("p") != "none":
+        mail = mail_overview(zone)
+        if mail.dmarc_tags.get("p") != "none":
             continue
+        # The mail page writes the record itself, and only one HQ manages.
+        managed = mail.dmarc_record.resource_key if mail.dmarc_record else ""
         found.append(
             Finding(
                 rule=DMARC_NOT_ENFORCING,
@@ -227,6 +230,17 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim="DMARC delivers mail that fails it",
                 severity=Tone.ATTENTION,
                 evidence=(("Policy", "Deliver it anyway"),),
+                fixes=(
+                    Does(
+                        UPDATE_CAPABILITY,
+                        managed,
+                        variant=MAIL_POLICY,
+                        intent="Set DMARC policy",
+                        url=_mail_page(zone),
+                    ),
+                )
+                if managed
+                else (),
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
             )
         )
@@ -341,18 +355,13 @@ RULES: tuple[FindingRule, ...] = (
         "DMARC not enforcing",
         Tone.ATTENTION,
         _dmarc_not_enforcing,
-        remedy=Runs(
-            UPDATE_CAPABILITY,
-            variant=MAIL_POLICY,
-            intent="Set DMARC policy",
-            otherwise=Yours(
-                Do(
-                    "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
-                    "or Reject it outright.",
-                    label="Set DMARC policy",
-                ),
-                "When every real sender passes is yours to judge from the reports.",
+        remedy=Yours(
+            Do(
+                "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
+                "or Reject it outright.",
+                label="Set DMARC policy",
             ),
+            "When every real sender passes is yours to judge from the reports.",
         ),
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},

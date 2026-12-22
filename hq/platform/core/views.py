@@ -48,9 +48,9 @@ from hq.platform.application.tables import RowEditor
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import scripted
-lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
+lazy from hq.platform.application.held_answer import awaiting_ids
 lazy from hq.platform.application.hq_context import hq_context
 lazy from hq.platform.application.posture import estate_posture, guide as posture_guide
 lazy from hq.platform.application.request.path import request_path
@@ -574,7 +574,7 @@ class SearchView(PageMixin, TemplateView):
             # With nothing asked, the palette opens on where to go, every page
             # as declared, and the page on every command beside them.
             if q:
-                discovery = command_center(q, principal=principal, include_live_connections=True)
+                discovery = command_center(q, principal=principal, live=True)
             else:
                 every = command_center(q, principal=principal)
                 starts = ("resources",) if palette_request else STARTING_GROUPS

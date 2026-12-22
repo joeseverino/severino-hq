@@ -13,8 +13,9 @@
    an open modal centers itself with `margin: auto`, which a margin-top here would quietly override.
    A div with no class of its own is a region (a list's results a script
    swaps, a record a refresh redraws), never a layout, so what it holds
-   stacks as the page does. */
-.content > * + *:not(dialog), .content > div:not([class]) > * + *:not(dialog) { margin-top: var(--stack-gap); }
+   stacks as the page does. The page's messages stand over the page
+   (routes.css), so what follows them stacks as the page's first part. */
+.content > :where(:not(.messages)) + *:not(dialog), .content > div:not([class]) > * + *:not(dialog) { margin-top: var(--stack-gap); }
 /* A page that is one document (document_page.html) is the column: edge to
    edge, the view under the header tall at least, scrolled with the page, the
    document bringing its own gutters. */
@@ -332,21 +333,21 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
    that size (WCAG 2.5.8) without moving anything: the area is the control's
    own, hung over the space beside it, where no other control is. A control
    asks for one in its own partial with `data-hit`; the quiet link
-   (`.btn.quiet`) and a pill's link are small wherever they are written,
-   so each always has one. The browser gate measures every control
+   (`.btn.quiet`) and a pill that is a control (its link, or the tip a
+   press opens) are small wherever they are written, so each always has one. The browser gate measures every control
    (docs/Design.md, "A control is big enough to hit"). A finger is not a cursor: where the pointer is coarse the
    area grows, and a control packed too close to its neighbors for one under
    a mouse (a calendar's marks and bars) asks for one there only, with
    `data-hit="coarse"`. A control positioned in its own sheet keeps that
    position, which holds its area as well. */
-:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href]) { position: relative; }
-:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href])::after {
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill:is([href], [tabindex])) { position: relative; }
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill:is([href], [tabindex]))::after {
   content: ""; position: absolute; inset: min(0px, calc(50% - var(--target-min) / 2));
 }
 @media (pointer: coarse) {
   [data-hit=coarse],
   main summary { position: relative; }
-  :is([data-hit], .btn.quiet, .pill[href])::after {
+  :is([data-hit], .btn.quiet, .pill:is([href], [tabindex]))::after {
     content: ""; position: absolute;
     inset: min(calc(-1 * var(--space-5)), calc(50% - var(--target-min) / 2)) min(calc(-1 * var(--space-3)), calc(50% - var(--target-min) / 2));
   }

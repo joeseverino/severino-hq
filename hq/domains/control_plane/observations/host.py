@@ -442,6 +442,22 @@ class HostHealthRecord(ObservationRecord):
     security_since: SkipJsonSchema[str | None] = None
 
 
+class HostBootRecord(ObservationRecord):
+    """Whether a machine came back from its last start, as a playbook that
+    checks a restart states it: the host.boot reading's record. Every field
+    a run states is required, so a record a read left short is refused whole."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
+
+    machine: str = Field(max_length=253, description="The machine, by its name in the run's inventory.")
+    system_state: UnitWord = Field(description="What systemctl is-system-running answered, such as running.")
+    came_back: bool = Field(description="Whether systemd finished starting it with nothing failed.")
+    units_failed: tuple[UnitName, ...] = Field(max_length=HEALTH_ITEMS, description="Each unit systemd holds failed.")
+    uptime_seconds: int = Field(ge=0, description="Seconds since the machine started.")
+    oom_kills: int = Field(ge=0, description="The processes the kernel killed for memory since it started.")
+    read_at: Stamp = None
+
+
 def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each health record with when its security upgrades were first stated
     waiting, from the same machine's record kept last."""
@@ -583,6 +599,7 @@ REBOOT_KIND = "host.reboot"
 EDGE_REBOOT_KIND = "host.edge_reboot"
 REHEARSAL_KIND = "host.rehearsal"
 HEALTH_KIND = "host.health"
+BOOT_KIND = "host.boot"
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (
     ObservationSpec(
@@ -677,6 +694,18 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
         every=timedelta(days=1),
         from_last=security_waiting_since,
+    ),
+    ObservationSpec(
+        BOOT_KIND,
+        # Read by a run, as host.health is: HQ asks for it once a restart's machine is back (``restart_flow``).
+        None,
+        "Restart check",
+        HostBootRecord,
+        machines=lambda record: (str(record.get("machine") or ""),),
+        title=lambda record: "Came back" if record.get("came_back") else str(record.get("system_state") or ""),
+        relation="Restart check of",
+        read_by="run",
+        every=timedelta(days=1),
     ),
 )
 

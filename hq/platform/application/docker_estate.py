@@ -12,10 +12,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from django.conf import settings
-lazy from django.urls import NoReverseMatch
 
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, image_title, short_id
-lazy from hq.platform.application.routes import reverse
 
 from .display_words import Code
 from .entity_links import container_link, entity_link
@@ -28,13 +26,14 @@ from .findings.model import (
     FindingRule,
     distinct,
 )
-from .findings.steps import ByHand, Do, Does, Why, Yours
+from .findings.steps import ByHand, Do, Why, Yours
 from .images import ImageRef
 from .labels import human_bytes
 from .projection import projected
 from .tone import Tone
 from .ui import counted, ended
 lazy from .adoption import unmanaged
+lazy from .containers.hardening import adopts
 lazy from .hq_self import own_container
 lazy from .inventory import record_token
 lazy from .topology_estate import machine_nodes
@@ -148,16 +147,6 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
         # The sweep did not adopt it, so it has no node of its own; its machine stands for it.
         if (node := nodes.get(machine(host))) is not None and (node.id, name, host) not in seen:
             seen.add((node.id, name, host))
-            try:
-                adopt_url = reverse(
-                    "control_plane:adopt_record",
-                    args=[
-                        CONTAINER_KIND,
-                        record_token(CONTAINER_KIND, (host, name)),
-                    ],
-                )
-            except NoReverseMatch:
-                adopt_url = ""
             found.append(
                 Finding(
                     rule="unrecognized-container",
@@ -165,13 +154,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
                     fixes=(
-                        Does(
-                            "infrastructure.resource.create",
-                            name,
-                            intent="Adopt container",
-                            url=adopt_url,
-                            method="POST",
-                        ),
+                        adopts(record_token(CONTAINER_KIND, (host, name)), "Adopt container"),
                         *ByHand.on(
                             host or node.label,
                             "Remove container",

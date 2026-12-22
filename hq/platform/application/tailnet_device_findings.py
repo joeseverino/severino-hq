@@ -22,14 +22,17 @@ from .images import compare, version
 from .moments import Span, moment, when_day
 from .projection import projected
 from .reading_facts import by_node, stands
+from .references import Kind
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from . import playbook_reach
-lazy from .tailnet import policy
+lazy from .infrastructure import enabled_resources
+lazy from .tailnet import TAILNET_KIND, policy
 lazy from .tailnet_presence import Presence, tailnet_presence
 lazy from .tailnet_signers import signers
+lazy from .topology_estate import machine_nodes, stood_for
 
 # A node key lasts 180 days here, so a warning at 75 would sit in the queue for
 # more of the cycle than not, and a queue that is always non-empty is one nobody
@@ -66,6 +69,21 @@ class TailnetDevice:
     exit_unapproved: bool = False
     # The device's page in the Tailscale admin console, where its key and approval are changed.
     console: str = ""
+
+
+def declared_device(machine: str) -> str:
+    """The key of the declaration of the tailnet device ``machine`` is, which
+    a command about the device runs on: the tailnet's own name for it is no
+    key. "" where HQ manages none."""
+
+    return next(
+        (
+            resource.key
+            for resource in enabled_resources()
+            if resource.kind == TAILNET_KIND and stood_for(resource, machine_nodes()) == Kind.MACHINE.of(machine)
+        ),
+        "",
+    )
 
 
 def _release(reported: str) -> str:
@@ -367,7 +385,9 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
                 *((("Exit node", "not usable until its route is approved"),) if row.exit_unapproved else ()),
             ),
             # The approval the machine's own page offers.
-            fixes=(Does("tailnet.routes.approve", node.label, url=node.url),) if node.url else (),
+            fixes=(Does("tailnet.routes.approve", declared, url=node.url),)
+            if node.url and (declared := declared_device(node.label))
+            else (),
         )
 
     return _each(estate, says)

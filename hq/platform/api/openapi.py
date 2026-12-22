@@ -20,6 +20,7 @@ from hq.platform.application.automation_runs import RunCommand
 from hq.platform.application.capabilities import capability_registry, command_spec, describe_capabilities
 from hq.platform.application.contracts import camel as _camel, effect_glossary, pascal as _pascal
 from hq.platform.application.field_masks import FIELD_PATH_PATTERN, WHOLE_RECORD
+from hq.platform.application.findings.derived import Findings
 from hq.platform.application.held_answer import HELD, AwaitingApproval
 from hq.platform.application.integration_specs import (
     FIELD_MASK,
@@ -40,6 +41,7 @@ from hq.platform.application.resources import describe_resources, mask_paths, ma
 from hq.platform.application.routes import reverse
 from hq.platform.application.run_reads import RUNS
 from hq.platform.application.security import API_INTERFACE, Principal
+from hq.platform.application.sequence_reads import NAMES_ITS_INSTANCE, SEQUENCES
 lazy from hq.platform.application.routes import routed
 
 from . import urls, views
@@ -315,6 +317,11 @@ class _Builder:
             if listed
             else (typed_keys(record) if record is not None else ())
         )
+        if not listed and NAMES_ITS_INSTANCE in carried and resource != SEQUENCES:
+            # A record filed in a workflow instance leads to where that instance stands.
+            found[_read_id(SEQUENCES)] = _link(
+                _read_id(SEQUENCES), {"path.identifier": f"$response.body#/data/{NAMES_ITS_INSTANCE}"}
+            )
         identifier = spec.identifier
         if spec.detail is None or identifier not in carried:
             return found
@@ -401,6 +408,7 @@ class _Builder:
                 view,
                 _camel(view.__name__),
                 self.tags.of_route(view.__hq_page__),
+                links=self.links(answering=view.__hq_data__),
                 **({"parameters": query} if query else {}),
                 **(
                     {"description": "Also served to the signed-in operator's web session."}
@@ -697,7 +705,11 @@ EFFECT_EXTENSION = "x-hq-effect"
 
 # The answers that carry what a read finds, each by that read's resource and
 # where in the answer's data its identifier stands.
-READ_BY: dict[Any, tuple[str, str]] = {AwaitingApproval: (HELD, "/approval/id"), RunAsked: (RUNS, "/operation/id")}
+READ_BY: dict[Any, tuple[str, str]] = {
+    AwaitingApproval: (HELD, "/approval/id"),
+    RunAsked: (RUNS, "/operation/id"),
+    Findings: (SEQUENCES, f"/findings/0/{NAMES_ITS_INSTANCE}"),
+}
 UPDATED_AT = "updated_at"
 
 

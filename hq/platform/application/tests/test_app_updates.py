@@ -70,6 +70,7 @@ class AppUpdateTests(TestCase):
         from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
         from ..projection import MAX_PAGE_SIZE
+        from ..security import cli_principal
         from ..sequence_reads import list_sequences
         from .test_containers import running
 
@@ -103,7 +104,7 @@ class AppUpdateTests(TestCase):
             return sum(item["sequence"] == "app_update" for item in items)
 
         def draw(_count):
-            return list_sequences(limit=MAX_PAGE_SIZE)["items"]
+            return list_sequences(principal=cli_principal(), limit=MAX_PAGE_SIZE)["items"]
 
         assert_cost_does_not_grow(self, sizes=(1, 4), arrange=arrange, draw=draw, rows=updates)
 

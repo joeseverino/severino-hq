@@ -59,7 +59,6 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
-lazy from .finding_flow import FINDING_RUN
 lazy from .json_schemas import json_schema
 lazy from .labels import say
 lazy from .moments import Span
@@ -71,6 +70,7 @@ lazy from .resource_operations import (
     acting_for,
     asked_fields,
     enqueue,
+    following,
     operation_asked,
 )
 lazy from .run_reads import RUNS
@@ -110,6 +110,19 @@ RUN_HERE = "Run playbook"
 RUN_START, RUN_END = "automation.", ".run"
 
 
+def manifest_of(named: Mapping[str, Any] | None) -> OperationManifest | None:
+    """The adopted playbook a run's input or a record's spec names by its
+    ``operation``; None where none adopted is named."""
+
+    return operation_registry().get(str((named or {}).get("operation", "")))
+
+
+def playbook_named(capability: str) -> OperationManifest | None:
+    """The adopted playbook a run of ``capability`` runs, None for none."""
+
+    return next((each for each in operation_registry().values() if capability_name(each.id) == capability), None)
+
+
 def capability_name(operation_id: str) -> str:
     """The command a procedure is run through, which a grant or a rule names it by."""
 
@@ -120,13 +133,6 @@ def runs_procedure(name: str) -> bool:
     """Whether the command named ``name`` runs a procedure (``capability_name``), the only names an adoption moves."""
 
     return name.startswith(RUN_START) and name.endswith(RUN_END)
-
-
-def started_from(capability: str, asked: Mapping[str, Any]) -> str:
-    """The key of the finding a call of ``capability`` that sent ``asked``
-    was started from (``RunCommand.finding``), "" for none."""
-
-    return str(asked.get("finding") or "") if runs_procedure(capability) else ""
 
 
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:
@@ -177,15 +183,6 @@ type Correlation = Annotated[
     Describe(api="Your own id to find this run by later, kept with the run."),
     ForAgents(),
 ]
-type StartedFrom = Annotated[
-    StrictStr,
-    Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
-    Describe(
-        api="The key of the finding this run is started from, which must offer it; HQ keeps the run as a step "
-        "of that finding's way.",
-    ),
-    ForAgents(),
-]
 type Reason = Annotated[
     StrictStr, Field(max_length=300), Describe(api="Why it is run, kept with the operation it queues.")
 ]
@@ -214,7 +211,6 @@ class RunCommand:
     # Each procedure's own input type, which ``command_type`` declares.
     parameters: Any
     correlation: Correlation = ""
-    finding: StartedFrom = ""
     reason: Reason = ""
     # A preview is the run itself in check mode, as AWX's job type and
     # ansible-playbook's ``--check`` are, so it is granted, approved and logged
@@ -354,10 +350,8 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
     procedure's one active run refuses the second.
     """
 
-    # The runner asked its verdict of the finding it is started from (``run_refused``).
-    flows = (FINDING_RUN.flow(command.finding),) if command.finding else ()
     bound = _bound(manifest, command)
-    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flows=flows)
+    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check)
 
 
 @transaction.atomic
@@ -377,36 +371,46 @@ def queue_run(
     one, so a run asked any way previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
+    given = consent(consented)
     operation, queued = _enqueue_run(
-        manifest, asked, consent(consented).principal, reason=reason, once=once, flows=flows
+        manifest, asked, given.principal, reason=reason, once=once, flows=(*flows, *given.filed)
     )
     return operation_asked(operation, queued=queued)
 
 
-def queue_own(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> str:
-    """Queue a run HQ asks for itself, as ``principal``, once for ``once``.
-    Why none was, as a page says it: another run holds its playbook or
-    machines, or no worker would take it; "" once it is queued."""
+def queue_own(
+    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flows: Iterable[Flow] = ()
+) -> str:
+    """Queue a run HQ asks for itself, as ``principal``, once for ``once``, a
+    step of each of ``flows``. Why none was, as a page says it: another run
+    holds its playbook or machines, or no worker would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
-            _enqueue_run(manifest, bound, principal, reason="", once=once)
+            _enqueue_run(manifest, bound, principal, reason="", once=once, flows=flows)
     except HostRefusal as refused:
         held = held_words(refused.details)
         return held.sentence if held is not None else str(refused)
     return ""
 
 
-def queue_read(manifest: OperationManifest, *, principal: Principal, once: str) -> str:
-    """``queue_own`` of a run of the read ``manifest`` on every machine it
-    reaches now, which takes no input of its own; why none was, else ""."""
+def queue_read(
+    manifest: OperationManifest,
+    *,
+    principal: Principal,
+    once: str,
+    hosts: tuple[str, ...] = (),
+    flows: Iterable[Flow] = (),
+) -> str:
+    """``queue_own`` of a run of the read ``manifest``, which takes no input
+    of its own, on ``hosts``, else every machine it reaches now; why none was, else ""."""
 
-    hosts = reachable(manifest)
+    hosts = hosts or reachable(manifest)
     if not hosts:
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
         return say(t"“{title}” reaches no machine now.")
     bound = _bound(manifest, command_type(manifest)(hosts=hosts))
-    return queue_own(manifest, bound, principal=principal, once=once)
+    return queue_own(manifest, bound, principal=principal, once=once, flows=flows)
 
 
 # HQ's own work that runs each playbook stating a reading only a run takes
@@ -433,7 +437,7 @@ def queue_follow_up(
     manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str, flow: Flow
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
-    operation's requester and its approver, once for ``once``.
+    operation's requester and its approver, once for ``once``, a step of ``flow`` (``following``).
 
     A record that no longer pins ``manifest`` refuses it, as an adoption
     since the step was approved does.
@@ -442,7 +446,9 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flows=(flow,))
+        operation, _ = _enqueue_run(
+            manifest, bound, acting, reason=asked.reason, once=once, flows=following(asked, flow)
+        )
     return operation
 
 
@@ -514,7 +520,7 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     bound = {
         name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
     }
-    filed = tuple(Flow(name, (key,)) for name, key in preview.flows.values_list("sequence", "key"))
+    filed = tuple(Flow(name, (key,)) for name, key in preview.filings.values_list("sequence", "key"))
     return queue_run(manifest, bound, reason=preview.reason, consented=consented, flows=filed, once=applying(preview))
 
 
@@ -556,10 +562,10 @@ def _apply_spec() -> CapabilitySpec:
     )
 
 
-def run_here_url(operation_id: str, hosts: tuple[str, ...], *, finding: str = "") -> str:
+def run_here_url(operation_id: str, hosts: tuple[str, ...]) -> str:
     """The Run page of the playbook ``operation_id`` with ``hosts`` chosen."""
 
-    return command_url(capability_name(operation_id), hosts=hosts, finding=finding)
+    return command_url(capability_name(operation_id), hosts=hosts)
 
 
 class PlaybookHere(NamedTuple):

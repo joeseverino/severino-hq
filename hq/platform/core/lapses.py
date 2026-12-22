@@ -5,6 +5,7 @@ the one ``Lapse``: a specification, as Evans names the pattern.
 """
 
 import operator
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import reduce
@@ -30,10 +31,18 @@ class Lapse:
             operator.or_, (Q(state=state, **{f"{moment}__lte": now - grace}) for state, moment, grace in self.terms)
         )
 
-    def next(self, rows: QuerySet, now: datetime) -> datetime | None:
+    def next(self, rows: QuerySet | Collection[Any], now: datetime) -> datetime | None:
         """The earliest moment one of ``rows`` not lapsed at ``now`` lapses;
-        None when none can."""
+        None when none can. Rows already read are asked nothing more of the database."""
 
+        if not isinstance(rows, QuerySet):
+            ends = (
+                at + grace
+                for row in rows
+                for state, moment, grace in self.terms
+                if row.state == state and (at := getattr(row, moment)) is not None
+            )
+            return earliest(*(end for end in ends if end > now))
         moments = (
             (rows.filter(state=state, **{f"{moment}__gt": now - grace}).aggregate(at=Min(moment))["at"], grace)
             for state, moment, grace in self.terms

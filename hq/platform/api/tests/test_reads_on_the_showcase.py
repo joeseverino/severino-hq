@@ -3,6 +3,7 @@ as the document says."""
 
 from django.test import TestCase, override_settings
 
+from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -28,9 +29,15 @@ class ShowcaseReadTests(TestCase):
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         # The client holds each answer to the document as it comes.
         with _serving(), host_only():
-            answered = [path for path in reads if self.client.get(path, **headers).status_code == 200]
+            answers = {path: self.client.get(path, **headers) for path in reads}
+        answered = [path for path, answer in answers.items() if answer.status_code == 200]
 
         self.assertIn("/api/v2/resources/hq/", answered)
+        # This token asked for nothing, so no read tells it of a request that waits.
+        held = [str(pk) for pk in ApprovalRequest.objects.filter(state="pending").values_list("pk", flat=True)]
+        self.assertTrue(held)
+        told = {path for path in answered for pk in held if pk in answers[path].content.decode()}
+        self.assertEqual(told, set())
         # And a record of each listed resource by its identifier.
         with _serving(), host_only():
             index = self.client.get("/api/v2/resources/", **headers).json()["data"]["resources"]

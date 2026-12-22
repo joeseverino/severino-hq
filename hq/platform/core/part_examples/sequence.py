@@ -181,6 +181,9 @@ def _retry() -> dict[str, object]:
 
 
 _PRESSED = '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}'
+# The held update as a record's page draws it while its card lists the
+# update's row, which carries the press: the person's step its mark and title.
+_LISTED = '{% section "Example update" %}{% steps of=sequence press=press listed=True %}{% endsection %}'
 
 STATES = {
     "sequence": Example(_DRAWN, _under_way),
@@ -191,4 +194,5 @@ STATES = {
     "sequence-refused": Example(_PRESSED, _refused),
     "sequence-stopped": Example(_PRESSED, _stopped),
     "sequence-retry": Example(_PRESSED, _retry),
+    "sequence-listed": Example(_LISTED, _held),
 }

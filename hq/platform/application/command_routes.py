@@ -4,7 +4,7 @@ the command, where every control for that command is addressed."""
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from weakref import WeakKeyDictionary
 
 from django.core.exceptions import ImproperlyConfigured
@@ -171,6 +171,20 @@ def _commands_routed() -> dict[tuple[str, str], CommandRoute]:
                     f"{command!r} is run at {kept.name!r} and at {route.name!r}; a command's control reaches one route."
                 )
     return found
+
+
+def named_at(url: str) -> dict[str, Any]:
+    """What the address ``url`` names of the command its route runs: its
+    query, each name's values as a tuple, under the route's own arguments and
+    what its view fixes; the query's alone for an address no route answers."""
+
+    parts = urlsplit(url)
+    query = {name: tuple(values) for name, values in parse_qs(parts.query).items()}
+    try:
+        match = resolve(parts.path)
+    except Resolver404:
+        return query
+    return {**query, **match.kwargs, **getattr(_built_view(match.func), "fixed", {})}
 
 
 def runs_at(url: str | Promise) -> str | None:

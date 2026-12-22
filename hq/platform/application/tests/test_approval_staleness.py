@@ -54,20 +54,19 @@ class LiveComparisonStalenessTests(TestCase):
 
         self.assertEqual(decided(self.held), ApprovalRequest.State.STALE)
 
-    def test_one_that_moved_is_offered_no_approval_and_a_read_settles_nothing(self):
+    def test_one_that_moved_draws_its_approve_refused_and_a_read_settles_nothing(self):
         operator = an_operator("reader")
 
-        def offered() -> tuple[list[str], str]:
-            offer = offers(operator, (self.held,))[self.held.pk]
-            return [link.name for link in offer.actions], offer.withheld
+        def offered() -> dict[str, str]:
+            return {link.name: link.refusal for link in offers(operator, (self.held,))[self.held.pk].actions}
 
-        self.assertEqual(offered(), ([APPROVE, REJECT], ""))
+        self.assertEqual(offered(), {APPROVE: "", REJECT: ""})
         self.resource.status = {"document": policy_document("group:elsewhere")}
         self.resource.save(update_fields=("status",))
 
-        decisions, withheld = offered()
-        self.assertEqual(decisions, [REJECT])
-        self.assertTrue(withheld, "its card says why Approve is gone")
+        refused = offered()
+        self.assertTrue(refused[APPROVE], "its Approve is drawn refused, saying why")
+        self.assertEqual(refused[REJECT], "")
         self.held.refresh_from_db()
         self.assertEqual(self.held.state, ApprovalRequest.State.PENDING)
         self.assertEqual(decided(self.held), ApprovalRequest.State.STALE)

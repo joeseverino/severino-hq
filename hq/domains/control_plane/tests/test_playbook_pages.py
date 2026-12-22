@@ -11,7 +11,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import AdoptedCatalog, ApprovalRequest, OperationRequest, SourceProposal
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import select, with_class

@@ -5,10 +5,8 @@ from typing import Annotated, Any, cast
 from pydantic import Field, SkipValidation
 
 from hq.platform.application.access import ANYONE, READS_A_LIST, READS_A_RECORD, RUNS_A_CAPABILITY, holding
-from hq.platform.application.capabilities import (
-    Performed,
-    execute_capability as execute_application_capability,
-)
+from hq.platform.application.call_envelope import InstanceName
+from hq.platform.application.capabilities import Performed, run_capability
 from hq.platform.application.connections.reachable import (
     ConnectionCatalog,
     describe_connections as describe_application_connections,
@@ -90,6 +88,7 @@ def execute_capability(
     # Read by the capability runner once the caller may run it, as every door's are.
     target: SkipValidation[str | RecordId | None] = None,
     expected_updated_at: SkipValidation[str | None] = None,
+    instance: SkipValidation[InstanceName | None] = None,
 ) -> Performed | HeldCall:
     """Run one capability with a JSON payload its schema checks.
 
@@ -103,13 +102,14 @@ def execute_capability(
     same key returns the first result instead of acting twice.
     """
 
-    answer = execute_application_capability(
+    answer = run_capability(
         name,
         payload or {},
         principal=current_principal(),
         target=target,
         expected_updated_at=expected_updated_at,
-    )
+        instance=instance,
+    ).answer
     # A capability's own result, or one held for a person; a refusal (``ok``
     # false) is answered as the refusal every tool's shape lists beside it.
     return cast(Performed | HeldCall, answer)

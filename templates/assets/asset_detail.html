@@ -1,6 +1,6 @@
 {% extends "page.html" %}
 {% block page %}
-{% open_problems %}
+{% include "partials/_problems.html" %}
 {% layout %}
 {% card label="Asset" %}{% facts %}
   {% if thing %}{% fact "This is" %}{{ thing.kind_label }} {% entity thing %}{% endfact %}{% endif %}

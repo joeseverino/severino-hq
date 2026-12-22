@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
 from django.db.models.expressions import RawSQL
@@ -30,21 +30,22 @@ from hq.domains.control_plane.models import (
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE, SCHEDULER
 
-from .asks import DONE, FAILED, LIVE, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, UNSTATED, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
 from .projection import Combined, projected, read_once
 from .quoted import Quoted
-from .run_evidence import STOPPED_REPORTING, RunEvidence, TaskOutcome, run_events, run_said, stated
+from .run_evidence import STOPPED_REPORTING, RunEvidence, run_events, run_said, stated, stopped_at
 from .run_outcome import OUTCOME, Ending
 from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
-lazy from . import approvals, automation_adoption, pages
-lazy from .automation_runs import run_authority, run_profile
+lazy from . import automation_adoption, held_answer, pages
+lazy from .automation_runs import claimant, run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
+lazy from .derivations import as_of
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
@@ -54,18 +55,9 @@ lazy from .references import Kind
 lazy from .resource_operations import ACTION_CAPABILITY, FOLLOWED
 
 if TYPE_CHECKING:
-    from django_stubs_ext import WithAnnotations
-
     from .entity_links import EntityLink
     from .pages import PageAction
     from .read_requests import ForcedRead
-
-    class _Seen(TypedDict):
-        seen: str
-        title: str
-
-    # An operation as ``seen_as_runs`` reads it.
-    type SeenRun = WithAnnotations[OperationRequest, _Seen]
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -151,23 +143,6 @@ class WorkRun:
         return self.state in LIVE
 
     @property
-    def stopped(self) -> tuple[str, str]:
-        """The task it stopped on, once it ended badly, and what that said; the
-        task "" where it stopped before any ran, said by its note."""
-
-        failed = next(
-            (
-                event
-                for event in self.evidence.events
-                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE, TaskOutcome.REFUSED)
-            ),
-            None,
-        )
-        if failed is None:
-            return "", self.note
-        return str(failed.get("task") or ""), Quoted(str(failed.get("message") or ""))
-
-    @property
     def record(self) -> EntityLink | None:
         """The record an operation is queued against, linked where it is shown,
         so a reader that only judges how the run stands reads no names."""
@@ -247,8 +222,10 @@ def _job_title() -> Case:
     )
 
 
-# Work on a record HQ keeps of its own (a source, its logins), named by its action alone, as its page is.
+# Work on a record HQ keeps of its own (a source, its logins), named by its
+# action alone, as its page is; a try of logins by the profile that plays them too.
 _ITS_OWN = (OperationRequest.Action.SCAN, OperationRequest.Action.TRY_LOGINS)
+_TRIES = OperationRequest.Action.TRY_LOGINS
 _BETWEEN = ": "
 
 
@@ -271,6 +248,8 @@ def operation_name(operation: OperationRequest) -> str:
         return run_title(
             str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
         )
+    if operation.action == _TRIES and operation.resource is not None:
+        return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:
         return operation.get_action_display()
     return f"{operation.get_action_display()}{_BETWEEN}{record_words(operation.resource)}"
@@ -285,11 +264,14 @@ def verbs() -> Case:
 
 
 @projected
-def _records() -> dict[object, str]:
-    """``record_words`` of each record any operation was asked of, read once for a page."""
+def _records() -> dict[object, tuple[str, str]]:
+    """``record_words`` of each record any operation was asked of, and the
+    profile a try of its logins plays as, read once for a page."""
 
     asked = ManagedResource.objects.filter(pk__in=OperationRequest.objects.values("resource"))
-    return {resource.pk: record_words(resource) for resource in asked}
+    return {
+        resource.pk: (record_words(resource), claimant((resource.spec or {}).get("privilege"))) for resource in asked
+    }
 
 
 def operation_titles() -> Collate:
@@ -307,12 +289,20 @@ def operation_titles() -> Collate:
 
     run = Case(When(Q(**{f"input__{CHECK}": True}), then=runs(True)), default=runs(False), output_field=CharField())
     # A record no longer there, or asked of after the page's read, leaves the verb alone.
-    record = Case(
-        *(When(resource=pk, then=Value(f"{_BETWEEN}{words}")) for pk, words in _records().items()),
-        default=Value(""),
+    record, profile = (
+        Case(
+            *(When(resource=pk, then=Value(f"{_BETWEEN}{said[which]}")) for pk, said in _records().items()),
+            default=Value(""),
+            output_field=CharField(),
+        )
+        for which in (0, 1)
+    )
+    done = Case(
+        When(action=_TRIES, then=Concat(verbs(), profile)),
+        When(action__in=_ITS_OWN, then=verbs()),
+        default=Concat(verbs(), record),
         output_field=CharField(),
     )
-    done = Case(When(action__in=_ITS_OWN, then=verbs()), default=Concat(verbs(), record), output_field=CharField())
     return Collate(
         Case(When(action=OperationRequest.Action.RUN, then=run), default=done, output_field=CharField()), "NOCASE"
     )
@@ -562,7 +552,7 @@ def standing(operation: OperationRequest) -> Standing:
 
 
 def _built(found: list[OperationRequest], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
-    now = now or timezone.now()
+    now = now or as_of(OPERATION_LAPSE, found)
     return [_run_row(operation, now, who.get(str(operation.pk), NOBODY)) for operation in found]
 
 
@@ -572,15 +562,14 @@ def controllers_waiting() -> list[WorkRun]:
     worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:50])
+    return run_rows(waiting.select_related("resource").order_by("created_at")[:50])
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The operation ``operation_id`` names as its page shows it, with its
     record; None for an id no operation has."""
 
-    listed = OperationRequest.objects.filter(pk=operation_id).select_related("resource")
-    found = seen_as_runs(listed).first()
+    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource").first()
     return None if found is None else (run_rows((found,))[0], found)
 
 
@@ -674,16 +663,28 @@ def read_run(read: ForcedRead) -> WorkRun:
 def standing_of(run: WorkRun) -> Standing:
     """How a job or a run stands, for a control that follows it and every
     card that names it: waiting its turn, its word alone, or why it is held;
-    under way, the task its worker runs now and how far it has got. A run that will not
+    under way, the task its worker runs now and how far it has got; failed, the
+    task it stopped on and what its readings and warnings say went wrong, with the
+    playbook's own words apart (``Standing.stated``). A run that will not
     start while no worker takes it has ended, so no page follows it."""
 
     state = FAILED if run.word == NOT_STARTED else JobState(run.state).stands
     now = get_text_list(
         [str(dotted(str(event.get("task") or ""), event["message"])) for event in run.evidence.under_way], "and"
     )
-    note = run.note or now
+    note, stated = run.note or now, UNSTATED
+    if state == FAILED:
+        evidence = run.evidence
+        task, message = stopped_at(evidence.events) or ("", UNSTATED)
+        # A failed task's message (a receipt, however its playbook printed it) only repeats the readings it stated.
+        told = () if evidence.stated else (message,)
+        lines = [*told, *(line for line, _tone in (*evidence.amiss, *evidence.warned))]
+        note = task or note
+        if ours := [line for line in lines if not isinstance(line, Quoted)]:
+            note = str(dotted(note, *ours))
+        stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
     word = Phrase(run.word.label, run.tone)
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url)
+    return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url, stated=stated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -880,7 +881,7 @@ def cancel_action(
 
     if not (
         state == OperationRequest.State.QUEUED
-        and approvals.reads_every_hold(principal)
+        and held_answer.reads_every_hold(principal)
         and principal.permits(Capability.READ, *_authority(kind, playbook, effect))
     ):
         return None

@@ -17,18 +17,17 @@ from django.db.models import OuterRef, Subquery
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND, certificate_expiry
 
-from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
 from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
-from .findings.steps import Do, Yours
+from .findings.steps import Do, Does, Yours
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .work_runs import run_url, seen_as_runs, standings
+lazy from .work_runs import run_url, standings
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = CERTIFICATE.issued_by
@@ -92,7 +91,7 @@ class Certificate:
 
 
 @projected
-def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
+def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
@@ -100,7 +99,7 @@ def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
     newest_runs = renewals.filter(pk=Subquery(newest)).select_related("resource")
     # A taken renewal is seen lost once its lease runs out.
     now = as_of(OPERATION_LAPSE, newest_runs)
-    found = list(seen_as_runs(newest_runs, now))
+    found = list(newest_runs)
     return {each.resource_id: (each, run) for each, run in zip(found, standings(found, now), strict=True)}
 
 
@@ -133,7 +132,8 @@ def _renewal(certificate: Certificate) -> Read | None:
     standing = Standing(
         FAILED if serious else QUEUED, capfirst(expiry_words(days)), since=certificate.opens, word=word, url=url
     )
-    return Read(standing, yours=reached(certificate.opens), until=certificate.opens)
+    # Inside its window HQ asks for it itself; the person's only once it has not run in time.
+    return Read(standing, yours=serious, until=certificate.opens)
 
 
 DUE = Finds(
@@ -151,7 +151,7 @@ DUE = Finds(
     subsumes=("resource-unchecked",),
 )
 
-ISSUED = StepSpec("Issued", _issued, _AUTHORITY)
+ISSUED = StepSpec("Issued", _issued, _AUTHORITY, asked=RENEW)
 RENEWAL = StepSpec("Renewal", _renewal, _AUTHORITY, waiting="Once it is issued", takes=RENEW, finds=DUE)
 
 # The example estate's one certificate HQ issues.
@@ -165,14 +165,14 @@ RENEWALS = SequenceSpec(
     record=CERTIFICATE_KIND,
     finds=DUE,
     explains=frozenset({"ExpiringSoon"}),
-    press=lambda _certificate: RENEW,
+    press=lambda _certificate: Does(RENEW),
     examples={
-        "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED),
+        "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),
-        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
-        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING),
-        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
-        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
+        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
+        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING, row="waiting"),
+        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
+        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
         # Renewed, it waits for its next window.
         "renewed": Example("certificate-renewed", _CERTIFICATE, RENEWAL, IDLE),
     },

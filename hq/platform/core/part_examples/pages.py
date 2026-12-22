@@ -258,8 +258,11 @@ PAGE_HEAD_STATES = {
 }
 
 
-# Among the page's messages, as a post's outcome is said: each a toast.
+# Each tone of a message's line, as a post's outcome is said, drawn where the
+# entry stands: the page's list stands them in the window's corner, where
+# four would stack over the entries around them.
 MESSAGES = Example(
+    '{% list %}{% include "partials/_messages.html#lines" %}{% endlist %}',
     context=lambda: {
         "messages": [
             Message(level, f"An example {name} message.")

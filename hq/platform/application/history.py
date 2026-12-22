@@ -668,7 +668,7 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, fewest: int = 2) -> d
     approval = audited_labels()[ApprovalRequest]
     # A step that asked for or decided a held change: its rows about it name it.
     pages = {
-        operation: reverse("core:approval_entry", args=[held])
+        operation: reverse("approvals:request", args=[held])
         for steps in several
         for operation, rows in steps.items()
         if (held := next((row.object_id for row in rows if row.object_type == approval), ""))
