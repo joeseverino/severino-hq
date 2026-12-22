@@ -7,12 +7,9 @@ tag, and one per container for the hardening standard it fails
 
 import shlex
 from collections.abc import Callable, Iterator
-from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from typing import Any
-
-from django.urls import Resolver404, resolve
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
@@ -36,7 +33,7 @@ from ..findings.model import (
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
-from ..labels import capfirst, short_commit
+from ..labels import capfirst, dotted, short_commit
 from ..projection import projected
 from ..references import Kind
 from ..standards import Check
@@ -46,11 +43,10 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
-lazy from ..app_update_flow import UPDATE as UPDATE_FLOW
+lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
-lazy from ..finding_flow import carries
 lazy from ..instances import instances
-lazy from ..sequences import UNLESS_STALLED
+lazy from ..sequence_steps import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, Plan
 
@@ -88,7 +84,11 @@ def _image_findings() -> tuple[Finding, ...]:
     for item in containers():
         if at := machine(item.machine.name):
             images.setdefault((at, item.standing.label), []).append(item)
-    return tuple(finding for (at, _label), running in images.items() for finding in _of(running, at))
+    moved = ((machine(items[0].machine.name), items) for items in _moved_together().values())
+    return (
+        *(finding for at, items in moved if at for finding in _offered(items, at)),
+        *(finding for (at, _label), running in images.items() for finding in _of(running, at)),
+    )
 
 
 def _of(running: list[Container], subject: str) -> Iterator[Finding]:
@@ -100,29 +100,51 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan if state is not None else None
     if state is not None and has_update(lead):
-        # One that waits on someone outside asks nothing of anyone here: its
-        # pages say why. One whose work a person set going is under way is
-        # its workflow instance's row until that work ends, and a fix HQ
-        # proposed is the row of the finding it was pressed on.
-        fixes = carries(f"{UPDATE_FLOW.name}:{state.identity}")
-        if not (fixes or _held_on_github(lead, state) or state.approval.waits or _set_going(state)):
-            yield _update(running, subject, plan, state)
+        if not state.workflow:
+            yield from _offered(running, subject)
     elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield _unpinned_finding(by_tag, subject)
 
 
-def _update(running: list[Container], subject: str, plan: Plan | None, state: UpdateState) -> Finding:
-    """The one move of an image, carrying what it fixes of what runs, and
+def _offered(running: list[Container], subject: str) -> Iterator[Finding]:
+    """The one row of the update that moves ``running``, while it asks anything of anyone here."""
+
+    lead = _lead(running)
+    if (state := update_state(lead)) is None:
+        return
+    # One that waits on someone outside asks nothing of anyone here: its
+    # pages say why. One whose work a person set going is under way is its
+    # workflow instance's row until that work ends, and a fix HQ proposed is
+    # the row of the finding it was pressed on.
+    fixes = state.row is not None and state.row.finding
+    if not (fixes or _held_on_github(lead, state) or state.approval.waits or _set_going(state)):
+        yield _update(running, subject, state)
+
+
+@projected
+def _moved_together() -> dict[str, list[Container]]:
+    """The containers each change HQ moves through its steps moves, by its
+    way: one row, however many images and machines it moves."""
+
+    moved: dict[str, list[Container]] = {}
+    for item in containers():
+        if (state := update_state(item)) is not None and state.workflow and has_update(item):
+            moved.setdefault(state.way, []).append(item)
+    return {way: sorted(items, key=lambda item: not item.running.watcher) for way, items in moved.items()}
+
+
+def _update(running: list[Container], subject: str, state: UpdateState) -> Finding:
+    """The one move of a change, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
 
-    move = state.move or (f"commit {short_commit(_head(running[0]))}" if state.kind == UpdateKind.DEPLOYS else "")
-    claim = "Update available" + (f", {move}" if move else "")
+    plan = state.plan
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION
-    standing = running[0].standing
-    if standing.state == VULNERABLE:
+    vulnerable = [item.standing for item in running if item.standing.state == VULNERABLE]
+    if vulnerable:
+        standing = next((each for each in vulnerable if each.serious), vulnerable[0])
         level, reached = _reach(running)
         severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, level)))
         # An open pull request's facts already say what it fixes.
@@ -136,9 +158,10 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
     lines = state.lines
-    under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
-    said = _way_said(state) if asked and not under_way else state.words
+    said = (
+        _way_said(state) if asked and state.working is None else str(dotted(_moves_said(running, state), state.words))
+    )
     # A merge not yet applied is looked into at the commit its host is asked to apply.
     merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
     return _found(
@@ -146,12 +169,22 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         subject,
         rule=UPDATE,
         severity=severity,
-        claim=claim,
+        claim=UPDATE_FLOW.about(state) if state.workflow else f"Update {_names(running)}",
+        names_itself=True,
         gist=said,
-        under_way=under_way,
+        instance=f"{UPDATE_FLOW.name}:{state.way}" if state.workflow else "",
         look_into=LookInto(revision=merged),
         **upgrade,
     )
+
+
+def _moves_said(running: list[Container], state: UpdateState) -> str:
+    """What the update moves, each app named only where it moves several."""
+
+    if state.kind == UpdateKind.DEPLOYS:
+        return f"Commit {short_commit(_head(running[0]))}"
+    moves = moves_of(state)
+    return ", ".join(f"{move.what} {move.said}" if len(moves) > 1 else move.said for move in moves)
 
 
 def _set_going(state: UpdateState) -> bool:
@@ -262,38 +295,21 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     if state.kind == UpdateKind.BY_HAND and plan is not None:
         primary = state.step or opens(plan.upgrade_said, page.url)
         return {"primary": primary, "fixes": _by_hand(running, plan), "evidence": evidence}
+    primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
-        return {"primary": _whole(lead), **_said_once(UNLESS_STALLED, evidence)}
+        return {"primary": primary, **_said_once(UNLESS_STALLED, evidence)}
     if (held := state.approval.held) and (press := state.yours) is not None:
-        # Its press, drawn unusable, says what holds it back. It leads with
-        # the update where a run of its own failed, else the run in its way.
-        fixes = (press.remedy,)
-        primary = (_whole(lead) if _failed_at_run(state) else None) or state.approval.run or state.step
-        return {"primary": primary, "fixes": fixes, "evidence": evidence}
+        # Its press, drawn unusable, says what holds it back.
+        return {"primary": primary, "fixes": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": state.step, **_said_once(Do(held.said, label=state.approval.clears), evidence)}
+        return {"primary": primary, **_said_once(Do(held.said, label=state.approval.clears), evidence)}
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
-        return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)
-    return {"evidence": evidence, "fixes": (offered.remedy,)}
-
-
-def _whole(lead: Container) -> ActionLink:
-    """The update of ``lead`` whole, every step linked to its run, as its container's page draws it."""
-
-    return opens("Open update", f"{lead.url}#upgrade") if lead.running.watcher else _containers()
-
-
-def _failed_at_run(state: UpdateState) -> bool:
-    """Whether ``state``'s way failed at a run of HQ's, not at a failing check on GitHub."""
-
-    lines = state.lines
-    url = lines.step.standing.url if lines is not None and lines.failed else ""
-    with suppress(Resolver404):
-        return bool(url) and resolve(url).view_name == "jobs:run"
-    return False
+        said = Do(_way_said(state), label=state.lines.claim if state.lines else "")
+        return {"primary": primary, **_said_once(said, evidence)}
+    return {"primary": primary, "evidence": evidence, "fixes": (offered.remedy,)}
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:

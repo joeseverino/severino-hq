@@ -1,0 +1,366 @@
+"""The stored row of each time through a workflow (``WorkflowInstance``): what
+it is opened with, its steps as they were last said, and the two functions
+that write one, ``opened`` as work is filed in it and ``close_ended`` as a
+run ends, a request is decided or a report is stored. An open instance's
+steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
+what a reader may see of either is decided as they read (``way``)."""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from datetime import datetime, timedelta
+from functools import partial
+from itertools import batched
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from django.db.models import Prefetch, Q, QuerySet
+from pydantic import BaseModel, ConfigDict, TypeAdapter
+
+from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
+    ApprovalRequest,
+    OperationRequest,
+    WorkflowInstance,
+)
+from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.platform.core.database import ROWS, serialized
+
+from .asks import DONE, FAILED, IDLE, Standing, decided
+from .card_items import Answer
+from .display_words import Code
+from .entity_links import declared_link
+from .labels import dotted, say
+from .projection import projected, projection_scope
+from .quoted import Quoted
+from .sequence_steps import PERSON, Flow, Sequence, Step
+from .sequences import SequenceSpec, named
+from .tone import Phrase, words_and_tone
+lazy from .derivations import as_of
+lazy from .held_answer import asked_as, reads_every_hold, unread_since
+lazy from .moments import today
+lazy from .work_runs import standing as work_standing
+
+if TYPE_CHECKING:
+    from .security import Principal
+
+
+class _Stored(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Said(_Stored):
+    """One step as it was last said, with the id of the held request its
+    words tell of, "" for none, which decides who is told them."""
+
+    title: str
+    by: str = PERSON
+    state: str = IDLE
+    word: str = ""
+    tone: str = ""
+    note: str = ""
+    stated: str = ""
+    since: datetime | None = None
+    ended: datetime | None = None
+    url: str = ""
+    held: str = ""
+    parts: tuple[Said, ...] = ()
+
+    @classmethod
+    def of(cls, step: Step) -> Said:
+        said = step.standing
+        word, tone = words_and_tone(said.word)
+        return cls(
+            title=step.title,
+            by=step.by,
+            state=said.state,
+            word=word,
+            tone=str(tone),
+            note=str(said.note),
+            stated=str(said.stated),
+            since=said.since,
+            ended=said.ended,
+            url=said.url,
+            held=step.held,
+            parts=tuple(map(cls.of, step.parts)),
+        )
+
+    def step(self) -> Step:
+        word = Phrase(self.word, self.tone) if self.tone else self.word
+        stated = Quoted(self.stated)
+        standing = Standing(self.state, self.note, self.since, word=word, url=self.url, stated=stated, ended=self.ended)
+        return Step(self.title, standing, tuple(part.step() for part in self.parts), self.by, held=self.held)
+
+
+class Move(_Stored):
+    """One thing an instance changes, from what to what: ``pin`` the image it
+    is moved to, as written, and ``url`` its release's page, "" for none."""
+
+    what: str
+    before: str = ""
+    after: str = ""
+    pin: str = ""
+    url: str = ""
+
+    @property
+    def said(self) -> str:
+        """``2.16.0 to 2.17.1``, or what it moves to alone where nothing says what ran; "" where nothing names that."""
+
+        return say(t"{Code(self.before)} to {Code(self.after)}") if self.before and self.after else Code(self.after)
+
+
+class Place(_Stored):
+    """One thing an instance acts on, by the page that is its own."""
+
+    name: str
+    url: str = ""
+    detail: str = ""
+
+
+class Weighed(_Stored):
+    """One thing its reader weighs before they approve, as a fact answers it
+    (``card_items.Answer``): the answer, why, and each thing it counts."""
+
+    label: str
+    said: str
+    tone: str = ""
+    because: str = ""
+    each: tuple[Place, ...] = ()
+
+    @classmethod
+    def of(cls, label: str, answer: Answer) -> Weighed:
+        each = [
+            Place(name=one)
+            if isinstance(one, str)
+            else Place(name=one.label, url=one.url, detail=getattr(one, "detail", ""))
+            for one in answer.each
+        ]
+        because = str(dotted(*answer.worded))
+        return cls(label=label, said=answer.short, tone=str(answer.tone), because=because, each=tuple(each))
+
+    @property
+    def answer(self) -> Answer:
+        lead = Phrase(self.said, self.tone) if self.tone else self.said
+        each = (
+            replace(declared_link(one.name, one.url), detail=one.detail) if one.url else one.name for one in self.each
+        )
+        return Answer(lead, (self.because,), each=tuple(each))
+
+
+class Carried(_Stored):
+    """What an instance was opened with, which a later reading may no longer say."""
+
+    # What finds its subject again in a reading, each by its name (a repository, a pull request).
+    names: dict[str, str] = {}
+    moves: tuple[Move, ...] = ()
+    on: tuple[Place, ...] = ()
+    weighed: tuple[Weighed, ...] = ()
+    # The steps already taken as it was asked, as they stood then.
+    steps: tuple[Said, ...] = ()
+
+
+_STEPS = TypeAdapter(tuple[Said, ...])
+
+
+def carried(row: WorkflowInstance) -> Carried:
+    return Carried.model_validate(row.carries)
+
+
+def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
+    return _STEPS.validate_python(row.steps)
+
+
+def rows() -> QuerySet[WorkflowInstance]:
+    """Every instance with the work filed in it, in three queries however many."""
+
+    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource"))
+    return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
+
+
+@projected
+def recent_rows() -> tuple[WorkflowInstance, ...]:
+    """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
+
+    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__date__gte=today() - timedelta(days=1))))
+
+
+@projected
+def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
+    """Each open instance, by its workflow and key."""
+
+    found: dict[str, dict[str, WorkflowInstance]] = {}
+    for row in recent_rows():
+        if row.ended_at is None:
+            found.setdefault(row.workflow, {})[row.key] = row
+    return found
+
+
+def newest(workflow: str, key: str) -> WorkflowInstance | None:
+    """The instance under ``key`` that is open, else the last that ended; None for none."""
+
+    if (row := open_rows().get(workflow, {}).get(key)) is not None:
+        return row
+    return rows().filter(workflow=workflow, key=key).last()
+
+
+def by_id(key: str) -> WorkflowInstance | None:
+    """The instance whose id is ``key``; None for none, or for text that is no id."""
+
+    try:
+        return rows().filter(pk=UUID(key)).first()
+    except ValueError:
+        return None
+
+
+def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> WorkflowInstance:
+    """The open instance ``work`` is filed in as ``flow`` says, opened with it
+    where none is: asked for by the first person or agent to, titled as its
+    subject is then, and carrying what that says of it (``SequenceSpec.carries``)."""
+
+    if (spec := named(flow.sequence)) is None:
+        raise ValueError(f"No workflow is named {flow.sequence!r}.")
+    row = WorkflowInstance.objects.filter(workflow=spec.name, key=flow.key, ended_at=None).first()
+    found, carries = spec.subject_of(flow.key), flow.carries
+    if carries is None and found is not None and spec.carries is not None:
+        carries = spec.carries(found[1])
+    new = row is None
+    row = row or WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
+    if carries is not None:
+        row.carries = carries.model_dump(mode="json", exclude_defaults=True)
+    row.asked_by = row.asked_by or asker
+    if new:
+        row.title = spec.title(row, work)
+    row.save()
+    return row
+
+
+def may_read(row: WorkflowInstance, reader: Principal | None) -> bool:
+    """Whether ``reader`` may be told of ``row`` at all: a run in it is every
+    reader's, and one that holds only requests is told to those who may read
+    one of them, and to HQ itself, None, never."""
+
+    return bool(row.runs) or any(reads(str(held.pk), reader) for held in row.requests)
+
+
+def reads(held: str, reader: Principal | None) -> bool:
+    """Whether ``reader`` may be told of the held request ``held``, by its id, as its own read says."""
+
+    if reader is None:
+        return False
+    return reads_every_hold(reader) or ApprovalRequest.objects.filter(asked_as(reader), pk=held).exists()
+
+
+def asker(row: WorkflowInstance, reader: Principal) -> str:
+    """Who asked for ``row``, by name, as ``reader`` may be told: never who
+    asked a request they may not read, which nobody approved."""
+
+    first = next(reversed(row.requests), None)
+    hidden = first is not None and first.state != first.State.APPROVED and not reads(str(first.pk), reader)
+    return "" if hidden else row.asked_by
+
+
+def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None = None) -> Sequence | None:
+    """The way of ``row`` as ``reader`` may read it: live while it is open,
+    as it was last said once it ended; None where they may not."""
+
+    if not may_read(row, reader):
+        return None
+    if row.ended_at is None:
+        sequence = spec.live(row, reader)
+    else:
+        sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)))
+    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps)) if sequence else None
+
+
+def _told(step: Step, reader: Principal | None) -> Step:
+    """``step`` as ``reader`` may be told of it: where its words tell of a
+    held request they may not read, its title and whether it was done."""
+
+    if not step.held or reads(step.held, reader):
+        return step
+    return Step(step.title, Standing(DONE if step.done else IDLE), by=step.by)
+
+
+def under_way(row: WorkflowInstance) -> tuple[OperationRequest, ...]:
+    """The work of ``row`` that has not ended: waiting its turn, or claimed
+    with its lease still held (``OPERATION_LAPSE``)."""
+
+    unended = [each for each in row.runs if each.completed_at is None]
+    if not unended:
+        return ()
+    now = as_of(OPERATION_LAPSE, unended)
+    return tuple(each for each in unended if not OPERATION_LAPSE.holds(each, now))
+
+
+def over(sequence: Sequence) -> bool:
+    """Whether nothing is left for anyone to move: every step done, or one
+    failed that no press of the person's takes on while no other is under
+    way. One that may still move by itself (``Step.retried``) ends nothing."""
+
+    at = sequence.at
+    failed = at is not None and at.standing.state == FAILED and not at.retried
+    return at is None or (failed and sequence.next is None and not sequence.live)
+
+
+def work_ended(row: WorkflowInstance, sequence: Sequence | None = None) -> datetime | None:
+    """When the last work of ``row`` ended, a lapsed lease ending it where it
+    ran out, else its last request was decided, else when its last step stood."""
+
+    ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in row.runs]
+    ends += [each.decided_at for each in row.requests]
+    last = sequence.steps[-1] if sequence is not None and sequence.steps else None
+    return max((end for end in ends if end), default=None) or (last and (last.ended or last.standing.since))
+
+
+def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
+    """End each open instance whose own steps ended, or only those ``work``
+    is filed in, keeping its steps as they are said now: called where such a
+    fact arrives, never by a read. What ended is decided before anything is
+    written, and only a row still open is."""
+
+    waiting = rows().filter(ended_at=None)
+    if work is not None:
+        waiting = waiting.filter(pk=work.instance_id)
+    with projection_scope(apart=True):
+        closing = [(row, steps) for row in waiting if (steps := _last_said(row)) is not None]
+    for some in batched(closing, ROWS, strict=False):
+        serialized(partial(_end, some))
+
+
+def _end(closing: Iterable[tuple[WorkflowInstance, tuple[Step, ...]]]) -> None:
+    for row, steps in closing:
+        said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in steps]
+        WorkflowInstance.objects.filter(pk=row.pk, ended_at=None).update(
+            steps=said, ended_at=work_ended(row) or row.opened_at
+        )
+
+
+def _last_said(row: WorkflowInstance) -> tuple[Step, ...] | None:
+    """The steps ``row`` ends with, None while it has not ended: while its
+    work or a request in it waits, a step is left, or it stands failed only
+    by a reading that may be unread (``unread_since``)."""
+
+    spec = named(row.workflow)
+    if spec is None or under_way(row) or any(held.state == held.State.PENDING for held in row.requests):
+        return None
+    steps, at = _ending(spec, row)
+    if steps is None or (at is not None and unread_since(row.opened_at, f"{row.key} {row.carries}")):
+        return None
+    return steps
+
+
+def _ending(spec: SequenceSpec[Any], row: WorkflowInstance) -> tuple[tuple[Step, ...] | None, Step | None]:
+    """The steps ``row`` ends with and the one it ends at, None once all are
+    done; no steps while it has not ended. One whose only request was
+    refused, or taken back, ends at the step that asked it."""
+
+    sequence = spec.live(row)
+    if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
+        steps = sequence.steps if sequence is not None else ()
+        at = next((step for step in steps if not step.done), None)
+        asked = Step(at.title if at else spec.steps[0].title, decided(held), held=str(held.pk))
+        return tuple(asked if step is at else step for step in steps) or (asked,), asked
+    if sequence is None or not sequence.steps:
+        # Nothing HQ reads says it any more (its record is gone), so its work alone does.
+        steps = tuple(Step(each.title, work_standing(each), by=HOST) for each in reversed(row.runs))
+        return steps, next((step for step in steps if not step.done), None)
+    return (sequence.steps, sequence.at) if over(sequence) else (None, None)

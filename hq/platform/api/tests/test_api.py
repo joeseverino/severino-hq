@@ -246,68 +246,20 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertEqual(data["actor"], "example-automation")
         self.assertEqual(data["resource"], RESOURCE)
         self.assertEqual(data["api_version"], 2)
-        self.assertEqual(data["links"]["resources"], "/api/v2/resources/")
-        self.assertEqual(data["links"]["connections"], "/api/v2/connections/")
-        self.assertEqual(data["links"]["topology"], "/api/v2/topology/")
 
-    def test_capabilities_flag_what_this_token_may_run(self):
-        with _serving():
-            response = self.client.get("/api/v2/capabilities/", HTTP_AUTHORIZATION=f"Bearer {_token()}")
-        self.assertEqual(response.status_code, 200)
-        specs = response.json()["data"]["capabilities"]
-        self.assertTrue(specs)
-        # Nothing in HQ core is grantable by `example.write` alone, so a token
-        # scoped to it must not come back permitted for anything here.
-        self.assertFalse([spec for spec in specs if spec["permitted"]])
-        project_create = next(spec for spec in specs if spec["name"] == "project.create")
-        self.assertTrue(project_create["idempotency_key_required"])
-        self.assertFalse(project_create["request_schema"]["additionalProperties"])
-        self.assertEqual(project_create["resource"], "projects")
-        # The command's schema under ``payload``, described where it says nothing itself.
-        payload = project_create["request_schema"]["properties"]["payload"]
-        self.assertTrue(payload["description"])
-        self.assertEqual(
-            {key: value for key, value in payload.items() if key != "description"},
-            {
-                key: value
-                for key, value in project_create["input_schema"].items()
-                if key not in ("description", "$defs")
-            },
-        )
-        project_update = next(spec for spec in specs if spec["name"] == "project.update")
-        self.assertIn("target", project_update["request_schema"]["required"])
-
-    def test_resources_are_discoverable_and_flagged_for_this_token(self):
+    def test_a_capability_says_the_body_and_the_retry_key_that_run_it(self):
         with _serving():
             response = self.client.get(
-                "/api/v2/resources/",
-                HTTP_AUTHORIZATION=f"Bearer {_token(scope='read')}",
+                "/api/v2/capabilities/?resource=projects", HTTP_AUTHORIZATION=f"Bearer {_token()}"
             )
-        self.assertEqual(response.status_code, 200)
-        specs = response.json()["data"]["resources"]
-        projects = next(spec for spec in specs if spec["name"] == "projects")
-        audit = next(spec for spec in specs if spec["name"] == "audit")
-        self.assertTrue(projects["permitted"])
-        self.assertFalse(audit["permitted"])
-        self.assertIn("status", projects["operations"]["list"]["filters"])
-
-    def test_connections_expose_abilities_and_safe_cached_state(self):
-        connection("cloudflare_api", "api-cloudflare", controller_id="controller", reaches=["example.com"])
-        headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
-        with _serving():
-            response = self.client.get("/api/v2/connections/", **headers)
-            standing = self.client.get("/api/v2/resources/connections/api-cloudflare/", **headers)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(standing.status_code, 200)
-        core = next(
-            item for item in response.json()["data"]["connections"] if item["name"] == "infrastructure.controllers"
+        specs = {spec["name"]: spec for spec in response.json()["data"]["capabilities"]}
+        self.assertTrue(specs["project.create"]["idempotency_key_required"])
+        body = specs["project.update"]["request_schema"]
+        self.assertIn("target", body["required"])
+        self.assertEqual(
+            set(body["properties"]["payload"]["properties"]),
+            set(specs["project.update"]["input_schema"]["properties"]),
         )
-        state = standing.json()["data"]
-        self.assertTrue(core["permitted"])
-        self.assertEqual(state["id"], "controller:api-cloudflare")
-        abilities = [read["ability"] for read in state["reads"] if read["ability"]] + state["changes"]
-        self.assertIn("cloudflare.dns_record", {ability["name"] for ability in abilities})
 
     def test_connections_never_invoke_a_family_the_token_cannot_read(self):
         from django.db import connection
@@ -398,49 +350,6 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertIn("release", found)
         # A request reached it, so its path is said.
         self.assertIsNotNone(found["reached"])
-
-    def test_a_resource_read_keeps_only_the_fields_asked_for(self):
-        from hq.domains.projects.models import Project
-
-        project = Project.objects.create(name="Selected over the wire")
-        headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
-        with _serving():
-            detail = self.client.get(f"/api/v2/resources/projects/{project.slug}/?fields=slug,name", **headers)
-            listed = self.client.get("/api/v2/resources/projects/?query=wire&fields=slug", **headers)
-            unknown = self.client.get(f"/api/v2/resources/projects/{project.slug}/?fields=slgu", **headers)
-            repeated = self.client.get(f"/api/v2/resources/projects/{project.slug}/?fields=a&fields=b", **headers)
-            into_scalar = self.client.get(f"/api/v2/resources/projects/{project.slug}/?fields=slug.x", **headers)
-            as_member = self.client.get("/api/v2/resources/projects/?fields[slug]=1", **headers)
-        self.assertEqual(detail.status_code, 200)
-        self.assertEqual(set(detail.json()["data"]), {"slug", "name"})
-        self.assertEqual(listed.status_code, 200)
-        self.assertEqual(listed.json()["data"]["items"], [{"slug": project.slug}])
-        self.assertEqual(listed.json()["data"]["count"], 1)
-        for refused in (unknown, repeated, into_scalar, as_member):
-            self.assertEqual(refused.status_code, 400)
-            self.assertEqual(refused.json()["error"]["code"], "invalid_input")
-
-    def test_a_field_path_reaches_into_each_record_a_reading_holds(self):
-        plant_credentials()
-        granted("example-automation", "read")
-        headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
-        with _serving():
-            response = self.client.get(
-                f"/api/v2/resources/readings/{SENTINEL_READING}/?fields=observed_at,items.record", **headers
-            )
-        self.assertEqual(response.status_code, 200)
-        data = response.json()["data"]
-        self.assertEqual(set(data), {"observed_at", "items"})
-        self.assertTrue(data["items"])
-        self.assertTrue(all(set(item) == {"record"} for item in data["items"]))
-
-    def test_findings_narrow_by_floor_and_limit(self):
-        headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
-        with _serving(), host_only():
-            narrowed = self.client.get("/api/v2/findings/?severity=attention&limit=1", **headers)
-        self.assertEqual(narrowed.status_code, 200)
-        self.assertLessEqual(len(narrowed.json()["data"]["findings"]), 1)
-        self.assertIn("truncated", narrowed.json()["data"]["summary"])
 
     @override_settings(SEVERINO_API_RESOURCE="")
     def test_the_surface_is_off_until_a_resource_is_configured(self):

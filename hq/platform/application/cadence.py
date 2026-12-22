@@ -42,7 +42,14 @@ lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
-lazy from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, registry_label
+lazy from hq.domains.control_plane.providers import (
+    PROVIDERS,
+    STORED_KINDS,
+    enabled_controller_actions,
+    record_fingerprint,
+    record_type,
+    registry_label,
+)
 lazy from hq.platform.core.attribution import queued_in
 lazy from hq.platform.core.audit import say_on_save
 
@@ -695,7 +702,7 @@ def _ring_on_commit(doorbell: Doorbell) -> None:
         _ring_once_committed(doorbell)
 
 
-# Where HQ's start keeps each reading kind's ``ObservationSpec.fingerprint`` as
+# Where HQ's start keeps each kind's ``providers.record_fingerprint`` as
 # of the last release that booted.
 RECORD_CONTRACTS = "record-contracts"
 
@@ -709,7 +716,7 @@ def request_boot_reads() -> tuple[str, ...]:
     untouched.
     """
 
-    current = {kind: spec.fingerprint(declared_names()) for kind, spec in OBSERVATIONS.items()}
+    current = {kind: record_fingerprint(kind, declared_names()) for kind in sorted(STORED_KINDS) if record_type(kind)}
     reading = readings.stored(RECORD_CONTRACTS)
     stored = reading.value if reading is not None and isinstance(reading.value, dict) else {}
     held = set(stored_snapshots())

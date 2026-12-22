@@ -14,7 +14,7 @@
 # knows, as a deploy's rollback brings it back. The unit runs as the
 # playbook installed it, with the drop-ins every HQ service shares, so the
 # drill proves HQ serves inside its sandbox and comes back however often it
-# is started.
+# is started. A controller pass must read the host's units inside its own.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -40,6 +40,15 @@ await() {
     sleep 1
   done
   return 1
+}
+
+# One number read from the database on the data volume.
+query() {
+  sudo docker run --rm --mount type=volume,source=severino-hq_severino_data,target=/data \
+    --entrypoint python "$pinned" -c 'import sqlite3, sys
+from contextlib import closing
+with closing(sqlite3.connect("/data/severino.sqlite3")) as db:
+    print(db.execute(sys.argv[1]).fetchone()[0])' "$1"
 }
 
 render() { sudo sh "$root/deploy/ansible/molecule/shared/render"; }
@@ -73,6 +82,19 @@ sudo systemctl daemon-reload
 
 boot "Boot"
 
+# A pass in the sandbox its unit ships asks systemd for each unit on the system
+# bus, and what it read reaches HQ. What else of the pass this host has nothing
+# for (a tailnet, a provider) may fail it, so the reading is what is judged.
+sudo systemctl start severino-hq-controller.service || true
+read_web="SELECT count(*) FROM control_plane_providerinventory AS held, json_each(held.records) AS unit
+  WHERE held.kind = 'host.unit' AND held.reachable AND json_extract(unit.value, '\$.unit') = 'severino-hq-web.service'
+  AND json_extract(unit.value, '\$.active') = 'active'"
+if [ "$(query "$read_web")" != 1 ]; then
+  sudo journalctl --no-pager --lines 60 --unit severino-hq-controller.service || true
+  fail "Pass: HQ holds no reading of the running web unit."
+fi
+echo "Pass: the controller's unit read the host's units from systemd."
+
 sudo docker kill severino-hq >/dev/null
 await activating 30 || await active 1 || fail "Crash: the unit did not notice the container died."
 await active 180 || fail "Crash: HQ did not come back."
@@ -82,14 +104,6 @@ echo "Crash: the unit brought HQ back."
 # database before migrating, and a rollback puts that back (as hq-host's
 # restoreSchema does) so the previous release runs on the schema it knows.
 data=$(sudo docker volume inspect --format '{{.Mountpoint}}' severino-hq_severino_data)
-# One number read from the database on the data volume.
-query() {
-  sudo docker run --rm --mount type=volume,source=severino-hq_severino_data,target=/data \
-    --entrypoint python "$pinned" -c 'import sqlite3, sys
-from contextlib import closing
-with closing(sqlite3.connect("/data/severino.sqlite3")) as db:
-    print(db.execute(sys.argv[1]).fetchone()[0])' "$1"
-}
 migrated() { [ "$(query "SELECT count(*) FROM sqlite_master WHERE name = 'drill_schema_change'")" = 1 ]; }
 applied() { query "SELECT count(*) FROM django_migrations"; }
 context=$(mktemp -d)

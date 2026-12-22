@@ -19,14 +19,14 @@ from django.utils.text import slugify
 from hq.domains.control_plane import inbound_worker
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.labels import capfirst
-from hq.platform.application.line_breaks import code_spans
+from hq.platform.application.printable import format_html
 from hq.platform.application.ui import PageNavigation, PageSection, counted
-from hq.platform.core.held_values import format_html
 from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Example, Part, Purpose
 from hq.platform.core.templatetags.stylesheet_tags import sheet_links
+from hq.platform.core.templatetags.value_tags import code_spans
 from hq.platform.core.tests.browser.catalog.common import alone, page as entry_page
-from hq.platform.core.tests.browser.catalog.families import chart, form, graph, status, table, value
+from hq.platform.core.tests.browser.catalog.families import chart, form, graph, status, table
 lazy from hq.platform.core.tests.browser.serving import NONCE
 
 
@@ -91,7 +91,7 @@ def _assembled(*families) -> tuple[dict[str, Example], dict[str, Shelf]]:
     return catalog, shelves
 
 
-CATALOG, SHELVES = _assembled(chart, form, graph, status, table, value)
+CATALOG, SHELVES = _assembled(chart, form, graph, status, table)
 
 # The events Worker's static pages, which HQ draws for no request
 # (`inbound_worker.pages`), each held by the survey as an entry is.

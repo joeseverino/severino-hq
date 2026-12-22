@@ -52,7 +52,7 @@ def capability_doors(spec: CapabilitySpec | None) -> tuple[Door, ...]:
             *_WRITE_DOORS,
         )
     return call_doors(
-        targeted=bool(spec.target_kind),
+        targeted=bool(spec.target),
         stale_write=STALE_WRITE_KEYWORD in spec.takes,
         changes=spec.effect.changes,
     )

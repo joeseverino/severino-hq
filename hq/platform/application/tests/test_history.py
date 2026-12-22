@@ -10,15 +10,16 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import text
-from hq.platform.core import append_only
+from hq.platform.core import append_only, seeds
 from hq.platform.core.bindings import operation_context
+from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
 from ..conditions import held_since, stamped
 from ..entity_links import entity_link
-from ..history import chain, moments, near
+from ..history import chain, entries, heads, moments, near
 from ..inventory import READING_AUDIT_TYPE, record_inventory
 from ..topology_facts import add_observed_facts
 
@@ -376,6 +377,33 @@ class StepPageTests(TestCase):
         (line,) = chain(declared)
         self.assertEqual(line.title, entity_link("resource", "example-rewrite").label)
         self.assertNotIn("example-rewrite", line.title)
+
+
+class FiledWorkTests(TestCase):
+    """What the log says of work filed in a workflow leads to that workflow's page."""
+
+    def test_each_entry_of_filed_work_opens_its_workflow(self):
+        from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+
+        from ..instances import workflow_of
+
+        with throwaway_media(), seeds.built("showcase"):
+            filed = {
+                str(work.pk): workflow_of(work).url
+                for model in (ApprovalRequest, OperationRequest)
+                for work in model.objects.exclude(instance=None)
+            }
+            rows = AuditLog.objects.all()
+            steps = [step for line in entries(list(heads(rows)), within=rows) for step in line.steps or (line,)]
+            told = {
+                (name, step.url)
+                for step in steps
+                for row in step.events
+                for name in filed.keys() & {row.object_id, row.operation_id}
+            }
+
+        self.assertTrue(told)
+        self.assertEqual(told, {(name, filed[name]) for name, _url in told})
 
 
 class NoSecondHistoryTests(TestCase):

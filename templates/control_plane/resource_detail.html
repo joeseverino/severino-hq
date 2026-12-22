@@ -43,7 +43,7 @@ declaration's machinery: the controller's actions are the buttons above, and
   {% include "control_plane/_container_band.html" with standing=container.standing update=container.update state=container.state running=container.running machine=band_machine %}
   {% if container.running.unit %}{% muted element="p" data_run_by_unit=container.running.unit %}The systemd unit <code>{{ container.running.unit }}</code> runs it, and Start, Stop and Restart go through that unit.{% endmuted %}{% endif %}
   {% if container.item %}
-  {% partialdef upgrade inline %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan update=container.state.update state=container.state act=container.act %}{% endpartialdef %}
+  {% if container.plan and not container.state.workflow %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan only %}{% endif %}
   {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit problems=container.problems %}
   {% endif %}
 {% endif %}
@@ -144,7 +144,7 @@ where it is saved and how it relates follow, short cards sharing rows.
           {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
         {% elif container.running %}
           {% fact "State" %}{% status container.running.state %}{% if container.running.status %} {% muted %}{{ container.running.status }}{% endmuted %}{% endif %}{% endfact %}
-          {% fact "Image" %}<code>{{ container.running.image_label }}</code>{% endfact %}
+          {% fact "Image" %}{{ container.running.image_label|readout }}{% endfact %}
           {% if container.running.published %}{% fact "Publishes" value=container.running.published %}{% endif %}
           {% fact "Reading" %}{% include "partials/_reading_age.html" with at=container.running.observed_at only %}{% endfact %}
         {% else %}

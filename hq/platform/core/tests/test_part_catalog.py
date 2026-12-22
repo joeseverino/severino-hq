@@ -70,7 +70,7 @@ _CLONED = re.compile(r"""(?:data-notice=["']|\bnotice\(")(\w+)""")
 _FRAME = re.compile(r'<template data-notice="(\w+)">(.*?)</template>', re.DOTALL)
 
 
-@tag("source", "tree")
+@tag("source")
 class NoticeFrameTests(SimpleTestCase):
     def test_every_tone_a_script_clones_is_an_empty_frame_where_it_runs(self):
         """A script never writes a notice's class: it clones the part the

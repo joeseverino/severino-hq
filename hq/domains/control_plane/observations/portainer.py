@@ -69,6 +69,35 @@ class NetworkRecord(_OnMachine):
     containers: tuple[str, ...] = ()
 
 
+class ContainerRecord(ObservationRecord):
+    """One container, as Docker lists it."""
+
+    connection_ref: str
+    host: str
+    host_address: str = ""
+    name: str
+    id: str = ""
+    # Its compose project, and whether Portainer deployed that.
+    stack: str = ""
+    portainer_managed: bool = False
+    working_dir: str = ""
+    image: str = ""
+    # The repository and commit its image's labels name.
+    source: str = ""
+    revision: str = ""
+    network_mode: str = ""
+    # Docker's word for its state, and its sentence about it.
+    state: str = ""
+    status: str = ""
+    # Every port it publishes, the one that is unambiguous, and whether
+    # another machine can reach them.
+    ports: tuple[int, ...] = ()
+    port: int | None = None
+    reachable: bool = False
+    # The systemd unit its label names, which starts it and would undo a stop.
+    unit: str | None = None
+
+
 class MountUser(ObservationRecord):
     container: str
     destination: str = ""
@@ -110,11 +139,12 @@ class StackRecord(_OnMachine):
     # "portainer" for a stack Portainer deployed, "compose" for a project
     # found only through its containers' labels.
     source: str = "compose"
-    # "active" or "inactive" for a Portainer stack.
-    status: str = ""
+    # "active" or "inactive" for a Portainer stack, which alone has one.
+    status: str | None = None
     working_dir: str = ""
-    config_files: tuple[str, ...] = ()
-    entry_point: str = ""
+    # A compose project's, from its labels, and a Portainer stack's own file.
+    config_files: tuple[str, ...] | None = None
+    entry_point: str | None = None
     containers: tuple[str, ...] = ()
 
 

@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
@@ -24,9 +24,10 @@ from hq.domains.control_plane.providers import (
 )
 
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
+from .derived_inputs import removals_pending
 from .findings.steps import ByHand, Why
 from .integration_specs import Named, Refused, RefusedWhen
-from .projection import projected, read_once
+from .projection import read_once
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
@@ -295,19 +296,6 @@ def _removal(provider, policies, removal_pending, observes_only) -> tuple[str, s
         (provider.removal_gap if provider is not None else "")
         or (delete.reason if delete else "")
         or "HQ cannot remove this."
-    )
-
-
-@projected
-def removals_pending() -> frozenset[str]:
-    """Keys of resources with a deletion queued or claimed, read once for the
-    request that asks, so a page asking of several records reads them together."""
-
-    return frozenset(
-        OperationRequest.objects.filter(
-            action=OperationRequest.Action.DELETE,
-            state__in=UNENDED,
-        ).values_list("resource__key", flat=True)
     )
 
 

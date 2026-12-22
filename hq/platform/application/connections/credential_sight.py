@@ -22,12 +22,12 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
+from ..freshness import STALE, Freshness, freshness
 from ..labels import capfirst, lower_first, say
 from ..moments import since_when
 from ..projection import projected, projection_scope
 from ..tone import Phrase, Tally, Tone, TonedChoices
 lazy from ..facts import emptied_through, records_through, stored_snapshots
-lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
 
 if TYPE_CHECKING:
@@ -495,32 +495,28 @@ def credential_sight(
     """
 
     with projection_scope():
-        return _sights(connection_ref, _inventory() if inventory is None else inventory)
+        held = _inventory() if inventory is None else inventory
+        return tuple(_sight(provider, connection_ref, held) for provider in sorted(CONNECTION_CREDENTIALS))
 
 
-def _sights(connection_ref: str, inventory: dict[str, ProviderInventory]) -> tuple[ProviderSight, ...]:
-    found = []
-    for provider in sorted(CONNECTION_CREDENTIALS):
-        refused = _refused(provider, inventory)
-        sights = (
-            _attributed(read, inventory.get(read.kind), connection_ref, credential_valid=not refused, provider=provider)
-            for read in _fed(provider)
-        )
-        found.append(
-            ProviderSight(
-                provider,
-                CONNECTION_LABELS[provider],
-                tuple(
-                    sorted(
-                        (seen for seen in sights if seen is not None),
-                        key=lambda seen: (seen.source, seen.label),
-                    )
-                ),
-                tuple(sorted({spec.label for spec in PROVIDERS.values() if provider in spec.connection_providers})),
-                refused,
+def _sight(provider: str, connection_ref: str, inventory: dict[str, ProviderInventory]) -> ProviderSight:
+    refused = _refused(provider, inventory)
+    sights = (
+        _attributed(read, inventory.get(read.kind), connection_ref, credential_valid=not refused, provider=provider)
+        for read in _fed(provider)
+    )
+    return ProviderSight(
+        provider,
+        CONNECTION_LABELS[provider],
+        tuple(
+            sorted(
+                (seen for seen in sights if seen is not None),
+                key=lambda seen: (seen.source, seen.label),
             )
-        )
-    return tuple(found)
+        ),
+        tuple(sorted({spec.label for spec in PROVIDERS.values() if provider in spec.connection_providers})),
+        refused,
+    )
 
 
 def fed_kinds(provider: str) -> tuple[str, ...]:
@@ -558,10 +554,9 @@ def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight
     connections = {row.connection_ref: row.provider for row in connection_rows()}
     inventory = _inventory()
     by_ref = {
-        connection_ref: found
+        connection_ref: _sight(provider, connection_ref, inventory)
         for connection_ref, provider in connections.items()
-        for found in credential_sight(connection_ref, inventory=inventory)
-        if found.provider == provider
+        if provider in CONNECTION_CREDENTIALS
     }
     connected = set(connections.values())
     return (

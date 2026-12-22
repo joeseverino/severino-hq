@@ -16,7 +16,7 @@ from django.db.models import BooleanField
 from django.db.models.expressions import RawSQL
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import InboundEvent
+from hq.domains.control_plane.models import InboundEvent, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 
@@ -26,7 +26,9 @@ from .entity_links import kind_label
 from .inbound_reads import event_title, item_of
 from .moments import moment
 from .read_requests import ReadMoments, forced_reads, read_request_lifetime
-from .sequences import Example, Holds, Read, SequenceSpec, Step, StepSpec
+from .security import Principal
+from .sequence_steps import Step
+from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,13 +54,14 @@ class Arrived:
 
 
 def _received(arrived: Arrived) -> Read:
-    return Read(Standing(DONE, since=arrived.applied_at, word="Received"), by=arrived.by)
+    return Read(Standing(DONE, since=arrived.applied_at, word="Received", ended=arrived.applied_at), by=arrived.by)
 
 
 def _asked(arrived: Arrived) -> Read | None:
     if not arrived.reads:
         return None
-    return Read(Standing(DONE, get_text_list([kind_label(kind) for kind in arrived.reads], "and"), word="Asked"))
+    kinds = get_text_list([kind_label(kind) for kind in arrived.reads], "and")
+    return Read(Standing(DONE, kinds, word="Asked", ended=arrived.applied_at))
 
 
 def _landed(arrived: Arrived) -> Read | None:
@@ -73,7 +76,8 @@ def _landed(arrived: Arrived) -> Read | None:
     url = arrived.audit
     done = sum(part.done for part in parts)
     if done == len(parts):
-        return Read(Standing(DONE, word="Read", url=url), parts)
+        last = max((part.ended for part in parts if part.ended), default=None)
+        return Read(Standing(DONE, word="Read", url=url, ended=last), parts)
     note = f"{done} of {len(parts)} read" if len(parts) > 1 else ""
     if lapsed:
         return Read(Standing(FAILED, note, word="Not read", url=url), parts)
@@ -85,7 +89,7 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     # A reading no one connection reads is read on the host.
     by = (spec.provider if spec is not None else None) or HOST
     if moments.answered(asked, (kind,)):
-        return Step(kind_label(kind), Standing(DONE, word="Read"), by=by)
+        return Step(kind_label(kind), Standing(DONE, word="Read", ended=moments.read.get(kind)), by=by)
     return Step(
         kind_label(kind), Standing(FAILED if lapsed else QUEUED, word="Not read" if lapsed else "Waiting"), by=by
     )
@@ -107,6 +111,13 @@ def _subjects(_holds: Holds) -> dict[str, Arrived]:
     return {str(event.pk): Arrived.of(item_of(event)) for event in InboundEvent.objects.filter(unread)}
 
 
+def _past(key: str, _work: tuple[OperationRequest, ...], _reader: Principal | None) -> Arrived | None:
+    """The event ``key`` once each kind it made due was read."""
+
+    event = InboundEvent.objects.filter(pk=key).first() if key.isdigit() else None
+    return Arrived.of(item_of(event)) if event is not None else None
+
+
 # An event, or a person's press, is its own ask: received and asked are each
 # done as HQ stores it, and stand under way no longer than this.
 _STORED_WITHIN = timedelta(hours=1)
@@ -123,6 +134,7 @@ EVENT = SequenceSpec(
     (RECEIVED, ASKED, LANDED),
     about=lambda arrived: arrived.about,
     subjects=_subjects,
+    past=_past,
     examples={
         "waiting": Example("events-unread", _WAITING, LANDED, QUEUED),
         "not-read": Example("events-unread", _LAPSED, LANDED, FAILED),

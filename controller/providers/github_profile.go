@@ -64,49 +64,8 @@ var errCarried = errors.New("not due; the last reading is kept")
 // githubProfileCost is the calls one account's read makes at most.
 func githubProfileCost() int { return 3 + 2*githubWatchedLimit }
 
-// GitHubProfileRecord is one account as GitHub shows it to anyone.
-type GitHubProfileRecord struct {
-	Login       string          `json:"login"`
-	Name        string          `json:"name"`
-	Bio         string          `json:"bio"`
-	URL         string          `json:"url"`
-	Followers   int             `json:"followers"`
-	Following   int             `json:"following"`
-	PublicRepos int             `json:"public_repos"`
-	CreatedAt   string          `json:"created_at"`
-	Company     string          `json:"company"`
-	Location    string          `json:"location"`
-	Website     string          `json:"website"`
-	Social      string          `json:"social"`
-	PublicGists int             `json:"public_gists"`
-	Hireable    bool            `json:"hireable"`
-	Avatar      string          `json:"avatar"`
-	Starred     int             `json:"starred"`
-	Watched     []GitHubWatched `json:"watched"`
-}
-
-// GitHubWatched is one starred repository with its latest release and advisories.
-type GitHubWatched struct {
-	Name        string           `json:"name"`
-	URL         string           `json:"url"`
-	Description string           `json:"description"`
-	Language    string           `json:"language"`
-	Stars       int              `json:"stars"`
-	StarredAt   string           `json:"starred_at"`
-	Release     *GitHubRelease   `json:"release"`
-	Advisories  []GitHubAdvisory `json:"advisories"`
-}
-
-type GitHubAdvisory struct {
-	ID          string `json:"id"`
-	Severity    string `json:"severity"`
-	Summary     string `json:"summary"`
-	URL         string `json:"url"`
-	PublishedAt string `json:"published_at"`
-}
-
 func (r *Registry) admitGitHubProfile() {
-	r.reader(runtime.ResourceKindGitHubProfile, r.githubProfiles)
+	read(r, runtime.ResourceKindGitHubProfile, r.githubProfiles)
 	// Read with or without a connection: the accounts HQ names are the source.
 	r.readsOnlyHeld(runtime.ResourceKindGitHubProfile, func() bool { return len(r.Profiles.Accounts) > 0 })
 }
@@ -144,7 +103,7 @@ func githubPublic[T any](found T, err error) (T, bool, error) {
 
 // githubProfiles reads every account the plan names, when the plan says the
 // reading is due and the hour's allowance covers all of it.
-func (r *Registry) githubProfiles(ctx context.Context) ([]any, error) {
+func (r *Registry) githubProfiles(ctx context.Context) ([]runtime.GitHubProfileRecord, error) {
 	plan := r.Profiles
 	if !plan.Due || len(plan.Accounts) == 0 {
 		return nil, errCarried
@@ -175,7 +134,7 @@ func (r *Registry) githubProfiles(ctx context.Context) ([]any, error) {
 	// Under the app's token the reads spend the installation's allowance;
 	// anonymous, this address's own.
 	client := r.githubClient(bearer, true, nil)
-	records := make([]any, len(plan.Accounts))
+	records := make([]runtime.GitHubProfileRecord, len(plan.Accounts))
 	for i, login := range plan.Accounts {
 		record, err := r.githubProfile(ctx, client, login)
 		if err != nil {
@@ -186,13 +145,13 @@ func (r *Registry) githubProfiles(ctx context.Context) ([]any, error) {
 	return records, nil
 }
 
-func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWithResponses, login string) (GitHubProfileRecord, error) {
+func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWithResponses, login string) (runtime.GitHubProfileRecord, error) {
 	user, ok, err := githubPublic(json200(client.UsersGetByUsernameWithResponse(ctx, login)))
 	if err != nil {
-		return GitHubProfileRecord{}, err
+		return runtime.GitHubProfileRecord{}, err
 	}
 	if !ok {
-		return GitHubProfileRecord{}, &ProviderError{Message: "GitHub has no account " + login}
+		return runtime.GitHubProfileRecord{}, &ProviderError{Message: "GitHub has no account " + login}
 	}
 	starred := func(_ context.Context, request *http.Request) error {
 		request.Header.Set("Accept", githubStarJSON)
@@ -200,10 +159,10 @@ func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWi
 	}
 	stars, _, err := githubPublic(json200(client.ActivityListReposStarredByUserWithResponse(ctx, login, &githubapi.ActivityListReposStarredByUserParams{PerPage: new(githubStarsPage)}, starred)))
 	if err != nil {
-		return GitHubProfileRecord{}, err
+		return runtime.GitHubProfileRecord{}, err
 	}
 	newest := stars[:min(len(stars), githubWatchedLimit)]
-	watched := make([]GitHubWatched, len(newest))
+	watched := make([]runtime.WatchedRepository, len(newest))
 	// No repository's calls depend on another's, so the read waits for the
 	// slowest answer and not for the sum of them.
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -216,13 +175,13 @@ func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWi
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return GitHubProfileRecord{}, err
+		return runtime.GitHubProfileRecord{}, err
 	}
 	avatar, err := r.githubAvatar(ctx, user.AvatarURL)
 	if err != nil {
 		refuse(ctx, runtime.PartAvatar, "", login, err)
 	}
-	return GitHubProfileRecord{
+	return runtime.GitHubProfileRecord{
 		Login: cmp.Or(user.Login, login), Name: user.Name, Bio: user.Bio, URL: user.HTMLURL,
 		Followers: user.Followers, Following: user.Following, PublicRepos: user.PublicRepos,
 		CreatedAt: user.CreatedAt, Company: user.Company, Location: user.Location, Website: user.Blog,
@@ -231,11 +190,11 @@ func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWi
 	}, nil
 }
 
-func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWithResponses, star githubapi.StarredRepository) (GitHubWatched, error) {
+func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWithResponses, star githubapi.StarredRepository) (runtime.WatchedRepository, error) {
 	name := star.Repo.FullName
-	watched := GitHubWatched{
+	watched := runtime.WatchedRepository{
 		Name: name, URL: star.Repo.HTMLURL, Description: star.Repo.Description, Language: star.Repo.Language,
-		Stars: star.Repo.StargazersCount, StarredAt: star.StarredAt, Advisories: []GitHubAdvisory{},
+		Stars: star.Repo.StargazersCount, StarredAt: star.StarredAt, Advisories: []runtime.SecurityAdvisory{},
 	}
 	owner, repo, err := githubRepositoryName(name)
 	if err != nil {
@@ -246,7 +205,7 @@ func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWi
 		return watched, err
 	}
 	if ok && release.TagName != "" {
-		watched.Release = &GitHubRelease{Tag: release.TagName, URL: release.HTMLURL, PublishedAt: release.PublishedAt}
+		watched.Release = &runtime.PublishedRelease{Tag: release.TagName, URL: release.HTMLURL, PublishedAt: release.PublishedAt}
 	}
 	advisories, _, err := githubPublic(json200(client.SecurityAdvisoriesListRepositoryAdvisoriesWithResponse(ctx, owner, repo, &githubapi.SecurityAdvisoriesListRepositoryAdvisoriesParams{
 		State: new(githubapi.SecurityAdvisoriesListRepositoryAdvisoriesParamsStatePublished), Sort: new(githubapi.SecurityAdvisoriesListRepositoryAdvisoriesParamsSortPublished),
@@ -256,7 +215,7 @@ func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWi
 		return watched, err
 	}
 	for _, advisory := range advisories {
-		watched.Advisories = append(watched.Advisories, GitHubAdvisory{
+		watched.Advisories = append(watched.Advisories, runtime.SecurityAdvisory{
 			ID: cmp.Or(advisory.CveID, advisory.GhsaID), Severity: string(advisory.Severity), Summary: advisory.Summary,
 			URL: advisory.HTMLURL, PublishedAt: advisory.PublishedAt,
 		})

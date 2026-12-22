@@ -13,16 +13,24 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import declare, managing_everything
 
-from ..adoption import ADOPT, ADOPT_SERVICE
+from ..approval_subjects import DECLARATIONS
 from ..capabilities import capability_registry, declared_refusal, execute_capability
 from ..default_hold import may_be_held_by_default
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, could_hold
-from ..zones import ADOPT_ZONE
 from .writers import keyed
 
-COPIES_LIVE = frozenset({ADOPT, ADOPT_SERVICE, ADOPT_ZONE})
 EVERYTHING = frozenset(str(capability) for capability in Capability)
+# A declaration of each such kind, which a new one adds.
+SPECS = {
+    "cloudflare.dns_record": {
+        "zone": "example.com",
+        "name": "www.example.com",
+        "record_type": "A",
+        "content": "203.0.113.10",
+    },
+    "cloudflare.zone": {"zone": "example.com"},
+}
 _keys = count()
 
 
@@ -42,20 +50,14 @@ def agent(actor: str) -> Principal:
     return Principal(actor, "mcp", EVERYTHING, granted=EVERYTHING, person_key="example")
 
 
-def sample_spec(kind: str) -> dict:
-    """The spec the kind's sample record reproduces."""
-
-    return PROVIDERS[kind].record_spec(PROVIDERS[kind].sample_record or {}) or {}
-
-
 def declared(kind: str) -> ManagedResource:
     key = fresh_key()
-    declare(key, kind, sample_spec(kind))
+    declare(key, kind, SPECS[kind])
     return ManagedResource.objects.get(key=key)
 
 
 def record_payload(key: str, kind: str) -> dict:
-    return {"key": key, "kind": kind, "spec": sample_spec(kind), "enabled": True}
+    return {"key": key, "kind": kind, "spec": SPECS[kind], "enabled": True}
 
 
 def least_payload(spec, fields: set[str]) -> dict:
@@ -80,12 +82,12 @@ def reaching_a_record() -> list[tuple[str, object, set[str]]]:
 
     reached = []
     for spec in capability_registry():
-        if not may_be_held_by_default(spec) or spec.name in COPIES_LIVE:
+        if spec.subject_resource != DECLARATIONS or not may_be_held_by_default(spec) or spec.copies_live:
             continue
         if not could_hold("mcp", spec.required_capabilities):
             continue
         fields = set(capability_schema(spec).get("properties", {}))
-        if spec.target_kind is None and "kind" not in fields:
+        if spec.target is None and "kind" not in fields:
             continue
         reached.append((spec.name, spec, fields))
     return reached
@@ -100,12 +102,15 @@ class HoldTests(TestCase):
             for name, spec, fields in reaching_a_record():
                 with self.subTest(kind=kind, capability=name):
                     resource = declared(kind)
-                    target = resource.key if spec.target_kind is not None else None
+                    target = resource.key if spec.target is not None else None
                     key = resource.key if target else fresh_key()
                     payload = record_payload(key, kind) if "spec" in fields else least_payload(spec, fields)
 
                     result = execute_capability(name, keyed(payload), principal=agent(key), target=target)
 
+                    if spec.target is not None and spec.target.find(resource.key) is None:
+                        self.assertEqual(result["error"]["code"], "not_found")
+                        continue
                     # A call its command refuses for this record is answered
                     # with that refusal and never held; any other waits.
                     refused = declared_refusal(spec, target or "", agent(key)) if target else None

@@ -220,7 +220,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 span=ListSpan("applied_at", "Received"),
             ),
-            detail=DetailRead(get_event, InboundEventItem),
+            detail=DetailRead(get_event, InboundEventItem, example=1),
             identifier="id",
             identifier_type=RecordId,
             web_route="control_plane:events",

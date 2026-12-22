@@ -239,7 +239,7 @@ func TestPortainerContainerRecord(t *testing.T) {
 	}
 	record := containerRecord(container, "hq-node", "portainer-example", map[string]bool{"web": true}, "192.0.2.100")
 	single := 8080
-	want := PortainerContainerRecord{
+	want := runtime.PortainerContainerRecord{
 		PortainerManaged: true, Name: "web-app-1", ID: "abcdef012345", Stack: "web", WorkingDir: "/srv/web",
 		Image: "ghcr.io/example/web:1", Source: "https://example.invalid/web", State: "running", Ports: []int{8080}, Port: &single,
 		Reachable: true, Host: "hq-node", HostAddress: "192.0.2.100", ConnectionRef: "portainer-example",
@@ -292,16 +292,16 @@ func TestPortainerRuntimeRecord(t *testing.T) {
 	}
 	site := portainerSite{ConnectionRef: "portainer-example", EnvironmentID: 1, Host: "hq-node"}
 	record := runtimeRecord(site, dockerContainer{Names: []string{"/web-app-1"}}, inspect)
-	want := PortainerRuntimeRecord{
-		portainerSite: site, Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
+	want := runtime.PortainerRuntimeRecord{
+		ConnectionRef: "portainer-example", EnvironmentID: new(1), Host: "hq-node", Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
 		ReadOnlyRootfs: true, NetworkMode: "web_default", CapAdd: []string{"NET_ADMIN"}, CapDrop: []string{"ALL"},
 		SecurityOpt: []string{"no-new-privileges:true", "seccomp=(profile)"}, Devices: []string{"/dev/fuse"},
-		Mounts: []PortainerRuntimeMount{
+		Mounts: []runtime.RuntimeMount{
 			{Type: "volume", Source: "web_data", Destination: "/data"},
 			{Type: "bind", Source: "/srv/web/conf", Destination: "/conf", ReadOnly: true},
 			{Type: "bind", Source: "/srv/silent", Destination: "/silent"},
 		},
-		PortBindings: []PortainerPortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
+		PortBindings: []runtime.PortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
 		ExposedPorts: []int{80, 443}, MemoryLimit: 536870912, CPULimit: 1.5, RestartPolicy: "unless-stopped",
 		Healthcheck: true, Health: "healthy", RestartCount: 2, StartedAt: "2026-01-02T10:00:00Z",
 	}
@@ -530,12 +530,12 @@ func TestAContainerRecordNamesTheUnitItsLabelNames(t *testing.T) {
 	if err := json.Unmarshal([]byte(supervisedList), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "web.service" {
-		t.Errorf("unit %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; deref(got) != "web.service" {
+		t.Errorf("unit %q", deref(got))
 	}
 	listed[0].Labels[unit.Label] = "web"
-	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != "" {
-		t.Errorf("a label naming no plain unit is recorded as %q", got)
+	if got := containerRecord(listed[0], "hq-node", "portainer-example", nil, "").Unit; got != nil {
+		t.Errorf("a label naming no plain unit is recorded as %q", *got)
 	}
 }
 

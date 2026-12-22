@@ -38,6 +38,7 @@ lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
 lazy from .security import Capability, Principal, host_capabilities
+lazy from .sequences import lines_of
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 50
+PLUGIN_API_VERSION = 51
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -773,7 +774,9 @@ def gather_attention(
     # One cause across sources is one item, under the source of the first it reached.
     source_of = {id(item): (source_id, label) for source_id, label, item in asking}
     gathered = []
-    for item in one_per_cause(item for _, _, item in asking):
+    asked = [item for _, _, item in asking]
+    moving = {each.instance for each in asked if (lines := lines_of(each.instance)) and lines.under_way}
+    for item in one_per_cause(asked, moving):
         source_id, label = source_of[id(item.consequences[0] if id(item) not in source_of else item)]
         gathered.append({"finding": item, "source": label, "source_id": source_id})
     return ordered_attention(gathered)

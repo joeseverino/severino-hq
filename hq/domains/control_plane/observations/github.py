@@ -9,9 +9,10 @@ schema has nowhere to put them; of a log, only a failing step's last lines
 are (``JobFailure``).
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 from django.utils.text import get_text_list
 from pydantic import Field, StrictInt
@@ -27,7 +28,7 @@ lazy from hq.platform.application.ui import counted
 
 from .. import github_permissions
 from ..permissions import GitHub
-from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 
 PROVIDER = "github_app"
 REPOSITORY_KIND = "github.repository"
@@ -35,6 +36,8 @@ REPOSITORY_KIND = "github.repository"
 WORKFLOW_RUN_KIND = "github.workflow_run"
 PULL_REQUEST_KIND = "github.open_pull_request"
 REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_REQUEST_KIND)
+# The workflow run an address of it, or of its log, names.
+_RUN = re.compile(r"/actions/runs/(\d+)")
 # How often each repository is read in full when GitHub's change query sees
 # nothing new: the bound on how stale what the query cannot see gets (alerts,
 # variables, runners, environments, branch rules, access, artifacts).
@@ -256,81 +259,23 @@ class CheckRun(ObservationRecord):
     url: str = ""
 
 
-class CodeScanningAlert(ObservationRecord):
-    """One code scanning alert as its event says it stands, in GitHub's words,
-    with its page."""
+class ImageMove(TypedDict, total=False):
+    """One service whose image a pull request changes; ``before`` is "" for a
+    service it adds."""
 
-    state: str = ""
-    url: str = ""
-
-
-class DeploymentStatus(ObservationRecord):
-    """One deployment's newest status as its event says it, in GitHub's
-    words: the environment it went to, the run or the image its payload
-    names, its state, what its description says and the page of its log."""
-
-    environment: str = ""
-    run: str = ""
-    image: str = ""
-    state: str = ""
-    description: str = ""
-    url: str = ""
+    service: str
+    before: str
+    after: str
 
 
-class WorkflowRun(ObservationRecord):
-    """One workflow run as its event says it stands, in GitHub's words: the
-    workflow, the branch and the event it ran for, where it is and what it
-    came to, its page, and when it began and last changed."""
+class AppChange(TypedDict, total=False):
+    """One app whose Compose files an update changes. ``read`` is whether its
+    files at base and head both loaded and each image resolved without the
+    host's environment; an app read false moves nothing HQ can say."""
 
-    name: str = ""
-    branch: str = ""
-    event: str = ""
-    status: str = ""
-    conclusion: str = ""
-    url: str = ""
-    created_at: Stamp = None
-    updated_at: Stamp = None
-
-
-class CheckSuite(ObservationRecord):
-    """One app's checks of a commit as its event says they ended, in GitHub's words."""
-
-    status: str = ""
-    conclusion: str = ""
-
-
-class PullRequest(ObservationRecord):
-    """One pull request as its event says it stands, in GitHub's words: what
-    happened to it, its number, title, page and author, whether it is a
-    draft, open or closed, its branches, the label the event added or
-    removed, and when it was opened and last changed."""
-
-    action: str = ""
-    number: int = 0
-    title: str = ""
-    url: str = ""
-    author: str = ""
-    draft: bool = False
-    state: str = ""
-    branch: str = ""
-    base_branch: str = ""
-    label: str = ""
-    created_at: Stamp = None
-    updated_at: Stamp = None
-
-
-class Push(ObservationRecord):
-    """One push as its event says it: the ref it moved, when, and the commit
-    it moved it to, by its page, its message's subject line, its author's
-    login and name, and its time."""
-
-    ref: str = ""
-    pushed_at: Stamp = None
-    url: str = ""
-    message: str = ""
-    author: str = ""
-    author_name: str = ""
-    date: str = ""
+    app: str
+    read: bool
+    images: list[ImageMove]
 
 
 class PullRequestRecord(ObservationRecord):
@@ -343,9 +288,7 @@ class PullRequestRecord(ObservationRecord):
     they were not read. For an app update's (its branch under one of
     ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and
     ``changed_files`` how many GitHub says it changes; they are None and 0
-    for any other. ``apps`` is
-    ``{app, read, images: [{service, before, after}]}`` per app whose
-    directory it changes, each service whose image differs at its head, in a
+    for any other. ``apps`` is each app whose directory it changes, in a
     repository opted in to updates, and None otherwise (``github_compose.go``).
     """
 
@@ -379,7 +322,7 @@ class PullRequestRecord(ObservationRecord):
     alerts: dict[AlertPart, AlertCounts] = {}
     files: list[PullFile] | None = None
     changed_files: int = 0
-    apps: list[dict[str, Any]] | None = None
+    apps: list[AppChange] | None = None
     # What the update run's artifact problem comment says it could not
     # update, read while its checks fail.
     artifact_problem: list[str] = []
@@ -434,14 +377,12 @@ class Deployment(ObservationRecord):
     environment: str = ""
     sha: str = ""
     created_at: Stamp = None
-    # Its newest status: GitHub's state, when it was posted, what it says, the
-    # log it links and the workflow run that log names.
+    # Its newest status: GitHub's state, when it was posted, what it says and
+    # the log it links.
     state: str = ""
     state_at: Stamp = None
     description: str = ""
     url: str = ""
-    run_id: int = 0
-    check_failed: bool = False
     # The digest-pinned image its payload names.
     image: str = ""
     # The outcome deploy/outcomes.json names that its deploy reported, and
@@ -453,14 +394,28 @@ class Deployment(ObservationRecord):
     pull_request: ReleasePull | None = None
     # The HQ run its payload names, as an app update's apply makes one.
     run: str = ""
-    # Whether an event since the read said its newest status (``github_estate.Repository.deployments``).
-    told: bool = False
+    # Whether an event since the read said its newest status, as HQ lays it over
+    # the reading (``github_estate.Repository.deployments``): no controller sends it.
+    told: SkipJsonSchema[bool] = False
 
     @property
     def ended(self) -> bool:
         """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
 
         return outcome(self) is not None or self.state in ENDED_STATES
+
+    @property
+    def check_failed(self) -> bool:
+        """Whether a check its deploy ran failed, as its declared outcome says."""
+
+        return bool((outcome(self) or {}).get("check_failed"))
+
+    @property
+    def run_id(self) -> int:
+        """The workflow run its log names, 0 for a log that names none."""
+
+        named = _RUN.search(self.url)
+        return int(named[1]) if named else 0
 
     @property
     def awaiting(self) -> bool:
@@ -481,6 +436,117 @@ class Deployment(ObservationRecord):
         return self.state_at if self.deploying else None
 
 
+# The parts of a repository its readers take by key.
+
+
+class HeadCommit(TypedDict, total=False):
+    sha: str
+    message: str
+    author: str
+    date: Instant
+    url: str
+
+
+class WaitingRun(TypedDict, total=False):
+    """A run held for an operator's approval, and the environments it waits on."""
+
+    id: int
+    name: str
+    status: str
+    conclusion: str
+    event: str
+    branch: str
+    sha: str
+    url: str
+    created_at: Instant
+    updated_at: Instant
+    environments: list[str]
+
+
+class PublishedRelease(TypedDict, total=False):
+    tag: str
+    url: str
+    published_at: Instant
+
+
+class DependabotAlert(TypedDict, total=False):
+    number: int
+    package: str
+    ecosystem: str
+    manifest_path: str
+    severity: str
+    # None where no version fixes it yet.
+    first_patched_version: str | None
+    url: str
+
+
+class RunArtifact(TypedDict, total=False):
+    name: str
+    expires_at: Instant
+    sha: str
+
+
+class BranchRules(TypedDict, total=False):
+    pull_request: bool
+    reviews: int
+    required_checks: list[str]
+    blocks_force_push: bool
+    blocks_deletion: bool
+
+
+class DeployEnvironment(TypedDict, total=False):
+    name: str
+    reviewers: list[str]
+    wait_minutes: int
+    branches: str
+
+
+class ActionsRunner(TypedDict, total=False):
+    name: str
+    status: str
+    busy: bool
+    labels: list[str]
+
+
+class PackagedImage(TypedDict, total=False):
+    """A container image the running composition names, and the digests of it signed."""
+
+    name: str
+    tags: int
+    signed: list[str]
+
+
+class WorkflowPin(TypedDict, total=False):
+    """One ``uses:`` line not pinned to a commit; ``sha`` is the commit its
+    ref names, or "" where it could not be read."""
+
+    path: str
+    uses: str
+    action: str
+    ref: str
+    sha: str
+
+
+class ComposeImage(TypedDict, total=False):
+    """One service's image in an app's Compose files, ``path`` its first.
+    ``build`` is whether the service builds it on its host, where ``image`` is
+    the name the build tags and no registry holds."""
+
+    path: str
+    service: str
+    image: str
+    build: bool
+
+
+class HostBuild(TypedDict, total=False):
+    """An app with a service built on its host, and each commit from the newest
+    that changed its directory to the head, newest first: a host that applied
+    one of them builds what a merge does."""
+
+    app: str
+    commits: list[str]
+
+
 class RepositoryRecord(ObservationRecord):
     connection_ref: str
     repository: str
@@ -490,33 +556,28 @@ class RepositoryRecord(ObservationRecord):
     url: str = ""
     default_branch: str = ""
     pushed_at: Stamp = None
-    head: dict[str, Any] = {}
+    head: HeadCommit = {}
     checks: Checks = Checks()
     # The check names the newest pull request runs.
     pull_request_checks: list[str] = []
-    waiting: list[dict[str, Any]] = []
-    release: dict[str, Any] | None = None
+    waiting: list[WaitingRun] = []
+    release: PublishedRelease | None = None
     deployments: list[Deployment] = []
     # Open alerts counted by part and severity: ``{"dependabot": {"high": 2}}``.
     # A part that was refused is absent, never zero.
     alerts: dict[AlertPart, AlertCounts] = {}
-    # ``{number, package, ecosystem, manifest_path, severity,
-    # first_patched_version, url}`` per open Dependabot alert;
-    # ``first_patched_version`` is None where no version fixes it yet. None
-    # when the Dependabot part was refused.
-    dependabot_alerts: list[dict[str, Any]] | None = None
-    artifacts: list[dict[str, Any]] = []
-    rules: dict[str, Any] | None = None
-    environments: list[dict[str, Any]] = []
-    runners: list[dict[str, Any]] = []
-    images: list[dict[str, Any]] = []
+    # Each open Dependabot alert, None when that part was refused.
+    dependabot_alerts: list[DependabotAlert] | None = None
+    artifacts: list[RunArtifact] = []
+    rules: BranchRules | None = None
+    environments: list[DeployEnvironment] = []
+    runners: list[ActionsRunner] = []
+    images: list[PackagedImage] = []
     access: RepositoryAccess | None = None
     # Names only: a variable's value is never read.
     variables: list[str] | None = None
-    # ``{path, uses, action, ref, sha}`` per ``uses:`` line not pinned to a
-    # commit, in the workflows and the local composite actions; ``sha`` is the
-    # commit its ref names, or "" where it could not be read.
-    pins: list[dict[str, Any]] | None = None
+    # In the workflows and the local composite actions.
+    pins: list[WorkflowPin] | None = None
     # Each ``uses:`` of a reusable workflow another repository holds, pinned or
     # not: what it uses in turn is not read here.
     called_workflows: list[str] | None = None
@@ -527,13 +588,10 @@ class RepositoryRecord(ObservationRecord):
     # The login HQ's dependency update run opens its pull requests as, the
     # App's bot, read with the Compose part.
     updater: str = ""
-    # ``{path, service, image}`` per service of those files as compose-go
-    # loads them at the default branch's head (``head``): what a merge pins.
-    compose_images: list[dict[str, Any]] = []
-    # ``{app, commits}`` per app with a service built on its host: each commit
-    # from the newest that changed ``compose/<app>/`` to the head, newest
-    # first, the revisions that build what a merge does.
-    builds: list[dict[str, Any]] = []
+    # Each service of those files as compose-go loads them at the default
+    # branch's head (``head``): what a merge pins.
+    compose_images: list[ComposeImage] = []
+    builds: list[HostBuild] = []
     # What GitHub's change query answered when this record was read, hashed,
     # and when it was read in full: the plan HQ sends the controller.
     fingerprint: str = ""
@@ -583,6 +641,27 @@ WATCHED_KEPT = 15
 AVATAR_LENGTH = 90000
 
 
+class SecurityAdvisory(TypedDict, total=False):
+    id: str
+    severity: str
+    summary: str
+    url: str
+    published_at: Instant
+
+
+class WatchedRepository(TypedDict, total=False):
+    """One starred repository with its latest release and advisories."""
+
+    name: str
+    url: str
+    description: str
+    language: str
+    stars: int
+    starred_at: Instant
+    release: PublishedRelease | None
+    advisories: list[SecurityAdvisory]
+
+
 class ProfileRecord(ObservationRecord):
     login: str
     name: str = ""
@@ -602,8 +681,7 @@ class ProfileRecord(ObservationRecord):
     avatar: str = Field(default="", max_length=AVATAR_LENGTH)
     # How many repositories the account stars, of which the newest are watched.
     starred: int = 0
-    # ``{name, url, description, language, stars, starred_at, release, advisories}``.
-    watched: list[dict[str, Any]] = Field(default=[], max_length=WATCHED_KEPT)
+    watched: list[WatchedRepository] = Field(default=[], max_length=WATCHED_KEPT)
 
 
 DEPENDENCY_RUN_KIND = "github.dependency_run"
@@ -702,6 +780,29 @@ WEBHOOK_KIND = "github.webhook"
 # The attempts a record holds: the delivery log's newest page, which the
 # controller reads a hundred to a page (``github_webhook.go``).
 DELIVERIES_READ = 100
+
+
+class DeliveredExtension(ObservationRecord):
+    """One extension's running and latest admitted commits, and where its
+    delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None
+    for one production already runs."""
+
+    plugin: str
+    running: str = ""
+    admitted: str = ""
+    stage: str = ""
+    stage_state: str | None = None
+    run_url: str = ""
+
+
+class DeliveryRecord(ObservationRecord):
+    """What production runs of each extension, against its latest admission."""
+
+    repository: str
+    workflow: str
+    branch: str
+    production: str
+    extensions: tuple[DeliveredExtension, ...] = ()
 
 
 class Delivery(ObservationRecord):

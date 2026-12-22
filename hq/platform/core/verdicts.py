@@ -10,9 +10,6 @@ finding with every place it was found. A run of every share writes its findings 
 (``FOLDER``), and a run of this module over the folders of every share says
 the verdicts and fails once for each, as the end of a whole run does.
 
-A finding of a report (``Finding.report``, its check's `Check.role`) fails
-nothing: its verdict is listed after the defects, its page shot as any is.
-
 Plain Python, so CI reads the shares' folders with nothing installed.
 """
 
@@ -34,12 +31,11 @@ FOLDER = "HQ_BROWSER_FINDINGS"
 class Finding:
     """What one check found once: the check, what it said, where (engine,
     class, page, width, state), the Part that draws what it names and that
-    Part's file, the test that found it, the look that finds it again, and
-    whether it is a report, which fails nothing. ``sees`` is what a reader
-    sees broken (`Check.reader_sees`), ``guessed`` says the Part was read
-    from a class the finding names rather than measured by its check, and
-    ``entry`` that it was found on a catalog entry, a smaller page than any
-    of the estate's."""
+    Part's file, the test that found it and the look that finds it again.
+    ``sees`` is what a reader sees broken (`Check.reader_sees`),
+    ``guessed`` says the Part was read from a class the finding names
+    rather than measured by its check, and ``entry`` that it was found on
+    a catalog entry, a smaller page than any of the estate's."""
 
     check: str
     said: str
@@ -48,7 +44,6 @@ class Finding:
     fix: str = ""
     test: str = ""
     again: str = ""
-    report: bool = False
     sees: str = ""
     guessed: bool = False
     entry: bool = False
@@ -73,12 +68,6 @@ class Verdict:
     def first(self) -> Finding:
         return self.found[0]
 
-    @property
-    def report(self) -> bool:
-        """Whether this is a report, failing nothing: a verdict is one check's."""
-
-        return self.first.report
-
     def places(self) -> list[str]:
         return list(dict.fromkeys(finding.place for finding in self.found))
 
@@ -86,8 +75,7 @@ class Verdict:
         first = self.first
         part = f"Part {first.part}{' (unconfirmed)' * first.guessed}, " if first.part else ""
         places = self.places()
-        said = f"{part}rule {first.check}: {len(places)} place{'s' * (len(places) != 1)}"
-        return f"report, {said}" if self.report else said
+        return f"{part}rule {first.check}: {len(places)} place{'s' * (len(places) != 1)}"
 
     def reproduction(self) -> Finding | None:
         """The finding whose look draws the defect on the least page: one
@@ -112,11 +100,9 @@ class Verdict:
 
 
 def tally(found: list[Verdict]) -> str:
-    """How many defects and reports the verdicts hold."""
+    """How many defects the verdicts hold."""
 
-    defects = sum(not verdict.report for verdict in found)
-    reports = len(found) - defects
-    return f"{defects} layout defect{'s' * (defects != 1)}, {reports} report{'s' * (reports != 1)}"
+    return f"{len(found)} layout defect{'s' * (len(found) != 1)}"
 
 
 def verdicts(findings: Iterable[Finding]) -> list[Verdict]:
@@ -158,18 +144,17 @@ def _escaped(text: str, marks: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """Say each defect the findings under the folder named found once, then
-    each report, and fail when there is a defect."""
+    """Say each defect the findings under the folder named found once, and
+    fail when there is one."""
 
     (folder,) = argv
-    found = sorted(verdicts(read(folder)), key=lambda verdict: verdict.report)
+    found = verdicts(read(folder))
     for verdict in found:
         # GitHub's annotation, its title escaped as a property and its text as a message.
-        level = "notice" if verdict.report else "error"
-        print(f"::{level} title={_escaped(verdict.head(), ':,')}::{_escaped(verdict.first.said, '')}")
+        print(f"::error title={_escaped(verdict.head(), ':,')}::{_escaped(verdict.first.said, '')}")
         print(verdict, end="\n\n")
     print(tally(found))
-    return 0 if all(verdict.report for verdict in found) else 1
+    return bool(found)
 
 
 if __name__ == "__main__":

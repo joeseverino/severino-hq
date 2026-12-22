@@ -11,6 +11,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
+from importlib.metadata import version
 from pathlib import Path
 
 from django.conf import settings
@@ -18,7 +19,6 @@ from django.conf import settings
 from hq.platform.core.stalls import stall_watch
 from tools import task
 from tools.browser import probes
-from tools.browser.probes.audit import AUDIT
 from tools.look.asked import _ASKED, _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
 from tools.look.report import (
     Found,
@@ -35,8 +35,6 @@ lazy from tools.dev import extension_set
 
 # A run the gate sent to its second machine is told so.
 
-# dev:look runs perf in its share, and perf declares what it draws.
-
 # The base's shots, written by the run at the base into this run's folder, so
 # the two sides of a change are read together and outlive the base's worktree.
 BASE_OUT = "base"
@@ -47,7 +45,7 @@ BASE_OUT = "base"
 # the survey runs. Every other file the base runs is its own (the look, the
 # catalog, the fixtures and the seeds they read), so a page, an entry or a
 # field only this tree has never reaches the base's code.
-LENS = (AUDIT.resolve(), Path(probes.__file__).resolve().parent)
+LENS = (Path(probes.__file__).resolve().parent,)
 
 
 # What a page or this look can read, as git pathspecs, so a run names a change
@@ -343,7 +341,8 @@ def look_at(
 ) -> tuple[Found, Measured, Found, list[str]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref``: the same
     task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
-    over it, so both are judged alike and the base draws with its own code. Its environment is this run's, but for a
+    over it and this checkout's Playwright, so both are judged alike in one engine and the base
+    draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
     without ``--css``'s sheet. ``narrow``, given the worktree, the Python that
@@ -374,6 +373,8 @@ def look_at(
                 # Drawn as its tree draws, so a sheet laid over this side reads as what it fixes and breaks.
                 f"{PREFIX}css": "",
                 PREFIX + _SHOTS: str(this_run() / BASE_OUT),
+                # This run installed the engine both sides draw in.
+                "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
             }
             if script := _asked().text("eval"):
                 env[f"{PREFIX}eval"] = str(Path(settings.BASE_DIR, script).resolve())
@@ -381,7 +382,8 @@ def look_at(
                 picked = extension_set.at_commit(commit)
                 print(f"{ref}: {picked.said}", flush=True)
                 env |= picked.composed
-            shell = ["uv", "run", "--group", "browser", "python", "manage.py", "shell", "--no-imports", "-v", "0"]
+            python = ["uv", "run", "--group", "browser", "--with", f"playwright=={version('playwright')}", "python"]
+            shell = [*python, "manage.py", "shell", "--no-imports", "-v", "0"]
             if kept := kept_own(tree, commit, present, shell, env, taken=tuple(deleted)):
                 print(f"{ref}: {_its_own(kept)}", flush=True)
             if narrow:
@@ -390,7 +392,7 @@ def look_at(
             # The run there is watched by its own stall watch.
             with log.open("w", encoding="utf-8") as sink, stall_watch.paused():
                 # The command this run was started with, run there by its own environment.
-                _relay(["uv", "run", "--group", "browser", "python", *sys.argv], sink, ref, cwd=tree, env=env)
+                _relay([*python, *sys.argv], sink, ref, cwd=tree, env=env)
             if not found.is_file():
                 raise BaseUnfit(f"its look did not finish ({_why_it_ended(log.read_text(encoding='utf-8'))})")
             looked = Looked.read(found)

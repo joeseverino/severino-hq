@@ -187,7 +187,7 @@ def _readers(modules: dict[str, _Module]) -> set[Unit]:
     return readers
 
 
-@tag("source", "tree")
+@tag("source")
 class ReadingItemsCarryTheirAgeTests(SimpleTestCase):
     def test_every_item_built_from_a_stored_reading_carries_observed_at(self):
         """Without it a card cannot say how old its claim is, and an old

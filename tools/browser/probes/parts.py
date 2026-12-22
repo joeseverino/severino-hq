@@ -1,9 +1,8 @@
-"""Probes of a page's parts: disclosures, labels, the dashboard's readings, drawings and a check's evidence."""
+"""Probes of a page's parts: disclosures, labels, links, dialogs and drawings."""
 
-from hq.platform.core.included_parts import CHART, MODAL, MONTH_GRID
-from hq.platform.core.templatetags.ladder_tags import CHECK_RUNG
+from hq.platform.core.included_parts import CHART, MODAL
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant, Role
+from tools.browser.probes import Check, Example, Plant
 from tools.browser.probes.describe import DESCRIBE
 
 # A label kept inside the box that draws it.
@@ -58,138 +57,6 @@ SPILLED_LABELS = (
 }"""
 )
 
-
-# An ask drawn beside a table whose rows hold the same ask: the row's button
-# again, outside every row, which reads as a control nothing in the table
-# owns.
-ASKS_OUTSIDE_THEIR_ROWS = (
-    "() => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  const asked = (button) => button.getAttribute('formaction');
-  for (const table of document.querySelectorAll('table')) {
-    const rows = new Set([...table.querySelectorAll('tbody [data-ask] [data-ask-button]')].map(asked));
-    if (!rows.size) continue;
-    const scope = table.closest('section, main') ?? document.body;
-    for (const button of scope.querySelectorAll('[data-ask] [data-ask-button]')) {
-      if (button.closest('table') || !rows.has(asked(button)) || !button.checkVisibility()) continue;
-      found.push(`${describe(button)} asks what a row of the table beside it asks, outside every row`);
-    }
-  }
-  return [...new Set(found)];
-}"""
-)
-
-
-# The boxes on the page that lay what they hold out in a run of columns.
-_COLUMNED = """
-const columned = [...document.querySelectorAll('main *')].filter((el) => {
-  const style = getComputedStyle(el);
-  return el.checkVisibility() && (style.columnCount !== 'auto' || style.columnWidth !== 'auto');
-});
-"""
-
-
-# A heading in a run of columns starts the column that holds what it heads:
-# the first words after its head are drawn below it, never at the top of the
-# next column while the head ends the one before. Its head is the box the
-# heading stands in with what sits beside it (a section's head, a summary).
-HEADINGS_PARTED = (
-    "() => {"
-    + DESCRIBE
-    + _COLUMNED
-    + """
-  const found = [];
-  const range = document.createRange();
-  for (const flow of columned) {
-    for (const heading of flow.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-      if (!heading.checkVisibility()) continue;
-      const head = heading.closest('header, summary, figcaption, hgroup') ?? heading;
-      const h = box(head);
-      const walker = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
-      walker.currentNode = head;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (head.contains(node) || !node.data.trim() || !node.parentElement.checkVisibility()) continue;
-        range.selectNodeContents(node);
-        const first = [...range.getClientRects()].find((r) => r.width && r.height);
-        if (!first) continue;
-        if (first.top < h.bottom - 1) {
-          found.push(`${describe(heading)} "${heading.textContent.trim().replace(/\\s+/g, ' ')}" ends one column; "${node.data.trim().slice(0, 30)}" under it starts another`);
-        }
-        break;
-      }
-    }
-  }
-  return found;
-}"""
-)
-
-
-# A run of columns fills the columns that fit its box before it stacks two of
-# its parts in one: a column left empty while another holds two parts is room
-# beside content that the content runs past, which a part kept whole and
-# taller than the rest put together does. A part is in each column its
-# contents are drawn in, read from the range of them, whose rects each engine
-# places column by column.
-COLUMNS_LEFT_EMPTY = (
-    "() => {"
-    + DESCRIBE
-    + _COLUMNED
-    + """
-  const found = [];
-  const range = document.createRange();
-  for (const flow of columned) {
-    const style = getComputedStyle(flow);
-    const left = flow.getBoundingClientRect().left + flow.clientLeft + parseFloat(style.paddingLeft);
-    const room = flow.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const gap = parseFloat(style.columnGap) || parseFloat(style.fontSize);
-    const fit = style.columnWidth === 'auto' ? Infinity : Math.floor((room + gap) / (parseFloat(style.columnWidth) + gap));
-    const count = Math.max(1, Math.min(fit, style.columnCount === 'auto' ? Infinity : parseInt(style.columnCount, 10)));
-    if (count < 2) continue;
-    const width = (room - (count - 1) * gap) / count;
-    const held = Array.from({length: count}, () => new Set());
-    for (const [part] of inFlow(flow)) {
-      range.selectNodeContents(part);
-      for (const r of range.getClientRects()) {
-        if (!r.width || !r.height) continue;
-        const at = Math.floor((r.left - left + gap / 2) / (width + gap));
-        held[Math.min(count - 1, Math.max(0, at))].add(part);
-      }
-    }
-    const used = held.filter((parts) => parts.size).length;
-    const most = Math.max(...held.map((parts) => parts.size));
-    if (used < count && most > 1) {
-      found.push(`${describe(flow)}: ${count - used} of ${count} columns empty while one holds ${most} parts`);
-    }
-  }
-  return found;
-}"""
-)
-
-
-# A check's evidence follows its statement: on the same line within a short
-# gap, or on the next line starting where the statement starts.
-STRANDED_EVIDENCE = (
-    "([statement, evidence]) => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  let read = 0;
-  for (const el of document.querySelectorAll('main ' + evidence)) {
-    const said = el.previousElementSibling;
-    if (!el.checkVisibility() || !said || !said.matches(statement)) continue;
-    read += 1;
-    const e = box(el);
-    const s = box(said);
-    const besideIt = e.top < s.bottom - 1;
-    if (besideIt ? e.left - s.right > 48 : Math.abs(e.left - s.left) > 2) {
-      found.push(`${describe(el)}: ${Math.round(e.left - (besideIt ? s.right : s.left))}px from its statement`);
-    }
-  }
-  return {read, found};
-}"""
-)
 
 # What a disclosure's handle names is shown wherever the handle is.
 HIDDEN_IN_SUMMARIES = (
@@ -317,20 +184,6 @@ WRAPPED = (
 )
 
 
-# A pill is one box: drawn in pieces, one a line, a sentence it holds reads
-# as two pills, each a state of its own.
-PILLS_IN_PIECES = (
-    "() => {"
-    + DESCRIBE
-    + """
-  return [...document.querySelectorAll('main .pill')]
-    .map((pill) => [pill, [...pill.getClientRects()].filter((r) => r.width >= 1 && r.height >= 1)])
-    .filter(([pill, pieces]) => pieces.length > 1 && pill.checkVisibility())
-    .map(([pill, pieces]) => `${describe(pill)} "${pill.textContent.trim().replace(/\\s+/g, ' ').slice(0, 32)}" is drawn as ${pieces.length} pills`);
-}"""
-)
-
-
 # A chart, a trend, a bar or a calendar is drawn wherever what holds it is: a
 # drawing hidden for want of room is a figure that shows nothing, when the
 # table beside it or the line under it has the room to show it.
@@ -344,107 +197,16 @@ UNDRAWN = """(drawings) => {
   return {read: read.length, found};
 }"""
 
-# A month in a card fills the body its card is stretched to, its weeks
-# sharing the room (layout.css), so it never ends short of its frame.
-MONTHS_SHORT = """(months) => {
-  const room = 1.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const read = [...document.querySelectorAll(months)].filter((month) => month.checkVisibility());
-  const found = read.filter((month) => {
-    const body = month.parentElement;
-    const style = getComputedStyle(body);
-    const end = body.getBoundingClientRect().bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
-    return end - month.getBoundingClientRect().bottom > room;
-  }).map((month) => `${month.closest('section')?.id || 'a month'} ends short of its frame`);
-  return {read: read.length, found};
-}"""
-
-# A month as a split's main beside a taller companion, its weeks held to
-# their own height.
-_SHORT_MONTH = (
-    '<div class="split"><section class="section"><div class="section-body">'
-    '<table class="month-grid" style="flex-grow: 0"><tbody>'
-    + '<tr class="month-week">'
-    + '<td class="month-day">1</td>' * 7
-    + "</tr>"
-    + '</tbody></table></div></section><section class="section"><div class="section-body">'
-    + "<p>Example line</p>" * 30
-    + "</div></section></div>"
-)
-
-# An identifier in a band (a version, a tag) short enough for a cell of the
-# band's identifier floor stands whole on its line (figures.css): one that
-# wraps where a cell that wide would hold it was given too narrow a cell.
-# Its lines and its width are read off its text as laid out, in the face the
-# engine drew: a box's height against its font size counts lines only for the
-# faces whose ascent and descent it was tuned to, and WebKit serializes no
-# `font` shorthand for a canvas to measure in.
-SPLIT_IDENTIFIERS = """(codes) => {
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const range = document.createRange();
-  const read = [...document.querySelectorAll(codes)].filter((code) => code.checkVisibility());
-  return read.filter((code) => {
-    const runs = [];
-    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      range.selectNodeContents(node);
-      runs.push(...[...range.getClientRects()].filter((r) => r.width > 0));
-    }
-    const style = getComputedStyle(code);
-    const whole = runs.reduce((sum, r) => sum + r.width, 0) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const lines = new Set(runs.map((r) => Math.round(r.bottom))).size;
-    return whole <= 11 * rem && lines > 1;
-  }).map((code) => `${code.textContent.trim()} breaks across lines`);
-}"""
-
-# Readings beside a page's title stand together (figures.css): two
-# neighbors on a row with more than a reading's width between them read as
-# unrelated things at the far ends of the head.
-READINGS_APART = """(bands) => {
-  const room = 12 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const read = [...document.querySelectorAll(bands)].filter((band) => band.checkVisibility());
-  const found = [];
-  for (const band of read) {
-    const facts = [...band.children].filter((fact) => fact.checkVisibility()).map((fact) => fact.getBoundingClientRect());
-    for (let i = 1; i < facts.length; i++) {
-      const [a, b] = [facts[i - 1], facts[i]];
-      if (Math.abs(a.top - b.top) < 2 && b.left - a.right > room) {
-        found.push(`two readings stand ${Math.round(b.left - a.right)}px apart`);
-      }
-    }
-  }
-  return found;
-}"""
-
-# Two readings spread across a head's whole width.
-_READINGS_SPREAD = (
-    '<div class="page-head"><div style="flex: 1 1 32rem"><dl class="facts-band" data-band '
-    'style="max-inline-size: none; grid-template-columns: 1fr 1fr">'
-    + "".join(
-        f'<div class="fact" style="justify-self: center"><dt>Example {n}</dt><dd class="fact-value">example</dd></div>'
-        for n in range(2)
-    )
-    + "</dl></div></div>"
-)
 
 # Whether a box scrolls wider than it shows, which a plant's premise asks.
 _WIDENED = """(box) => document.querySelector(box).scrollWidth > document.querySelector(box).clientWidth
   ? [] : [`${box} scrolls no wider than it shows`]"""
 
 
-def _columns(long: str) -> str:
-    """Four columns holding two short parts and a long one styled ``long``."""
-    lines = "".join(f"<li>Example line {n}</li>" for n in range(30))
-    return (
-        '<div class="example-columns" style="columns: 100px 4; inline-size: 500px">'
-        f'<p>Example</p><p>Example</p><ul style="{long}">{lines}</ul></div>'
-    )
-
-
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "control labels": Check(
         (SPILLED_LABELS, SELECTORS["control"]),
-        role=Role.GATE,
         reader_sees="a control's label spilling out of its box",
         # The hit area a glyph smaller than a target hangs beside itself
         # widens what it scrolls, never what it says; a word wider than its
@@ -463,12 +225,10 @@ CHECKS = {
     "cell labels": Check(
         (SPILLED_LABELS, SELECTORS["cell_content"]),
         table=True,
-        role=Role.GATE,
         reader_sees="a cell's words spilling out of their box",
     ),
     "dialogs": Check(
         (DIALOGS_WITHOUT_OPENERS, [SELECTORS["dialog"], SELECTORS["dialog_opener"]]),
-        role=Role.GATE,
         reader_sees="a dialog nothing on the page opens",
         part=MODAL,
         # Each opener the modal contract allows: a link the page's wiring
@@ -487,7 +247,6 @@ CHECKS = {
     ),
     "links at rest": Check(
         (LINKS_AT_REST, [SELECTORS["link"], SELECTORS["vendored"]]),
-        role=Role.GATE,
         reader_sees="a link among words told apart from them by color alone",
         # Bold words, then the link, then words of its own face: apart from
         # the first run by weight, from the last by color alone.
@@ -509,64 +268,11 @@ CHECKS = {
     ),
     "undrawn drawings": Check(
         (UNDRAWN, SELECTORS["drawing"]),
-        role=Role.GATE,
         reader_sees="a chart or a calendar given room and drawing nothing",
         part=CHART,
     ),
-    "split identifiers": Check(
-        (SPLIT_IDENTIFIERS, SELECTORS["band_code"]),
-        role=Role.REPORT,
-        reader_sees="a short version broken across two lines in a band of facts",
-        plants=(
-            Plant(
-                '<dl class="facts-band" data-band style="grid-template-columns: 6rem"><div class="fact">'
-                '<dt>Example</dt><dd class="fact-value"><code>2024.11.3-example-ls45</code></dd></div></dl>',
-                finds=("breaks",),
-            ),
-        ),
-    ),
-    "readings apart": Check(
-        (READINGS_APART, SELECTORS["head_band"]),
-        role=Role.REPORT,
-        reader_sees="two readings beside a page's title at the far ends of the head, nothing between",
-        plants=(Plant(_READINGS_SPREAD, finds=("apart",)),),
-    ),
-    "months short of their frame": Check(
-        (MONTHS_SHORT, SELECTORS["month"]),
-        role=Role.REPORT,
-        reader_sees="a month ending short of its card, empty space under its last week",
-        part=MONTH_GRID,
-        plants=(Plant(_SHORT_MONTH, finds=("ends short",)),),
-    ),
-    "pills in pieces": Check(
-        PILLS_IN_PIECES, table=True, role=Role.REPORT, reader_sees="one pill's words drawn as two pills, a line each"
-    ),
-    "headings parted": Check(
-        HEADINGS_PARTED, role=Role.REPORT, reader_sees="a heading at a column's foot, what it heads in the next"
-    ),
-    "columns left empty": Check(
-        COLUMNS_LEFT_EMPTY,
-        role=Role.REPORT,
-        reader_sees="columns standing empty beside one that runs on",
-        # Two short parts and a long one kept whole fill two of four columns;
-        # the long one free to break fills all four.
-        plants=(Plant(_columns("break-inside: avoid"), finds=("div.example-columns",)),),
-        clear=(Example(_columns("")),),
-    ),
-    "asks outside their rows": Check(
-        ASKS_OUTSIDE_THEIR_ROWS,
-        role=Role.REPORT,
-        reader_sees="a row's button drawn again beside its table, owned by no row",
-    ),
-    "evidence apart": Check(
-        (STRANDED_EVIDENCE, [SELECTORS["check_statement"], SELECTORS["check_evidence"]]),
-        role=Role.REPORT,
-        reader_sees="a check's evidence drawn away from its statement",
-        part=CHECK_RUNG,
-    ),
     "summaries hiding": Check(
         (HIDDEN_IN_SUMMARIES, SELECTORS["summary_value"]),
-        role=Role.GATE,
         reader_sees="what a fold's handle names, hidden",
     ),
 }

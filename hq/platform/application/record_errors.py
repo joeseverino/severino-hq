@@ -70,6 +70,10 @@ class RecordConflict(HostRefusal):
     code = Code.CONFLICT
 
 
+class StaleRecord(RecordConflict):
+    """The record changed after the caller read it. The runner says which kind it is, by its command's ``Target``."""
+
+
 class PolicyError(HostRefusal, ValueError):
     """The request is valid in shape, and HQ's settings or the record's state refuse it."""
 

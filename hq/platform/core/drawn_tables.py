@@ -12,14 +12,13 @@ from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.absence import Absent
-from hq.platform.application.labels import Listed, dot_after
-from hq.platform.application.line_breaks import breakable, code_spans
+from hq.platform.application.labels import DOT_MARKUP, Listed
 from hq.platform.application.linked import Linked
 from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.printable import format_html, name_html, printed
 from hq.platform.application.table_layout import (
     GIST,
     SAYS_NOTHING,
-    SHORT,
     CellFacts,
     Moved,
     RowFacts,
@@ -27,7 +26,6 @@ from hq.platform.application.table_layout import (
     lay_out,
 )
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
-from hq.platform.core.held_values import format_html
 from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
@@ -36,11 +34,11 @@ from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes
 from hq.platform.core.templatetags.value_tags import (
     absence,
     cell_line,
+    code_spans,
     empty_value,
     entity,
     money,
     outside,
-    readout,
     reads_as_code,
     when,
     when_text,
@@ -79,9 +77,6 @@ class DrawnCell:
     # Saying nothing, it draws nothing, not the empty value's mark: a blank
     # cell, one in the foot beside a total, or one in a column of controls.
     quiet: bool = False
-    # Each value on its lines is whole (`cell-part`), so the state they say
-    # wraps only between them.
-    whole_parts: bool = False
     # The cell whole: its start tag, its value in its box, and its toggle.
     drawn: SafeString = field(default_factory=SafeString)
 
@@ -346,7 +341,6 @@ def _mark(row: DrawnRow, width: int, drawing: _Drawing, *, sorts: bool) -> None:
         own = "select-column" if cell is row.select else "row-actions" if cell is row.actions else ""
         cell.attributes = _attributes(cell.facts, cell.role, own, cell.cell.sort_value if sorts else "")
         cell.box, cell.toggle, cell.named = cell.facts.box, cell.facts.toggle, cell.facts.named
-        cell.whole_parts = cell.box == "cell-state" and any(each.parts for each in (cell.cell, *cell.cell.lines))
     if row.in_line:
         row.presses = _presses(row.row, drawing)
     for at, cell in enumerate(row.cells):
@@ -431,13 +425,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
-        chip=any(
-            part.readout
-            and not part.link
-            and len(str(part.text)) > SHORT
-            and reads_as_code(part.text if isinstance(part.text, str) else str(part.text))
-            for part in (cell, *cell.parts, *cell.lines)
-        ),
+        chip=any(_in_code(part) and not part.link for part in (cell, *cell.parts, *cell.lines)),
         row_header=cell.header,
         parted=any(part.role for part in (*cell.parts, *cell.lines)),
         folds=cell.fold,
@@ -551,8 +539,6 @@ def _whole(cell: DrawnCell, drawing: _Drawing, presses: SafeString) -> SafeStrin
             inside = _safe(_block(value.lines, cell, drawing), inside)
     else:
         inside = _content(cell, drawing, presses)
-    if cell.box == "cell-state":
-        inside = _safe("<div>", inside, "</div>")
     if cell.box:
         inside = _safe('<div class="', cell.box, '">', inside, "</div>")
     # A fold's toggle is the cell's own child, outside the value's box, so it
@@ -651,14 +637,10 @@ def _joined(
     hushed: bool = False,
 ) -> SafeString:
     """A value, then each part of its run after it on its line, as the run
-    joins it: after a space, or after a dot, which is drawn inside the box
-    before it and shows as the part does. A value with no words of its own
-    leaves its run alone on the line. A value of one word ("on") leads the
-    part after it, held to it as ``entity``'s ``lead`` is (`led`), so it
-    never ends a line alone."""
+    joins it: after a space, or after a dot, which shows as the part does. A
+    value with no words of its own leaves its run alone on the line."""
 
     pieces = [] if parts and _bare(first) else [drawn]
-    before = first
     for join, part in parts.joined():
         beside = (first, *(each for each in parts if each is not part))
         value = _value(part, cell, drawing, own=False, hushed=hushed, beside=beside)
@@ -666,21 +648,11 @@ def _joined(
             pieces.append(value)
         elif join == "dots":
             shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
-            pieces[-1] = dot_after(pieces[-1], shown)
-            pieces.append(value)
-        elif _leads(before):
-            pieces[-1] = _safe('<span class="led">', pieces[-1], " <span>", value, "</span></span>")
+            dot = _safe('<span class="', shown, '">', DOT_MARKUP, "</span>") if shown else DOT_MARKUP
+            pieces += [dot, value]
         else:
             pieces += [SafeString(" "), value]
-        before = part
     return _safe(*pieces)
-
-
-def _leads(value: Cell) -> bool:
-    """Whether a value is one plain word, which leads what follows it."""
-
-    plain = not (value.url or value.link or value.status or value.piece or value.name)
-    return plain and str(value.text).isalpha() and value.moment is None and value.amount is None
 
 
 def _lone_link(value: Cell, beside: tuple[Cell, ...]) -> bool:
@@ -730,12 +702,10 @@ def _value(
     elif value.tip or value.title:
         tipped = html_attributes({"title": value.title, "tabindex": "0" if value.tip else None, "data-tip": value.tip})
         drawn = _safe("<span", tipped, ">", drawn, "</span>")
-    if cell is not None and cell.whole_parts:
-        drawn = _safe('<span class="cell-part">', drawn, "</span>")
     if value.shows and not (whole or gist):
         drawn = _safe('<span class="', SHOWN[value.shows], '">', drawn, "</span>")
     if value.count is not None:
-        drawn = _safe(drawn, ' <span class="count">', breakable(value.count), "</span>")
+        drawn = _safe(drawn, ' <span class="count">', printed(value.count), "</span>")
     if value.data and not (whole or gist or (value.role and _linked(value))):
         drawn = _safe("<span", data_attributes(value.data), ">", drawn, "</span>")
     return drawn
@@ -767,7 +737,7 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
     if isinstance(value.text, Absent):
         return absence(value.text)
     if value.status is not None:
-        return breakable(value.status)
+        return printed(value.status)
     if value.piece is not None:
         return drawing.pieces.get(value.piece, SafeString())
     if value.link:
@@ -781,7 +751,7 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
     if value.moment is not None:
         return when(value.moment, value.form)
     if value.amount is not None:
-        return breakable(money(value.amount))
+        return printed(money(value.amount))
     if value.text or value.quoted:
         return _text(value)
     if cell is not None and cell.cell.says_nothing and not cell.quiet:
@@ -789,6 +759,19 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
     return SafeString()
 
 
+def _in_code(value: Cell) -> bool:
+    """Whether a value is an identifier a readout draws in code."""
+
+    return value.readout and reads_as_code(value.text if isinstance(value.text, str) else str(value.text))
+
+
 def _text(value: Cell) -> SafeString:
-    said = code_spans(value.quoted) if value.quoted else readout(value.text) if value.readout else breakable(value.text)
-    return _safe(said, breakable(value.after))
+    if value.quoted:
+        said = code_spans(value.quoted)
+    elif _in_code(value):
+        # The words a box of their own, the one the row's line cuts (cuts.css).
+        said = format_html('<code><span class="status-words">{}</span></code>', name_html(value.text))
+    else:
+        names = value.url or value.name or reads_as_code(str(value.text))
+        said = name_html(value.text) if names else printed(value.text)
+    return _safe(said, printed(value.after))

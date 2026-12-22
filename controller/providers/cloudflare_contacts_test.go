@@ -76,7 +76,7 @@ func TestContactSubmissionsReadOnlyTheDatabaseHoldingTheTable(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("records: %+v", records)
 	}
-	record := records[0].(runtime.CloudflareContactSubmissionRecord)
+	record := records[0]
 	want := runtime.CloudflareContactSubmissionRecord{
 		ConnectionRef: "example-api", AccountID: "acct", DatabaseID: "db-contacts", Database: "contacts",
 		ID: 7, Name: "Example Person", Email: "person@example.com", Message: "Hello", Status: "unread", Turnstile: "1",

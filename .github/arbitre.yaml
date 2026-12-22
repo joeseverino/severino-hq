@@ -1,0 +1,26 @@
+# The correctness profile is actionlint's own checks; the security audit is
+# zizmor's, so the stricter default profile would count it twice.
+profile: correctness
+
+rules:
+  # Actions expands an expression into the script it then echoes, so any value,
+  # a secret among them, reaches a script body through the environment.
+  template-injection:
+    pedantic: true
+  # Without one a hung job holds its runner for GitHub's six-hour default.
+  missing-timeout: error
+  # ubuntu-latest moves to a new OS on GitHub's schedule; Renovate moves a
+  # versioned label in every workflow at once.
+  mutable-runner-label: error
+  # A docker:// action by digest, tagged or not, where zizmor refuses a
+  # tagged one only at its pedantic persona.
+  unpinned-uses: error
+  # The version beside a pinned commit is what Renovate rewrites with it, and
+  # what a reader checks.
+  missing-version-comment: error
+
+# The homelab deploy runner, declared so arbitre stops reporting it as unknown
+# on every workflow that uses it.
+self-hosted-runner:
+  labels:
+    - severino-hq

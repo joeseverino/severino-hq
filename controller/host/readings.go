@@ -1,20 +1,26 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/runtime"
+	"github.com/joeseverino/severino-hq/controller/secretstatus"
 )
 
 // Reported is every unit of the shipped set systemd can be asked about by
@@ -82,72 +88,12 @@ func template(instance string) string {
 	return name + "@." + unitType
 }
 
-// UnitState asks systemd for UnitProperties of each unit, in UTC with
-// instants in seconds, and returns its answer.
-func (m *Machine) UnitState(ctx context.Context, units []string) ([]byte, error) {
-	if len(units) == 0 {
-		return nil, errors.New("no units to ask about")
-	}
-	return m.show(ctx, UnitProperties, units...)
-}
+// tailnetLimit is far more than one local API answer of any tailnet, and
+// errTailnetLimit one past it, which is refused whole: cut, it would read as
+// a damaged one.
+const tailnetLimit = 16 << 20
 
-// Foreign is the state of each service outside the reported set that
-// systemd has restarted on its own or holds as failed, as UnitState answers
-// it, or nothing when no such service is loaded. A unit HQ does not ship can
-// loop for days, or a oneshot stay failed, with nothing else watching it.
-func (m *Machine) Foreign(ctx context.Context, reported []string) ([]byte, error) {
-	// A glob matches only the units systemd holds in memory, so the services
-	// that are loaded (systemctl(1), Parameter Syntax).
-	shown, err := m.show(ctx, []string{"Id", "NRestarts", "ActiveState"}, "*.service")
-	if err != nil {
-		return nil, err
-	}
-	troubled := Troubled(shown, reported)
-	if len(troubled) == 0 {
-		return []byte{}, nil
-	}
-	return m.UnitState(ctx, troubled)
-}
-
-// Troubled is each unit `systemctl show --property=Id,NRestarts,ActiveState`
-// printed, outside the reported set, that systemd restarted on its own or
-// holds as failed, of those IsUnit admits. NRestarts counts systemd's own restarts since the unit was
-// last started deliberately, which a start or `systemctl reset-failed` sets
-// back to zero; a oneshot that failed was never restarted, so only its state
-// says so.
-func Troubled(shown []byte, reported []string) []string {
-	troubled := []string{}
-	for block := range strings.SplitSeq(string(shown), "\n\n") {
-		var id string
-		var count int
-		var failed bool
-		for line := range strings.Lines(block) {
-			property, value, _ := strings.Cut(strings.TrimSpace(line), "=")
-			switch property {
-			case "Id":
-				id = value
-			case "NRestarts":
-				count, _ = strconv.Atoi(value)
-			case "ActiveState":
-				failed = value == "failed"
-			}
-		}
-		if IsUnit(id) && (count > 0 || failed) && !slices.Contains(reported, id) && !slices.Contains(troubled, id) {
-			troubled = append(troubled, id)
-		}
-	}
-	slices.Sort(troubled)
-	return troubled
-}
-
-// show is `systemctl show` of properties of units, in UTC with instants in
-// seconds.
-func (m *Machine) show(ctx context.Context, properties []string, units ...string) ([]byte, error) {
-	args := append([]string{"show", "--timestamp=unix", "--property=" + strings.Join(properties, ","), "--"}, units...)
-	command := m.Command(ctx, "systemctl", args...)
-	command.Env = append(command.Env, "TZ=UTC")
-	return command.Output()
-}
+var errTailnetLimit = errors.New("tailscaled's answer is larger than one can be")
 
 // Tailnet asks the tailscale daemon this machine is a peer of for one local
 // API path. The socket is read and write, so the controller is handed what
@@ -171,18 +117,112 @@ func Tailnet(ctx context.Context, socket, path string) ([]byte, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("tailscaled answered %d", response.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(response.Body, 16<<20))
+	data, err := io.ReadAll(io.LimitReader(response.Body, tailnetLimit+1))
+	if err == nil && len(data) > tailnetLimit {
+		return nil, fmt.Errorf("%s: %w", path, errTailnetLimit)
+	}
+	return data, err
 }
 
-// Firewall is whether the firewall requires HQ's port to arrive on the
-// tailnet interface, distilled from the input chain: one boolean and the
-// rule behind it, where the ruleset is a map of every way into the machine.
-type Firewall struct {
-	Record                  string `json:"record"`
-	Interface               string `json:"interface"`
-	AcceptRequiresInterface bool   `json:"accept_requires_interface"`
-	ForeignInterfaceDropped bool   `json:"foreign_interface_dropped"`
-	ReadAt                  string `json:"read_at"`
+// tailnetLockStatus is the daemon's answer at /localapi/v0/tka/status, the
+// one `tailscale lock status` prints: ipnstate.TailnetLockStatus, each trusted
+// key an ipnstate.TKAKey (tailscale.com/ipn/ipnstate/ipnstate.go at v1.104.7).
+type tailnetLockStatus struct {
+	Enabled       bool `json:"Enabled"`
+	NodeKeySigned bool `json:"NodeKeySigned"`
+	TrustedKeys   []struct {
+		Kind     string            `json:"Kind"`
+		Key      string            `json:"Key"`
+		Metadata map[string]string `json:"Metadata"`
+		Votes    int               `json:"Votes"`
+	} `json:"TrustedKeys"`
+	FilteredPeers []struct {
+		Name     string `json:"Name"`
+		StableID string `json:"StableID"`
+	} `json:"FilteredPeers"`
+}
+
+// LockKey is a tailnet lock public key in the form `tailscale lock remove`
+// takes, "tlpub:<hex>". The local API writes the same key as "nlpub:<hex>"
+// (key.NLPublic's MarshalText, tailscale.com/types/key/nl.go), and both name
+// one key, so every record carries the one form and a key joins by equality.
+func LockKey(key string) string {
+	key = strings.ToLower(strings.TrimSpace(key))
+	if hex, ok := strings.CutPrefix(key, "nlpub:"); ok {
+		return "tlpub:" + hex
+	}
+	return key
+}
+
+// tailnetLock is tailnet lock as this machine's daemon states it. A daemon
+// that does not answer is a failed read, never an empty lock.
+func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLockRecord, error) {
+	answer, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/tka/status")
+	if err != nil {
+		return nil, fmt.Errorf("the tailnet daemon did not say its lock status: %w", err)
+	}
+	var status tailnetLockStatus
+	if err := json.Unmarshal(answer, &status); err != nil {
+		return nil, errors.New("the tailnet daemon's answer is not lock status")
+	}
+	lock := runtime.HostTailnetLockRecord{
+		Record: "lock", Enabled: status.Enabled, NodeKeySigned: status.NodeKeySigned,
+		Signers: []runtime.TailnetLockSigner{}, LockedOut: []string{},
+	}
+	for _, peer := range status.FilteredPeers {
+		lock.LockedOut = append(lock.LockedOut, cmp.Or(peer.Name, peer.StableID))
+	}
+	slices.Sort(lock.LockedOut)
+	for _, trusted := range status.TrustedKeys {
+		lock.Signers = append(lock.Signers, runtime.TailnetLockSigner{
+			Key: LockKey(trusted.Key), Kind: trusted.Kind, Metadata: trusted.Metadata, Votes: trusted.Votes,
+		})
+	}
+	return []runtime.HostTailnetLockRecord{lock}, nil
+}
+
+// renderStatus is each renderer's account of itself, a record for each: one
+// that left no document it can be read from is a finding in HQ.
+func (c *Controller) renderStatus(context.Context) ([]runtime.HostRenderStatusRecord, error) {
+	found := make([]runtime.HostRenderStatusRecord, 0, len(Renderers))
+	for _, renderer := range Renderers {
+		record := runtime.HostRenderStatusRecord{Renderer: renderer.Name, State: runtime.HostRenderStatusRecordStateRead}
+		status, reason := readRenderStatus(filepath.Join(c.SecretDir, renderer.Status))
+		if record.Status = status; status == nil {
+			record.State, record.Reason = runtime.HostRenderStatusRecordStateUnreadable, reason
+		}
+		found = append(found, record)
+	}
+	return found, nil
+}
+
+// readRenderStatus is the document at path, or the word for why there is none.
+func readRenderStatus(path string) (*runtime.SecretRenderStatus, runtime.HostRenderStatusRecordReason) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, runtime.HostRenderStatusRecordReasonMissing
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, runtime.HostRenderStatusRecordReasonUnreadable
+	}
+	if info.Size() > secretstatus.MaxBytes {
+		return nil, runtime.HostRenderStatusRecordReasonOversized
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, runtime.HostRenderStatusRecordReasonUnreadable
+	}
+	var said runtime.SecretRenderStatus
+	if _, err := secretstatus.Decode(data); err != nil || json.Unmarshal(data, &said) != nil {
+		return nil, runtime.HostRenderStatusRecordReasonInvalid
+	}
+	return &said, ""
+}
+
+// lastDependencyRun is how each owner's part of the last dependency update run
+// ended, as Renovator records it.
+func (c *Controller) lastDependencyRun(context.Context) ([]runtime.GitHubDependencyRunRecord, error) {
+	return kept[runtime.GitHubDependencyRunRecord](c, "the last dependency update run", c.DependencyRun)
 }
 
 var (
@@ -190,13 +230,99 @@ var (
 	dropsElsewhere   = regexp.MustCompile(`(?s)iifname != "tailscale0".*drop`)
 )
 
+// firewall is whether the firewall requires HQ's port to arrive on the
+// tailnet interface, distilled from the input chain: one boolean and the
+// rule behind it, where the ruleset is a map of every way into the machine.
+func (c *Controller) firewall(ctx context.Context) ([]runtime.HostFirewallRecord, error) {
+	chain, err := c.Command(ctx, "nft", "list", "chain", "inet", "host_filter", "input").Output()
+	if err != nil {
+		return nil, errNotHere
+	}
+	return []runtime.HostFirewallRecord{ReadFirewall(chain, c.Now())}, nil
+}
+
 // ReadFirewall distils the `nft list chain inet host_filter input` output.
-func ReadFirewall(chain []byte, now time.Time) ([]byte, error) {
-	return json.Marshal(Firewall{
+func ReadFirewall(chain []byte, now time.Time) runtime.HostFirewallRecord {
+	return runtime.HostFirewallRecord{
 		Record:                  "interface-binding",
 		Interface:               "tailscale0",
 		AcceptRequiresInterface: acceptsOnTailnet.Match(chain),
 		ForeignInterfaceDropped: dropsElsewhere.Match(chain),
 		ReadAt:                  now.UTC().Format(time.RFC3339),
-	})
+	}
+}
+
+var filesystemMount = api.MustAdmit("HostFilesystemRecord", "properties", "mount")
+
+// filesystems is the space on each real filesystem, which root asks since a
+// statfs in the container answers for its overlay. A mount whose name the
+// contract does not admit is left out, never a refusal of the rest.
+func (c *Controller) filesystems(context.Context) ([]runtime.HostFilesystemRecord, error) {
+	table, err := os.ReadFile(c.MountTable)
+	if err != nil {
+		return nil, fmt.Errorf("the filesystems' space could not be read: %w", err)
+	}
+	mounted, err := hostcore.ReadFilesystems(table, c.Statfs)
+	if err != nil {
+		return nil, fmt.Errorf("the filesystems' space could not be read: %w", err)
+	}
+	readAt := c.Now().UTC().Format(time.RFC3339)
+	found := []runtime.HostFilesystemRecord{}
+	for _, space := range mounted {
+		if !filesystemMount(space.Mount) || space.TotalBytes > math.MaxInt64 || space.FreeBytes > space.TotalBytes {
+			continue
+		}
+		found = append(found, runtime.HostFilesystemRecord{
+			Mount:      space.Mount,
+			FreeBytes:  int(space.FreeBytes), //nolint:gosec // G115: FreeBytes is at most TotalBytes, which the loop refuses past math.MaxInt64
+			TotalBytes: int(space.TotalBytes),
+			ReadAt:     readAt,
+		})
+	}
+	return found, nil
+}
+
+// reboot is whether the machine waits on a restart and what logind has
+// scheduled, which the container can see neither of.
+func (c *Controller) reboot(ctx context.Context) ([]runtime.HostRebootRecord, error) {
+	scheduled, err := c.Command(ctx, hostcore.ScheduledShutdown[0], hostcore.ScheduledShutdown[1:]...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("logind did not say what shutdown is scheduled: %w", err)
+	}
+	reading, err := hostcore.ReadReboot(c.RebootRequired, c.Born, scheduled, c.Now())
+	if err != nil {
+		return nil, fmt.Errorf("whether the machine waits on a restart could not be read: %w", err)
+	}
+	record, err := RebootRecord(reading)
+	if err != nil {
+		return nil, err
+	}
+	return []runtime.HostRebootRecord{record}, nil
+}
+
+var (
+	rebootPackage         = api.MustPattern("HostRebootRecord", "properties", "packages", "items")
+	rebootPackages        = api.MustLimit("HostRebootRecord", "properties", "packages", "maxItems")
+	rebootAction          = api.MustPattern("HostRebootRecord", "properties", "scheduled_action")
+	rebootInstant         = api.MustPattern("HostRebootRecord", "properties", "read_at")
+	rebootOptionalInstant = api.MustPattern("HostRebootRecord", "properties", "since")
+)
+
+// RebootRecord is a machine's reading as the record, whichever machine took
+// it: this one or an edge. A package whose name the contract does not admit
+// is left out, and the list stops at the contract's count.
+func RebootRecord(reading hostcore.RebootReading) (runtime.HostRebootRecord, error) {
+	record := runtime.HostRebootRecord(reading)
+	if !rebootInstant.MatchString(record.ReadAt) || !rebootOptionalInstant.MatchString(record.Since) ||
+		!rebootOptionalInstant.MatchString(record.ScheduledAt) || !rebootAction.MatchString(record.ScheduledAction) ||
+		(record.ScheduledAction == "") != (record.ScheduledAt == "") {
+		return runtime.HostRebootRecord{}, &runtime.ProviderError{Message: "the restart reading says a time or an action no reading can"}
+	}
+	record.Packages = []string{}
+	for _, name := range reading.Packages {
+		if len(record.Packages) < rebootPackages && rebootPackage.MatchString(name) {
+			record.Packages = append(record.Packages, name)
+		}
+	}
+	return record, nil
 }

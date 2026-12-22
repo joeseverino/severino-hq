@@ -6,6 +6,7 @@ refusal of any other validator names, so it stays exported with no extension imp
 A field that is a file, or a list's items that are, carries ``Upload``.
 """
 
+from hq.platform.application.approval_subjects import ApprovalSubject, every_call
 from hq.platform.application.capabilities import (
     CapabilitySpec,
     command_spec,
@@ -24,8 +25,9 @@ from hq.platform.application.command_fields import (
     Upload,
     checked,
 )
+from hq.platform.application.command_target import Target, stored
 from hq.platform.application.contracts import Effect
-from hq.platform.application.integration_specs import Kept, keeps
+from hq.platform.application.integration_specs import Kept, Refused
 from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.commands import KEPT
 from hq.platform.application.records.fields import RecordId
@@ -42,6 +44,7 @@ from hq.platform.application.web_writes import execute_posted
 
 __all__ = [
     "KEPT",
+    "ApprovalSubject",
     "AuthorizationError",
     "Capability",
     "CapabilitySpec",
@@ -57,18 +60,21 @@ __all__ = [
     "Reason",
     "RecordId",
     "RecordNotFound",
+    "Refused",
     "RequiredText",
     "Summary",
+    "Target",
     "Upload",
     "as_sent",
     "checked",
     "cli_principal",
     "command_spec",
     "describe_capabilities",
+    "every_call",
     "execute_capability",
     "execute_posted",
-    "keeps",
     "mcp_principal",
+    "stored",
     "web_principal",
     "written",
 ]

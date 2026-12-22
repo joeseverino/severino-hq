@@ -68,5 +68,9 @@
   {% include "partials/_empty_state.html" with message="Tailnet policy not read yet." remedy=page.remedy %}
 {% endif %}
 
+{% if tailnet.unreadable %}
+  {% card element="div" %}{% include "partials/_relationships.html#unread" with labels=tailnet.unreadable only %}{% endcard %}
+{% endif %}
+
 {% partialdef whatif %}{% include "control_plane/_whatif_result.html" %}{% endpartialdef %}
 {% endblock %}

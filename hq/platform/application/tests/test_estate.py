@@ -34,7 +34,7 @@ PUBLIC_RANGE = mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_net
 
 
 def device(name, **fields):
-    return {"name": name, "online": True, **fields}
+    return {"name": name, "online": True, "tags": [], **fields}
 
 
 def devices(*records, nameservers=()):

@@ -5,8 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
+
+// MustRecord panics unless T is the record the contract names for the kind:
+// HQ drops what any other holds beside it.
+func MustRecord[T any](kind ResourceKind) {
+	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "record"
+	if record := reflect.TypeFor[T](); strings.ToLower(record.Name()) != name || record.PkgPath() != reflect.TypeFor[Inventory]().PkgPath() {
+		panic(string(kind) + " is not read as " + record.String())
+	}
+}
 
 type Object = map[string]any
 

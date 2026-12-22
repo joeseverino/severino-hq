@@ -16,7 +16,7 @@ from typing import Any
 
 lazy import yaml
 
-from . import procedures
+from . import contract, procedures
 from .ansible import BECOME, ROLES, Modules, RoleSpec
 from .claim import Refused
 from .connections import Reach
@@ -25,24 +25,21 @@ SIDECAR = ".hq.yml"
 PLAYBOOK = ".yml"
 # The most of each a catalog carries; past them the scan is refused, since a
 # catalog with some procedures missing would read as their removal.
-MOST_PROCEDURES = 200
-MOST_FILES = 10_000
+MOST_PROCEDURES = contract.limit("SourceCatalog", "properties", "procedures", "maxItems")
+MOST_FILES = contract.limit("SourceCatalog", "properties", "files", "maxItems")
 # The most bytes of a sidecar or a playbook read.
 SIDECAR_BYTES = 64 << 10
 PLAYBOOK_BYTES = 1 << 20
-# Bounds on what one procedure reports, as the bridge contract's
-# ``ScannedProcedure`` holds them.
-TITLE_LIMIT = 200
-STATEMENT_LIMIT = 500
-MOST_STATEMENTS = 50
-MOST_ROLES = 20
-PROBLEM_LIMIT = 500
-MOST_PROBLEMS = 20
-# The longest path a file reported may have: Linux's PATH_MAX, which a path
-# checked out under the scratch directory stays within.
-PATH_LIMIT = 4096
+# Bounds on what one procedure reports; its preconditions and its verification
+# share theirs.
+TITLE_LIMIT = contract.limit("ScannedProcedure", "properties", "title", "maxLength")
+STATEMENT_LIMIT = contract.limit("ScannedProcedure", "properties", "verification", "items", "maxLength")
+MOST_STATEMENTS = contract.limit("ScannedProcedure", "properties", "verification", "maxItems")
+MOST_ROLES = contract.limit("ScannedProcedure", "properties", "roles", "maxItems")
+PROBLEM_LIMIT = contract.limit("ScannedProcedure", "properties", "problems", "items", "maxLength")
+MOST_PROBLEMS = contract.limit("ScannedProcedure", "properties", "problems", "maxItems")
 # The most logins a scan reports.
-MOST_REACHES = 1000
+MOST_REACHES = contract.limit("SourceCatalog", "properties", "reaches", "maxItems")
 
 # The directories Ansible adds to its plugin search when one sits beside a
 # playbook or inside a role, by ansible-core 2.22's plugin loaders' subdir

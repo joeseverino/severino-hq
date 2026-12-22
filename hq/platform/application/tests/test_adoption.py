@@ -10,6 +10,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import connection, declare, operator
 
 from ..adoption import AdoptCommand, adopt, unmanaged
+from ..infrastructure import managed
 from ..record_errors import PolicyError
 from ..report_testing import bridged, report_connections
 from ..resource_operations import OperationCommand, request_removal
@@ -157,7 +158,7 @@ class StopManagingSticksTests(TestCase):
         request_removal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=key,
+            current=managed().record(key),
         )
 
     def test_a_forgotten_domain_stays_unmanaged_after_a_sweep(self):
@@ -226,7 +227,7 @@ class StopManagingAnyKindTests(TestCase):
         request_removal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key=key,
+            current=managed().record(key),
         )
         self.sweep()
 

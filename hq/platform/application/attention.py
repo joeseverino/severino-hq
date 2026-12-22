@@ -129,8 +129,8 @@ def held_back(finding: Finding) -> str:
     every other page that draws the finding says on its row. A note asks
     nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
-    # A workflow's step (one that says its work) is raised only while it stands there.
-    if not finding.asks or finding.says_its_work:
+    # A workflow's step is raised only while it stands there.
+    if not finding.asks or finding.instance:
         return ""
     states = _record_states()
     if key := Kind.RESOURCE.identity_in(finding.subject):
@@ -169,7 +169,7 @@ def approval_queue() -> str:
 def rows() -> tuple[Finding, ...]:
     """The row of each listed instance no domain's finding is the row of,
     and the ask of each held request no row is decided on
-    (``instances.evidence``), one of several that wait in one instance among
+    (``instances.stands``), one of several that wait in one instance among
     them, so every open instance and every held request is on the queue once."""
 
     raised = [(finding, instances.names_of(finding)) for found in _raised().values() for finding in found]
@@ -181,7 +181,7 @@ def rows() -> tuple[Finding, ...]:
         if name not in spoken and len(held.get(name, ())) < 2 and (row := instances.row(each))
     ]
     deciding = [*drawn, *(finding for finding, names in raised if not held.keys().isdisjoint(names))]
-    asked = {instances.evidence(row).asked for row in deciding}
+    asked = {instances.stands(row, queued=True).asked for row in deciding}
     for name, waiting in sorted(held.items()):
         for each in waiting:
             if str(each.pk) not in asked:
@@ -276,6 +276,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
         {
             **item,
             "held": True,
+            "instance": item["instance"] or instances.filed_in(row) or "",
             "action": "",
             "actions": actions,
             "steps": [

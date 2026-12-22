@@ -14,7 +14,7 @@ LIVE = "a" * 40
 EARLIER = "b" * 40
 
 
-def deployment(sha: str, outcome: str, ended: Ago, *, state: str = "success", check_failed: bool = False) -> dict:
+def deployment(sha: str, outcome: str, ended: Ago, *, state: str = "success") -> dict:
     """A deployment to production as the GitHub reading records one."""
 
     return {
@@ -23,7 +23,6 @@ def deployment(sha: str, outcome: str, ended: Ago, *, state: str = "success", ch
         "created_at": ago(hours=ended.age.total_seconds() / 3600 + 0.1),
         "state": state,
         "url": f"{SOURCE}/actions/runs/9",
-        "check_failed": check_failed,
         "outcome": outcome,
         "ended_at": ended,
         "image": f"ghcr.io/example/hq/composition@sha256:{sha[:64]}",
@@ -95,13 +94,13 @@ def hq(
 
 
 CLEAN = deployment(LIVE, "live", ago(hours=2))
-CHECK_FAILED = deployment(LIVE, "live-check-failed", ago(hours=2), check_failed=True)
+CHECK_FAILED = deployment(LIVE, "live-check-failed", ago(hours=2))
 # A deploy that never went live leaves production on the release before it.
-NOT_DEPLOYED = deployment(LIVE, "not-deployed", ago(hours=1), state="failure", check_failed=True)
+NOT_DEPLOYED = deployment(LIVE, "not-deployed", ago(hours=1), state="failure")
 EARLIER_CLEAN = deployment(EARLIER, "live", ago(days=2), state="inactive")
 # The release production runs, deployed again: compared with the release before it, never itself.
 REDEPLOYED = deployment(LIVE, "live", ago(days=1), state="inactive")
-EARLIER_CHECK_FAILED = deployment(EARLIER, "live-check-failed", ago(days=2), state="inactive", check_failed=True)
+EARLIER_CHECK_FAILED = deployment(EARLIER, "live-check-failed", ago(days=2), state="inactive")
 
 # The pages the release before drew, and the release production runs drawing
 # them within every bar: its page's bytes a little more, its rows more of the

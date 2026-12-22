@@ -67,6 +67,18 @@ type fakeHost struct {
 // sudoListing is sudo-rs's listing of an account's rules, as root sees it.
 const sudoListing = "Matching Defaults entries for %[1]s on example:\n    env_reset, secret-marker-example\n\nUser %[1]s may run the following commands on example:\n%[2]s"
 
+// Unit is what the host's systemd states of a unit: a sign probe as its last
+// start left it, and the Actions runner's account.
+func (f *fakeHost) Unit(ctx context.Context, name string) (Unit, error) {
+	return statedUnits{
+		SignProbeOf(SignWeb):             {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
+		SignProbeOf(SignController):      {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
+		"actions.runner.example.service": {LoadState: "loaded", User: f.runnerUser},
+	}.Unit(ctx, name)
+}
+
+func (f *fakeHost) Loaded(context.Context, string) ([]string, error) { return f.runners, nil }
+
 // program is what each command an install or a deploy runs does here: it is
 // recorded, and answers as the host would.
 func (f *fakeHost) program(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -99,16 +111,6 @@ func (f *fakeHost) program(ctx context.Context, name string, args ...string) *ex
 			}
 		}
 		return answer("", 3)
-	case strings.HasPrefix(call, "systemctl list-units"):
-		var lines []string
-		for _, unit := range f.runners {
-			lines = append(lines, unit+" loaded active running Example runner")
-		}
-		return answer(strings.Join(lines, "\n")+"\n", 0)
-	case strings.HasPrefix(call, "systemctl show --property=ExecMainStatus,StatusText"):
-		return answer(fmt.Sprintf("ExecMainStatus=%d\nStatusText=%s\n", f.failExit, f.failSays), 0)
-	case strings.HasPrefix(call, "systemctl show -p User"):
-		return answer(f.runnerUser+"\n", 0)
 	case call == "sudo -n -l -U "+f.runnerUser:
 		return answer(f.sudoRules, 0)
 	case strings.HasPrefix(call, "docker run") && strings.Contains(call, "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json"):
@@ -191,7 +193,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Runs:       filepath.Join(root, "run", "severino-hq-runs"),
 		Out:        &f.out,
 	}
-	f.machine.Command = f.program
+	f.machine.Command, f.machine.Units = f.program, f
 	t.Cleanup(func() {
 		if left, _ := os.ReadDir(f.machine.Runs); len(left) != 0 {
 			t.Errorf("runs outlived the work they registered for: %v", left)

@@ -1,0 +1,12 @@
+#!/bin/sh
+#MISE description="fast's run of the browser checks' own examples, each found or passed as it says, in WebKit: mise run fast"
+#MISE hide=true
+#MISE extends="django"
+#MISE depends=[{ task = "setup:browser", args = ["webkit"] }, "setup:lint-tools"]
+#MISE tags=["fast", "heavy"]
+#MISE sources=["tools/browser/probes/**/*.py", "tools/browser/survey.py", "tools/browser/plants.py"]
+#MISE outputs=[]
+
+# Nothing else fast runs opens a probe's examples. In fast's share of the
+# heavy turn, beside its tests (tools/gate/fast.py, heavy_gates).
+exec uv run --group browser python manage.py test tools.browser.plants --noinput

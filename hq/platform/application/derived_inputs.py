@@ -14,6 +14,7 @@ from typing import Any
 
 lazy from django.contrib.auth import get_user_model
 
+lazy from hq.domains.control_plane.models import UNENDED, OperationRequest
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
@@ -26,19 +27,23 @@ lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
 lazy from .topology_facts import drifts
 
-# The estate: what is declared, what the controller observed, and the readings
-# and registry records joined to them.
-_ESTATE_TABLES = (
+# The machines, and everything that ties to one (``machines.machine_catalog``).
+_CATALOG_TABLES = (
     "control_plane.ManagedResource",
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
-    "control_plane.OperationRequest",
-    "control_plane.CapabilityRule",
-    "control_plane.RefusedReport",
     # What the providers' events told since each reading, laid over it.
     "control_plane.InboundFact",
-    # The adopted playbooks, which offer themselves as a finding's remedy.
+    # The adopted playbooks, whose logins a machine lets in or refuses.
     "control_plane.AdoptedCatalog",
+)
+
+# The estate: what is declared, what the controller observed, and the readings
+# and registry records joined to them.
+_ESTATE_TABLES = (
+    *_CATALOG_TABLES,
+    "control_plane.CapabilityRule",
+    "control_plane.RefusedReport",
     "projects.Project",
     "analytics.AnalyticsSite",
     "analytics.RumDaily",
@@ -100,9 +105,21 @@ def judgment() -> tuple[Heard, ...]:
     return tuple(each.withheld() for each in judged(silent_after))
 
 
+# A run asked, claimed or finished moves the map only by the removals among them.
+@derivation(
+    "estate.removals_pending", reads=("control_plane.OperationRequest", "control_plane.ManagedResource"), compared=True
+)
+def removals_pending() -> tuple[str, ...]:
+    """The key of each resource with a deletion queued or claimed."""
+
+    removals = OperationRequest.objects.filter(action=OperationRequest.Action.DELETE, state__in=UNENDED)
+    return tuple(removals.order_by("resource__key").values_list("resource__key", flat=True).distinct())
+
+
 # A connection no probe reads stands as its event channel's heartbeat
 # (``connections.lifecycle.Use``), so the estate is keyed on their judgment.
-ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near, judgment)
+CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, judgment)
+ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near, judgment, removals_pending)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +176,7 @@ def delivered() -> tuple[str, ...]:
 FINDINGS_READS: tuple[str | Any, ...] = (
     *ESTATE_READS,
     judgment,
+    "control_plane.OperationRequest",
     runs_asked,
     first_seen_at,
     delivered,
@@ -166,8 +184,8 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "control_plane.ApprovalRequest",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
-    # The operations filed in each workflow, whose steps raise its findings.
-    "control_plane.Filing",
+    # Each time through a workflow, whose steps raise its findings.
+    "control_plane.WorkflowInstance",
     # The releases kept, and the server errors each raised.
     "core.ReleaseSnapshot",
     "core.ServerError",

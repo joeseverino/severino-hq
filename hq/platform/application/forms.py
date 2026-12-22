@@ -11,10 +11,9 @@ from typing import Any, ClassVar, override
 from django import forms
 from django.utils.datastructures import MultiValueDict
 
-lazy from hq.platform.core.held_values import format_html, format_html_join
+lazy from hq.platform.application.printable import format_html, format_html_join
 
 from .labels import human_bytes
-from .line_breaks import breakable
 from .record_errors import Sentence, worded
 from .ui import button_classes, counted
 
@@ -219,8 +218,8 @@ class ListWidget(forms.Widget):
                 "</div>",
                 name,
                 item,
-                breakable(item),
-                breakable(note),
+                item,
+                note,
             )
         return format_html(
             '<div class="name-list-row">'

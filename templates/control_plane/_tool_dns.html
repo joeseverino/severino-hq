@@ -25,15 +25,15 @@
       {% if reading %}
         {% if reading.ok %}
           {% facts %}
-            {% fact "Address" %}<code>{{ reading.address }}</code> IPv{{ reading.version }}{% endfact %}
+            {% fact "Address" %}{{ reading.address|readout }} IPv{{ reading.version }}{% endfact %}
             {% if reading.hostnames %}
-              {% fact "Reverse DNS" %}{% for hostname in reading.hostnames %}<code>{{ hostname }}</code> {% endfor %}{% endfact %}
+              {% fact "Reverse DNS" %}{% for hostname in reading.hostnames %}{{ hostname|readout }} {% endfor %}{% endfact %}
             {% endif %}
             {% if reading.allocation.organization %}
               {% fact "Allocated to" %}<strong>{{ reading.allocation.organization }}</strong>{% endfact %}
             {% endif %}
             {% if reading.allocation.prefixes %}
-              {% fact "Block" %}{% for prefix in reading.allocation.prefixes %}<code>{{ prefix }}</code> {% endfor %}{% endfact %}
+              {% fact "Block" %}{% for prefix in reading.allocation.prefixes %}{{ prefix|readout }} {% endfor %}{% endfact %}
             {% endif %}
             {% if reading.allocation.range %}
               {% fact "Range" value=reading.allocation.range %}

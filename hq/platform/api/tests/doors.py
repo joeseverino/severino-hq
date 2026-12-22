@@ -156,6 +156,7 @@ def _path(tool: str, arguments: dict[str, Any]) -> str:
     paths = {
         "describe_resources": "resources",
         "describe_capabilities": "capabilities",
+        "describe_connections": "connections",
         "get_topology": "topology",
         "get_findings": "findings",
     }

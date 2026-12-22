@@ -77,7 +77,6 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Custom domains", get_text_list(list(worker.domains), "and")),
                 ("workers.dev", get_text_list(list(hosted), "and")),
             ),
-            fixes=(Do(CLOSE, value='"workers_dev": false, "preview_urls": false', label="Turn off workers.dev"),),
             reads=WORKER_KIND,
         )
         for worker in workers.workers()
@@ -95,7 +94,10 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "infrastructure.worker.workers_dev.close",
             target_of=_worker_of,
-            otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),
+            otherwise=Yours(
+                Do(CLOSE, value='"workers_dev": false, "preview_urls": false', label="Turn off workers.dev"),
+                "Closing it is held for an operator who may.",
+            ),
         ),
         bars={
             Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"

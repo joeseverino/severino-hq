@@ -13,14 +13,15 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import contract
 from .events import ELSEWHERE, PAST_BOUNDS, strike
 
 # The environment variable naming the directory, on the controller, a run's
 # playbook writes each machine's file in, named as the run's hosts name it.
 PREVIEW_DIR = "HQ_PREVIEW_DIR"
-# The bridge contract's PreviewBytes: the most bytes, in UTF-8, of every
+# The most bytes, in UTF-8, of every
 # machine's text of one run together.
-PREVIEW_BYTES = 4 << 20
+PREVIEW_BYTES = contract.limit("PreviewText", "maxLength")
 # Why a file is not reported beyond the reasons a stated part has.
 NOT_A_FILE = "not a regular file"
 

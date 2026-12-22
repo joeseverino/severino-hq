@@ -18,7 +18,7 @@ from .http_read import UNREACHABLE, fetch
 from .images import DOCKER_HUB, ImageRef
 from .reach import public_host
 from .url_query import with_query
-lazy from .entity_links import https_url
+lazy from .web_addresses import https_url
 
 TIMEOUT_SECONDS = 10
 # Docker Hub serves its registry API from a different host than its name.

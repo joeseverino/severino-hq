@@ -262,7 +262,7 @@ class TheCapabilityIsDerivedTests(ComposedExample):
     def test_the_declaration_is_a_capability_every_adapter_can_ask_through(self):
         spec = command_spec(example.LOOKUP)
 
-        self.assertEqual((spec.effect, spec.target_kind, spec.target_label), ("remote_write", "key", "Note"))
+        self.assertEqual((spec.effect, spec.target.sent_as, spec.target.label), ("remote_write", "key", "Note"))
         self.assertEqual(spec.required_capabilities, ("notes.write",))
 
     def test_a_machine_caller_is_answered_at_once(self):
@@ -335,7 +335,7 @@ class DeclarationTests(SimpleTestCase):
             {"every": timedelta(0)},
             {"every": timedelta(hours=-1)},
             {"every": 3600},
-            {"subject_label": "Note", "every": timedelta(days=1)},
+            {"target": example.NOTE, "every": timedelta(days=1)},
             {"verb": "Check now", "every": timedelta(days=1)},
         ):
             with self.subTest(changed), self.assertRaises(ImproperlyConfigured):
@@ -346,8 +346,8 @@ class DeclarationTests(SimpleTestCase):
     def test_work_about_nothing_in_particular_takes_no_target(self):
         spec = capability_for(self.work())
 
-        self.assertIsNone(spec.target_kind)
-        self.assertEqual(capability_for(self.work(subject_label="Note")).target_kind, "key")
+        self.assertIsNone(spec.target)
+        self.assertEqual(capability_for(self.work(target=example.NOTE)).target.sent_as, "key")
 
     def test_work_kept_current_is_pressed_as_the_hosts_read(self):
         from hq.platform.application.cadence import CONTROLLER_REFRESH
@@ -634,7 +634,7 @@ class HostWorkStartsTests(TestCase):
                 self.assertTrue(work.every or work.reads or work.due_at_start)
 
 
-@tag("source", "tree")
+@tag("source")
 class ShippedUnitTests(TestCase):
     def test_nothing_shipped_starts_a_process_in_the_web_container(self):
         for unit in UNITS.glob("*.service"):

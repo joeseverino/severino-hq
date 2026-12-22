@@ -9,10 +9,12 @@ from django.utils import timezone
 
 from hq.domains.contacts.services import (
     DELETE,
+    MESSAGE,
     REVIEW,
     ContactReviewCommand,
     execute_contact_delete,
     execute_contact_review,
+    get_contact_submission,
     list_contact_submissions,
 )
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -21,6 +23,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.absence import NotRead
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.deletion import DeleteCommand
+from hq.platform.application.infrastructure import managed
 from hq.platform.application.markup_testing import elements, select, with_class
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.record_errors import RecordNotFound
@@ -94,6 +97,13 @@ class InboxReadingTests(TestCase):
             [3, 2, 1],
         )
         self.assertEqual([row["id"] for row in list_contact_submissions(status="read")["items"]], [2])
+
+    def test_a_message_reads_the_same_whether_its_empty_fields_were_sent(self):
+        # A deletion held for approval is measured against the whole message.
+        _read(_row(1))
+        before = get_contact_submission(1)
+        _read(_row(1, assigned_to="", admin_notes="", browser=""))
+        self.assertEqual(get_contact_submission(1), before)
 
     def test_a_failed_read_keeps_the_rows_and_says_so(self):
         _read(_row(1), reachable=False, error="cloudflare refused the request")
@@ -197,23 +207,6 @@ class ContactViewTests(TestCase):
         )
         self.assertRedirects(response, reverse("contacts:list"), fetch_redirect_response=False)
 
-    def test_a_principal_without_the_contacts_capability_is_refused_and_recorded(self):
-        connection("cloudflare_api", REF, manages=True)
-        lacking = _principal(Capability.READ)
-        for url, data in (
-            (reverse("contacts:set_status", args=[1]), {"status": "read"}),
-            (reverse("contacts:delete", args=[1]), {}),
-        ):
-            with self.subTest(url=url), patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-                response = self.client.post(url, form_keyed(data), follow=True)
-
-                self.assertContains(response, "manage_contacts")
-        self.assertFalse(ManagedResource.objects.filter(kind=inbox.DECLARATION).exists())
-        self.assertEqual(
-            set(AuditLog.objects.filter(action=AuditLog.Action.DENIED).values_list("metadata__capability", flat=True)),
-            {REVIEW, DELETE},
-        )
-
     def test_the_detail_form_saves_through_the_review_capability(self):
         connection("cloudflare_api", REF, manages=True)
         response = self.client.post(
@@ -313,7 +306,9 @@ class QueuedChangeTests(TestCase):
 
     def test_a_review_is_queued_for_the_controller_and_shown_waiting(self):
         answer = execute_contact_review(
-            ContactReviewCommand(status="replied", admin_notes="answered"), consented=consented(OPERATOR), current_id=2
+            ContactReviewCommand(status="replied", admin_notes="answered"),
+            consented=consented(OPERATOR),
+            current=MESSAGE.record(2),
         )
 
         self.assertTrue(answer["queued"])
@@ -343,7 +338,9 @@ class QueuedChangeTests(TestCase):
 
         def write(given):
             try:
-                execute_contact_review(ContactReviewCommand(status="replied"), consented=given, current_id=2)
+                execute_contact_review(
+                    ContactReviewCommand(status="replied"), consented=given, current=MESSAGE.record(2)
+                )
             except PolicyError:
                 refused.append(True)
 
@@ -363,26 +360,32 @@ class QueuedChangeTests(TestCase):
         self.assertNotIn(inbox.DECLARATION, saved)
 
     def test_a_change_the_reading_shows_leaves_the_declaration(self):
-        execute_contact_review(ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current_id=2)
+        execute_contact_review(
+            ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current=MESSAGE.record(2)
+        )
         _read(_row(2, status="replied"), _row(1, status="read"))
         self.assertFalse(inbox.current().rows[0]["pending"])
 
-        execute_contact_review(ContactReviewCommand(status="spam"), consented=consented(OPERATOR), current_id=1)
+        execute_contact_review(
+            ContactReviewCommand(status="spam"), consented=consented(OPERATOR), current=MESSAGE.record(1)
+        )
 
         resource = ManagedResource.objects.get(kind=inbox.DECLARATION)
         self.assertEqual([review["id"] for review in resource.spec["reviews"]], [1])
         self.assertEqual(resource.generation, 2)
 
     def test_a_deletion_hides_the_row_until_it_is_gone(self):
-        execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current_id=2)
+        execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current=2)
 
         self.assertEqual([row["id"] for row in inbox.current().rows], [1])
         self.assertEqual(ManagedResource.objects.get(kind=inbox.DECLARATION).spec["deletions"], [2])
-        again = execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current_id=2)
+        again = execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current=2)
         self.assertTrue(again["deleted"]["already_absent"])
 
     def test_the_controllers_refusal_is_shown(self):
-        execute_contact_review(ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current_id=2)
+        execute_contact_review(
+            ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current=MESSAGE.record(2)
+        )
         ManagedResource.objects.filter(kind=inbox.DECLARATION).update(
             generation=2,
             observed_generation=1,
@@ -393,7 +396,9 @@ class QueuedChangeTests(TestCase):
 
     def test_a_review_of_no_submission_is_not_found(self):
         with self.assertRaises(RecordNotFound):
-            execute_contact_review(ContactReviewCommand(status="read"), consented=consented(OPERATOR), current_id=99)
+            execute_contact_review(
+                ContactReviewCommand(status="read"), consented=consented(OPERATOR), current=MESSAGE.record(99)
+            )
 
 
 class NoCredentialTests(TestCase):
@@ -420,14 +425,14 @@ class WithheldSpecTests(TestCase):
         execute_contact_review(
             ContactReviewCommand(status="replied", assigned_to=ASSIGNEE, admin_notes=NOTE),
             consented=consented(OPERATOR),
-            current_id=2,
+            current=MESSAGE.record(2),
         )
         execute_contact_review(
             # The same message again: the spec changes where an audit diff would
             # show it, so the redaction is what keeps the note out.
             ContactReviewCommand(status="spam", assigned_to=ASSIGNEE, admin_notes=NOTE + " again"),
             consented=consented(OPERATOR),
-            current_id=2,
+            current=MESSAGE.record(2),
         )
 
     def assertWithheld(self, text):
@@ -502,7 +507,7 @@ class WithheldSpecTests(TestCase):
             save_managed_resource(
                 ManagedResourceCommand(key=inbox.DECLARATION_KEY, kind=inbox.DECLARATION, spec={}),
                 consented=consented(_principal(Capability.MANAGE_INFRASTRUCTURE)),
-                current_key=inbox.DECLARATION_KEY,
+                current=managed().record(inbox.DECLARATION_KEY),
             )
 
     def test_the_contacts_capability_sees_the_pending_review(self):

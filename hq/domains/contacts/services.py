@@ -28,10 +28,10 @@ from hq.platform.application.adoption import WriteGap, require_writable, write_g
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.cadence import ask
 from hq.platform.application.command_fields import Describe, confirm
+from hq.platform.application.command_target import Target
 from hq.platform.application.deletion import DeleteCommand
-from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.projection import page_of
-from hq.platform.application.record_errors import PolicyError, RecordNotFound
+from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.records.saves import written
 from hq.platform.application.resource_operations import queue_reconcile
 from hq.platform.application.ui import ended
@@ -82,15 +82,16 @@ def find_submission(identifier: int, current: inbox.Inbox | None = None) -> dict
     return next((row for row in rows if int(row["id"]) == identifier), None)
 
 
-def _submission(identifier: int, current: inbox.Inbox) -> dict[str, Any]:
-    found = find_submission(identifier, current)
-    if found is None:
-        raise RecordNotFound("That contact submission was not found.")
-    return found
+MESSAGE = Target(
+    noun="message",
+    find=lambda identifier: find_submission(int(identifier)),
+    sent_as="integer",
+    resource="contact.submissions",
+)
 
 
 def get_contact_submission(identifier: int) -> dict[str, Any]:
-    return _submission(identifier, inbox.current())
+    return MESSAGE.record(identifier)
 
 
 def change_gap(current: inbox.Inbox | None = None) -> WriteGap | None:
@@ -171,7 +172,7 @@ def _declare(spec: dict[str, Any], *, consented: Consented, said: str) -> None:
     ask(reads=(inbox.READING,))
 
 
-def _review_of(submission: dict[str, Any]) -> dict[str, Any]:
+def review_of(submission: dict[str, Any]) -> dict[str, Any]:
     """A submission's review as it stands, as a review sends it."""
 
     return {name: submission.get(name) or "" for name in inbox.REVIEWED}
@@ -187,34 +188,32 @@ class ContactReviewed(TypedDict):
     message: CallMessage
 
 
-@keeps(Kept(lambda current_id: _review_of(_submission(current_id, inbox.current()))))
 @transaction.atomic
 def execute_contact_review(
     command: ContactReviewCommand,
     *,
     consented: Consented,
-    current_id: int,
+    current: dict[str, Any],
     sent: frozenset[str] | None = None,
 ) -> ContactReviewed:
-    current = inbox.current()
-    before = _submission(current_id, current)
+    identifier = int(current["id"])
     review = {
-        "id": current_id,
-        **_review_of(before),
+        "id": identifier,
+        **review_of(current),
         **written(command, sent),
     }
     status = review["status"]
     review["assigned_to"] = review["assigned_to"].strip()
     _declare(
-        _change(current, review),
+        _change(inbox.current(), review),
         consented=consented,
-        said=f"Asked for contact submission #{current_id} to be reviewed.",
+        said=f"Asked for contact submission #{identifier} to be reviewed.",
     )
-    marked = status != _review_of(before)["status"]
+    marked = status != review_of(current)["status"]
     done = f"marked {ended(SubmissionStatus(status).label.lower())}" if marked else "saved."
     return {
         "ok": True,
-        "id": current_id,
+        "id": identifier,
         "status": status,
         "queued": True,
         "message": f"Message {done} {APPLIES_SHORTLY}",
@@ -246,23 +245,22 @@ def execute_contact_delete(
     command: DeleteCommand,
     *,
     consented: Consented,
-    current_id: int,
+    current: int,
 ) -> ContactDeleted:
-    confirm(command.confirm, current_id)
-    current = inbox.current()
-    before = find_submission(current_id, current)
-    if before is None:
+    confirm(command.confirm, current)
+    held = inbox.current()
+    if find_submission(current, held) is None:
         # Already gone, or already waiting to be deleted: the requested end
         # state either way, so a retry succeeds.
-        return {"ok": True, "deleted": {"id": current_id, "already_absent": True}, "message": "Message deleted."}
+        return {"ok": True, "deleted": {"id": current, "already_absent": True}, "message": "Message deleted."}
     _declare(
-        _change(current, {"delete": current_id}),
+        _change(held, {"delete": current}),
         consented=consented,
-        said=f"Asked for contact submission #{current_id} to be deleted.",
+        said=f"Asked for contact submission #{current} to be deleted.",
     )
     return {
         "ok": True,
-        "deleted": {"id": current_id, "already_absent": False},
+        "deleted": {"id": current, "already_absent": False},
         "queued": True,
         "message": f"Message deleted. {APPLIES_SHORTLY}",
     }

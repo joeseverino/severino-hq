@@ -40,6 +40,7 @@ def _regions(html):
     return [element.attrs.get("aria-label") for element in _light(html) if element.attrs.get("role") == "region"]
 
 
+@tag("walk")
 class DesignPageTests(SignedInTestCase):
     @classmethod
     def setUpClass(cls):

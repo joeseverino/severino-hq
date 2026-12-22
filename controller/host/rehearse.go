@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secrets/project"
@@ -114,16 +116,16 @@ print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("
 )
 
 // verdict is each check the rehearsal ran, in the order it ran them.
-type verdict []runtime.HostRehearsalRehearsedCheck
+type verdict []runtime.RehearsedCheck
 
 // says keeps what the check name found, and whether that lets the release through.
-func (v *verdict) says(name runtime.HostRehearsalRehearsedCheckName, outcome string, held bool) bool {
-	*v = append(*v, runtime.HostRehearsalRehearsedCheck{Name: name, Outcome: outcome, Held: held})
+func (v *verdict) says(name runtime.RehearsedCheckName, outcome string, held bool) bool {
+	*v = append(*v, runtime.RehearsedCheck{Name: name, Outcome: outcome, Held: held})
 	return held
 }
 
 // ok keeps what the check name found, which lets the release through as "ok" alone.
-func (v *verdict) ok(name runtime.HostRehearsalRehearsedCheckName, outcome string) bool {
+func (v *verdict) ok(name runtime.RehearsedCheckName, outcome string) bool {
 	return v.says(name, outcome, outcome == "ok")
 }
 
@@ -164,13 +166,13 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
 	r := &rehearsing{Deployer: d, image: image, tree: tree, data: data.Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
-	r.record = WalkedPages{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
+	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
 	r.keep()
-	r.record.Checks = r.run(ctx)
-	r.record.Result = r.record.Checks.result()
+	checks := r.run(ctx)
+	r.record.Checks, r.record.Result = checks, checks.result()
 	r.keep()
 	_ = log.Replace()
-	fmt.Fprintln(d.Out, "Rehearsal: "+r.record.line())
+	fmt.Fprintln(d.Out, "Rehearsal: "+verdictLine(r.record))
 	for _, name := range r.unset {
 		fmt.Fprintf(d.Out, "%s is unset on the application environment. Set it (rehearsal.log names the vault and item): %s, then on this host: sudo systemctl start %s. Then deploy again.\n",
 			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
@@ -218,7 +220,7 @@ type rehearsing struct {
 	// environment does not set.
 	unset []string
 	// record is what it keeps for the controller to read.
-	record WalkedPages
+	record runtime.HostRehearsalRecord
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
@@ -302,7 +304,7 @@ func (r *rehearsing) revision(ctx context.Context) string {
 // one as still under way, in its place.
 func (r *rehearsing) keep() {
 	kept := r.RehearsalPagesPath()
-	data, err := json.Marshal(r.record)
+	data, err := jsonv2.Marshal(held[runtime.HostRehearsalRecord]{Records: []runtime.HostRehearsalRecord{r.record}})
 	if err == nil {
 		err = os.MkdirAll(r.State, 0o755)
 	}
@@ -317,54 +319,78 @@ func (r *rehearsing) keep() {
 	}
 }
 
-// WalkedPages is root's record of the last rehearsal: the release's
-// revision and image, how the rehearsal stands and each check it ran, and
-// what the walk `manage.py page_costs` prints
-// (hq.platform.core.page_costs.walk): the extensions its image composed, and
-// each page's costs by its address, or why it read none, beside what the
-// rehearsal measured of the web container around the walk.
-type WalkedPages struct {
-	Revision   string                            `json:"revision"`
-	Image      string                            `json:"image"`
-	Result     runtime.HostRehearsalRecordResult `json:"result"`
-	Checks     verdict                           `json:"checks,omitempty"`
-	Unread     string                            `json:"unread,omitempty"`
-	Extensions []ComposedExtension               `json:"extensions,omitempty"`
-	Pages      map[string]PageCost               `json:"pages"`
-	// Bytes the web container's cgroup held before the walk (memory.current)
-	// and at most since it started, the walk included (memory.peak); zero
-	// where unread.
-	MemoryBefore int64 `json:"memory_before,omitempty"`
-	MemoryPeak   int64 `json:"memory_peak,omitempty"`
-	// ReadyMS is the milliseconds from the web container's start to its
-	// first ready answer; zero where unread.
-	ReadyMS int64 `json:"ready_ms,omitempty"`
+// walk is what `manage.py page_costs` prints (hq.platform.core.page_costs.walk):
+// the extensions its image composed, and each page's costs by its address, or
+// why it read none.
+type walk struct {
+	Unread     string                           `json:"unread"`
+	Extensions []runtime.ComposedExtension      `json:"extensions"`
+	Pages      map[string]runtime.RehearsedPage `json:"pages"`
 }
 
-// line is the Deploy job's verdict: the record's result and each check's
-// outcome, by the names the record gives them.
-func (w WalkedPages) line() string {
-	said := []string{"result=" + string(w.Result)}
-	for _, check := range w.Checks {
+var (
+	rehearsalRevision   = api.MustPattern("HostRehearsalRecord", "properties", "revision")
+	rehearsalImage      = api.MustAdmit("HostRehearsalRecord", "properties", "image")
+	rehearsalReason     = api.MustAdmit("HostRehearsalRecord", "properties", "reason")
+	rehearsalPages      = api.MustLimit("HostRehearsalRecord", "properties", "pages", "maxItems")
+	rehearsalExtensions = api.MustLimit("HostRehearsalRecord", "properties", "extensions", "maxItems")
+	rehearsalOutcome    = api.MustAdmit("RehearsedCheck", "properties", "outcome")
+	rehearsedPage       = api.MustAdmit("RehearsedPage", "properties", "page")
+	composedID          = api.MustAdmit("ComposedExtension", "properties", "id")
+	composedVersion     = api.MustAdmit("ComposedExtension", "properties", "version")
+)
+
+// walked puts the walk in the record. A page whose path the contract does not
+// admit, or whose costs no walk could measure, is left out alone, as is an
+// extension whose id or version it does not admit.
+func (r *rehearsing) walked(found walk) {
+	if rehearsalReason(found.Unread) {
+		r.record.Reason = found.Unread
+	}
+	for _, extension := range found.Extensions {
+		if len(r.record.Extensions) < rehearsalExtensions && composedID(extension.ID) && composedVersion(extension.Version) {
+			r.record.Extensions = append(r.record.Extensions, extension)
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(found.Pages)) {
+		page := found.Pages[path]
+		page.Page = path
+		if len(r.record.Pages) < rehearsalPages && rehearsedPage(path) && page.Status >= 100 && page.Status <= 599 &&
+			min(page.Queries, page.RepeatedQueries, page.Rows, page.HTMLBytes, page.RowHTMLBytes) >= 0 {
+			r.record.Pages = append(r.record.Pages, page)
+		}
+	}
+}
+
+// lastRehearsal is root's record of the last release's rehearsal, once there
+// is one. A check whose outcome the contract does not admit is left out alone.
+func (c *Controller) lastRehearsal(context.Context) ([]runtime.HostRehearsalRecord, error) {
+	records, err := kept[runtime.HostRehearsalRecord](c, "the last rehearsal", c.RehearsalPagesPath())
+	for i, record := range records {
+		if !rehearsalRevision.MatchString(record.Revision) || !rehearsalImage(record.Image) {
+			return nil, errors.New("the last rehearsal names no release")
+		}
+		records[i].Checks = slices.DeleteFunc(record.Checks, func(check runtime.RehearsedCheck) bool { return !rehearsalOutcome(check.Outcome) })
+	}
+	return records, err
+}
+
+// verdictLine is the Deploy job's verdict: the record's result and each
+// check's outcome, by the names the record gives them.
+func verdictLine(record runtime.HostRehearsalRecord) string {
+	said := []string{"result=" + string(record.Result)}
+	for _, check := range record.Checks {
 		said = append(said, string(check.Name)+"="+check.Outcome)
 	}
 	return strings.Join(said, " ")
 }
 
-// ComposedExtension is an extension the rehearsed image composed.
-type ComposedExtension struct {
-	ID      string `json:"id"`
-	Version string `json:"version"`
-}
-
-// PageCost is what one page cost to draw.
-type PageCost struct {
-	Status          int `json:"status"`
-	Queries         int `json:"queries"`
-	RepeatedQueries int `json:"repeated_queries"`
-	Rows            int `json:"rows"`
-	HTMLBytes       int `json:"html_bytes"`
-	RowHTMLBytes    int `json:"row_html_bytes"`
+// measured is a measurement, or nil where it was not read.
+func measured(value int64) *int {
+	if value <= 0 {
+		return nil
+	}
+	return new(int(value))
 }
 
 // pages walks every page the release lists, in its web process on the copy,
@@ -377,30 +403,30 @@ func (r *rehearsing) pages(ctx context.Context, memoryBefore int64) string {
 	args := []string{"exec", rehearsalName, "timeout", strconv.Itoa(int(rehearsalPagesBound.Seconds())),
 		"python", "manage.py", "page_costs"}
 	fmt.Fprintf(r.log, "$ docker %s\n", strings.Join(args, " "))
-	walk := r.Command(ctx, "docker", args...)
+	command := r.Command(ctx, "docker", args...)
 	var out strings.Builder
-	walk.Stdout, walk.Stderr = &out, r.log
-	if err := walk.Run(); err != nil {
+	command.Stdout, command.Stderr = &out, r.log
+	if err := command.Run(); err != nil {
 		fmt.Fprintf(r.log, "(%v)\n", err)
 		return "unread"
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	document := lines[len(lines)-1]
-	var walked WalkedPages
-	if err := json.Unmarshal([]byte(document), &walked); err != nil || walked.Pages == nil {
+	var found walk
+	if err := json.Unmarshal([]byte(document), &found); err != nil || found.Pages == nil {
 		fmt.Fprintf(r.log, "The walk printed no document: %q\n", document)
 		return "unread"
 	}
-	r.record.Unread, r.record.Extensions, r.record.Pages = walked.Unread, walked.Extensions, walked.Pages
-	r.record.MemoryBefore, r.record.MemoryPeak = memoryBefore, r.cgroupBytes(ctx, "memory.peak")
-	r.record.ReadyMS = r.ready.Milliseconds()
-	if walked.Unread != "" {
-		fmt.Fprintf(r.log, "The walk read no page: %s\n", walked.Unread)
+	r.walked(found)
+	r.record.MemoryBefore, r.record.MemoryPeak = measured(memoryBefore), measured(r.cgroupBytes(ctx, "memory.peak"))
+	r.record.ReadyMs = measured(r.ready.Milliseconds())
+	if found.Unread != "" {
+		fmt.Fprintf(r.log, "The walk read no page: %s\n", found.Unread)
 		return "unread"
 	}
 	failed := 0
-	for _, page := range slices.Sorted(maps.Keys(walked.Pages)) {
-		if status := walked.Pages[page].Status; status != 200 && status/100 != 3 {
+	for _, page := range slices.Sorted(maps.Keys(found.Pages)) {
+		if status := found.Pages[page].Status; status != 200 && status/100 != 3 {
 			failed++
 			fmt.Fprintf(r.log, "%s answered %d\n", page, status)
 		}
@@ -621,19 +647,20 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 			return "failed"
 		}
 	}
+	step := container{name: rehearsalCopy, image: r.image, label: r.own.label(), limits: stepLimits, background: true}
+	// The new volume is root's to give away, whatever its directory's mode.
+	give, read := step, step
+	give.user, give.capabilities = "0:0", []string{"CHOWN", "DAC_OVERRIDE"}
+	give.mounts = []mount{volume(rehearsalData, "/data")}
+	give.program, give.args = "sh", []string{"-c", "chown -R " + user + " /data"}
+	// Production's database is read in the idle IO class (background).
+	read.mounts = []mount{volume(r.data, "/src"), volume(rehearsalData, "/data")}
+	read.program, read.args = "ionice", []string{"-c", "3", "python", "-c", backupScript}
 	for _, step := range [][]string{
 		{"docker", "volume", "create", rehearsalData},
 		{"docker", "volume", "create", rehearsalBridge},
-		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
-			"--user", "0:0", "--network", "none", "--entrypoint", "sh",
-			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
-			"-c", "chown -R " + user + " /data"}),
-		// Production's database is read in the idle IO class (background).
-		slices.Concat([]string{"docker", "run", "--rm", "--pull", "never"}, backgroundContainer, []string{
-			"--user", user, "--network", "none", "--entrypoint", "ionice",
-			"--mount", "type=volume,source=" + r.data + ",target=/src",
-			"--mount", "type=volume,source=" + rehearsalData + ",target=/data", "--name", rehearsalCopy, r.own.label(), r.image,
-			"-c", "3", "python", "-c", backupScript}),
+		append([]string{"docker"}, give.arguments()...),
+		append([]string{"docker"}, read.arguments()...),
 		{"chown", user, filepath.Join(r.scratch, "bell")},
 	} {
 		if _, err := r.exec(ctx, step[0], step[1:]...); err != nil {
@@ -738,32 +765,16 @@ func (r *rehearsing) plan(ctx context.Context) string {
 			return "uncopied"
 		}
 	}
-	args := slices.Concat([]string{"run", "--rm", "--pull", "never", "--network", "host"}, backgroundContainer, []string{
-		"--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), "--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--tmpfs", "/tmp:size=64m,noexec,nosuid,nodev", "--entrypoint", ControllerProgram,
-		"--mount", readOnly(filepath.Join(plan, "connections.json"), controllerConnections),
-		"--mount", readOnly(filepath.Join(plan, "ssh"), controllerSSH),
-		"--mount", "type=bind,source=" + filepath.Join(plan, "acme") + ",target=" + controllerACME,
-		"--mount", "type=volume,source=" + rehearsalBridge + ",target=" + filepath.Dir(BridgeSocket) + ",readonly",
-	})
-	if op, err := r.Rehearsal.LookPath("op"); err == nil {
-		args = append(args, "--mount", readOnly(op, "/usr/bin/op"))
-	}
-	args = append(args,
-		"--env", "HQ_CONTROLLER_CONNECTIONS="+controllerConnections,
-		"--env", "HQ_CONTROLLER_SSH_DIR="+controllerSSH,
-		"--env", "HQ_ACME_DIR="+controllerACME,
-		"--env", "HQ_CONTROLLER_IMAGE="+r.image,
-		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket)
+	// The pass's own container, on copies, yielding to the live app and with
+	// no --apply: a plan reads providers and writes to none.
+	box := passContainer(r.image, plan)
+	box.name, box.label, box.background = rehearsalPlan, r.own.label(), true
+	box.lendState(filepath.Join(plan, "acme"), r.Rehearsal.LookPath)
+	box.lendSocket("SEVERINO_BRIDGE_SOCKET", rehearsalBridge, BridgeSocket)
 	// A queued operation is planned, and Pocket ID's signs with the key its
 	// holder names, refusing a value that names none.
-	args = append(args, copyKey.lend()...)
-	args = append(args,
-		"--name", rehearsalPlan, r.own.label(),
-		// No --apply: a plan reads providers and writes to none.
-		r.image)
-	_, err := r.exec(ctx, "docker", args...)
+	copyKey.lend(&box)
+	_, err := r.exec(ctx, "docker", box.arguments()...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -779,9 +790,12 @@ func (r *rehearsing) plan(ctx context.Context) string {
 
 // liveMarks is when the live web unit and its container last started.
 func (r *rehearsing) liveMarks(ctx context.Context) string {
-	unit, _ := r.exec(ctx, "systemctl", "show", hostcore.WebUnit, "-p", "ActiveEnterTimestamp", "--value")
+	unit, err := r.Units.Unit(ctx, hostcore.WebUnit)
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+	}
 	container, _ := r.exec(ctx, "docker", "inspect", "--format", "{{.State.StartedAt}}", hostcore.Container)
-	return strings.TrimSpace(unit) + " " + strings.TrimSpace(container)
+	return unit.ActiveEnter.String() + " " + strings.TrimSpace(container)
 }
 
 // clear removes everything the rehearsal makes, whether or not it is there.

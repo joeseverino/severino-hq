@@ -1,50 +1,46 @@
 """Each workflow instance a person pressed or asked in, as the one row Needs
 you, the dashboard and an agent read of it: from the first press or ask HQ
-filed in it (``Filing``) to its end, then how it ended for ``OUTCOME_SHOWN``.
+filed in it to its end, then how it ended for ``OUTCOME_SHOWN``.
 
-A finding a domain raises of an instance (``SequenceSpec.row_key``) is its
+A finding a domain raises of an instance (``Finding.instance``) is its
 row, and a held request filed in it is evidence on that row, a row of its own
 only where several wait there; an instance no domain speaks for is drawn from its way.
 
 Which instance a press belongs to is decided here too, the one place every
 door asks (``filed_for``), and the work it starts is filed there (``file_in``)."""
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from django.db.models import Q
-
 from hq.domains.control_plane.models import (
-    OPERATION_LAPSE,
-    UNENDED,
     ApprovalRequest,
-    Filing,
     ManagedResource,
     OperationHost,
     OperationRequest,
-    OperationState,
+    WorkflowInstance,
 )
-from hq.platform.core.lapses import Lapse
 
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
+from .findings.fold import finding_key
 from .findings.model import Finding, opens
+from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
 from .labels import dotted, lower_first, say
 from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
-from .sequences import Flow, Sequence, SequenceSpec, declared, named
+from .sequence_steps import Flow, Sequence
+from .sequences import SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
-lazy from .derivations import as_of
-lazy from .finding_flow import carried_as, unread
+lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
 lazy from .integration_specs import Refused
@@ -67,21 +63,19 @@ HELD = "HQ writes nothing until an operator approves or rejects it."
 
 @dataclass(frozen=True, slots=True)
 class Instance:
-    """One subject's way through one workflow, by the key HQ files its work
-    under; no subject once its work moved it on."""
+    """One listed instance: its workflow, its row and its way."""
 
     spec: SequenceSpec[Any]
-    key: str
-    subject: Any
+    row: WorkflowInstance
     sequence: Sequence
 
     @property
     def name(self) -> str:
-        return f"{self.spec.name}:{self.key}"
+        return self.row.name
 
-
-# Work stays current, on the row of the instance it moves, until it ended that long ago.
-_SHOWN = Lapse(tuple((state, "completed_at", OUTCOME_SHOWN) for state in OperationState if state not in UNENDED))
+    @property
+    def key(self) -> str:
+        return self.row.key
 
 
 @projected
@@ -91,234 +85,207 @@ def composer() -> Principal:
     return internal_principal("action-queue")
 
 
-def current_work() -> Any:
-    """The work under way or ended within ``OUTCOME_SHOWN``, as a query."""
-
-    every = OperationRequest.objects.all()
-    return every.exclude(_SHOWN.q(as_of(_SHOWN, every))).values("pk")
-
-
-def _ended(sequence: Sequence) -> bool:
-    """Whether nothing is left for anyone to move: every step done, or one
-    failed that no press of the person's takes on."""
-
-    at = sequence.at
-    return at is None or (at.standing.state == FAILED and sequence.next is None)
-
-
 @projected
 def instances() -> dict[str, Instance]:
-    """Each instance a person pressed or asked in, by its name, while its
-    subject stands and it has a step left; one that ended, or whose subject
-    is gone, until ``OUTCOME_SHOWN`` after its work did."""
+    """Each instance a person or an agent asked in, by its name, while it is
+    open and has a step left, then until ``OUTCOME_SHOWN`` after its work ended."""
 
-    current = Q(approval__state=ApprovalRequest.State.PENDING) | Q(operation__in=current_work())
-    keys = set(Filing.objects.filter(current).values_list("sequence", "key"))
-    asked_by_person = (
-        set(
-            Filing.objects.filter(sequence__in={name for name, _key in keys}, key__in={key for _name, key in keys})
-            .filter(Q(approval__isnull=False) | Q(operation__requested_interface__in=_ASKERS))
-            .values_list("sequence", "key")
-        )
-        & keys
-    )
-    listed = asked_by_person | _standing()
-    return {
-        instance.name: instance
-        for spec in declared()
-        for instance in _of(spec, {key for name, key in listed if name == spec.name})
-    }
+    asked = [row for row in recent_rows() if row.asked_by]
+    # What ended first, and what is open last, so an open instance is the one its name finds.
+    asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
+    return {row.name: found for row in asked if (found := _listed(row)) is not None}
 
 
-def _standing() -> set[tuple[str, str]]:
-    """Each instance whose subject stands and whose work a person asked, by
-    its workflow and key, however long ago that work ended. A workflow of
-    records has none here, since the finding it raises of a record is its row
-    while a step is left (``SequenceSpec.row_key``), nor has the one for work
-    no other takes, which ends with that work."""
-
-    asked = Filing.objects.filter(operation__requested_interface__in=_ASKERS)
-    filed: dict[str, set[str]] = {}
-    for name, key in asked.values_list("sequence", "key").distinct():
-        filed.setdefault(name, set()).add(key)
-    return {
-        (spec.name, key)
-        for spec in declared()
-        if spec.name in filed and not spec.record and not spec.asks
-        for own, subject in spec.now().items()
-        if (key := spec.instance(own, subject)) in filed[spec.name] and (spec.stands is None or spec.stands(subject))
-    }
+def _listed(row: WorkflowInstance) -> Instance | None:
+    spec = named(row.workflow)
+    sequence = way_of(spec, row) if spec is not None else None
+    if spec is None or sequence is None or not sequence.steps:
+        return None
+    # A step read stalled while its work waits or runs says what it waits on, and stays.
+    if (row.ended_at is None and not over(sequence)) or under_way(row):
+        return Instance(spec, row, sequence)
+    ended = row.ended_at or work_ended(row, sequence)
+    return Instance(spec, row, sequence) if ended and not reached(ended + OUTCOME_SHOWN) else None
 
 
-def _of(spec: SequenceSpec[Any], keys: set[str]) -> Iterable[Instance]:
-    if not keys:
-        return
-    # Work filed under each key a change moves (each app of one pull request)
-    # is one instance's: the one whose subject stands, else the first.
-    standing = {key: found for key in keys if (found := spec.subject_of(key)) is not None}
-    seen: set[Any] = set()
-    for key in sorted(keys, key=lambda each: (each not in standing, each)):
-        work = {each.pk for each in spec.filed().get(key, ())}
-        if work & seen:
-            continue
-        seen |= work
-        own, subject = standing.get(key) or (key, None)
-        sequence = spec.of(subject, own) if subject is not None else spec.left(key)
-        if sequence is None or not sequence.steps:
-            continue
-        # An instance ends only once its work has: a step read stalled while
-        # its work waits or runs says what it waits on, and stays.
-        if (
-            _open(spec, key)
-            or not _ended(sequence)
-            or ((at := _end_of(spec, key, sequence)) and not reached(at + OUTCOME_SHOWN))
-        ):
-            yield Instance(spec, key, subject, sequence)
-
-
-def _open(spec: SequenceSpec[Any], key: str) -> tuple[OperationRequest, ...]:
-    """The work filed under ``key`` that has not ended: waiting its turn, or
-    claimed with its lease still held (``OPERATION_LAPSE``)."""
-
-    work = spec.filed().get(key, ())
-    unended = [each for each in work if each.completed_at is None]
-    if not unended:
-        return ()
-    now = as_of(OPERATION_LAPSE, unended)
-    return tuple(each for each in unended if not OPERATION_LAPSE.holds(each, now))
-
-
-def _end_of(spec: SequenceSpec[Any], key: str, sequence: Sequence) -> datetime | None:
-    """When the instance's last work ended, a lapsed lease ending it where
-    it ran out, else when its last step stood as it ends."""
-
-    work = spec.filed().get(key, ())
-    ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in work]
-    return max((end for end in ends if end), default=None) or sequence.steps[-1].standing.since
-
-
-def moving(host: str, keyed: Callable[[str], bool] | None = None) -> tuple[str, ...]:
+def moving(host: str) -> tuple[str, ...]:
     """The name of each listed instance (``instances``) whose work acts on
-    the machine ``host`` (``OperationHost``), from under way until its outcome
-    was shown; of those, where ``keyed`` is given, only one whose work there
-    is filed under a key it holds of (an app's update, of all a pull request moves)."""
+    the machine ``host`` (``OperationHost``), from under way until its outcome was shown."""
 
-    on = _moved().get(host, {})
-    return tuple(name for name, keys in on.items() if keyed is None or any(keyed(key) for key in keys))
+    return _moved().get(host, ())
+
+
+def acting_on(url: str) -> tuple[str, ...]:
+    """The name of each listed instance with work whose subject is the thing at ``url``, as it was opened (``Carried``)."""
+
+    return tuple(
+        name
+        for name, each in instances().items()
+        if each.row.runs and any(place.url == url for place in carried(each.row).on)
+    )
 
 
 @derivation("instances.moved", reads=QUEUE_READS)
-def _moved() -> dict[str, dict[str, tuple[str, ...]]]:
-    """Each machine some listed instance's work acts on, by its name: each
-    such instance by its name, with the keys that work is filed under,
-    derived once per change."""
+def _moved() -> dict[str, tuple[str, ...]]:
+    """The listed instances whose work acts on each machine, by its name, derived once per change."""
 
-    work = {name: {each.pk for each in each.spec.filed().get(each.key, ())} for name, each in instances().items()}
-    every = set().union(*work.values())
-    if not every:
+    instance_of = {run.pk: name for name, each in instances().items() for run in each.row.runs}
+    if not instance_of:
         return {}
-    hosts: dict[Any, set[str]] = {}
-    for operation, host in OperationHost.objects.filter(operation__in=every).values_list("operation", "host"):
-        hosts.setdefault(operation, set()).add(host)
-    keys: dict[Any, set[str]] = {}
-    for operation, key in Filing.objects.filter(operation__in=hosts).values_list("operation", "key"):
-        keys.setdefault(operation, set()).add(key)
-    moved: dict[str, dict[str, set[str]]] = {}
-    for name, filed in work.items():
-        for operation in filed & hosts.keys():
-            for host in hosts[operation]:
-                moved.setdefault(host, {}).setdefault(name, set()).update(keys.get(operation, ()))
-    return {host: {name: tuple(sorted(found)) for name, found in each.items()} for host, each in moved.items()}
-
-
-def way(name: str, reader: Principal) -> Sequence | None:
-    """The way of the instance ``<workflow>:<key>`` names, listed or not, as
-    ``reader`` may read it; None where its subject is gone."""
-
-    workflow, _, key = name.partition(":")
-    found = spec.subject_of(key, reader) if (spec := named(workflow)) is not None else None
-    return spec.of(found[1], found[0]) if spec is not None and found is not None else None
+    moved: dict[str, dict[str, None]] = {}
+    for operation, host in OperationHost.objects.filter(operation__in=instance_of).values_list("operation", "host"):
+        moved.setdefault(host, {})[instance_of[operation]] = None
+    return {host: tuple(names) for host, names in moved.items()}
 
 
 @dataclass(frozen=True, slots=True)
-class Evidence:
-    """What a row carries of the instance it is the row of: its name, ""
-    for none; the one held request it is decided on, by id, "" for none; the
-    work moving it while under way, and the step that work stands at, which it
-    leads with; and how that request, else that work, stands, who asked for it
-    and its latest phrase, "" where the finding's own gist says more."""
+class Stands:
+    """How the workflow instance a row is of stands, beside the problem its
+    finding says: what the page, the API and MCP draw it from (``stands``)."""
 
     instance: str = ""
-    asked: str = ""
-    under_way: Standing | None = None
+    # The instance's title, which every row of it is named by; "" before any work is filed in it.
+    title: str = ""
+    # Its workflow's page, "" for none, and what opens that where the row leads with it.
+    opens: str = ""
     lead: ActionLink | None = None
+    # The one held request the row is decided on, by id, "" for none.
+    asked: str = ""
+    # The work moving it, while that is under way.
+    under_way: Standing | None = None
+    # How that request, else the step it stands at, stands, who asked for it
+    # and its latest phrase, "" where the finding's own gist says more.
     standing: Standing | None = None
     asked_by: str = ""
     said: str = ""
+    # Whether the row's words are that work's own, which nothing in it repeats.
+    own_words: bool = False
 
 
-def evidence(finding: Finding) -> Evidence:
-    """What ``finding``'s row carries of the instance it is the row of: the
-    request held there, where one alone is (several are rows of their own,
-    ``asked_row``), which each reader's queue keeps where they may read it
-    (``attention.readable_by``). Work that ended well is not said on a
-    finding that stands, which still asks what it asked."""
+def rows_of(findings: Iterable[Finding], *, queued: bool = False) -> dict[str, Stands]:
+    """How each of ``findings``, and what follows from each, stands as a row
+    (``stands``), by its key: on Needs you where ``queued``, else wherever a
+    page draws a problem."""
 
-    held = held_in(composer())
-    if named(finding.rule) is not None:
-        name = f"{finding.rule}:{finding.subject}"
-        asks = _alone(held.get(name, ()))
-        return Evidence(name, finding.part or (str(asks.pk) if asks else ""), finding.under_way)
+    raised = tuple(findings)
+    beneath = {finding_key(each): stands(each) for finding in raised for each in finding.consequences}
+    return beneath | {finding_key(each): stands(each, queued=queued) for each in raised}
+
+
+def stands(finding: Finding, *, queued: bool = False) -> Stands:
+    """How the instance ``finding`` is the row of stands. ``queued``, it says
+    who asked for its work and holds the one request that waits there (each
+    of several is a row of its own, ``asked_row``), which a reader's queue
+    keeps where they may read it (``attention.readable_by``)."""
+
     names = names_of(finding)
-    each = next((listed for name in names if (listed := instances().get(name)) is not None), None)
-    lines = each.spec.lines(each.sequence) if each is not None else None
-    moving = lines.under_way if lines is not None else None
-    awaited = unread(finding)
-    carried = Evidence(
-        each.name if each is not None else next(iter(names), ""),
-        under_way=finding.under_way or moving or awaited,
-        lead=_lead(each) if each is not None and (moving or awaited) else None,
-        standing=awaited,
+    listed = next((each for name in names if (each := instances().get(name)) is not None), None)
+    name = listed.name if listed is not None else next(iter(names), "")
+    # One that holds only a request is named where that request is read (``attention.readable_by``).
+    public = finding.instance == name or any(row.runs for row in opened_from(finding) if row.name == name)
+    workflow, _, key = name.partition(":")
+    spec, own = named(workflow), workflow == finding.rule
+    lines = lines_of(finding.instance) if not own else None
+    found = Stands(
+        name if public else "",
+        opens=listed.spec.url(listed.row) if listed is not None else spec.url(key) if spec is not None else "",
+        under_way=lines.under_way if lines is not None else None,
+        own_words=(own and not finding.held) or (lines is not None and lines.claim == finding.claim),
     )
-    if (asks := _alone({each.pk: each for name in names for each in held.get(name, ())}.values())) is not None:
-        return replace(carried, asked=str(asks.pk), standing=waits_for_person(asks), asked_by=_asker(asks))
-    if each is None or lines is None or (done := _askers_of_work().get(each.name)) is None:
-        return carried
-    if (at := lines.step.standing).state == DONE:
-        return replace(carried, asked_by=done.asked_by) if awaited else carried
+    if not queued and not own:
+        return found
+    held = {str(each.pk): each for name in names for each in held_in(composer()).get(name, ())}
+    asks = held.get(finding.part) if own and finding.part else next(iter(held.values())) if len(held) == 1 else None
+    if listed is not None and not (own and finding.part):
+        found = _at_work(found, finding, listed, own=own)
+    elif not own and (awaited := unread(finding)) is not None:
+        found = replace(found, under_way=found.under_way or awaited, standing=awaited)
+    if asks is None:
+        return found
+    asked = str(asks.pk) if queued else ""
+    return replace(found, asked=asked, standing=waits_for_person(asks), asked_by=_asker(asks), said="")
+
+
+def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) -> Stands:
+    """``found`` with where the work of ``listed`` stands. Work that ended
+    well is not said on a finding that stands, which still asks what it
+    asked, but while no reading since says whether it cleared."""
+
+    found = replace(found, title=listed.sequence.about)
+    awaited = unread(finding) if not own else None
+    if (lines := listed.spec.lines(listed.sequence)) is None:
+        return found
+    # Work that waits or runs past its step's stall still moves it.
+    waits = next((work_standing(each) for each in under_way(listed.row)), None) if own else None
+    moving = lines.under_way or waits or awaited
+    found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
+    if (who := _askers_of_work().get(listed.name)) is None:
+        return replace(found, standing=awaited)
+    if (at := lines.step.standing).state == DONE and not own:
+        return replace(found, standing=awaited, asked_by=who.asked_by if awaited else "")
     # A step that failed with no word of its own says where: its mark says only that it did.
-    said = _latest(at, done.who) or (lines.claim if lines.failed else "")
-    return replace(carried, standing=at, asked_by=done.asked_by, said=said)
-
-
-def _lead(instance: Instance) -> ActionLink:
-    return instance.spec.leads(instance.sequence.key.partition(":")[2], instance.sequence)
-
-
-def _alone(held: Collection[ApprovalRequest]) -> ApprovalRequest | None:
-    """The one request ``held`` is, None for none or several."""
-
-    return next(iter(held)) if len(held) == 1 else None
+    said = _latest(at, who.who) or (lines.claim if lines.failed and not at.word else "")
+    return replace(found, standing=at, asked_by=who.asked_by, said=said, own_words=found.own_words or bool(said))
 
 
 def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
-    """The workflow instance ``work`` was filed in first, as ``<workflow>:<key>``,
-    while its subject stands, so the ``sequences`` read finds it, as whoever
-    may read ``work`` reads it; None for none."""
+    """The workflow instance ``work`` is of, as ``<workflow>:<key>``; None for none."""
 
-    waiting = {name for name, held in held_in(composer()).items() if work in held}
-    for name, key in work.filings.order_by("pk").values_list("sequence", "key"):
-        spec = named(name)
-        if spec is not None and (f"{name}:{key}" in waiting or spec.subject_of(key) is not None):
-            return f"{name}:{key}"
-    return None
+    return work.instance.name if work.instance is not None else None
+
+
+def workflow_of(work: OperationRequest | ApprovalRequest) -> ActionLink | None:
+    """What opens the workflow ``work`` is a step of, the one way every link
+    from work leads there (``SequenceSpec.opens``); None for work in none."""
+
+    row = work.instance
+    spec = named(row.workflow) if row is not None else None
+    return spec.opens(row) if spec is not None and row is not None else None
+
+
+def started(answer: Mapping[str, Any]) -> str:
+    """The page a press rests on once it queued work, as its ``answer`` names
+    that operation: its workflow's (``workflow_of``), else the run's own; "" where it queued none."""
+
+    operation = answer.get("operation") if answer.get("ok", True) else None
+    if not operation:
+        return ""
+    work = OperationRequest.objects.filter(pk=operation["id"]).first()
+    link = workflow_of(work) if work is not None else None
+    return link.url if link is not None else str(operation.get("url") or "")
+
+
+def flow_of(work: OperationRequest | ApprovalRequest) -> Flow | None:
+    """The instance ``work`` is of, which what follows it is a step of too:
+    an instance keeps its name through every step; None for none."""
+
+    row = work.instance
+    return Flow(row.workflow, row.key) if row is not None else None
+
+
+def one_flow(*flows: Flow | None) -> Flow | None:
+    """The one workflow of ``flows`` work is a step of: one of work no other
+    takes (``SequenceSpec.asks``) gives way to any, and a finding's own runs
+    to a workflow that carries them on, which keeps the finding."""
+
+    ranked = sorted((flow for flow in flows if flow is not None), key=_yields)
+    if not ranked:
+        return None
+    first, *others = ranked
+    pressed = next((each.key for each in others if _yields(each) == 1), "")
+    return replace(first, finding=first.finding or pressed)
+
+
+def _yields(flow: Flow) -> int:
+    spec = named(flow.sequence)
+    return 0 if spec is None else 2 if spec.asks else int(spec.offering is not None)
 
 
 def names_of(finding: Finding) -> tuple[str, ...]:
-    """The instance of each workflow ``finding`` is the row of, by name."""
+    """The instances ``finding`` is the row of, by name: the one its workflow names, then each opened from it."""
 
-    raised = (f"{spec.name}:{key}" for spec in declared() if (key := spec.row_key(finding)))
-    return tuple(dict.fromkeys(name for name in (*raised, carried_as(finding)) if name))
+    named = (finding.instance, *(row.name for row in opened_from(finding)))
+    return tuple(dict.fromkeys(name for name in named if name))
 
 
 @projected
@@ -351,43 +318,43 @@ def _askers_of_work() -> Mapping[str, _Asked]:
     newest = {
         name: next((each for each in work if each.requested_interface in _ASKERS), work[0])
         for name, listed in instances().items()
-        if (work := listed.spec.filed().get(listed.key))
+        if (work := listed.row.runs)
     }
-    who = asked_by(OperationRequest, newest.values())
+    found = asked_for(newest.values())
+    return {name: found[str(work.pk)] for name, work in newest.items()}
+
+
+def asked_for(work: Iterable[OperationRequest | ApprovalRequest]) -> Mapping[str, _Asked]:
+    """Who asked for each of ``work``, by its id."""
+
+    asked = {str(each.pk): each for each in work}
+    who = asked_by(OperationRequest, [each for each in asked.values() if isinstance(each, OperationRequest)])
     approvals = {each.approval for each in who.values() if each.approval}
-    held = ApprovalRequest.objects.filter(pk__in=approvals) if approvals else ()
+    held = [each for each in asked.values() if isinstance(each, ApprovalRequest)]
+    held += ApprovalRequest.objects.filter(pk__in=approvals) if approvals else ()
     askers = {**who, **asked_by(ApprovalRequest, held)}
     found = {}
-    for name, work in newest.items():
-        run = who.get(str(work.pk))
+    for pk, each in asked.items():
+        run = askers.get(pk)
         asker = askers.get(str(run.approval), run) if run is not None and run.approval else run
-        found[name] = _Asked(run, asker.one_who_asked if asker else "")
+        found[pk] = _Asked(run, (asker.one_who_asked if asker else "") or each.requested_actor)
     return found
 
 
 def row(instance: Instance) -> Finding | None:
-    """The row ``instance`` is drawn as: its way's, by the step it stands at."""
+    """The row of ``instance`` where no finding is: its way's, by the step it stands at."""
 
-    spec, sequence = instance.spec, instance.sequence
-    if (lines := spec.lines(sequence)) is None:
+    if (lines := instance.spec.lines(instance.sequence)) is None:
         return None
-    at = lines.step
-    asked = _askers_of_work().get(instance.name, _Asked(None, ""))
-    # Work that waits or runs past its step's stall still moves it: the row waits on it.
-    waiting = lines.under_way or next((work_standing(each) for each in _open(spec, instance.key)), None)
     return Finding(
-        rule=spec.name,
+        rule=instance.spec.name,
         subject=instance.key,
         severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
-        claim=sequence.about,
-        gist=_latest(at.standing, asked.who),
+        claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        primary=_lead(instance),
-        since=at.standing.since,
-        under_way=waiting,
-        standing=at.standing,
-        asked_by=asked.asked_by,
-        says_its_work=True,
+        primary=instance.spec.opens(instance.row),
+        since=lines.step.standing.since,
+        instance=instance.name,
     )
 
 
@@ -401,7 +368,8 @@ def _latest(standing: Standing, who: Attribution | None) -> str:
         return say(t"Approved by {Quoted(who.approved_by)}")
     note = standing.note.removesuffix(".")
     told = str(standing.stated).removesuffix(".") if standing.state == FAILED else ""
-    return f"{note}: {lower_first(told)}" if note and told else note or told
+    # What failed is said in its host's own words, however a machine wrote them.
+    return Quoted(f"{note}: {lower_first(told)}" if note and told else note or told)
 
 
 def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> Finding:
@@ -411,7 +379,6 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
     ending = ends(held)
     workflow, _, key = instance.partition(":")
-    standing = waits_for_person(held)
     return Finding(
         rule=workflow,
         subject=key,
@@ -421,11 +388,10 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
         why="An agent asked for this change. " + HELD,
         gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
-        primary=opens("", standing.url),
+        primary=opens("", waits_for_person(held).url),
         since=held.created_at,
         held=True,
-        standing=standing,
-        asked_by=_asker(held),
+        instance=instance,
     )
 
 
@@ -437,37 +403,44 @@ NO_INSTANCE: Final = "No workflow instance answers to that name. The `sequences`
 NOT_OFFERED: Final = "No workflow offers this press now."
 
 
-def file_in(work: OperationRequest | ApprovalRequest, flows: Iterable[Flow]) -> None:
-    """File ``work``, an operation or a held request, under each key of each
-    of ``flows``, once each; a held request in none, and work a person or an
-    agent asked in none, under its own id, as ``SequenceSpec.asks`` says."""
+def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None:
+    """Make ``work``, an operation or a held request, a step of ``flow``; one
+    a person or an agent asked in none, of the workflow that takes such work
+    under its own id, as ``SequenceSpec.asks`` says."""
 
-    filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
-    if not filed and (isinstance(work, ApprovalRequest) or work.requested_interface in _ASKERS):
-        filed = dict.fromkeys((spec.name, str(work.pk)) for spec in declared() if spec.asks)
-    # Work another workflow files is that workflow's alone: the one for work
-    # no other takes (``asks``) hands over what its approved request queued.
-    asking = {spec.name for spec in declared() if spec.asks}
-    if any(sequence not in asking for sequence, _key in filed):
-        filed = {each: None for each in filed if each[0] not in asking}
-    target = {"operation": work} if isinstance(work, OperationRequest) else {"approval": work}
-    Filing.objects.bulk_create(Filing(**target, sequence=sequence, key=key) for sequence, key in filed)
+    asked = isinstance(work, ApprovalRequest) or work.requested_interface in _ASKERS
+    if flow is None and asked:
+        flow = own_flow(work)
+    if flow is None:
+        return
+    row = opened_in(flow, work, asked_for((work,))[str(work.pk)].asked_by if asked else "")
+    _made_of(work, row)
+    if isinstance(work, OperationRequest) and (held := work.approval) is not None and held.instance_id != row.pk:
+        # The request that asked for it is a step of the instance its work is in, wherever it was asked.
+        left = held.instance_id
+        _made_of(held, row)
+        WorkflowInstance.objects.filter(pk=left, operations=None, approvals=None).delete()
 
 
-def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> tuple[Flow, ...]:
-    """The workflow instances a call of ``capability`` that names ``call`` is
-    the press of, as ``reader`` sees them: the one ``instance`` names, where a
+def _made_of(work: OperationRequest | ApprovalRequest, row: WorkflowInstance) -> None:
+    work.instance = row
+    type(work)._default_manager.filter(pk=work.pk).update(instance=row)
+
+
+def filed_for(capability: str, call: Named, reader: Principal, instance: str = "") -> Flow | None:
+    """The workflow instance a call of ``capability`` that names ``call`` is
+    the press of, as ``reader`` sees it: the one ``instance`` names, where a
     link HQ built named one, refused unless it offers that call now
     (``Offer.takes``); else,
-    of each workflow that takes the press, its one instance that offers it,
-    and none where several do, so work is never filed under a guess. What an
+    of the workflows that take the press, the one instance that offers it
+    (``one_flow``), and none where several of one do, so work is never filed under a guess. What an
     asker sends is never read, so no asker files work where HQ offered none."""
 
     if instance:
         spec, key, offers = _offered(instance, capability, reader)
         if not any(offer.takes(call) for offer in offers):
             raise PolicyError(STALE_INSTANCE)
-        return (spec.flow(key),)
+        return spec.flow(key)
     found: list[Flow] = []
     for spec in declared():
         if spec.presses(capability):
@@ -475,8 +448,8 @@ def filed_for(capability: str, call: Named, reader: Principal, instance: str = "
             keys = [key for key, offers in offered if any(offer.takes(call) for offer in offers)]
             if not keys:
                 spec.refuse_under_way(capability, call)
-            found.extend((spec.flow(*keys),) if len(keys) == 1 else ())
-    return tuple(found)
+            found.extend(map(spec.flow, keys) if len(keys) == 1 else ())
+    return one_flow(*found)
 
 
 def opened(instance: str, capability: str, reader: Principal) -> dict[str, Any]:

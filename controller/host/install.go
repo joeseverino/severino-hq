@@ -1,13 +1,13 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
@@ -82,18 +82,10 @@ func (d *Deployer) probed(ctx context.Context) error {
 		if d.run(ctx, "systemctl", "start", unit) == nil {
 			continue
 		}
-		shown, _ := d.Command(ctx, "systemctl", "show", "--property=ExecMainStatus,StatusText", "--", unit).Output()
-		value := map[string]string{}
-		for line := range strings.SplitSeq(string(shown), "\n") {
-			if key, v, ok := strings.Cut(line, "="); ok {
-				value[key] = strings.TrimSpace(v)
-			}
-		}
-		said := value["StatusText"]
-		if said == "" {
-			said = "'journalctl -u " + unit + "' says why"
-		}
-		if value["ExecMainStatus"] == strconv.Itoa(SignProbeUnprovisioned) {
+		// Unread, the journal says why.
+		state, _ := d.Units.Unit(ctx, unit)
+		said := cmp.Or(state.StatusText, "'journalctl -u "+unit+"' says why")
+		if state.ExecMainStatus == SignProbeUnprovisioned {
 			fmt.Fprintf(d.Out, "Next: %s: %s\n", unit, said)
 			continue
 		}

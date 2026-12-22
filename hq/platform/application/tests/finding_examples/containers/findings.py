@@ -106,12 +106,8 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
 
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
-KUMA = "kuma: Update available, 1 to 2"
-APP = "app: Update available, v1.2.0 to v1.3.0"
-# What the pull request and the default branch pin: one release past what runs.
-MOVED = "app: Update available, v1.2.0 to v1.2.1"
-# A pull request that moves no pin names no release.
-UNMOVED = "app: Update available"
+KUMA = "Update kuma"
+APP = "Update app"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -194,7 +190,7 @@ NOT_RELEASED = "The playbook that applies it does not release it on the machine 
 def held_by(why: str, press: str = APPROVE) -> Raised:
     """The update, its ``press`` drawn unusable, saying ``why`` it is held back."""
 
-    return Raised(MOVED, presses=(press,), steps=(), reason=why)
+    return Raised(APP, presses=(press,), steps=(), reason=why)
 
 
 def waiting_run(*, own: bool) -> None:
@@ -203,7 +199,7 @@ def waiting_run(*, own: bool) -> None:
 
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
-    from ....app_update_approval import updates_of
+    from ....app_update_flow import UPDATE
     from ....app_updates import app_updates
     from ....automation_runs import resource_key
     from ....cadence import note_automation
@@ -216,11 +212,10 @@ def waiting_run(*, own: bool) -> None:
     (found,) = app_updates()
     if own:
         # The merge its approval asks, at the head reviewed.
-        filed = updates_of(found.repository, [[found.app, target] for target in found.targets], found.head)
         spec = {"repository": found.repository, "number": found.number, "head_sha": found.head}
         pull_request = declare("example-pull-request", "github.pull_request", spec)
         merge = asked_fields(PERSON, reason="", head_sha=found.head)
-        enqueue("merge", lambda: (pull_request, merge), flows=(filed,))
+        enqueue("merge", lambda: (pull_request, merge), flow=UPDATE.flow(found.pull_request))
         return
     asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX])
     enqueue("run", lambda: (playbook, asked))
@@ -291,7 +286,7 @@ def local(*pulls) -> Example:
 
 # thumb's update: what moves is built on the host, so nothing scanned what it brings.
 LOCAL = Raised(
-    "thumb: Update available",
+    "Update thumb",
     presses=(APPROVE,),
     evidence=(
         ("Container", "thumb"),
@@ -321,7 +316,7 @@ def ahead(*held: str, raises=None) -> Example:
 
 # Its release deploys it, which no press of HQ's does.
 AHEAD = Raised(
-    "app: Update available, commit abc",
+    "Update app",
     steps=(Do("Deploy main from example/app.", label="Deploy it through its release"),),
 )
 
@@ -351,18 +346,18 @@ def failing(*runs: dict, **failure) -> dict:
     return {**pull(moves=[moved()]), "checks": checks, "check_runs": list(runs)}
 
 
-def unpassed(primary: tuple[str, str], *evidence: tuple[str, str]) -> Raised:
+def unpassed(*evidence: tuple[str, str]) -> Raised:
     """The update, its approval held while its checks fail, naming the failing
     check once, with what it said among its ``evidence`` where it said anything."""
 
     return Raised(
-        MOVED,
+        APP,
         gist="Checks failed at Gates.",
         evidence=(*facts(REPINNED), *evidence) if evidence else None,
         presses=(APPROVE,),
         steps=(),
         reason="Its checks are not passing. Approve it once they pass.",
-        primary=primary,
+        primary=("Open workflow", "/jobs/workflows/app_update:example/alpha%237/"),
     )
 
 
@@ -371,7 +366,7 @@ STATES = (
     # An open pull request is approved in one press, which merges and applies it.
     update(
         pull(moves=[moved()]),
-        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(REPINNED)),),
+        raises=(Raised(APP, presses=(APPROVE,), evidence=facts(REPINNED)),),
     ),
     # Its new pin not checked yet, or never checkable: its publisher attached no package list.
     update(
@@ -379,7 +374,7 @@ STATES = (
         scanned=(),
         raises=(
             Raised(
-                MOVED,
+                APP,
                 presses=(APPROVE,),
                 evidence=facts(
                     REPINNED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
@@ -393,7 +388,7 @@ STATES = (
         digests=(UNLISTED,),
         raises=(
             Raised(
-                MOVED,
+                APP,
                 presses=(APPROVE,),
                 evidence=facts(
                     REPINNED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")
@@ -406,7 +401,7 @@ STATES = (
         pull(),
         raises=(
             Raised(
-                UNMOVED,
+                APP,
                 presses=(APPROVE,),
                 evidence=facts(PULLED, ("New vulnerabilities", "Not checked. It rebuilds on the host.")),
             ),
@@ -417,7 +412,7 @@ STATES = (
         pull() | {"branch": "hq/harden/app-app-not-root"},
         raises=(
             Raised(
-                UNMOVED,
+                APP,
                 presses=(APPROVE,),
                 evidence=facts(PULLED),
             ),
@@ -430,18 +425,17 @@ STATES = (
     # here until its publisher builds a fixed one, so nothing is raised.
     update(failing(GATES, annotations=[{"level": "failure", "message": SCAN_REFUSED}]), raises=()),
     # Its checks failing: it names the failing check once, with what that said among its facts, and
-    # leads to the run that shows it, else to the pull request's checks.
+    # leads to its workflow, whose Checks step opens what failed.
     update(
         failing(GATES, annotations=[{"level": "failure", "message": "compose/app/compose.yaml: no such image"}]),
         raises=(
             unpassed(
-                ("Open failing check", GATES["url"]),
                 ("Checks", "Failed at Gates."),
                 ("Checks", "compose/app/compose.yaml: no such image"),
             ),
         ),
     ),
-    update(failing(), raises=(unpassed(("Open failing check", "https://github.com/example/alpha/pull/7/checks")),)),
+    update(failing(), raises=(unpassed(),)),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
@@ -464,23 +458,30 @@ STATES = (
         raises=(held_by("Cannot run: 1\xa0hour since a playbook worker last reported."),),
     ),
     # Another run holds its playbook: its press is held back, beside that run and when it was asked.
-    update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED, presses=(APPROVE,)),)),
+    update(pull(moves=[moved()]), queued=False, raises=(Raised(APP, gist="v1.2.0 to v1.2.1", presses=(APPROVE,)),)),
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
-        raises=(Raised(MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
+        raises=(
+            Raised(
+                APP,
+                gist="v1.2.0 to v1.2.1\xa0· Merged in example/alpha, not applied.",
+                presses=(APPLY,),
+                look_into=LookInto(revision="abc"),
+            ),
+        ),
     ),
     # Renovate holds its branch for the image: one press has it open the pull request.
     update(
         compose=["compose/app/compose.yaml"],
         branches=[held_branch("ghcr.io/example/app")],
-        raises=(Raised(MOVED, presses=(OPEN_PR,)),),
+        raises=(Raised(APP, presses=(OPEN_PR,)),),
     ),
     # Where it holds a branch for the major release too, the card offers the smaller step.
     update(
         compose=["compose/app/compose.yaml"],
         branches=[held_branch("ghcr.io/example/app", "v2.0.0"), held_branch("ghcr.io/example/app")],
-        raises=(Raised(MOVED, presses=(OPEN_PR,)),),
+        raises=(Raised(APP, presses=(OPEN_PR,)),),
     ),
     # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
     update(compose=["compose/app/compose.yaml"], raises=()),
@@ -501,7 +502,7 @@ STATES = (
         compose=["compose/app/docker-compose.yml"],
         raises=(
             Raised(
-                MOVED,
+                APP,
                 steps=(
                     Do(
                         f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
@@ -544,7 +545,16 @@ EXAMPLES = (
         "container-image-update",
         fires=(
             # No repository holds them: a person moves each by hand, and a major move says so where the card leads.
-            box(raises=(Raised(APP, steps=(SET_APP,)), Raised(KUMA, primary=("Upgrade to 2 (major)", LISTED)))),
+            box(
+                raises=(
+                    Raised(
+                        APP,
+                        gist="v1.2.0 to v1.3.0\xa0· No connected repository has its Compose files.",
+                        steps=(SET_APP,),
+                    ),
+                    Raised(KUMA, primary=("Upgrade to 2 (major)", LISTED)),
+                )
+            ),
             # The vulnerability a move fixes is a fact of the move, which is as urgent as what reaches it,
             # where HQ does not know what reaches it as if anyone may, and never less than a move.
             # A watched one leads with the move on its page, and says how to make it; its title opens
@@ -554,7 +564,7 @@ EXAMPLES = (
                 declared={"app": {}},
                 raises=(
                     Raised(
-                        (APP, "Update available, v1.2.0 to v1.3.0"),
+                        APP,
                         severity=Tone.SERIOUS,
                         opens="/infrastructure/example-box-app/",
                         primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),

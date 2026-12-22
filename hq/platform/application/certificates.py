@@ -20,7 +20,6 @@ from pydantic import Field
 
 from hq.domains.control_plane.desired_state import desired_fingerprint
 from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
-from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
@@ -30,7 +29,8 @@ from .answer_fields import CallMessage
 from .command_fields import Describe
 from .infrastructure import delivery_targets
 from .moments import when_day
-from .record_errors import CertificateError, PolicyError, RecordNotFound
+from .record_errors import CertificateError, PolicyError
+from .records.saves import held
 from .sealed_secrets import sealed_slots, set_secret
 from .security import Principal
 from .ui import ended
@@ -122,7 +122,7 @@ def store_certificate(
     command: UploadCertificateCommand,
     *,
     principal: Principal,
-    current_key: str,
+    current: ManagedResource,
 ) -> CertificateStored:
     """Hold an uploaded pair against an existing certificate declaration.
 
@@ -132,13 +132,8 @@ def store_certificate(
     plaintext is worse than none, because the operator would believe otherwise.
     """
 
+    resource = held(current, None)
     details = inspect(command.fullchain, command.private_key)
-    try:
-        resource = ManagedResource.objects.select_for_update().get(key=current_key)
-    except ManagedResource.DoesNotExist as exc:
-        raise RecordNotFound("That record was not found.") from exc
-    if PROVIDERS[resource.kind].material_capability != UPLOAD:
-        raise PolicyError("Only an uploaded certificate record holds a certificate and key.")
     try:
         set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
     except secrets.SecretsUnavailable as exc:

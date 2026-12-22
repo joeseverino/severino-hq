@@ -1,5 +1,6 @@
 """Contact submissions' commands and resource, declared on their domain in application/domains.py."""
 
+from dataclasses import replace
 from typing import Annotated, NotRequired, TypedDict
 
 from pydantic import Field, create_model
@@ -11,7 +12,7 @@ from hq.platform.application.answer_fields import PageUrl
 from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.describe import Describe
-from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
+from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, Kept, ListRead, ResourceSpec
 from hq.platform.application.records.commands import DELETE
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.resources import STATUS_FILTER, TEXT_FILTER, BoundedQuery, one_of
@@ -84,10 +85,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_CONTACTS,
             ContactReviewCommand,
             execute_contact_review,
-            "integer",
-            "contact.submissions",
-            target_label="Message",
-            target_help="The message to review.",
+            contact_submissions.MESSAGE,
+            keeps=Kept(contact_submissions.review_of),
             execution_notes=(
                 "Read the selected submission and validate its new review state.",
                 "Queue the review fields for HQ to write through the Cloudflare API connection.",
@@ -103,10 +102,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_CONTACTS,
             DeleteCommand,
             execute_contact_delete,
-            "integer",
-            "contact.submissions",
-            target_label="Message",
-            target_help="The message to delete.",
+            # One already gone is what a delete asks for, so its id is all it takes.
+            replace(contact_submissions.MESSAGE, find=int),
             execution_notes=(
                 "Require confirmation that exactly matches the selected submission ID.",
                 "Queue the deletion for HQ to apply through the Cloudflare API connection.",
@@ -128,7 +125,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(
                 contact_submissions.list_contact_submissions, ContactSubmissionQuery, ContactSubmissionRow
             ),
-            detail=DetailRead(contact_submissions.get_contact_submission, ContactSubmissionRow),
+            detail=DetailRead(contact_submissions.get_contact_submission, ContactSubmissionRow, example=1),
             identifier="id",
             identifier_type=RecordId,
             web_route="contacts:list",

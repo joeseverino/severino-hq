@@ -39,12 +39,11 @@ from .topology_model import (
     gate_covers,
     newest_stamp,
 )
-lazy from . import certificate_expiry, reading_facts, tailnet_device_findings
+lazy from . import certificate_expiry, reading_facts, restart_flow, tailnet_device_findings
 lazy from .findings import (
     contradiction as contradiction_findings,
     filesystem as filesystem_findings,
     health as health_findings,
-    reboot as reboot_findings,
     render_status as render_status_findings,
     unit as unit_findings,
 )
@@ -531,8 +530,8 @@ def _derived_from_readings(nodes, estate: _Estate) -> None:
             render_status_findings.Rendering,
             unit_findings.UnitState,
             filesystem_findings.FilesystemSpace,
-            reboot_findings.RebootState,
-            reboot_findings.EdgeRebootState,
+            restart_flow.RebootState,
+            restart_flow.EdgeRebootState,
             health_findings.HostHealth,
         ),
     )

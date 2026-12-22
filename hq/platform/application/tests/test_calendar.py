@@ -340,10 +340,8 @@ class WriteTests(TestCase):
     def test_removing_needs_the_entry_named_again(self):
         entry = _entry()
         with self.assertRaises(ValidationError):
-            delete_calendar_entry(DeleteCommand(confirm="other"), principal=cli_principal(), current_key=str(entry.uid))
-        delete_calendar_entry(
-            DeleteCommand(confirm=str(entry.uid)), principal=cli_principal(), current_key=str(entry.uid)
-        )
+            delete_calendar_entry(DeleteCommand(confirm="other"), principal=cli_principal(), current=entry)
+        delete_calendar_entry(DeleteCommand(confirm=str(entry.uid)), principal=cli_principal(), current=entry)
         self.assertFalse(Entry.objects.exists())
 
     def test_an_agent_has_the_calendar_only_where_its_grant_names_it(self):

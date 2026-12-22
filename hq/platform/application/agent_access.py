@@ -43,11 +43,13 @@ from .agent_devices import DeviceStanding
 from .agent_registry import identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
 from .command_fields import REGISTERED, Describe
+from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError
+from .records.saves import held
 from .refusal_codes import Code
 from .refusal_status import Refusal
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
@@ -262,16 +264,23 @@ class AgentBlocked(TypedDict):
     blocked: Annotated[bool, Describe("Whether the agent is blocked now.")]
 
 
-def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, current_key: str) -> AgentBlocked:
+AGENT = Target(noun="agent", find=lambda subject: identity_of(str(subject)).first(), named_by="client ID")
+# A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
+CLIENT = Target(noun="client", find=str, sent_as="client_id")
+
+
+def _subject(row: AgentIdentity) -> str:
+    return subject_of(row.client_id, row.person_key)
+
+
+def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, current: AgentIdentity) -> AgentBlocked:
     """Block or allow one agent HQ has seen, by its subject (``security.agent_subject``). Set, not toggled. People only."""
 
     user = person(principal)
     blocking = command.blocked
     with transaction.atomic():
-        row = identity_of(current_key).select_for_update().first()
-        if row is None:
-            raise RecordNotFound("No agent with that client has called HQ.")
-        answer: AgentBlocked = {"ok": True, "client_id": row.client_id, "subject": current_key, "blocked": blocking}
+        row = held(current, None)
+        answer: AgentBlocked = {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": blocking}
         if (row.blocked_at is not None) == blocking:
             return answer
         row.blocked_at = timezone.now() if blocking else None
@@ -296,7 +305,7 @@ class AgentRemoved(TypedDict):
     rules: Annotated[int, Describe("How many of its own rules were removed with it.")]
 
 
-def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_key: str) -> AgentRemoved:
+def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current: AgentIdentity) -> AgentRemoved:
     """Remove one agent HQ has seen, by its subject, with its devices and its own rules. People only.
 
     Removal grants nothing: a client that signs in again is a new identity
@@ -306,17 +315,15 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
 
     person(principal)
     with transaction.atomic():
-        row = identity_of(current_key).select_for_update().first()
-        if row is None:
-            raise RecordNotFound("No agent with that client has called HQ.")
+        row = held(current, None)
         if row.blocked_at is not None:
             raise PolicyError("Allow this agent before you remove it. A blocked agent stays listed so its block holds.")
-        rules, _ = CapabilityRule.objects.filter(subject=subject_of(row.client_id, row.person_key)).delete()
+        rules, _ = CapabilityRule.objects.filter(subject=_subject(row)).delete()
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
         row.delete()
         _withdraw(row.client_id, principal=principal)
-    return {"ok": True, "client_id": row.client_id, "subject": current_key, "devices": devices, "rules": rules}
+    return {"ok": True, "client_id": row.client_id, "subject": _subject(row), "devices": devices, "rules": rules}
 
 
 def _withdraw(client_id: str, *, principal: Principal) -> None:
@@ -573,7 +580,7 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
         save_sourced(
             ManagedResourceCommand(key=API_RECORD, kind=API_KIND, spec=spec),
             principal=principal,
-            current_key=API_RECORD if current else None,
+            current=current,
         )
     return True
 
@@ -602,7 +609,7 @@ class AgentGranted(TypedDict):
 
 
 @transaction.atomic
-def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current_client_id: str) -> AgentGranted:
+def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current: str) -> AgentGranted:
     """Declare one client's grant on HQ's API, which the controller writes to
     Pocket ID. Set, not toggled. It never gives ``own_device``: a device's
     standing is its administrator's to give in Pocket ID."""
@@ -610,14 +617,14 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     machine = sorted(set(command.machine))
     if unknown := set(machine) - agent_grantable():
         raise PolicyError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
-    current = declared()
-    grants = {**(current.spec.get("grants") or {} if current else {})}
-    grants.pop(current_client_id, None)
+    api = declared()
+    grants = {**(api.spec.get("grants") or {} if api else {})}
+    grants.pop(current, None)
     if command.delegated or machine:
-        grants[current_client_id] = {"delegated": command.delegated, "machine": machine}
+        grants[current] = {"delegated": command.delegated, "machine": machine}
     if not declare(principal=principal, grants=dict(sorted(grants.items()))):
         raise PolicyError("HQ signs in through no Pocket ID, so it declares no API there.")
-    return {"ok": True, "client_id": current_client_id, "delegated": command.delegated, "machine": machine}
+    return {"ok": True, "client_id": current, "delegated": command.delegated, "machine": machine}
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -643,9 +650,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.GOVERN_AGENTS,
             AgentBlockCommand,
             set_agent_blocked,
-            "key",
-            target_label="Client",
-            target_help="The client id of an agent HQ has seen.",
+            AGENT,
             execution_notes=(
                 "Refuse a client HQ has never seen.",
                 "Set the state rather than toggle it, so asking twice changes nothing.",
@@ -662,9 +667,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.GOVERN_AGENTS,
             AgentRemoveCommand,
             remove_agent,
-            "key",
-            target_label="Client",
-            target_help="The client id of an agent HQ has seen.",
+            AGENT,
             execution_notes=(
                 "Refuse a client HQ has never seen.",
                 "Refuse a blocked agent, so removing it never lifts its block.",
@@ -682,9 +685,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.GOVERN_AGENTS,
             agent_devices.AgentDeviceApprovalCommand,
             agent_devices.set_device_approved,
-            "key",
-            target_label="Device",
-            target_help="The record of a device an agent has called HQ from.",
+            agent_devices.DEVICE,
             execution_notes=(
                 "Refuse a device no agent has called from.",
                 "Only the user an agent acts for approves the device it called from.",
@@ -702,9 +703,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.GOVERN_AGENTS,
             agent_devices.AgentDeviceBlockCommand,
             agent_devices.set_device_blocked,
-            "key",
-            target_label="Device",
-            target_help="The record of a device an agent has called HQ from.",
+            agent_devices.DEVICE,
             execution_notes=(
                 "Refuse a device no agent has called from.",
                 "Set the state rather than toggle it, so asking twice changes nothing.",
@@ -721,9 +720,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.GOVERN_AGENTS,
             AgentGrantCommand,
             set_agent_grant,
-            "client_id",
-            target_label="Client",
-            target_help="The client id Pocket ID registered for the agent.",
+            CLIENT,
             execution_notes=(
                 "For a signed-in person, grant every permission but own_device, each one a release adds included.",
                 "As itself, grant exactly the permissions named; refuse one no agent may hold.",

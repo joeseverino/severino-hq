@@ -6,7 +6,6 @@ from annotationlib import Format
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field, fields as dataclass_fields, is_dataclass, replace
 from functools import cache
-from types import FunctionType
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -14,16 +13,16 @@ from typing import (
     Literal,
     TypeAliasType,
     Union,
-    cast,
     get_args,
     get_origin,
     is_typeddict,
 )
 
-from django.db.models import BigIntegerField, Q
+from django.db.models import Q
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
-from .command_fields import REGISTERED_CLIENT_ID, Moment
+from .command_fields import TAKES, Moment
+from .command_target import Target
 from .contracts import Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
@@ -39,57 +38,12 @@ lazy from .refusal_status import RefusalEnvelope
 lazy from .resources import PageNumber, WholeLimit, several_of
 
 if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ApprovalRequest
+
+    from .approval_subjects import ApprovalSubject
     from .entity_links import EntityLink
     from .refusal_status import RefusalDetails
     from .service_context import ServiceSection
-
-
-@dataclass(frozen=True, slots=True)
-class TargetKind:
-    """How a declared target binds to and is coerced for a capability, and
-    the pattern a text target of the kind matches whole, which every door
-    refuses the rest by and the API document states."""
-
-    keyword: str
-    coerce: Callable[[Any], Any]
-    pattern: str = ""
-
-    def binds[H: Callable[..., Any]](self, handler: H) -> H:
-        """``handler``, written for any kind with its target as ``current``,
-        taking it as this kind's keyword instead, so Python itself refuses any
-        other keyword and its signature names the one it takes."""
-
-        function = cast(FunctionType, handler)
-        function.__code__ = function.__code__.replace(
-            co_varnames=tuple(self._named(name) for name in function.__code__.co_varnames)
-        )
-        function.__kwdefaults__ = {self._named(name): value for name, value in (function.__kwdefaults__ or {}).items()}
-        declared = function.__annotate__
-
-        def annotate(wanted: Format) -> dict[str, Any]:
-            found = annotationlib.call_annotate_function(declared, wanted) if declared else {}
-            return {self._named(name): hint for name, hint in found.items()}
-
-        function.__annotate__ = annotate
-        return handler
-
-    def _named(self, name: str) -> str:
-        return self.keyword if name == "current" else name
-
-
-# What an integer target may be sent as besides a number: the digits of an
-# id, a digit fewer than the most a record's id may be, so every one is an id
-# the number form takes.
-INTEGER_TARGET = rf"^[1-9][0-9]{{0,{len(str(BigIntegerField.MAX_BIGINT)) - 2}}}$"
-
-# One declaration drives spec validation, handler binding and request coercion.
-TARGET_KINDS: dict[str, TargetKind] = {
-    "slug": TargetKind("current_slug", str),
-    "doc_id": TargetKind("current_doc_id", str),
-    "integer": TargetKind("current_id", int, INTEGER_TARGET),
-    "key": TargetKind("current_key", str),
-    "client_id": TargetKind("current_client_id", str, REGISTERED_CLIENT_ID),
-}
 
 
 @cache
@@ -189,8 +143,8 @@ def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset
 class Kept:
     """What a write to its record keeps, so it needs only the fields it changes.
 
-    ``read`` answers the record's value for each field, called with its
-    target, or with nothing for a write to a single-row record, whose command
+    ``read`` answers the record's value for each field, called with the
+    record, or with nothing for a write to a single-row one, whose command
     and handler take none (and answers nothing while no row is stored). The
     fields sent are laid over it and validated as one command.
     ``always_sent`` names a field the record cannot send back.
@@ -200,27 +154,9 @@ class Kept:
     always_sent: frozenset[str] = frozenset()
 
 
-# Where ``keeps`` puts its declaration on a handler.
-_KEPT = "kept"
-
-
-def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handler]:
-    """Declare what a handler that writes only the fields it is ``sent`` keeps
-    of its record."""
-
-    def declare(handler: Handler) -> Handler:
-        setattr(handler, _KEPT, kept)
-        return handler
-
-    return declare
-
-
 # What a press names of one call: its target, else its command's fields as
 # its address spells them, a list as a tuple.
 type Named = str | Mapping[str, str | tuple[str, ...]]
-
-# Where ``refused_when`` puts its declaration on a handler.
-_REFUSED = "refused_when"
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,43 +178,6 @@ class Refused:
 type RefusedWhen = Callable[[Named, Principal | None], Refused | None]
 
 
-def refused_when[Handler: Callable[..., Any]](why: RefusedWhen) -> Callable[[Handler], Handler]:
-    """Declare why a call of a handler on what a press names would be refused
-    now, from what HQ holds, None where it would run. It only withholds:
-    authority stays the runner's.
-
-    Asked without effect of every press drawn for it, which is drawn as that
-    sentence, and again by the runner before the handler, so a call made
-    anyway is refused in the same words (``capabilities.refusal``).
-    """
-
-    def declare(handler: Handler) -> Handler:
-        setattr(handler, _REFUSED, why)
-        return handler
-
-    return declare
-
-
-def refusal_declared(spec: CapabilitySpec) -> RefusedWhen | None:
-    """A capability's ``refused_when``, read from its handler's own attributes,
-    so a stand-in that answers every name (a mock) declares none."""
-
-    return vars(spec.handler).get(_REFUSED) if hasattr(spec.handler, "__dict__") else None
-
-
-def kept_by(spec: CapabilitySpec) -> Kept | None:
-    """What a capability keeps of its record, or None for one that keeps
-    nothing: a create, whose handler is its update's and takes a target the
-    create leaves out, keeps nothing."""
-
-    kept = getattr(spec.handler, _KEPT, None)
-    if not isinstance(kept, Kept):
-        return None
-    if not spec.target_kind and declared(spec.handler, (kind.keyword for kind in TARGET_KINDS.values())):
-        return None
-    return kept
-
-
 @cache
 def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     """The input a capability accepts: its command's schema and the retry key.
@@ -291,8 +190,14 @@ def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     """
 
     schema = command_schema(spec.command_type)
-    if kept := kept_by(spec):
+    if kept := spec.keeps:
         schema = records.as_an_update_declares(schema, kept.always_sent)
+    if spec.also_takes:
+        properties, whole = dict(schema["properties"]), fields(schema)
+        for name, needed in spec.also_takes.items():
+            said = f"{whole[name].get('description', '')} Takes the `{needed}` permission too.".lstrip()
+            properties[name] = {**whole[name], "description": said, TAKES: str(needed)}
+        schema = {**schema, "properties": properties}
     if not spec.effect.changes:
         return schema
     properties = dict(schema.get("properties", {}))
@@ -357,11 +262,15 @@ class CapabilitySpec(Requires):
     required_capability: Capability | str | tuple[Capability | str, ...]
     command_type: type
     handler: Callable[..., Mapping[str, Any]]
-    target_kind: str | None = None
+    # The kind of record it acts on, None for a command that names none.
+    target: Target[Any] | None = None
+    # The resource it writes to, where that is not its target's.
     subject_resource: str | None = None
-    target_label: str = ""
-    target_help: str = ""
-    target_query: tuple[tuple[str, str | int | float | bool], ...] = ()
+    # What it keeps of its record, for one that writes only the fields sent.
+    keeps: Kept | None = None
+    # The kinds of declaration a call writes, where they are not the kind of
+    # the record it names: what decides whether it waits (``default_hold``).
+    writes: tuple[str, ...] = ()
     execution_notes: tuple[str, ...] = ()
     target_initial_fields: tuple[str, ...] = ()
     # What a person calls the command. Optional so an extension that has not
@@ -397,12 +306,39 @@ class CapabilitySpec(Requires):
     # is drawn, so what it lists (a run that just ended) is current, and
     # given its reader, so it lists only what they may read.
     about: Callable[[Principal], CommandAbout] | None = None
+    # Why a call on what a press names would be refused now, from what HQ
+    # holds, None where it would run. It only withholds: authority stays the
+    # runner's. Asked without effect of every press drawn for it, and again by
+    # the runner, so a call made anyway is refused in the same words.
+    refused_when: RefusedWhen | None = None
+    # A call no rule may let an agent past a person for: a change wider than
+    # any standing consent covers. Declared, every agent's call waits unless
+    # its own rule allows it, and one this holds true of waits all the same.
+    waits: Callable[[Any], bool] | None = None
+    # The flags of its command that each take a permission beside
+    # ``required_capability`` when sent true (a sync that also prunes). The
+    # runner asks it, and the input schema and the API document state it.
+    also_takes: Mapping[str, Capability | str] = frozendict()
+    # Says yes to a change someone else proposed, so what asks for its press asks for a decision.
+    approves: bool = False
+    # Makes HQ's copy equal what is live, so a write to a kind the public sees moves nothing public.
+    copies_live: bool = False
+    # What a held call is measured against, from its command and what it acts
+    # on, for one that decides more than those say. ``shown`` reads that back
+    # as the comparison its card draws, ``said`` as what it wants done, and
+    # ``ends`` as what waiting elsewhere would end the request, "" for nothing.
+    measured: Callable[[Any, Any], ApprovalSubject | None] | None = None
+    shown: Callable[[ApprovalRequest], Any] | None = None
+    said: Callable[[ApprovalRequest], str] | None = None
+    ends: Callable[[ApprovalRequest], str] | None = None
     # Which of ``RUNNER_KEYWORDS`` its handler takes, read once from its
     # signature; one that takes the consent is handed no principal beside it.
     takes: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
+        if self.target is not None and self.subject_resource is None:
+            object.__setattr__(self, "subject_resource", self.target.resource)
         # A type with a config of its own keeps it over the one
         # ``command_adapter`` closes a command with, so a command has none.
         command = self.command_type
@@ -418,12 +354,16 @@ class CapabilitySpec(Requires):
                 f"Capability {self.name!r} command {command.__name__} declares {IDEMPOTENCY_FIELD}; "
                 "the capability runner keeps the retry key, so leave it out."
             )
+        if unknown := self.also_takes.keys() - _declared(command):
+            raise TypeError(
+                f"Capability {self.name!r} asks a permission for {sorted(unknown)}, no field of its command."
+            )
         # A kept write lays what it is sent over its target as stored, and the
         # resource is where HQ finds and lists the targets it writes to.
-        if self.target_kind and not self.subject_resource and isinstance(getattr(self.handler, _KEPT, None), Kept):
+        if self.keeps and self.target and not self.subject_resource:
             raise TypeError(
                 f"Capability {self.name!r} keeps what it is not sent of its target, so it names the resource "
-                "that lists its targets: declare subject_resource."
+                "that lists its targets: declare its Target's resource."
             )
         # A press, a heading and a toast open on these words as written, so
         # each opens raised past a leading glyph ("★ Favorite").
@@ -448,11 +388,11 @@ class CapabilitySpec(Requires):
 
         if variant:
             phrase = lower_first(self.words(variant))
-            return f"{phrase} for {TARGET}" if self.target_kind else phrase
+            return f"{phrase} for {TARGET}" if self.target else phrase
         if self.wants:
             return self.wants
         phrase = lower_first(self.title)
-        if not self.target_kind:
+        if not self.target:
             return phrase
         verb, _, rest = phrase.partition(" ")
         article, _, noun = rest.partition(" ")
@@ -584,8 +524,9 @@ class ListFilter:
     name, or the condition the values asked keep a row by where no one lookup
     says it. One ``typed`` takes values that grow with the records (a
     subject, a delivery id), typed by the asker rather than offered, so it
-    declares no ``choices``. One whose values are read or typed declares the
-    ``pattern`` each is held to, and one that narrows its own way says what it
+    declares no ``choices``, and the ``pattern`` each is held to. One whose
+    values are read declares one only where its lookup takes less than any
+    text (a year, a number), and one that narrows its own way says what it
     keeps in its ``description``. ``unasked`` is what the list keeps while
     neither it nor a search is asked."""
 
@@ -604,13 +545,25 @@ class ListFilter:
             object.__setattr__(self, "lookup", self.name)
         if self.typed and self.choices != ():
             raise ValueError(f"Filter {self.name!r} is typed, so it offers no choices.")
+        if self.typed and not self.pattern:
+            raise ValueError(f"Filter {self.name!r} is typed, so it declares the pattern it keeps to.")
         if self.typed or callable(self.choices):
-            if not self.pattern:
-                raise ValueError(f"Filter {self.name!r} is not offered whole, so it declares the pattern it keeps to.")
+            # A value read from the records is looked up as it is sent, so only its commas say anything.
+            object.__setattr__(self, "pattern", self.pattern or r"^[^,]+(?:,[^,]+)*$")
             return
         object.__setattr__(self, "choices", tuple(self.choices))
         if not self.pattern:
             object.__setattr__(self, "pattern", several_of(str(value) for value, _ in self.choices))
+
+    @property
+    def offered(self) -> tuple[str, ...]:
+        """Each value it takes where every one is declared; none for one read or typed."""
+
+        return (
+            ()
+            if self.typed or callable(self.choices)
+            else tuple(dict.fromkeys(str(value) for value, _ in self.choices))
+        )
 
     def options(self) -> tuple[tuple[str, str], ...]:
         """Each value it takes as it is sent, and its words; none for one typed."""
@@ -793,12 +746,14 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
 
 @dataclass(frozen=True, slots=True)
 class DetailRead:
-    """A resource's read of one record: the reader that answers it, and the
-    TypedDict it answers, where it types one."""
+    """A resource's read of one record: the reader that answers it, the
+    TypedDict it answers, where it types one, and the identifier of a record
+    the showcase holds, which the API document gives as its example."""
 
     # Like a list's handler, checked at the call.
     reader: Callable[..., object]
     record: type | None = None
+    example: str | int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -854,7 +809,7 @@ class Offer:
 
     def __post_init__(self) -> None:
         spec = command_spec(self.command)
-        stated = isinstance(self.on, str) and self.on if spec.target_kind else isinstance(self.on, Mapping)
+        stated = isinstance(self.on, str) and self.on if spec.target else isinstance(self.on, Mapping)
         if not stated or (not self.on and not _about_one_thing(spec)):
             raise ValueError(f"An offer of {self.command} names nothing it runs on: {self.on!r}.")
 
@@ -878,4 +833,4 @@ def _about_one_thing(spec: CapabilitySpec) -> bool:
     """Whether naming the command says all it runs on: it asks for no field,
     or writes the one record it keeps (``Kept``)."""
 
-    return not capability_schema(spec).get("required") or kept_by(spec) is not None
+    return not capability_schema(spec).get("required") or spec.keeps is not None

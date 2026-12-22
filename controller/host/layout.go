@@ -185,11 +185,7 @@ const (
 	RenovateUnit  = "severino-hq-renovate.service"
 	// DependencyRunFile is the last dependency run's outcome, root's, which
 	// the next controller pass is given read-only.
-	DependencyRunFile   = StateDir + "/renovate/dependency-run.json"
-	dependencyRunTarget = hostcore.RunDir + "/dependency-run.json"
-	// rehearsalPagesTarget is where a pass finds its copy of the last
-	// rehearsal's walk (Machine.RehearsalPagesPath).
-	rehearsalPagesTarget = hostcore.RunDir + "/rehearsal-pages.json"
+	DependencyRunFile = StateDir + "/renovate/dependency-run.json"
 
 	// AutomationUnit runs the automation worker until no run is queued. Its
 	// path unit starts it when HQ rings AutomationDoorbell, beside the
@@ -225,19 +221,6 @@ var IdentityLock = Lock{Path: hostcore.SecretDir + "/ssh.lock", Wait: time.Minut
 // HQ is told of where a document came from.
 var Renderers = []struct{ Name, Status string }{
 	{string(runtime.SecretRendererHQ), "status.json"},
-}
-
-// UnitProperties is what the controller asks systemd of each unit: its
-// title, states, the last run's result and exit, how often systemd restarted
-// it, instants, the units it requires and what it last said of itself, as
-// `systemctl show` names them. None holds a command line or an environment;
-// the controller keeps RequiresMountsFor's paths as their mount units alone.
-var UnitProperties = []string{
-	"Id", "Description", "LoadState", "UnitFileState", "ActiveState", "SubState", "Result",
-	"ExecMainCode", "ExecMainStatus", "InactiveExitTimestamp", "InactiveEnterTimestamp",
-	"ConditionResult", "ConditionTimestamp", "LastTriggerUSec", "NextElapseUSecRealtime",
-	"NextElapseUSecMonotonic", "Unit", "NRestarts", "ActiveEnterTimestamp", "ActiveEnterTimestampMonotonic",
-	"Requires", "RequiresMountsFor", "StatusText",
 }
 
 // Volume is a named docker volume and where the container mounts it. The

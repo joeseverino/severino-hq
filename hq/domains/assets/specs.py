@@ -120,7 +120,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 toggles=(UNPRICED, NO_DOCS),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(assets.get_asset, AssetRecord),
+            detail=DetailRead(assets.get_asset, AssetRecord, example="usb-microphone"),
             identifier="slug",
             search=SearchDefinition.of(
                 Asset,

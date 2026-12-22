@@ -11,6 +11,7 @@ from django.template import engines
 from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, tag
 
+from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation as validation, template_contract
 from hq.platform.core.plugin_validation import template_violations
 from hq.platform.core.tests.browser.catalog.drawings import drawings
@@ -42,7 +43,7 @@ OUTSIDE = {
     ),
     "templates/example/markup.html": (
         '<div class="compact invented {{ chosen }}">\n<p data-secret>x</p><svg data-chart></svg></div>\n'
-        '<span class="nowrap" style="--part: {{ width }}">x</span>\n<H1 id="own">{{ title }}</H1>'
+        '<span class="compact" style="--part: {{ width }}">x</span>\n<H1 id="own">{{ title }}</H1>'
     ),
     # A class beside a tag is still written, and one built from a value is
     # its prefix's.
@@ -53,7 +54,7 @@ OUTSIDE = {
     "templates/example/parts.html": (
         '{% card %}{% section "A" %}B{% aside %}C{% endsection %}{% aside %}C{% endcard %}\n'
         "{% aside %}D\n"
-        '{% card css="nowrap invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
+        '{% card css="compact invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
         '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}\n'
         '{% facts %}{% fact "A" value=n %}{% detail %}B{% endfacts %}'
     ),
@@ -132,7 +133,7 @@ class ClassWordsTests(SimpleTestCase):
         )
 
 
-@tag("source", "tree")
+@tag("source")
 class PublicClassTests(SimpleTestCase):
     def test_every_class_an_extension_may_write_the_host_writes_too(self):
         """A public class only an extension writes is the host styling, or
@@ -211,6 +212,16 @@ class TemplateValidationCompletenessTests(SimpleTestCase):
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(validation.main(), 2)
+
+
+class EveryTemplateTests(SimpleTestCase):
+    """Every template HQ and its extensions serve compiles, so one no page
+    walk draws is refused before it ships."""
+
+    def test_every_template_compiles(self):
+        for name, _path in template_files():
+            with self.subTest(name):
+                engines["django"].get_template(name)
 
 
 class TemplateRecordTests(SimpleTestCase):

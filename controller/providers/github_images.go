@@ -19,12 +19,6 @@ import (
 // and never taken from an image reference: the app's token is sent to it.
 const githubRegistry = "ghcr.io"
 
-type GitHubImage struct {
-	Name   string   `json:"name"`
-	Tags   int      `json:"tags"`
-	Signed []string `json:"signed"`
-}
-
 // registryToken and registryTags are the OCI distribution API's token and
 // tag-list answers.
 type registryToken struct {
@@ -39,9 +33,9 @@ type registryTags struct {
 // the repository: the host's image and the composition it runs, read from the
 // registry, which takes the app's token where GitHub's package API does not.
 // Each image is refused alone.
-func (g *githubRepository) images(ctx context.Context) ([]GitHubImage, error) {
+func (g *githubRepository) images(ctx context.Context) ([]runtime.PackagedImage, error) {
 	composed := g.r.composition()
-	found := []GitHubImage{}
+	found := []runtime.PackagedImage{}
 	if composed.Repository != g.name {
 		return found, nil
 	}
@@ -91,27 +85,27 @@ func asRegistryRefusal(err error) error {
 // Cosign 3 attaches a referrer, and on a registry without the referrers API
 // (GHCR) the referrers index is tagged sha256-<digest>. Either is the
 // signature's presence, not its verification, which the deploy does.
-func (g *githubRepository) image(ctx context.Context, image, token string) (GitHubImage, error) {
+func (g *githubRepository) image(ctx context.Context, image, token string) (runtime.PackagedImage, error) {
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	query := url.Values{"scope": {"repository:" + image + ":pull"}, "service": {githubRegistry}}
 	raw, err := g.r.HTTP.Request(ctx, "https://"+githubRegistry+"/token?"+query.Encode(), "GET", map[string]string{"Authorization": "Basic " + basic}, nil)
 	if err != nil {
-		return GitHubImage{}, err
+		return runtime.PackagedImage{}, err
 	}
 	pull, err := decodeAnswer[registryToken](raw, "registry token")
 	if err != nil {
-		return GitHubImage{}, err
+		return runtime.PackagedImage{}, err
 	}
 	mask.Learn(pull.Token)
 	raw, err = g.r.HTTP.Request(ctx, "https://"+githubRegistry+"/v2/"+image+"/tags/list?n="+strconv.Itoa(githubTagsPage), "GET", map[string]string{"Authorization": "Bearer " + pull.Token}, nil)
 	if err != nil {
-		return GitHubImage{}, err
+		return runtime.PackagedImage{}, err
 	}
 	listed, err := decodeAnswer[registryTags](raw, "registry tags")
 	if err != nil {
-		return GitHubImage{}, err
+		return runtime.PackagedImage{}, err
 	}
-	record := GitHubImage{Name: image, Signed: []string{}}
+	record := runtime.PackagedImage{Name: image, Signed: []string{}}
 	for _, tag := range listed.Tags {
 		if !strings.HasPrefix(tag, "sha256-") {
 			record.Tags++

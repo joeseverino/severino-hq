@@ -23,9 +23,9 @@ from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
-from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
@@ -41,13 +41,16 @@ from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..held_answer import pending
-from ..instances import OUTCOME_SHOWN, filed_for, instances, opened, way
+from ..instance_rows import close_ended, way
+from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
-from ..sequences import INSTANCE, PERSON as BY_PERSON, named as named_spec
+from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
+from ..sequences import named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
+from ..workflow_pages import instance_of
 
 try:
     from hypothesis import settings
@@ -160,9 +163,20 @@ def _named(url: str) -> str:
     return next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), "")
 
 
+def _way(name: str, reader: Principal) -> Sequence | None:
+    """The way of the instance ``name`` as ``reader`` may read it, or of its subject while no work is filed in it."""
+
+    workflow, _, key = name.partition(":")
+    spec, row = named_spec(workflow), instance_of(name)
+    if row is not None:
+        return way(spec, row, reader)
+    found = spec.subject_of(key, reader)
+    return spec.of(found[1], key) if found is not None else None
+
+
 def _subject(name: str, reader: Principal):
     """The subject of the instance ``name`` names as ``reader`` may read it,
-    None where it is gone, as ``instances.way`` finds it, without reading the way."""
+    None where it is gone, as ``_way`` finds it, without reading the way."""
 
     workflow, _, key = name.partition(":")
     return spec.subject_of(key, reader) if (spec := named_spec(workflow)) is not None else None
@@ -445,6 +459,12 @@ if HYPOTHESIS:
                 anew = HOST_APPLY.model_copy(update={"revision": NEXT_REVISION})
             self.test.supply(*(anew if each.id == anew.id else each for each in self.test.supply.manifests))
 
+        @rule()
+        def report_is_stored(self):
+            """What HQ does once a report is stored: end what ended."""
+
+            self._acting(close_ended)
+
         # What a machine's disk says, and the fix pressed from its finding.
 
         @rule(full=sampled_from((True, False)))
@@ -570,7 +590,9 @@ if HYPOTHESIS:
             other, own = self.test.other_agent, pending(principal=self.test.other_agent, limit=None)
             held = set(self._held()) - {str(each.pk) for each in own}
             told = [readable_queue(other), list_sequences(principal=other)]
-            for name, key in Filing.objects.filter(approval__in=held).values_list("sequence", "key"):
+            for name, key in ApprovalRequest.objects.filter(pk__in=held).values_list(
+                "instance__workflow", "instance__key"
+            ):
                 with suppress(RecordNotFound):
                     told.append(get_sequence(f"{name}:{key}", principal=other))
             said = json.dumps(told, default=str)
@@ -579,11 +601,7 @@ if HYPOTHESIS:
 
         def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
             waits = pending(principal=self.test.person, limit=None)
-            among = {
-                name
-                for name, held in Counter(f"{f.sequence}:{f.key}" for h in waits for f in h.filings.all()).items()
-                if held > 1
-            }
+            among = {name for name, held in Counter(held.instance.name for held in waits).items() if held > 1}
             # Several requests in one instance are a row each; anything else in it is one row.
             named = [item["instance"] for item in queue if item["instance"]]
             alone = [item["instance"] for item in queue if not (item["asked"] and item["instance"] in among)]
@@ -682,7 +700,7 @@ if HYPOTHESIS:
         def _each_says_what_it_waits_on(self, listed, queue) -> None:
             rows = {item["instance"]: item for item in queue if item["instance"]}
             for name in listed.keys() | rows.keys():
-                sequence = listed[name].sequence if name in listed else way(name, self.test.person)
+                sequence = listed[name].sequence if name in listed else _way(name, self.test.person)
                 if sequence is None or _ended(sequence):
                     continue
                 at, item = sequence.at, rows.get(name, {})
@@ -700,16 +718,16 @@ if HYPOTHESIS:
             # has been shown; any other's row is a finding of its domain's,
             # there while that finding stands.
             for name in self.listed - rows.keys():
-                left = way(name, self.test.person)
+                left = _way(name, self.test.person)
                 assert left is None or _ended(left), f"{name} left Needs you with a step left: {left.at}"
                 workflow, _, key = name.partition(":")
-                filed = Filing.objects.filter(sequence=workflow, key=key)
+                filed = {"instance__workflow": workflow, "instance__key": key}
                 waiting = {held.pk for held in pending(principal=self.test.person, limit=None)}
-                assert not filed.filter(approval__in=waiting).exists(), (
+                assert not ApprovalRequest.objects.filter(**filed, pk__in=waiting).exists(), (
                     f"{name} left Needs you while a request filed in it waits"
                 )
                 # Work has ended once reported, or once the lease of its claim ran out, its outcome unknown.
-                work = [each.operation for each in filed.exclude(operation=None).select_related("operation")]
+                work = OperationRequest.objects.filter(**filed)
                 ends = [each.completed_at or self._lapsed(each) for each in work]
                 assert all(ends), f"{name} left Needs you while its work is under way"
                 last = max(ends, default=None)
@@ -766,7 +784,7 @@ if HYPOTHESIS:
 
         @staticmethod
         def _listed(work: OperationRequest, listed) -> bool:
-            return any(f"{name}:{key}" in listed for name, key in work.filings.values_list("sequence", "key"))
+            return work.instance is not None and work.instance.name in listed
 
         def _lapsed(self, work: OperationRequest):
             """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""
@@ -797,7 +815,7 @@ if HYPOTHESIS:
 
         @staticmethod
         def _written() -> tuple[int, int, int]:
-            return (OperationRequest.objects.count(), ApprovalRequest.objects.count(), Filing.objects.count())
+            return (OperationRequest.objects.count(), ApprovalRequest.objects.count(), WorkflowInstance.objects.count())
 
         # Acting through a door.
 
@@ -851,6 +869,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
+@tag("walk")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):
@@ -873,6 +892,13 @@ class WorkflowTests(TestCase):
         self.person = web_principal(self.user)
         self.agent = AGENT
         self.other_agent = replace(AGENT, actor="example-other-agent")
+        # What the promises read of the estate every example opens on, stored
+        # before any of them writes, so each is served it.
+        forget_this_process()
+        with projection_scope():
+            instances()
+            for reader in (self.person, self.agent, self.other_agent):
+                readable_queue(reader)
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # CI's run is derandomized, so it replays the same orders every time:

@@ -84,8 +84,6 @@ def _held(module: str, loaded: set[str], ours: tuple[str, ...]) -> bool:
     return module in loaded or module.partition(".")[0] in ours
 
 
-# Each test boots a fresh process, which loads what any change can reach.
-@tag("tree")
 class LazyBootTests(SimpleTestCase):
     def test_a_lazy_boot_registers_everything_an_eager_one_does(self):
         for entrypoint in ENTRYPOINTS:
@@ -225,7 +223,7 @@ def submodules_of(package: Path) -> set[str]:
     }
 
 
-@tag("source", "tree")
+@tag("source")
 class SubmoduleShadowTests(SimpleTestCase):
     def test_no_package_binds_a_name_its_submodule_has(self):
         found = [

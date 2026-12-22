@@ -2,13 +2,13 @@ package host
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -135,22 +135,15 @@ func (w Web) name() string {
 // it, so one thing decides when HQ runs. A copy's runs detached and stays
 // until the rehearsal removes it, so its log outlives its exit.
 func (w Web) Args() []string {
-	period := w.StartPeriod
-	if period == 0 {
-		period = HealthStartPeriod
-	}
-	// The real socket peer reaches HQ, not a bridge gateway address.
-	head := []string{"run", "--rm", "--name", w.name(), "--network", "host"}
+	box := w.container()
+	box.healthStart = cmp.Or(w.StartPeriod, HealthStartPeriod)
 	if w.Copy != nil {
-		head = []string{"run", "-d", "--name", w.name(), "--network", "none"}
+		box.detached, box.kept = true, true
+	} else {
+		// The real socket peer reaches HQ, not a bridge gateway address.
+		box.hostNetwork = true
 	}
-	args := w.run(append(head,
-		// Checked every 2s while starting, not at the image's 30s interval, so
-		// the unit is ready when HQ is.
-		"--health-start-period", period.String(),
-		"--health-start-interval", "2s",
-	)...)
-	return append(args, w.Image)
+	return box.arguments()
 }
 
 // ReleaseArgs are the release phase's: the release's image on the web's own
@@ -159,91 +152,73 @@ func (w Web) Args() []string {
 // where a release that fails puts it back (SchemaSnapshot). A drill's may run
 // command in its place, as the upgrade drill seeds its database.
 func (w Web) ReleaseArgs(command ...string) []string {
-	args := w.run("run", "--rm", "--name", w.name()+ReleaseSuffix, "--network", "none")
+	box := w.container()
+	box.name += ReleaseSuffix
 	if w.Copy == nil {
-		args = append(args, "--env", "SEVERINO_SCHEMA_SNAPSHOT=/data/"+SchemaSnapshot)
+		box.tell("SEVERINO_SCHEMA_SNAPSHOT", "/data/"+SchemaSnapshot)
 	}
-	if len(command) == 0 {
-		command = []string{"python", "manage.py", "release"}
+	if box.args = command; len(command) == 0 {
+		box.args = []string{"python", "manage.py", "release"}
 	}
-	return append(append(args, w.Image), command...)
+	return box.arguments()
 }
 
-// run is what both containers share, after head.
-func (w Web) run(head ...string) []string {
-	args := slices.Concat(head, []string{
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--read-only",
-		"--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
-		"--tmpfs", webSocketTmpfs(),
-		// A runaway request loop degrades HQ, not the services beside it.
-		"--pids-limit", "512",
-		"--memory", "1g",
+// webLimits bound HQ and its release phase: a runaway request loop degrades
+// HQ, not the services beside it.
+var webLimits = limits{memory: "1g", processes: 512}
+
+// container is what both are.
+func (w Web) container() container {
+	appEnv := "/run/secrets/" + hostcore.AppEnvName
+	box := container{
+		name: w.name(), image: w.Image, imageUser: true, checked: true,
+		limits:  webLimits,
+		scratch: "256m", tmpfs: []string{webSocketTmpfs()},
 		// Where the database, uploads and exports live is the image's to say
 		// (Dockerfile). A request body is spooled whole and an upload written
 		// again, so the temporary space is on disk, not the RAM-backed /tmp,
-		// and the container's own: a volume with no name, which --rm removes
-		// with it, so a web starting beside another never sees its files.
-		"--mount", "type=volume,target=" + Spool,
-		"--env", "TMPDIR=" + Spool,
-		"--env", "SEVERINO_CONTROLLER_DOORBELL=" + ControllerDoorbell,
-		"--env", "SEVERINO_BRIDGE_SOCKET=" + BridgeSocket,
-		"--env", "SEVERINO_AUTOMATION_BRIDGE_SOCKET=" + AutomationBridgeSocket,
-		"--env", "SEVERINO_EVENTS_BRIDGE_SOCKET=" + EventsBridgeSocket,
-	})
+		// and the container's own, so a web starting beside another never sees
+		// its files.
+		mounts: []mount{volume("", Spool)},
+		env: []string{
+			"TMPDIR=" + Spool,
+			"SEVERINO_CONTROLLER_DOORBELL=" + ControllerDoorbell,
+			"SEVERINO_BRIDGE_SOCKET=" + BridgeSocket,
+			"SEVERINO_AUTOMATION_BRIDGE_SOCKET=" + AutomationBridgeSocket,
+			"SEVERINO_EVENTS_BRIDGE_SOCKET=" + EventsBridgeSocket,
+			// HQ reads its environment from where it is mounted, told here once.
+			"SEVERINO_APP_ENV_PATH=" + appEnv,
+		},
+	}
 	runDir, appEnvSource := hostcore.RunDir, filepath.Join(WebSecretDir, hostcore.AppEnvName)
 	if w.Copy != nil {
-		// Only the image Deploy verified and pulled, never one fetched in its place.
-		args = append(args, "--pull", "never")
-		// A copy yields to the live app (backgroundContainer).
-		args = append(args, backgroundContainer...)
-		if w.Copy.Label != "" {
-			args = append(args, w.Copy.Label)
-		}
+		box.label, box.background = w.Copy.Label, true
 		runDir, appEnvSource = w.Copy.RunDir, w.Copy.AppEnv
 	}
-	for _, volume := range Volumes {
-		source := volume.Name
+	for _, declared := range Volumes {
+		source := declared.Name
 		if w.Copy != nil {
-			source = w.Copy.Volumes[volume.Target]
+			source = w.Copy.Volumes[declared.Target]
 		}
-		// A volume with no source is the container's own.
-		mount := "type=volume,target=" + volume.Target
-		if source != "" {
-			mount = "type=volume,source=" + source + ",target=" + volume.Target
-		}
-		args = append(args, "--mount", mount)
+		box.lend(volume(source, declared.Target))
 	}
-	appEnv := "/run/secrets/" + hostcore.AppEnvName
-	// A bind's source must exist: --mount refuses a missing one instead of
-	// creating a directory where a file belongs.
-	args = append(args,
-		"--mount", "type=bind,source="+runDir+",target="+hostcore.RunDir,
-		"--mount", readOnly(appEnvSource, appEnv),
-		// HQ reads its environment from where it is mounted, told here once.
-		"--env", "SEVERINO_APP_ENV_PATH="+appEnv,
-	)
+	box.lend(writable(runDir, hostcore.RunDir), readOnly(appEnvSource, appEnv))
 	if w.SealPublic != "" {
 		sealPublic := "/run/secrets/seal_public_key"
-		args = append(args,
-			"--mount", readOnly(w.SealPublic, sealPublic),
-			"--env", "SEVERINO_SEAL_PUBLIC_KEY_FILE="+sealPublic,
-		)
+		box.lend(readOnly(w.SealPublic, sealPublic))
+		box.tell("SEVERINO_SEAL_PUBLIC_KEY_FILE", sealPublic)
 	}
 	if w.TailscaleRun != "" {
 		// Read-only is enough: connecting to a Unix socket needs no write to
 		// its mount, and the daemon answers whois to any local caller while
 		// only a write to it needs root.
-		args = append(args,
-			"--mount", readOnly(w.TailscaleRun, TailscaleRunDir),
-			"--env", "SEVERINO_TAILSCALED_SOCKET="+TailscaledSocket,
-		)
+		box.lend(readOnly(w.TailscaleRun, TailscaleRunDir))
+		box.tell("SEVERINO_TAILSCALED_SOCKET", TailscaledSocket)
 	}
-	args = append(args, w.key().lend()...)
+	w.key().lend(&box)
 	// No certificate authority: HQ reads none. Provider HTTPS on the private
 	// network is the controller's, which builds its bundle from the host's store.
-	return args
+	return box
 }
 
 // releasePhase runs web's release phase (ReleaseArgs) to its end, its output

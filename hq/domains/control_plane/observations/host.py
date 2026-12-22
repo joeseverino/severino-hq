@@ -118,7 +118,8 @@ Word = Annotated[str, Checked(_word, mode="before")]
 class SecretRenderAttempt(ObservationRecord):
     at: Stamp = None
     outcome: Word = UNREADABLE_WORD
-    failure: Word = ""
+    # None for a run that did not fail.
+    failure: Word | None = None
 
 
 class SecretRenderCounts(ObservationRecord):

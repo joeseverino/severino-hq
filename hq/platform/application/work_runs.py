@@ -15,7 +15,6 @@ from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef,
 from django.db.models.expressions import RawSQL
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
-from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.text import get_text_list
 
@@ -41,7 +40,7 @@ from .run_outcome import OUTCOME, Ending
 from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
 lazy from . import automation_adoption, held_answer, pages
-lazy from .automation_runs import claimant, run_authority, run_profile
+lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
@@ -238,10 +237,9 @@ def record_words(resource: ManagedResource) -> str:
 
 
 def operation_name(operation: OperationRequest) -> str:
-    """What ``operation`` is called: a playbook's run by its title, any other
-    by what it does and the record it does it to. The one name Runs, a run's
-    own page and the audit log give it; ``operation_titles`` is the same in
-    SQL, from the same words."""
+    """What ``operation`` is called as it is asked, which it keeps
+    (``OperationRequest.title``): a playbook's run by its title, any other by
+    what it does and the record it does it to."""
 
     asked = operation.input or {}
     if operation.action == OperationRequest.Action.RUN:
@@ -260,51 +258,6 @@ def verbs() -> Case:
 
     return Case(
         *(When(action=action, then=Value(action.label)) for action in OperationRequest.Action), output_field=CharField()
-    )
-
-
-@projected
-def _records() -> dict[object, tuple[str, str]]:
-    """``record_words`` of each record any operation was asked of, and the
-    profile a try of its logins plays as, read once for a page."""
-
-    asked = ManagedResource.objects.filter(pk__in=OperationRequest.objects.values("resource"))
-    return {
-        resource.pk: (record_words(resource), claimant((resource.spec or {}).get("privilege"))) for resource in asked
-    }
-
-
-def operation_titles() -> Collate:
-    """``operation_name`` as SQL, for a list that sorts and searches by it. Case-blind, so it sorts as it reads."""
-
-    operation, titles = KT("input__operation"), automation_adoption.playbook_titles()
-
-    def runs(check: bool) -> Case:
-        titled = (
-            When(Exact(operation, Value(playbook)), then=Value(run_title(playbook, titles, check=check)))
-            for playbook in titles
-        )
-        unadopted = Concat(Value(run_title("", {}, check=check)), operation, output_field=CharField())
-        return Case(*titled, default=unadopted, output_field=CharField())
-
-    run = Case(When(Q(**{f"input__{CHECK}": True}), then=runs(True)), default=runs(False), output_field=CharField())
-    # A record no longer there, or asked of after the page's read, leaves the verb alone.
-    record, profile = (
-        Case(
-            *(When(resource=pk, then=Value(f"{_BETWEEN}{said[which]}")) for pk, said in _records().items()),
-            default=Value(""),
-            output_field=CharField(),
-        )
-        for which in (0, 1)
-    )
-    done = Case(
-        When(action=_TRIES, then=Concat(verbs(), profile)),
-        When(action__in=_ITS_OWN, then=verbs()),
-        default=Concat(verbs(), record),
-        output_field=CharField(),
-    )
-    return Collate(
-        Case(When(action=OperationRequest.Action.RUN, then=run), default=done, output_field=CharField()), "NOCASE"
     )
 
 
@@ -411,7 +364,7 @@ def work(search: str = "") -> Combined:
 
     now = timezone.now()
     jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
-    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind(), routine=_holds(_routine_run()))
+    runs = OperationRequest.objects.annotate(seen=run_seen_state(now), kind=_run_kind(), routine=_holds(_routine_run()))
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
@@ -472,9 +425,9 @@ def _kinds() -> list[WorkKind]:
     """Each kind of work that has run, by its latest run."""
 
     now = timezone.now()
-    columns = ("named", "title", "seen", "procedure", "failing")
+    columns = ("named", "words", "seen", "procedure", "failing")
     jobs = (
-        Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"), procedure=Value(""))
+        Job.objects.annotate(seen=job_seen_state(now), words=_job_title(), named=F("kind"), procedure=Value(""))
         .filter(_jobs_latest())
         .annotate(failing=_holds(_failing(_jobs_latest(), now)))
         .values_list(*columns)
@@ -482,7 +435,7 @@ def _kinds() -> list[WorkKind]:
     )
     runs = (
         OperationRequest.objects.annotate(
-            seen=run_seen_state(now), title=verbs(), named=_run_kind(), procedure=_run_procedure()
+            seen=run_seen_state(now), words=verbs(), named=_run_kind(), procedure=_run_procedure()
         )
         .filter(_runs_latest())
         .annotate(failing=_holds(_failing(_runs_latest(), now)))
@@ -497,13 +450,6 @@ def _kinds() -> list[WorkKind]:
         if named not in latest or failing:
             latest[named] = WorkKind(named, run_title(procedure, titles) if procedure else title, seen, bool(failing))
     return list(latest.values())
-
-
-def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
-    """``operations`` with the state each is seen in (``run_seen_state``) and
-    what each is called, for a list that filters or orders by them."""
-
-    return operations.annotate(seen=run_seen_state(now or timezone.now()), title=operation_titles())
 
 
 def _untaken(operation: OperationRequest, seen: JobState) -> str:
@@ -684,7 +630,16 @@ def standing_of(run: WorkRun) -> Standing:
             note = str(dotted(note, *ours))
         stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
     word = Phrase(run.word.label, run.tone)
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url, stated=stated)
+    return Standing(
+        state,
+        note,
+        since=run.created_at,
+        percent=run.percent,
+        word=word,
+        url=run.url,
+        stated=stated,
+        ended=run.finished,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,8 +722,8 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     return WorkRun(
         source=RUN,
         id=str(operation.pk),
-        # As the author wrote it (``quoted.Quoted``), which SQL's copy is not.
-        title=operation_name(operation),
+        # A playbook's title is its author's, kept as written.
+        title=Quoted(operation.title) if procedure else operation.title,
         kind=_kind_of(operation.action, procedure),
         procedure=procedure,
         state=seen.value,

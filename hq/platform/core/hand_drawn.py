@@ -108,8 +108,7 @@ def _nested_forms(source: Source) -> Iterator[int]:
             yield match.start()
 
 
-# The value tags that write a figure together with its own words, each joined
-# where a line could break inside it (value_tags, through line_breaks.held).
+# The value tags that write a figure together with its own words.
 WORDED_FIGURES = {
     "bytes": "a byte count",
     "counted": "a count and the words for it",
@@ -121,29 +120,6 @@ WORDED_FIGURES = {
     "span": "a length of time",
     "when_text": "a moment in words",
 }
-
-# A value is held as it is printed (held_values), a box as wide as its line at
-# most; a mark written after it has no room there, so it starts the next line
-# alone. The engine takes a mark written straight after a value into its hold,
-# so a mark is stranded only past a closing tag or a branch's end, or after a
-# tag's value, which the engine does not hold. A value whose last filter is
-# UNBOXED is no box: a `<time>` (`|when`), or a figure in its words or a
-# count, held as text, so the engine leaves its mark as text too.
-UNBOXED = frozenset(("when", "length", *WORDED_FIGURES))
-_VALUE = r"\{\{(?![^{}]*\|(?:" + "|".join(UNBOXED) + r")\b[^{}|]*\}\})[^{}]*\}\}"
-_TAG_VALUE = r"\{%\s*(?:entity|cell_line)\b[^%]*%\}"
-_SILENT = r"(?:</[a-z]+>|\{%\s*(?:endif|endfor|endwith)\s*%\}|\{%\s*if\b[^%]*%\})"
-_STRANDED = re.compile(rf"(?:{_VALUE}{_SILENT}+|{_TAG_VALUE}{_SILENT}*)[.,;:!?)\]]")
-# Text only a screen reader hears has no line for a mark to start.
-_UNSEEN = re.compile(r'<span class="visually-hidden">.*?</span>', re.DOTALL)
-
-
-def _stranded_marks(source: Source) -> Iterator[int]:
-    """Each mark written past a value's closing tag or branch, or after a tag's value, out of its hold's reach."""
-
-    seen = _UNSEEN.sub(lambda match: blank(match.group()), source.text)
-    return (match.start() for match in _STRANDED.finditer(seen))
-
 
 # The filters whose value is words, so no unit follows it.
 _WORDED = (*WORDED_FIGURES, "capfirst", "door_words", "interface_label", "kind_label", "lower", "readable")
@@ -528,7 +504,7 @@ SHAPES = (
         said="A figure apart from its word, where a value filter writes them as one.",
         instead='{{ n|counted:"thing" }} for a count, or {{ x|measured:"mi" }} for a unit, the figure and its word as one',
         find=_split_figures,
-        refuses=("<p>{{ miles|floatformat:2 }} mi</p>", "<p>{{ record.ttl|breakable }}&nbsp;s</p>"),
+        refuses=("<p>{{ miles|floatformat:2 }} mi</p>", "<p>{{ record.ttl }}&nbsp;s</p>"),
         keeps=('<p>{{ miles|measured:"mi" }}</p>', "<p>{{ start|when }} to {{ end|when }}</p>"),
     ),
     Shape(
@@ -572,7 +548,7 @@ SHAPES = (
     ),
     Shape(
         name="typed-mark",
-        said="A dot or an arrow typed as text, which a reader hears and a line may strand.",
+        said="A dot or an arrow typed as text, which a reader hears.",
         instead="{% dot %} between two parts, a .dot-list for a run of parts, {% arrow %} after a link",
         find=_typed_marks,
         refuses=("<p>{{ a }} &middot; {{ b }}</p>", '<a href="{{ url }}">All &rarr;</a>'),
@@ -587,7 +563,7 @@ SHAPES = (
         instead="the figure in a band of facts, a numeric column or a sentence",
         find=_figures_in_chips,
         refuses=('<span class="{% if a %}pill{% endif %}">{{ alerts|length }}</span>', '<b class="tag">{{ n }}%</b>'),
-        keeps=('<span class="pill">{{ state|breakable }}</span>', '<span class="pill-row">{{ n|length }}</span>'),
+        keeps=('<span class="pill">{{ state }}</span>', '<span class="pill-row">{{ n|length }}</span>'),
     ),
     Shape(
         name="counted-fold",
@@ -682,36 +658,21 @@ SHAPES = (
         keeps=("<td>{{ total|money }}</td>",),
     ),
     Shape(
-        name="stranded-mark",
-        said="A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone.",
-        instead='the mark straight after the value ({{ host }}.), or through its hold: {% entity link mark="," %}',
-        find=_stranded_marks,
-        refuses=(
-            "<p>At <code>{{ host }}</code>, which</p>",
-            "<p>{% entity link %}.</p>",
-            "<p>{% entity link %}{% if x %}, {{ y }}{% endif %}</p>",
-        ),
-        keeps=(
-            (
-                '<p>Runs on {{ host }}. {% entity link mark="," %}'
-                '{% with mark=x|then:"," %}{{ y|breakable:mark }}{% endwith %} {{ z }} or</p>'
-            ),
-            '<a><span class="visually-hidden">{{ x }}: {{ y }}</span></a>',
-            "{% if x %}<code>{{ x }}.</code>{% else %}.{% endif %}",
-            "<p>Read {{ at|when }}</time>.</p>",
-        ),
+        name="typed-stop",
+        said="A sentence's mark typed after a name's tag, which the tag draws.",
+        instead='the mark given to the tag: {% entity link mark="," %}',
+        find=matched(r"\{%\s*(?:entity|listed)\b[^%]*%\}[.,;:!?)\]]"),
+        refuses=("<p>{% entity link %}.</p>",),
+        keeps=('<p>Runs on {{ host }}. {% entity link mark="," %}</p>',),
     ),
     Shape(
         name="hand-join",
         said="A run of items joined by hand, each page choosing what stands between them.",
         instead='{% listed items kind="words" %} for names in a sentence, kind="dots" or "codes" for a run, or '
         "{% list %} with an <li> for each item it draws",
-        find=matched(
-            r"\{%\s*if\s+(?:not\s+)?forloop\.last\b|forloop\.last\|then\b|\|join\b|(?:mark=|breakable:)forloop\b(?!\.)"
-        ),
+        find=matched(r"\{%\s*if\s+(?:not\s+)?forloop\.last\b|\|join\b|mark=forloop\b(?!\.)"),
         refuses=(
             "{% for h in hosts %}{{ h }}{% if not forloop.last %}, {% endif %}{% endfor %}",
-            '{% for h in hosts %}{% with mark=forloop.last|then:".|," %}{{ h|breakable:mark }}{% endwith %}{% endfor %}',
             '<p>Tags: {{ tags|join:", " }}</p>',
             "{% for link in links %}{% entity link mark=forloop %} {% endfor %}",
         ),

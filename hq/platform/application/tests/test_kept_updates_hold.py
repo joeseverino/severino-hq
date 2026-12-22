@@ -7,19 +7,18 @@ import base64
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
-from unittest import mock
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
-from .. import capabilities
 from ..approvals import AWAITING_APPROVAL
 from ..capabilities import capability_registry, execute_capability
-from ..integration_specs import Kept, command_schema, kept_by
+from ..integration_specs import Kept, command_schema
+from ..integration_testing import commands_registered
 from ..resources import list_resource, resource_registry
 from ..security import cli_principal
 
@@ -41,7 +40,7 @@ def _acting():
 
 
 def _kept_specs():
-    return [(spec, kept) for spec in capability_registry() if (kept := kept_by(spec)) is not None]
+    return [(spec, kept) for spec in capability_registry() if (kept := spec.keeps) is not None]
 
 
 def _targets(spec) -> list[Any]:
@@ -51,8 +50,8 @@ def _targets(spec) -> list[Any]:
     item its resource lists. A single-row record, once stored, is the one
     target None."""
 
-    if not spec.target_kind:
-        return [None] if _read(kept_by(spec), None) else []
+    if not spec.target:
+        return [None] if _read(spec, None) else []
     resource = resource_registry()[spec.subject_resource]
     if resource.search is not None:
         rows = resource.search.model._default_manager.values_list(resource.search.identifier_field, flat=True)
@@ -61,8 +60,8 @@ def _targets(spec) -> list[Any]:
     return [item[resource.identifier] for item in listed["items"]]
 
 
-def _read(kept: Kept, target: Any) -> Mapping[str, Any]:
-    return kept.read() if target is None else kept.read(target)
+def _read(spec, target: Any) -> Mapping[str, Any]:
+    return spec.keeps.read() if target is None else spec.keeps.read(spec.target.record(target))
 
 
 def _made(spec, payload: dict[str, Any], target: Any) -> bool:
@@ -93,6 +92,7 @@ def _others(value: Any, schema: dict[str, Any], held: list[Any]) -> list[Any]:
     return others
 
 
+@tag("walk")
 class AKeptUpdateKeepsTheLockedRowTests(TestCase):
     @classmethod
     def setUpClass(cls):
@@ -118,7 +118,7 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
             fields = set(command_schema(spec.command_type)["properties"]) - kept.always_sent
             for target in _targets(spec):
                 with self.subTest(spec.name, target=target):
-                    self.assertEqual(set(_read(kept, target)), fields)
+                    self.assertEqual(set(_read(spec, target)), fields)
 
     def test_a_field_changed_after_the_read_and_not_sent_survives_the_update(self):
         for spec, kept in _kept_specs():
@@ -136,19 +136,19 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
 
         sent = {name: ALWAYS_SENT[name] for name in kept.always_sent}
         properties = command_schema(spec.command_type)["properties"]
-        reads = {target: dict(_read(kept, target)) for target in _targets(spec)}
+        reads = {target: dict(_read(spec, target)) for target in _targets(spec)}
         return [
             name
             for name in set(properties) - kept.always_sent
             if any(
-                self._held_edit(spec, kept, target, stale, name, value, sent)
+                self._held_edit(spec, target, stale, name, value, sent)
                 for target, stale in reads.items()
                 if stale[name] != target
                 for value in _others(stale[name], properties[name], [read[name] for read in reads.values()])
             )
         ]
 
-    def _held_edit(self, spec, kept, target, stale, name, value, sent) -> bool:
+    def _held_edit(self, spec, target, stale, name, value, sent) -> bool:
         """Change ``name`` to ``value`` on ``target`` after ``stale`` was read,
         update it sending none of it, and roll both back. False when HQ
         refuses the change itself, so there is nothing to keep."""
@@ -157,15 +157,12 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
         try:
             if not _made(spec, {**sent, name: value}, target):
                 return False
-            changed = _read(kept, target)[name]
+            changed = _read(spec, target)[name]
             if changed == stale[name]:
                 return False
-            stale_read = Kept(lambda *_target: stale, kept.always_sent)
-            with mock.patch.object(
-                capabilities, "kept_by", lambda asked: stale_read if asked.name == spec.name else None
-            ):
+            with commands_registered(replace(spec, keeps=Kept(lambda *_record: stale, spec.keeps.always_sent))):
                 self.assertTrue(_made(spec, dict(sent), target), f"{spec.name} refused an update that sent nothing")
-            self.assertEqual(_read(kept, target)[name], changed, f"{spec.name} wrote {name} back as it was read")
+            self.assertEqual(_read(spec, target)[name], changed, f"{spec.name} wrote {name} back as it was read")
             return True
         finally:
             transaction.savepoint_rollback(sid)

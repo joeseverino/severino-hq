@@ -39,17 +39,18 @@ from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.asks import AskedAnswer, asked_read
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
 from hq.platform.application.command_fields import Describe, RequiredText
+from hq.platform.application.command_target import Target, stored
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
 from hq.platform.application.derivations import reached
-from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.projection import projected
 from hq.platform.application.record_errors import PolicyError
-from hq.platform.application.records.saves import Held, held
+from hq.platform.application.records.saves import held
 from hq.platform.application.routes import reverse
 from hq.platform.application.sealed_secrets import sealed_slots, set_secret
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.web_addresses import web_url
 from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
 lazy from hq.platform.application.cadence import ask
@@ -74,7 +75,9 @@ FEED_ADDRESS = r'^(?:https|webcals?)://[!"$-.0-9;->A-Z^-~]+(?::[0-9]*)?(?:[/?#][
 # How long an event the feed has dropped is kept once it has ended, so a
 # feed that lists only recent days still leaves its past on the calendar.
 KEPT_AFTER = timedelta(days=400)
-_SUBSCRIPTION = Held("That calendar was not found.", "That calendar changed after it was read.")
+SUBSCRIPTION = Target(
+    noun="subscribed calendar", find=stored(ManagedResource, "key", kind=SUBSCRIPTION_KIND), resource="calendar"
+)
 
 
 # ----- Commands ---------------------------------------------------------------
@@ -171,25 +174,24 @@ def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> S
 
 @transaction.atomic
 def rename_subscription(
-    command: RenameCommand, *, principal: Principal, current_key: str, expected_updated_at: str | None = None
+    command: RenameCommand, *, principal: Principal, current: ManagedResource, expected_updated_at: str | None = None
 ) -> SubscriptionSaved:
     del principal
-    resource = _held(current_key, expected_updated_at)
+    resource = held(current, expected_updated_at)
     name = command.name.strip()
     _write(resource, name, f"Renamed the calendar {resource.spec.get('name', '')} to {name}")
     return {"ok": True, "calendar": resource.key, "name": name, "message": f"Renamed to “{name}”."}
 
 
 def remove_subscription(
-    command: DeleteCommand, *, principal: Principal, current_key: str, expected_updated_at: str | None = None
+    command: DeleteCommand, *, principal: Principal, current: ManagedResource, expected_updated_at: str | None = None
 ) -> RecordDeleted:
     """Unsubscribe: the record goes, and with it its sealed address and its events."""
 
     del principal
     return delete_record(
-        ManagedResource,
-        lookup={"key": current_key, "kind": SUBSCRIPTION_KIND},
-        target=current_key,
+        current,
+        target=current.key,
         command=command,
         type_name="subscribed calendar",
         called="Calendar",
@@ -203,17 +205,14 @@ class FeedReadRequested(AskedAnswer):
     calendar: CalendarKey
 
 
-def refresh_subscription(command: RefreshCommand, *, principal: Principal, current_key: str) -> FeedReadRequested:
+def refresh_subscription(
+    command: RefreshCommand, *, principal: Principal, current: ManagedResource
+) -> FeedReadRequested:
     """Ask the controller to read the feeds now; it reads every subscription in one pass."""
 
     del command, principal
-    resource = _held(current_key, None)
     at = ask(reads=(FEED_KIND,), activity=True)
-    return {**asked_read((FEED_KIND,), at, message="Reading the feed.").answer(), "calendar": resource.key}
-
-
-def _held(key: str, expected_updated_at: str | None) -> ManagedResource:
-    return held(ManagedResource, _SUBSCRIPTION, {"key": key, "kind": SUBSCRIPTION_KIND}, expected_updated_at)
+    return {**asked_read((FEED_KIND,), at, message="Reading the feed.").answer(), "calendar": current.key}
 
 
 # ----- The controller's plan --------------------------------------------------

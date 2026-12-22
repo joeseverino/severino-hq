@@ -3,7 +3,7 @@ from datetime import timedelta
 from ....findings.steps import ByHand, Why
 from ....freshness import stale_after
 from .. import NOW, Example, Examples, Raised, ago, on, stored
-from .reboot import edge
+from ..restart_flow import edge
 
 KIND = "host.health"
 EDGE = "example-edge"

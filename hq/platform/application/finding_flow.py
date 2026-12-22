@@ -15,17 +15,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
 from .automation_runs import manifest_of, playbook_named
 from .freshness import FIRST_SEEN
+from .instance_rows import recent_rows, steps_said
 from .integration_specs import Offer, capability_fields
 from .projection import projected
 from .readings import stored
 from .security import Principal, cli_principal
-from .sequences import INSTANCE, PERSON, Example, Holds, Read, SequenceSpec, StepSpec, declared
+from .sequence_steps import INSTANCE, PERSON
+from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, named
 lazy from .capabilities import command_spec
 lazy from .command_routes import named_at, runs_at
 lazy from .findings.derived import estate_findings, finding_key, rule_of
@@ -77,7 +79,7 @@ def _settled(way: FindingRun) -> Read | None:
     if look is None or look.observed_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Reading again"))
     if way.key not in (look.value or {}):
-        return Read(Standing(DONE, word="Cleared"))
+        return Read(Standing(DONE, word="Cleared", ended=look.observed_at))
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
     read_at = way.seen[0] if way.seen is not None else _read_at(way.key)
@@ -90,8 +92,19 @@ def _read_at(key: str) -> datetime | None:
     """When what the finding ``key`` names was last read, None where it is
     not found or says no time."""
 
-    found = estate_findings(principal=cli_principal(), rule=rule_of(key))
-    return next((finding.observed_at for finding in found if finding_key(finding) == key), None)
+    return found.observed_at if (found := _found(key)) is not None else None
+
+
+def said_of(key: str) -> str:
+    """The finding ``key`` as every row says it, which work started from it
+    is titled by; "" where it stands no more."""
+
+    return found.said if (found := _found(key)) is not None else ""
+
+
+def _found(key: str) -> Finding | None:
+    every = estate_findings(principal=cli_principal(), rule=rule_of(key))
+    return next((finding for finding in every if finding_key(finding) == key), None)
 
 
 def _asks_still(way: FindingRun, _held: ApprovalRequest) -> bool:
@@ -117,48 +130,30 @@ SETTLED = StepSpec("Settled", _settled, HOST, stalls_after=timedelta(days=1))
 
 
 @projected
-def _carried() -> dict[str, tuple[SequenceSpec[Any], str]]:
-    """Each finding whose newest work is a step of another workflow's too (the
-    fix HQ proposed, an update from there on), by its key, with that workflow
-    and the instance there, the one whose subject stands: the finding is that
-    instance's row, and has no way of its own."""
+def _carried() -> dict[str, WorkflowInstance]:
+    """The newest instance of another workflow opened from each finding (the
+    update a fix HQ proposed is), by the finding's key, while it is open and
+    until a reading should have said since whether it cleared."""
 
-    newest = {work[0].pk: key for key, work in FINDING_RUN.filed().items()}
-    found: dict[str, tuple[SequenceSpec[Any], str]] = {}
-    for spec in declared():
-        if spec.record or spec.asks or spec.offering is not None:
-            continue
-        keys = [(newest[each.pk], key) for key, work in spec.filed().items() for each in work if each.pk in newest]
-        for finding, key in sorted(keys, key=lambda each: (spec.subject_of(each[1]) is None, each[1])):
-            found.setdefault(finding, (spec, key))
-    return found
+    return {row.finding: row for row in recent_rows() if row.finding}
 
 
-def carried_as(finding: Finding) -> str:
-    """The instance of another workflow the work started from ``finding`` is a step of, by name; "" for none."""
+def opened_from(finding: Finding) -> tuple[WorkflowInstance, ...]:
+    """The instance of each workflow work was started in from ``finding``: its own run's, then the other's."""
 
-    spec, key = _carried().get(finding_key(finding), (None, ""))
-    return f"{spec.name}:{key}" if spec is not None else ""
-
-
-def carries(name: str) -> bool:
-    """Whether the instance ``name`` of another workflow is work started from a finding, whose row is the finding's."""
-
-    return any(f"{spec.name}:{key}" == name for spec, key in _carried().values())
+    key = finding_key(finding)
+    return tuple(rows[key] for rows in (_started(), _carried()) if key in rows)
 
 
 def unread(finding: Finding) -> Standing | None:
     """How work another workflow carried on for ``finding`` stands once it
     ended well there, until a reading of the finding since says whether it cleared."""
 
-    spec, key = _carried().get(finding_key(finding), (None, ""))
-    if spec is None or spec.subject_of(key) is not None:
+    row = _carried().get(finding_key(finding))
+    if row is None or row.ended_at is None or any(step.state != DONE for step in steps_said(row)):
         return None
-    newest = spec.filed()[key][0]
-    if (ended := newest.completed_at) is None or standing(newest).state != DONE:
-        return None
-    read_since = finding.observed_at is not None and finding.observed_at >= ended
-    return None if read_since else Standing(RUNNING, since=ended, word=UNREAD)
+    read_since = finding.observed_at is not None and finding.observed_at >= row.ended_at
+    return None if read_since else Standing(RUNNING, since=row.ended_at, word=UNREAD)
 
 
 def at_work(finding: Finding) -> bool:
@@ -167,11 +162,9 @@ def at_work(finding: Finding) -> bool:
     finding itself rather than derived again."""
 
     key = finding_key(finding)
-    if (carried := _carried().get(key)) is not None:
-        spec, name = carried
-        if (subject := spec.subject_of(name)) is not None:
-            return spec.of(subject[1], subject[0]).at_work
-        return spec.filed()[name][0].completed_at is None or unread(finding) is not None
+    if (row := _carried().get(key)) is not None and (spec := named(row.workflow)) is not None:
+        sequence = spec.live(row) if row.ended_at is None else None
+        return sequence.at_work if sequence is not None else unread(finding) is not None
     way = FINDING_RUN.now().get(key)
     return way is not None and FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), key).at_work
 
@@ -222,7 +215,7 @@ def _offered_at(link: ActionLink) -> Offer:
 
     command = runs_at(link.url) or link.capability
     spec = command_spec(command)
-    if spec.target_kind:
+    if spec.target:
         return Offer(command, link.target)
     named: dict[str, Any] = named_at(link.url)
     return Offer(command, {name: value for name, value in named.items() if name in capability_fields(spec)})
@@ -242,27 +235,21 @@ def _filled(manifest: OperationManifest, look_into: LookInto) -> dict[str, Any]:
     return filled
 
 
+@projected
+def _started() -> dict[str, WorkflowInstance]:
+    """The newest instance work was started in from each finding, by its key, as ``recent_rows`` keeps them."""
+
+    return {row.key: row for row in recent_rows() if row.workflow == NAME}
+
+
 def _subjects(holds: Holds) -> dict[str, FindingRun]:
-    """Each finding a run was started from, by its key, with the newest run,
-    or whose run is asked among ``holds``; one another workflow carries on is
-    that one's (``_carried``)."""
+    """Each finding a run was started from, by its key, with the newest run, or whose run is asked among ``holds``."""
 
-    runs = {key: work for key, work in FINDING_RUN.filed().items() if key not in _carried()}
-    return {key: FindingRun(key, runs.get(key, (None,))[0], holds.get(key)) for key in runs.keys() | holds.keys()}
+    return {key: _reads(row, holds.get(key)) for key, row in _started().items() if row.runs or key in holds}
 
 
-def _stands(way: FindingRun) -> bool:
-    """Whether the finding is open at HQ's last look, or no look followed its
-    run yet, so its way may have a step left."""
-
-    look, ended = stored(FIRST_SEEN), way.run.completed_at if way.run is not None else None
-    return look is None or ended is None or look.observed_at < ended or way.key in (look.value or {})
-
-
-def _row_of(finding: Finding) -> str:
-    """The key of ``finding`` while anything is filed under it, an ask or a run."""
-
-    return key if (key := finding_key(finding)) in FINDING_RUN.filed_keys() else ""
+def _reads(row: WorkflowInstance, held: ApprovalRequest | None) -> FindingRun:
+    return FindingRun(row.key, next(iter(row.runs), None), held)
 
 
 def _about(way: FindingRun) -> str:
@@ -279,12 +266,10 @@ FINDING_RUN = SequenceSpec(
     about=_about,
     subjects=_subjects,
     filed_as=lambda way: way.key,
-    stands=_stands,
+    reads=_reads,
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
     needs=_asks_still,
-    # A finding is the row of the runs started from it.
-    row_of=_row_of,
     examples={
         "still-found": Example(
             "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="run"

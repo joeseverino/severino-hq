@@ -20,7 +20,7 @@ from hq.domains.control_plane.names import certificate_covers, in_zone, normaliz
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec
+from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec, record_type
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -479,12 +479,22 @@ def _refusal_about(refused: RefusedPart, subject: Subject) -> bool:
         spec = OBSERVATIONS.get(refused.kind)
         if spec is not None:
             return reading_could_join(spec, subject)
-        return bool(inventory_about(refused.kind, subject))
+        return _stands_for(refused.kind, subject) or bool(inventory_about(refused.kind, subject))
     return (
         refused.holds(subject.addresses)
         or any(refused.covers(name) for name in subject.hostnames)
         or any(in_zone(refused.scope, zone) or in_zone(zone, refused.scope) for zone in subject.zones)
     )
+
+
+def _stands_for(kind: str, subject: Subject) -> bool:
+    """Whether a record of resource ``kind`` is one of ``subject``'s machines, as a tailnet's device is."""
+
+    provider = PROVIDERS.get(kind)
+    if provider is None or provider.stands_for is None:
+        return False
+    named = (provider.stands_for("", dict(record)) for _snapshot, record in inventory_records(kind))
+    return any(what == "machine" and normalized_hostname(name) in subject.machines for what, name in named)
 
 
 def unreadable_labels(subject: Subject | None = None) -> tuple[str, ...]:
@@ -524,9 +534,9 @@ def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ..
 
     if snapshot is None:
         return ()
-    declared = OBSERVATIONS[snapshot.kind].record
-    if not issubclass(declared, shape):
-        raise TypeError(f"{snapshot.kind!r} is read as {declared.__name__}, not {shape.__name__}.")
+    declared = record_type(snapshot.kind)
+    if declared is None or not issubclass(declared, shape):
+        raise TypeError(f"{snapshot.kind!r} is read as {declared and declared.__name__}, not {shape.__name__}.")
     return snapshot.loaded
 
 

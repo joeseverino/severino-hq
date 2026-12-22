@@ -12,7 +12,6 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
-from hq.platform.application.line_breaks import breakable
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, answers, slotted
@@ -107,9 +106,6 @@ def table_heading(
     classes += ["select-column"] if select_all else []
     return {
         "label": label,
-        # Drawn as a cell's words are, so a name in it (an agent's client, an
-        # address) wraps at its seams.
-        "words": breakable(label),
         "kind": kind,
         "css": " ".join(classes),
         "drop": drop,
@@ -193,7 +189,7 @@ TABLE_HEADING = Part(
     On a list, selection follows those keys across searches, page turns and live reads. Even an
     empty result keeps the count and the controls to copy or clear the selection.
     """,
-    classes=("heading-words", "sort-indicator", "table-sort-link"),
+    classes=("sort-indicator", "table-sort-link"),
     about="One column heading of a table: its kind, the rank it leaves by and its sort control.",
     partial="partials/_table_heading.html",
     function=table_heading,
@@ -239,7 +235,6 @@ ROW_ACTIONS = Part(
     row's value, so a column holding one never leaves, and in a cell it fills its cell and gives way
     with its column. The reader's way to set a row aside (`Row(put_away=)`, the queue's Dismiss) is the
     last of its buttons, drawn quiet; alone on a row's line its words start at the name's edge.
-    *Gate:* the survey's `row actions beside squeezed words`.
 
     A row's own arrangement (a favorite's star, the pair that moves it) is no part of the cell that
     names the row: `Row(mark=)` and `Row(order=)` draw it first in the row's controls column, the star last of
@@ -272,25 +267,20 @@ DATA_TABLE = Part(
     primitive, and nothing is measured: a table is a grid of its columns' tracks, each row a subgrid
     of them, the same with script and without, so every cell stands under its column's heading and a
     column is one width down the table. No width is computed in Python. Its columns are sized as
-    Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at the least its cells
-    can wrap to, every column grows alike toward its values whole, and the room left past every
+    Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at its widest value
+    whole, up to its share (`--share`: its region's width over one more than the count of columns it
+    shows, `data-columns`), every column grows alike toward its values whole, and the room left past every
     column's values goes to the column that names the rows, which is `auto` where every other is
     `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
     change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
     that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
     after a row's tick-box, a row's controls among them, and a table that declares more is refused,
-    so no column is drawn over another. A value that keeps its line (a status, a figure, a row's
-    controls, a date) starts whole. A short value (`cell-short`, `table_layout.SHORT`: an address and
-    its port, a host, a mailbox, a project's name) starts whole up to its column's share, its region's
-    width over one more than the count of columns it shows (`--share`, over the count the region
-    writes, `data-columns`: its headings, or in a table with none its widest row; a column with
-    nothing in any row, one ranked to leave at the region's width, or a `wide-only` one in a narrow
-    box, is not counted), so the columns together never start wider than the region. A longer value
-    starts at its longest word or piece, so it gives way first: a short value is whole wherever the
-    table has room for it, and wraps (an identifier at its seams, words at their spaces) only where
-    the table has none. A long value is held to its third line (below). A heading is one of its
-    column's values, held as a short value is. *Gate:* the survey's `room unshared`, which fails a
-    cell or a heading squeezed below what it needs while another column holds the room it lacks.
+    so no column is drawn over another. A figure, a date and a row's controls keep their line, so their
+    columns start whole past any share. A column of chips a row cuts (below) starts at half the spare
+    share more where no row's controls need it, since a cut value loses what a wrapped one keeps. The columns counted are a table's
+    headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
+    the region's width and a `wide-only` one in a narrow box, so together they never start wider than
+    the region, and a value wraps, or a chip is cut, only where the table has no room for it.
 
     A run of short parts in a cell (a project's technologies, what a connection reads) is
     `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
@@ -351,7 +341,6 @@ DATA_TABLE = Part(
     row whose open line follows it draw no rule, since the card's edge or the open line ends them. A
     row's open line holds what left the row: its list of columns (`.row-columns`) is drawn only while
     one of its entries is, so a row with nothing gone opens to its controls alone and no empty box.
-    *Gates:* the survey's `rows unruled` and `empty panels`.
 
     **A narrow box keeps its rows under their headings.** Below 36rem of its region (the
     `table-region` container query in tables.css) every column a row can spare has left for the row's
@@ -380,9 +369,8 @@ DATA_TABLE = Part(
     a line of their own from where its name starts, in every row alike, the row's pad under them,
     wrapping only between whole controls. A row of icon controls (a star, the order arrows) keeps them
     at its end on its first line. *Gates:* the survey's `tables` (each cell a row shows stands under
-    its column's heading, and no row draws a column's label), `rows unruled` (a row's bottom edge is
-    ruled, whichever cell draws it), `overlaps` (what two boxes draw never crosses) and `row state
-    kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
+    its column's heading, and no row draws a column's label), `overlaps` (what two boxes draw never
+    crosses) and `row state kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
 
     **Opening a row moves no column.** An open row keeps its cells as they were, but for a clamp,
     which it releases in place, and, in a narrow box, its `narrow-more` parts, which it shows in
@@ -442,22 +430,11 @@ DATA_TABLE = Part(
     toggle (a table with no headings, a fold's head), so their values wrap whole, and no cell carries
     its value again as a title. Only words are held: each part of words in it (`data-cell`) is clamped
     on its own, so a pill or a toggle beside them stays whole, and a cell holding such parts is the
-    clamp itself, with no box drawn around them. A value of words of 32 characters at most
-    (`table_layout.SHORT`: an address and its port, a host, a project's name) is one box (`cell-short`,
-    the value's own list where it is one) as wide as the value up to its column's share, and as wide
-    as its column where that is more, so its column holds it whole while the table is laid out as
-    one, and past its share it wraps inside its box. Its column still asks for the value whole
-    (`calc-size` holds only the share as its floor), so room the table has past every column's needs
-    goes to it; a longer one wraps at its words in a line of `--row-words`, or its share where that is
-    less, as a long one does; a longer identifier and a row's own name break anywhere their column
-    lacks room, unless it is a chip its row's record shows whole (below); a pill and prose break only
-    inside a word wider than their column, a pill longer than
-    its column wrapping inside its one box. A status, a figure, a date or a control is never cut: its
-    column is as wide as it is.
+    clamp itself, with no box drawn around them. Any other value wraps where the browser breaks it. A
+    figure, a date or a control is never cut: its column is as wide as it is.
 
     An identifier the row is read by, in a row of many columns (a container's image), is
-    `code.cell-whole`, which the clamp never holds. A value told in several parts marks each
-    `cell-part`.
+    `code.cell-whole`, which the clamp never holds.
 
     What each part of a cell is decides how it wraps, and the region marks it (`data-cell`,
     `table_layout`). The stylesheet keys its cuts, holds and wraps on that mark, never on a
@@ -466,8 +443,8 @@ DATA_TABLE = Part(
     identifier drawn as code, a sentence (`role="prose"`), a muted note, a moment or a state there names nothing. Free text (a message, a record's words) is declared `Cell(role="data")` and marked `data`;
     what a row means in words is `Cell(role="prose")`. A context line is a muted cell. A table declared
     later sets as every other does by declaring those, and `lint:css` refuses a table primitive rule
-    that tells a cell's part by anything else. Free text breaks a run with no seam in it (a link, a
-    digest) wherever it must, so it never holds its column wider than its box. An identifier in a
+    that tells a cell's part by anything else. A long value breaks a digest or a link
+    in it wherever it must, so it never holds its column wider than its box. An identifier in a
     prose column waits for the open row (`row-more`) rather than holding that column at its cap.
 
     A run of links longer than the count its template declares folds behind "+N", and a stacked list
@@ -488,12 +465,7 @@ DATA_TABLE = Part(
     `td`. Chromium ignores it on a table cell and WebKit does not, so the two engines would size the
     column differently.
 
-    An identifier short enough to hold its line is never broken while every column stands; once
-    columns leave for the open line, where it is drawn whole, its seams are where it breaks. The row's
-    own name, free text, a preview and a context line wrap as they always do. *Gate:* `broken
-    identifiers` in the layout survey.
-
-    A chip on a row's line longer than a short value, in a row whose name links its record's page
+    A chip on a row's line, in a row whose name links its record's page
     (`data-chip`: a readout drawn as code, not part of a sentence, outside the line beneath an open
     row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
     record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
@@ -505,8 +477,8 @@ DATA_TABLE = Part(
     (`vertical-align: top`).
 
     A pill is as wide as its words wherever it stands, in a cell alone or beside words, and is one
-    box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:* the
-    survey's `pills in pieces`, `a_table_fits_its_box_at_every_width`,
+    box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:*
+    `a_table_fits_its_box_at_every_width`,
     `test_a_blank_column_is_not_drawn_and_a_short_word_is_not_split`, the survey's `sideways`, and the
     page crawl, which fails any `.data-table` outside `.table-scroll`.
 
