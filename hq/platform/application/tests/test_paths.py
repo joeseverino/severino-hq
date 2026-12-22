@@ -515,7 +515,7 @@ class ServicePageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:service", args=["status.example.com"]))
 
-        self.assertNotIn("certificate", [facet.id for facet in response.context["missing_facets"]])
+        self.assertNotIn("Certificate", [part.label for part in response.context["missing"]])
 
     def test_a_redirect_links_both_ends(self):
         self.assertIn(reverse("control_plane:service", args=["example.com"]), self.page("example.net"))

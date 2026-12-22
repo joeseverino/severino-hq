@@ -24,19 +24,7 @@ press, approval and merge that set it going, linking the whole chain.
 {% include "partials/_problems.html" with problems=problems %}
 {% layout %}
 {% card element="div" %}
-  {% facts label="Run" %}
-    {% if workflow %}{% fact "Workflow" %}{% entity workflow %}{% endfact %}{% endif %}
-    {% if run.playbook %}{% fact "Playbook" value=run.title url=playbook_url %}{% endif %}
-    {% fact "Asked by" value=asked_by.asker|or_empty detail=asked_by.approved detail_url=asked_by.approval_url %}
-    {% fact "Asked" %}{{ run.created_at|when }}{% endfact %}
-    {% if run.reason %}{% fact "Reason" value=run.reason %}{% endif %}
-    {% if run.started_at %}{% fact "Started" %}{{ run.started_at|when }}{% endfact %}{% endif %}
-    {% if run.finished_at %}{% fact "Finished" %}{{ run.finished_at|when }}{% endfact %}{% endif %}
-    {% if duration is not None %}{% fact "Duration" value=duration|span:"seconds" %}{% endif %}
-    {% if run.headline %}{% fact "Result" value=run.headline %}{% endif %}
-    {% if reading %}{% fact "Reading" value=reading.words detail=reading.ended|yesno:"Not stated," %}{% endif %}
-    {% run_evidence evidence layout="facts" %}
-  {% endfacts %}
+  {% facts label="Run" items=facts %}
 {% endcard %}
 {% endlayout %}
 {% for each in preview %}{% section "Changes" %}{% if evidence.names_each_machine %}{% list kind="dots" %}<li>{% entity "machine"|entity_of:each.host %}</li>{% endlist %}{% endif %}{% for part in each.parts %}{% if not part.name %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% elif part.lines %}{% section part.name fold=True line=True %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% aside %}{% if part.outcome %}{% status part.outcome %}{% endif %}{% endsection %}{% else %}<strong>{{ part.name }}</strong>{% endif %}{% endfor %}{% endsection %}{% endfor %}

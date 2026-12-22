@@ -55,8 +55,7 @@ OUTSIDE = {
         '{% card %}{% section "A" %}B{% aside %}C{% endsection %}{% aside %}C{% endcard %}\n'
         "{% aside %}D\n"
         '{% card css="compact invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
-        '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}\n'
-        '{% facts %}{% fact "A" value=n %}{% detail %}B{% endfacts %}'
+        '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}'
     ),
     "templatetags/example_tags.py": (
         "from django import template\n\nregister = template.Library()\n\n\n"
@@ -102,7 +101,6 @@ class TemplateValidationTests(SimpleTestCase):
             "parts.html:3": "invented-card",
             "parts.html:4": "invented-button",
             "parts.html:5": "invented-note",
-            "parts.html:6": "detail",
         }
         for place, name in expected.items():
             with self.subTest(place=place):

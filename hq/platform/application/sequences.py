@@ -19,16 +19,17 @@ from typing import TYPE_CHECKING, Any, Final
 from hq.domains.control_plane.models import OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
+from .action_links import Press
 from .answer_clock import reached
 from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, holding
-from .findings.steps import Does, Remedy, Yours
+from .findings.steps import Remedy, Yours
 from .labels import dotted
 from .record_errors import PolicyError, worded
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
 lazy from . import integration_specs
-lazy from .command_routes import command_reach, command_url
+lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .finding_flow import said_of
@@ -232,7 +233,7 @@ UNDER_WAY: Final = worded(
 )
 
 
-def _no_press(_subject: object) -> Does | None:
+def _no_press(_subject: object) -> Press | None:
     """The press of a subject whose workflow offers none."""
 
     return None
@@ -255,7 +256,7 @@ class SequenceSpec[Subject]:
     # The one press a subject offers, on its key where it names no target,
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
-    press: Callable[[Subject], Does | None] = field(default=_no_press)
+    press: Callable[[Subject], Press | None] = field(default=_no_press)
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -529,15 +530,12 @@ class SequenceSpec[Subject]:
 
     def pressing(
         self, key: str, capability: str, target: str | Mapping[str, str] = "", *, posted: bool = False
-    ) -> Does:
+    ) -> Press:
         """The press of ``capability`` a finding offers for the instance
         ``key``: its form (``press_url``), or, ``posted`` from its row, the
         route its command is reached at, which files it there just the same."""
 
-        if not posted:
-            return Does(capability, target, url=self.press_url(key, capability, target))
-        reached, _answers_get = command_reach(capability, target)
-        return Does(capability, target, url=with_query(reached, self.naming(key)), method="POST")
+        return Press(capability, target, self.naming(key), form=not posted)
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""

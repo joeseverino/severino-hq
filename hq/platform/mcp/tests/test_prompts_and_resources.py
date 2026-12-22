@@ -11,12 +11,11 @@ from mcp import Client
 from mcp.shared.exceptions import MCPError
 from mcp.shared.uri_template import UriTemplate
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.rules import RULES
-from hq.platform.application.findings.steps import Press
 from hq.platform.application.security import Capability, Principal
-from hq.platform.application.tests.links import example_command
-from hq.platform.core.testing import MCP_READER
+from hq.platform.core.testing import AGENT, MCP_READER
 
 from ..identity import set_principal
 from ..server import mcp
@@ -61,25 +60,14 @@ class PromptTests(TestCase):
             severity="serious",
             gist="Example.",
             # As resolution leaves it: its remedy the press that runs it.
-            steps=(
-                Press(
-                    example_command(
-                        "remedy",
-                        "Reconcile",
-                        "remote_write",
-                        "/commands/infrastructure.resource.reconcile/",
-                        capability="infrastructure.resource.reconcile",
-                        target="example-subject",
-                    )
-                ),
-            ),
+            steps=(Press("infrastructure.resource.reconcile", "example-subject"),),
         )
 
         async def steps(client):
             return await client.get_prompt("status-brief")
 
-        with mock.patch("hq.platform.application.findings.derived.estate_findings", return_value=(raised,)):
-            result = _session(MCP_READER, steps)
+        with mock.patch("hq.platform.application.findings.derived.raised_findings", return_value=(raised,)):
+            result = _session(AGENT, steps)
 
         _ask, _, said = result.messages[0].content.text.partition("\n")
         (problem,) = json.loads(said)["problems"]["findings"]

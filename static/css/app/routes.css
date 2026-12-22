@@ -47,7 +47,7 @@ kbd {
   border-color: var(--tone-line, var(--line));
   border-radius: var(--radius-sm);
   background: var(--tone-wash, var(--surface));
-  color: var(--tone-ink, inherit);
+  color: var(--tone-mark, inherit);
   font-size: var(--text-sm);
 }
 .notice > strong { display: block; }

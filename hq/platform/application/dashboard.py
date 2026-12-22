@@ -18,6 +18,7 @@ from hq.domains.expenses import dashboard as expense_figures
 from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
+from .action_links import Press
 from .attention import APPROVALS, devices_awaiting, finding_why, held_back, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
@@ -29,13 +30,13 @@ from .domains import (
     provided,
     reader_variant,
 )
-from .findings.derived import finding_key
+from .findings.derived import finding_key, offered_finding
 from .findings.fold import said_beneath
 from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import WrittenStep
 from .json_schemas import as_written
-from .plugins import DashboardPlace, source_overview
+from .plugins import DashboardPlace, card_figures, source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal, person_of
 from .workflows import WrittenAction
@@ -67,10 +68,16 @@ def dashboard_highlights(principal: Principal) -> dict[str, Any]:
     for section in domain_dashboard_sections(principal):
         domain = domains[section["id"]]
         overview = _overview(domain, principal) if len(section["cards"]) > 1 else None
-        if not _holds_a_card(section["cards"], overview):
-            compact.extend(section["cards"])
+        figures = card_figures(section["cards"])
+        charted = overview is not None and overview.charts
+        if overview is not None and overview.kpis:
+            figures = overview.kpis
+        # A section fills a card of its own with a chart to lead with, or
+        # figures enough to stand level with the card beside it.
+        if not charted and len(figures) < CARD_FIGURES:
+            compact.extend(figures)
             continue
-        placed[domain.integration.dashboard_place].append({**section, "overview": overview})
+        placed[domain.integration.dashboard_place].append({**section, "overview": overview, "figures": figures})
     return {"highlights": placed[DashboardPlace.TOP], "below": placed[DashboardPlace.BOTTOM], "compact": compact}
 
 
@@ -84,18 +91,8 @@ def _overview(domain, principal: Principal) -> DomainOverview | None:
     return source_overview(domain.id, partial(provided, provider, principal)) if provider else None
 
 
-def _holds_a_card(cards, overview: DomainOverview | None) -> bool:
-    """Whether a section fills a card of its own: a chart to lead with, or
-    figures enough to stand level with the card beside it."""
-
-    if overview is not None and overview.charts:
-        return True
-    figures = overview.kpis if overview is not None and overview.kpis else cards
-    return len(figures) >= CARD_FIGURES
-
-
 @derivation("attention.work", reads=QUEUE_READS, vary=composed_variant)
-def work_queue() -> list[QueueItem]:
+def work_queue() -> list[KeptItem]:
     """The composed queue, flattened for transport, derived once per change.
 
     Derived from ``domain_attention_items`` rather than assembled here: the
@@ -122,14 +119,39 @@ def _reader(principal: Principal) -> tuple[Any, ...]:
     return (principal.actor, principal.interface, principal.person_key, *reader_variant(principal))
 
 
-@derivation("attention.readable", reads=READER_QUEUE_READS, vary=_reader)
 def readable_queue(principal: Principal) -> list[QueueItem]:
-    """The composed queue as ``principal`` may read it (``attention.readable_by``),
-    with each device waiting for their approval (``attention.devices_awaiting``),
-    derived once per change, the one way each door reads it."""
+    """The queue as ``principal`` reads it (``_told``), each row with the
+    presses they are offered, the one way each door reads it."""
+
+    return offered_rows(_told(principal), principal)
+
+
+@derivation("attention.readable", reads=READER_QUEUE_READS, vary=_reader)
+def _told(principal: Principal) -> list[KeptItem]:
+    """The composed queue ``principal`` may read (``attention.readable_by``),
+    with each device waiting for their approval
+    (``attention.devices_awaiting``), derived once per change, which no row's
+    presses are part of."""
 
     devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal), {})
     return [*readable_by(principal, work_queue()), *devices]
+
+
+def offered_rows(rows: Iterable[KeptItem], reader: Principal) -> list[QueueItem]:
+    """``rows`` with what ``reader`` is offered to do about each
+    (``findings.derived.offered_finding``), asked of rows a derivation kept."""
+
+    return [
+        cast(
+            QueueItem,
+            {
+                **{field: value for field, value in row.items() if field != "finding"},
+                **_done_about(offered_finding(row["finding"], reader), row["leads_with"]),
+                "consequences": offered_rows(cast("list[KeptItem]", row["consequences"]), reader),
+            },
+        )
+        for row in rows
+    ]
 
 
 @derivation("attention.going", reads=QUEUE_READS)
@@ -148,10 +170,21 @@ def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:
 def waiting(principal: Principal, user_pk: int) -> int:
     """How many items wait on one person: the queue as they may read it, less what they set aside."""
 
-    return waiting_count(readable_queue(principal), user_pk)
+    return waiting_count(_told(principal), user_pk)
 
 
-class QueueItem(TypedDict):
+class _DoneAbout(TypedDict):
+    """The fields of a row that say what its reader does about it."""
+
+    # Its page's words, where it leads with one.
+    leads_with: str
+    action: str
+    steps: list[WrittenStep]
+    no_help_reason: str
+    links: list[WrittenAction]
+
+
+class QueueItem(_DoneAbout):
     """One action item as the queue partial and the machine doors carry it:
     a ``Finding`` as ``finding_rows`` words it."""
 
@@ -172,11 +205,8 @@ class QueueItem(TypedDict):
     url: str
     # The page of the workflow it is the row of, which its title opens (``Stands.opens``), or "".
     opens: str
-    action: str
     # Its lead is the list of every record of its subject's kind (``findings.model.opens_its_kind``).
     lists_its_kind: bool
-    steps: list[WrittenStep]
-    no_help_reason: str
     # What to read again so its check runs on fresh data, as the read's
     # payload (``Finding.read_now``); null where none is asked.
     read_now: dict[str, tuple[str, ...] | bool] | None
@@ -213,7 +243,6 @@ class QueueItem(TypedDict):
     # The kind of reading observed_at dates, or "".
     reads: str
     facts: list[FindingEvidence]
-    links: list[WrittenAction]
     read_capabilities: list[str]
     # The rows of what follows from it (``Finding.consequences``), so a reader
     # who may not read it is told those it may (``attention.readable_by``).
@@ -225,7 +254,7 @@ class QueueItem(TypedDict):
 
 def finding_rows(
     source_id: str, source: str, findings: Iterable[Finding], work: Mapping[str, Stands]
-) -> tuple[QueueItem, ...]:
+) -> tuple[KeptItem, ...]:
     """``findings`` as the queue's rows: how a page draws what is wrong with
     the thing it is about, wherever it is drawn. ``work`` is what each
     carries of the workflow it is the row of, by its key, as the caller read
@@ -239,7 +268,7 @@ def finding_rows(
     return tuple(_queue_item(source_id, source, finding, url, work) for finding in findings)
 
 
-def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
+def estate_rows(findings: Iterable[Finding]) -> tuple[KeptItem, ...]:
     """The estate's ``findings`` as the queue's rows, each under the section
     that raises it (``attention.raising_section``), so a row drawn anywhere is the
     queue's own item, by the same key; one the queue holds back says why
@@ -250,7 +279,7 @@ def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
     return tuple(_estate_row(finding, work) for finding in raised)
 
 
-def _estate_row(finding: Finding, work: Mapping[str, Stands]) -> QueueItem:
+def _estate_row(finding: Finding, work: Mapping[str, Stands]) -> KeptItem:
     section = raising_section(finding)
     row = finding_rows(section, _section_label(section), (finding,), work)[0]
     if why := held_back(finding):
@@ -262,7 +291,7 @@ def _section_label(section: str) -> str:
     return next(domain.label for domain in all_domains() if domain.id == section)
 
 
-def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stands]) -> list[QueueItem]:
+def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stands]) -> list[KeptItem]:
     """Entries the queue gathered (``plugins.gather_attention``), each its
     finding as ``finding_rows`` words it, in the order gathered."""
 
@@ -271,9 +300,25 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stand
     ]
 
 
+def _done_about(finding: Finding, lead: str) -> _DoneAbout:
+    """What ``finding`` offers the reader it was offered to, its row led by
+    ``lead``, the page it opens, else the first command HQ runs for it now; a
+    step a person takes elsewhere is said among its steps, never as the words
+    of a link to somewhere it is not done."""
+
+    return {
+        "leads_with": lead,
+        "action": lead or next((press.label for press in finding.offered if not press.refusal), ""),
+        "steps": [as_written(step) for step in finding.steps if not isinstance(step, Press)],
+        "no_help_reason": finding.no_help_reason,
+        # A title that opens its subject's page leaves that page's links to it.
+        "links": [as_written(link) for link in (finding.own_pages if finding.subject_link else finding.pages)],
+    }
+
+
 def _queue_item(
     source_id: str, source: str, finding: Finding, findings_url: str, work: Mapping[str, Stands]
-) -> QueueItem:
+) -> KeptItem:
     """``finding`` as a row, with what ``work`` holds of its workflow instance."""
 
     carried = work.get(finding_key(finding), Stands())
@@ -281,14 +326,11 @@ def _queue_item(
     primary = carried.lead or finding.primary
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
     url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
-    # What it leads with: the page it opens, else the first command HQ runs
-    # for it now; a step a person takes elsewhere is said among its steps,
-    # never as the words of a link to somewhere it is not done.
-    lead = primary or next((press for press in finding.presses if not press.refusal), None)
-    action = lead.label if lead else ""
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {
+        "finding": finding,
+        **_done_about(finding, primary.label if primary else ""),
         "key": item_key(source_id, finding_key(finding)),
         "revision": item_revision(finding),
         "source_id": source_id,
@@ -299,12 +341,9 @@ def _queue_item(
         "detail": carried.said or finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
-        "action": action,
         "url": url,
         "opens": carried.opens,
         "lists_its_kind": primary is not None and primary.name == ITS_KIND,
-        "steps": [as_written(step) for step in finding.steps],
-        "no_help_reason": finding.no_help_reason,
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}
         if finding.read_now
         else None,
@@ -328,18 +367,26 @@ def _queue_item(
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
         "facts": [written_fact(*fact) for fact in finding.evidence],
-        # A title that opens its subject's page leaves that page's links to it.
-        "links": [as_written(link) for link in (finding.own_pages if finding.subject_link else finding.pages)],
         "read_capabilities": list(finding.read_capabilities),
         "consequences": [
-            {
-                **_queue_item(source_id, source, each, findings_url, work),
-                "beneath": [written_fact(*fact) for fact in said_beneath(each, finding)],
-            }
+            cast(
+                QueueItem,
+                {
+                    **_queue_item(source_id, source, each, findings_url, work),
+                    "beneath": [written_fact(*fact) for fact in said_beneath(each, finding)],
+                },
+            )
             for each in finding.consequences
         ],
         "beneath": [],
     }
+
+
+class KeptItem(QueueItem):
+    """A row as an answer kept for several readers holds it: offered no one
+    its presses, with the finding ``offered_rows`` reads them from."""
+
+    finding: Finding
 
 
 class MarkedItem(QueueItem):
@@ -422,13 +469,10 @@ class Glance(_Activity):
     recent_published: list[dict[str, Any]]
 
 
-class _Snapshot(Glance):
-    priority: list[QueueItem]
-
-
-class OperatingSnapshot(_Snapshot):
+class OperatingSnapshot(Glance):
     """What ``operating_snapshot`` answers."""
 
+    priority: list[QueueItem]
     generated_at: str
 
 
@@ -442,7 +486,12 @@ def operating_snapshot(*, principal) -> OperatingSnapshot:
     """
     with projection_scope():
         # When it was asked for, not when it was derived.
-        return {"generated_at": iso(timezone.now()), **_operating_snapshot(principal)}
+        # Its queue is offered to its reader, so it stands apart from what is kept.
+        return {
+            "generated_at": iso(timezone.now()),
+            "priority": readable_queue(principal),
+            **_operating_snapshot(principal),
+        }
 
 
 def _snapshot_variant(principal) -> tuple[Any, ...]:
@@ -473,12 +522,11 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 
 
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
-def _operating_snapshot(principal) -> _Snapshot:
+def _operating_snapshot(principal) -> Glance:
     unread_contacts_count, contacts_status = inbox.unread()
     projects = project_figures.projects_reading()
     content = content_figures.content_reading()
     expenses = expense_figures.expenses_reading()
-    priority = readable_queue(principal)
 
     return {
         "upstreams": {"contacts": contacts_status},
@@ -498,9 +546,8 @@ def _operating_snapshot(principal) -> _Snapshot:
         # the order the nav presents them. Carried here so a delivery adapter
         # asks for the dashboard once rather than assembling it from two calls.
         "cards": list(domain_dashboard_cards(principal)),
-        "priority": priority,
         # Items, not the numbers they carry: each item shows its own.
-        "priority_count": len(priority),
+        "priority_count": len(_told(principal)),
         "active_projects": project_figures.recent_active_projects(),
         "draft_content": content_figures.drafts(),
         "recent_published": content_figures.recently_published(),

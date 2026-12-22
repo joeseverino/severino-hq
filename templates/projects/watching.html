@@ -14,12 +14,7 @@ would be a page about anybody.
 {% else %}
   {% card label="Your GitHub profile" %}
     {% include "partials/_identity.html" with picture=profile.avatar name=profile.name|default:profile.login handle="@"|add:profile.login url=profile.url badge=account_badge tip=account_tip about=profile.bio only %}
-    {% facts layout="band" label="On GitHub" %}
-      {% with_query profile.url tab="followers" as tab_url %}{% fact "Followers" %}{% entity tab_url|outside label=profile.followers %}{% endfact %}
-      {% with_query profile.url tab="following" as tab_url %}{% fact "Following" %}{% entity tab_url|outside label=profile.following %}{% endfact %}
-      {% with_query profile.url tab="repositories" as tab_url %}{% fact "Public repos" %}{% entity tab_url|outside label=profile.public_repos %}{% endfact %}
-      {% with_query profile.url tab="stars" as tab_url %}{% fact "Starred" %}{% entity tab_url|outside label=profile.starred %}{% endfact %}
-    {% endfacts %}
+    {% facts layout="band" label="On GitHub" items=followers %}
   {% endcard %}
 
   {% section "Newest starred" counts=profile.watched %}
@@ -28,25 +23,7 @@ would be a page about anybody.
   {% endsection %}
 
   {% section "Your GitHub account" %}
-  {% facts %}
-    {% if profile.since %}{% fact "On GitHub since" %}{{ profile.since|when:"day" }}{% endfact %}{% endif %}
-    {% if profile.company %}{% fact "Company" value=profile.company %}{% endif %}
-    {% if profile.location %}{% fact "Location" value=profile.location %}{% endif %}
-    {% if profile.website|web_url %}{% fact "Website" %}{% entity profile.website|outside label=profile.website|cut:"https://" %}{% endfact %}{% endif %}
-    {% if profile.social %}{% fact "X" value="@"|add:profile.social %}{% endif %}
-    {% fact "Open to work" %}{% if profile.hireable %}Yes, on the profile{% else %}Not shown{% endif %}{% endfact %}
-    {% if profile.public_gists %}{% fact "Public gists" value=profile.public_gists %}{% endif %}
-    {% fact "HQ's GitHub App" %}
-      {% if app_repositories %}Installed{% else %}{% muted %}Reads none{% endmuted %}{% endif %}
-    {% detail %}
-      {% if app_repositories %}
-        <small>Reading {{ app_repositories|length }} of your repositories</small>
-        {% list kind="dots" %}{% for item in app_repositories %}<li>{% if item.project %}{% entity item.project|record label=item.repo.short %}{% else %}{% entity item.repo.url|outside label=item.repo.short %}{% endif %}{% if item.repo.private %} {% muted %}(private){% endmuted %}{% endif %}</li>{% endfor %}<li>{% entity "https://github.com/settings/installations"|outside label="Manage on GitHub" %}</li>{% endlist %}
-      {% else %}
-        <small>No repository this account owns</small>
-      {% endif %}
-    {% endfact %}
-  {% endfacts %}
+  {% facts items=account %}
   {% endsection %}
 {% endif %}
 </div>

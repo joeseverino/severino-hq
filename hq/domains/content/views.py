@@ -1,6 +1,6 @@
 from dataclasses import replace
 from datetime import timedelta
-from typing import override
+from typing import Any, override
 
 from django.urls import reverse_lazy
 from django.utils.functional import cached_property
@@ -21,8 +21,9 @@ from hq.platform.application.labels import Listed, adding, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.status_pill import status_pill
-from hq.platform.application.tables import Cell, TableColumn
+from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
@@ -35,6 +36,9 @@ def _title(row) -> Cell:
     url = web_url(row["published_url"])
     live = Listed(Cell("Live", url, external=True) if url else None)
     return replace(Cell.of(entity_link("writeup", row["slug"], label=row["title"])), parts=live)
+
+
+DESCRIPTION = Field("Description", lambda row: Quoted(row["topic"] or ""), drop=1, quiet=True)
 
 
 class _ContentSectionView(ListPageMixin, TemplateView):
@@ -92,30 +96,30 @@ class _ContentSectionView(ListPageMixin, TemplateView):
         return {"content_type": tuple(sorted(self.types_held or self.content_types))}
 
     @cached_property
-    def table_columns(self) -> tuple[TableColumn, ...]:
+    def table_columns(self) -> tuple[Field[Any], ...]:
         typed = (
-            (TableColumn("Type", "content_type", drop=6, cell=lambda row: Cell(row["type_label"])),)
+            (Field("Type", sort="content_type", drop=6, value=lambda row: Cell(row["type_label"])),)
             if len(self.types_held) > 1
             else ()
         )
         return (
-            TableColumn("Title", "title", cell=_title),
+            Field("Title", sort="title", value=_title),
             *typed,
-            TableColumn("Status", "status", css="key-col", cell=lambda row: Cell.state(row["state"])),
-            TableColumn("Description", drop=1, cell=lambda row: Cell(row["topic"] or "", muted=True)),
-            TableColumn(
+            Field("Status", sort="status", css="key-col", value=lambda row: Cell.state(row["state"])),
+            DESCRIPTION,
+            Field(
                 f"Views ({Span(timedelta(days=CONTENT_TRAFFIC_DAYS))})",
                 kind="numeric",
                 drop=5,
-                cell=lambda row: Cell(
+                value=lambda row: Cell(
                     row["pageviews"] if isinstance(row["pageviews"], Absent) else str(row["pageviews"])
                 ),
             ),
-            TableColumn(
+            Field(
                 "Published",
-                "published_at",
+                sort="published_at",
                 drop=3,
-                cell=lambda row: Cell(moment=stamp_day(row["published_at"]), muted=True),
+                value=lambda row: Cell(moment=stamp_day(row["published_at"]), muted=True),
             ),
         )
 
@@ -197,8 +201,22 @@ class ContentDetailView(RecordPageMixin, TemplateView):
         documents = related_documents(
             item.related_documentation.all(), listed=item.related_projects.all(), sources=True
         )
+        traffic = item_traffic(self.record["published_url"])
+        within = f"in the last {Span(timedelta(days=traffic['days']))}"
+        # No visits is a fact about the page, said beside the others rather than in a card of its own.
+        unvisited = traffic["path"] and not traffic["measured"]
         return context | {
-            "traffic": item_traffic(self.record["published_url"]),
+            "traffic": traffic,
+            "facts": (
+                DESCRIPTION.fact(self.record),
+                Fact("Tags", Listed(*map(Cell.chip, self.record["tags"]), join="spaced")),
+                Fact("Published URL", item.published_url, url=item.published_url),
+                Fact("Published" if item.status == ContentItem.Status.PUBLISHED else "Planned date", item.published_at),
+                Fact("Added to HQ", Cell(moment=item.created_at, muted=True)),
+                Fact("Updated", Cell(moment=item.updated_at, muted=True)),
+                Fact("Traffic", Cell(f"No visits {within}", muted=True) if unvisited else None),
+            ),
+            "visited": (Fact("Page views", traffic["pageviews"], within), Fact("Visits", traffic["visits"], within)),
             "related": related.related(
                 related.links("Source document", documents.sources),
                 related.projects(item.related_projects.all(), documents.projects),

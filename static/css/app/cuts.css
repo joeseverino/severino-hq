@@ -224,8 +224,6 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   min-inline-size: 0;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; max-block-size: 1lh; overflow: hidden;
 }
-/* A line that is a label, not prose: cut with an ellipsis, whole on hover. */
-.one-line { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 /* A run of short parts in a cell (`Cell(fit=True)`, drawn_tables): its first parts
    wrap with their column as words do, and the rest (`line-rest`) shows only

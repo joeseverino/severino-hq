@@ -23,9 +23,12 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 )
 from hq.platform.core import sign_in_key
 
+from .display_words import Code
 from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Why
-from .labels import Listed, dotted
+from .labels import dotted
+from .moments import when
+from .tables import Cell, Fact
 from .tone import Tone
 from .ui import counted
 
@@ -46,6 +49,25 @@ class Registration:
     steps: tuple[Do, ...]
     last: OperationRequest | None
 
+    @property
+    def facts(self) -> tuple[Fact, ...]:
+        """The client, its key and what holds it."""
+
+        return (
+            Fact("Client", Code(self.manager)),
+            Fact("Key", Code(self.key_id)),
+            Fact("Held by", self.held_by),
+        )
+
+    @property
+    def checked(self) -> tuple[Fact, ...]:
+        """How the last check went."""
+
+        if (last := self.last) is None:
+            return ()
+        state = Cell.state(OperationRequest.State(last.state), pill=False)
+        return (Fact("Last check", state, (when(last.updated_at), (last.result or {}).get("message"))),)
+
 
 @dataclass(frozen=True, slots=True)
 class SignIn:
@@ -53,6 +75,11 @@ class SignIn:
 
     standing: sign_in_key.Standing
     fix: tuple[ByHand, ...]
+
+    @property
+    def facts(self) -> tuple[Fact, ...]:
+        key = self.standing.key_id
+        return (Fact("Held by", self.standing.held_by), Fact("Key", Code(key) if key else None))
 
 
 def _fix(command: str) -> tuple[ByHand, ...]:
@@ -136,16 +163,6 @@ def registration() -> Registration | None:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Setting:
-    """One of Pocket ID's settings in words, and whether it is off its secure value."""
-
-    label: str
-    value: str
-    tone: Tone
-    environment: bool
-
-
 # Each setting HQ shows (``SETTINGS``), in the words of Pocket ID v3.0.0's
 # Configuration screens (frontend/messages/en.json), and the values that
 # weaken sign-in: an account anyone can make, a code by mail in place of a
@@ -182,50 +199,32 @@ _SETTINGS: dict[str, tuple[str, dict[str, str], frozenset[str]]] = {
 }
 
 
-def settings(status: PocketIDAPIStatus) -> tuple[Setting, ...]:
+def settings(status: PocketIDAPIStatus) -> tuple[Fact, ...]:
     """Each setting HQ read, in words, toned where it weakens sign-in."""
 
     shown = []
     for setting in status.settings:
         label, words, weak = _SETTINGS.get(setting.key, (setting.key, {}, frozenset()))
-        shown.append(
-            Setting(
-                label,
-                words.get(setting.value, setting.value),
-                Tone.ATTENTION if setting.value in weak else Tone.NEUTRAL,
-                setting.environment,
-            )
-        )
+        said = Cell.toned(words.get(setting.value, setting.value), Tone.ATTENTION if setting.value in weak else "")
+        shown.append(Fact(label, said, "Set in its environment" if setting.environment else ()))
     return tuple(shown)
-
-
-@dataclass(frozen=True, slots=True)
-class Row:
-    """One client as the card lists it: its role, or its id where HQ gives it
-    none, and what HQ read of it, in one line; ``client`` is the id under a
-    role."""
-
-    label: str
-    said: Listed[str]
-    client: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Card:
     """What the Pocket ID card draws: what is left, by its owner, then the
-    policy, each client, each setting, and the reading whole."""
+    policy, each client and each setting, and the reading whole."""
 
     left: tuple[tuple[str, tuple[Do, ...]], ...]
-    policy: str
-    claims: str
-    clients: tuple[Row, ...]
-    settings: tuple[Setting, ...]
+    facts: tuple[Fact, ...]
     raw: str
 
 
-def _row(client: PocketIDClient, role: str = "") -> Row:
+def _client(client: PocketIDClient, role: str = "") -> Fact:
+    """A client by its role, its id beneath, or by its id where HQ gives it none."""
+
     credential = bool(client.keys or client.addresses)
-    return Row(
+    return Fact(
         role or client.client,
         dotted(
             counted(len(client.keys), "key") if client.keys else None,
@@ -237,7 +236,7 @@ def _row(client: PocketIDClient, role: str = "") -> Row:
             f"Policy {client.policy.name}" if client.policy.name else None,
             "Own device" if client.own_device else None,
         ),
-        client.client if role else "",
+        Code(client.client) if role else (),
     )
 
 
@@ -252,15 +251,18 @@ def card(reading: PocketIDReading) -> Card | None:
         by_owner.setdefault(item.owner, []).extend(item.steps)
     return Card(
         left=tuple((owner, tuple(steps)) for owner, steps in by_owner.items() if steps),
-        policy=status.policy.name,
-        claims=f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
-        if status.policy.missing
-        else "In access tokens",
-        clients=(
-            *(_row(client, role) for role, client in pocket_id_roles(status) if client.found),
-            *(_row(agent) for agent in status.agents),
+        facts=(
+            Fact(
+                "Default policy",
+                status.policy.name,
+                f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
+                if status.policy.missing
+                else "In access tokens",
+            ),
+            *(_client(client, role) for role, client in pocket_id_roles(status) if client.found),
+            *map(_client, status.agents),
+            *settings(status),
         ),
-        settings=settings(status),
         raw=json.dumps(
             status.model_dump(
                 mode="json", include={"sign_in_client", "manager_client", "agents", "policy", "settings"}

@@ -2,11 +2,13 @@
 
 lazy from datetime import date
 
+from hq.platform.application.quoted import Quoted
+from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.card_items import Badge, ListRow, RowTitle
 lazy from hq.platform.application.drawings import AllocationBar, Share
-lazy from hq.platform.application.tables import TableColumn
+lazy from hq.platform.application.tables import Field
 lazy from hq.platform.application.tone import Phrase, Tone
 
 SECTION_STATES = {
@@ -73,12 +75,15 @@ SECTION_STATES = {
     # does, the prose after it in the frame's padding; as a project's GitHub
     # panel draws one.
     "band": Example(
-        '{% section "Example repository" %}{% facts layout="band" %}'
-        '{% fact "Example commit" value="Example" detail="An example detail" icon="commit" %}'
-        '{% fact "Example checks" value=passing detail="An example detail" icon="check-circle" %}'
-        '{% fact "Example alerts" value="Clear" icon="shield" %}'
-        "{% endfacts %}<p>An example line after the band.</p>{% endsection %}",
-        lambda: {"passing": Phrase("Passing", Tone.GOOD)},
+        '{% section "Example repository" %}{% facts layout="band" items=items %}'
+        "<p>An example line after the band.</p>{% endsection %}",
+        lambda: {
+            "items": (
+                Fact("Example commit", "Example", "An example detail", icon="commit"),
+                Fact("Example checks", Phrase("Passing", Tone.GOOD), "An example detail", icon="check-circle"),
+                Fact("Example alerts", "Clear", icon="shield"),
+            )
+        },
     ),
     # A section that stands out while in a state, its tone down its frame's
     # starting edge: framed whole as a held request's card is, and framed by
@@ -93,8 +98,11 @@ SECTION_STATES = {
     # heading, its table's names and its facts on one edge.
     "fits": Example(
         '{% section "Example fitted request" fits=True %}{% data_table fields %}'
-        '{% facts %}{% fact "Example asker" value="example-agent" %}{% endfacts %}{% endsection %}',
-        lambda: {"fields": table("Example fields", ("Field", "After"), ("Example timeout", "300"))},
+        "{% facts items=items %}{% endsection %}",
+        lambda: {
+            "fields": table("Example fields", ("Field", "After"), ("Example timeout", "300")),
+            "items": (Fact("Example asker", Quoted("example-agent")),),
+        },
     ),
     "fold": Example(
         '{% section "Example readings" counts=readings fold=True lede="An example lede of a folded section."'
@@ -117,7 +125,7 @@ SECTION_STATES = {
         lambda: {
             "trends": table(
                 "Example trends",
-                (TableColumn("Example", kind="identifier"), TableColumn("Slope", kind="numeric")),
+                (Field("Example", kind="identifier"), Field("Slope", kind="numeric")),
                 ("Example pace", "0.4"),
             )
         },

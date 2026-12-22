@@ -10,16 +10,29 @@ from typing import Any
 from django.utils import timezone
 
 lazy from hq.platform.application.drawings import Dot, Dots
-lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Field, Row
 
 # The moment every example is drawn at, and its times are told from, so a
 # time a part counts from now draws the same between two renders.
 DRAWN_AT = timezone.now()
 
-# A narrow section's body: a few facts, as the connection panel's identity draws them.
-NARROW = (
-    '{% facts %}{% fact "Example name" value="example-01" %}{% fact "Example state" value="Online" %}{% endfacts %}'
-)
+
+def pairs(*of: tuple[str, str]) -> str:
+    """A section's body of short pairs, which an example that is about its frame fills it with."""
+
+    return (
+        '{% list kind="labeled" %}'
+        + "".join(f"<li><span>{name}</span> {said}</li>" for name, said in of)
+        + "{% endlist %}"
+    )
+
+
+def numbered(count: int) -> str:
+    return pairs(*((f"Example fact {n}", f"example-{n:02}") for n in range(1, count + 1)))
+
+
+# A narrow section's body.
+NARROW = pairs(("Example name", "example-01"), ("Example state", "Online"))
 
 
 def runs() -> Dots:
@@ -48,14 +61,14 @@ def hosts() -> Dots:
 
 
 def table(
-    label: str, columns: tuple[str | TableColumn, ...], *rows: tuple[str | Cell, ...], **options: Any
+    label: str, columns: tuple[str | Field[Any], ...], *rows: tuple[str | Cell, ...], **options: Any
 ) -> DataTable:
     """An example's table, declared: each column a heading's words or a
-    ``TableColumn``, each row its cells as words or ``Cell``s."""
+    ``Field``, each row its cells as words or ``Cell``s."""
 
     return DataTable(
         label,
-        tuple(column if isinstance(column, TableColumn) else TableColumn(column) for column in columns),
+        tuple(Field(column) if isinstance(column, str) else column for column in columns),
         tuple(Row(tuple(cell if isinstance(cell, Cell) else Cell(cell) for cell in row)) for row in rows),
         **options,
     )

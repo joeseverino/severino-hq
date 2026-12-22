@@ -389,15 +389,14 @@ SHAPES = (
     Shape(
         name="list",
         said="A list or a band of facts drawn by hand, where the list or the facts part draws it.",
-        instead='{% list kind="down|dots|prose|chips|codes|labeled" %}<li>...</li>{% endlist %}, or {% facts %}',
+        instead='{% list kind="down|dots|prose|chips|codes|labeled" %}<li>...</li>{% endlist %}, or {% facts items=... %}',
         find=lambda source: (
             start
             for find in (
                 tagged("ul|ol|dl"),
                 tagged(
                     r"[\w-]+",
-                    r"[\s}]class=[\"'](?:[^\"']*\s)?(?:(?:stack|dot|prose|code|address)-list|link-chips"
-                    r"|facts-(?:band|list|inline))(?:[\s\"']|$)",
+                    r"[\s}]class=[\"'](?:[^\"']*\s)?(?:(?:stack|dot|prose|code|address)-list|link-chips)(?:[\s\"']|$)",
                 ),
             )
             for start in find(source)
@@ -491,7 +490,7 @@ SHAPES = (
     Shape(
         name="split-count",
         said="A count split from its words, where the counted filter writes them as one.",
-        instead='{{ n|counted:"thing" }}, the figure and its words as one, or {% fact "Label" value=n %}',
+        instead='{{ n|counted:"thing" }}, the figure and its words as one, or a `Fact` whose label is a `Counted`',
         find=matched(
             r"<strong>(?![^<]*\|counted\b)\{\{\s*(?:(?:[\w.]*[._])?(?:count|counts|total)\b[\w.]*|[\w.]*[a-z][^\Wsu]s"
             r"|[\w.]+\|length)(?:\|\w+(?::[^\s|]+)?)*\s*\}\}</strong>\s*[a-z]"

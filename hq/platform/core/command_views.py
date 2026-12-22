@@ -37,6 +37,7 @@ from hq.platform.application.integration_specs import (
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import field_label, lower_first
+from hq.platform.application.linked import Linked
 from hq.platform.application.pages import page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.record_errors import HostRefusal
@@ -46,7 +47,7 @@ from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
-from hq.platform.application.tables import TableColumn
+from hq.platform.application.tables import Fact, Field
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
@@ -69,7 +70,7 @@ def _cell(value) -> str:
 
 def _result_projection(
     payload: dict, said: dict[str, dict[str, Any]], definitions: dict[str, Any]
-) -> tuple[tuple[tuple[str, str], ...], ServiceSection | None]:
+) -> tuple[tuple[Fact, ...], ServiceSection | None]:
     """The facts a result states, and the one list it carries, if any.
 
     A result is a machine contract that a person reads as facts: its scalars
@@ -80,7 +81,7 @@ def _result_projection(
     """
 
     facts = tuple(
-        (_label(key, said), _cell(value))
+        Fact(_label(key, said), _cell(value))
         for key, value in payload.items()
         if key != "ok" and isinstance(value, _SCALAR)
     )
@@ -164,7 +165,7 @@ def _result_table(
         id="command-result-list",
         label=_label(key, said),
         columns=tuple(
-            TableColumn(
+            Field(
                 _label(name, within),
                 kind=_column_kind(within.get(name, {})),
                 title=within.get(name, {}).get("description", ""),
@@ -292,11 +293,14 @@ class CommandView(View):
         resource_url = route_url(resource.web_route) if resource else ""
         trail = self._trail()
         start = starting_page(self.spec)
+        chosen, switch = self._chosen_target(form), self._switch(form)
         return {
             # The summary under the title, as search shows it beside the command.
             **page_context(self.spec.title, self.spec.summary, trail=trail),
             "command": self.spec,
-            "chosen_target": self._chosen_target(form),
+            "chosen_target": chosen,
+            # What the page was opened for and where a switch stands, facts the form names.
+            "stands": tuple(each for each in (chosen, switch and Fact(self.spec.title, switch["state"])) if each),
             "form": form,
             "result": result,
             "result_facts": facts,
@@ -312,7 +316,7 @@ class CommandView(View):
             "resource_label": resource.label if resource else "",
             "resource_open": f"Open {resource.label}" if resource else "",
             "hydrates_target": bool(self.spec.target_initial_fields),
-            "switch": self._switch(form),
+            "switch": switch,
             # A command that needs what one page hands it says to start there.
             "starting_page": start,
             "start_open": f"Open {start[0]}" if start else "",
@@ -374,7 +378,6 @@ class CommandView(View):
         )
         return {
             "field": field,
-            "label": self.spec.title,
             "state": "" if state is None else ("On" if state else "Off"),
             "choices": choices,
         }
@@ -394,12 +397,9 @@ class CommandView(View):
         field = form.fields["__target"]
         # Still the same control, so it posts as it would shown: only out of sight.
         field.widget.attrs["hidden"] = True
-        return {
-            "field": field.label,
-            "label": chosen.label,
-            # A workflow's press is for the one instance its link names.
-            "change_url": "" if taken_by(self.spec.name) else command_url(self.spec.name),
-        }
+        # A workflow's press is for the one instance its link names.
+        change = None if taken_by(self.spec.name) else Linked("Change", command_url(self.spec.name))
+        return Fact(field.label, chosen.label, change)
 
     def get(self, request, name: str):
         initial = {"next": safe_next(request)}

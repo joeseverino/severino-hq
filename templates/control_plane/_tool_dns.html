@@ -24,27 +24,7 @@
     {% with reading=results|dictkey:"lookup.address.read" %}
       {% if reading %}
         {% if reading.ok %}
-          {% facts %}
-            {% fact "Address" %}{{ reading.address|readout }} IPv{{ reading.version }}{% endfact %}
-            {% if reading.hostnames %}
-              {% fact "Reverse DNS" %}{% for hostname in reading.hostnames %}{{ hostname|readout }} {% endfor %}{% endfact %}
-            {% endif %}
-            {% if reading.allocation.organization %}
-              {% fact "Allocated to" %}<strong>{{ reading.allocation.organization }}</strong>{% endfact %}
-            {% endif %}
-            {% if reading.allocation.prefixes %}
-              {% fact "Block" %}{% for prefix in reading.allocation.prefixes %}{{ prefix|readout }} {% endfor %}{% endfact %}
-            {% endif %}
-            {% if reading.allocation.range %}
-              {% fact "Range" value=reading.allocation.range %}
-            {% endif %}
-            {% if reading.allocation.handle %}
-              {% fact "Registry handle" %}<code>{{ reading.allocation.handle }}</code>{% endfact %}
-            {% endif %}
-            {% if reading.note %}
-              {% fact "Note" %}{% muted %}{{ reading.note }}{% endmuted %}{% endfact %}
-            {% endif %}
-          {% endfacts %}
+          {% facts items=address %}
           {% if reread %}
             <div class="help">{% include "partials/_reading_age.html" with at=reading.observed_at only %} {% include "partials/_page_action.html" with action=reread extra="ghost compact" only %}</div>
           {% endif %}

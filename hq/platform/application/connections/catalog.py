@@ -11,9 +11,10 @@ from django.core.exceptions import ImproperlyConfigured
 
 from ..action_links import (
     ActionLink,
-    capability_action_link,
+    Press,
     connection_action_links,
     connection_relationship_link,
+    offer,
     recommend_connection_action,
 )
 from ..contracts import SCOPE_NAME, endpoint_has_private_parts
@@ -37,6 +38,7 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, connection_use, probed, standing
+lazy from ..capabilities import command_spec
 lazy from ..entity_links import entity_link
 lazy from ..routes import reverse
 lazy from ..url_query import with_query
@@ -498,11 +500,17 @@ def _ability_state(
         # Several abilities are commonly performed by one command, and a button
         # labeled with the ability lands on a page that says something else.
         # A command about a record no resource lists is about this connection.
-        action=capability_action_link(ability.capability, principal=principal, subject=instance.id)
-        if available
-        else None,
+        action=_offered(ability.capability, instance, principal) if available else None,
         evidence=evidence,
     )
+
+
+def _offered(capability: str, instance: ConnectionInstance, principal: Principal) -> ActionLink | None:
+    """The command an ability is performed by, on its form, which chooses its record."""
+
+    spec = command_spec(capability) if capability else None
+    about = instance.id if spec and spec.target and spec.subject_resource is None else ""
+    return offer(Press(capability, about, name="command"), principal) if spec else None
 
 
 def _connection_view(

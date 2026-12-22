@@ -1,6 +1,6 @@
 """The run evidence: what a piece of work shows for itself."""
 
-from typing import Any, Literal
+from typing import Any
 
 from django import template
 
@@ -9,17 +9,17 @@ from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.application import work_runs
 lazy from hq.platform.application.asks import Standing
+lazy from hq.platform.application.run_pages import pieces
 lazy from hq.platform.application.work_runs import WorkRun
 
 register = template.Library()
 
 
-def run_evidence(evidence: object, layout: Literal["below", "facts", "line"] = "below") -> dict[str, Any]:
-    """A run's evidence, or nothing for a row that has none: blocks its row
-    moves to its open line, the facts of a run's page, or the entries of the
-    open line a declared table draws (``layout="line"``)."""
+def run_evidence(evidence: object) -> dict[str, Any]:
+    """A run's evidence as the entries of its row's open line, or nothing for
+    a row that has none."""
 
-    return {"evidence": evidence, "facts": layout == "facts", "line": layout == "line"}
+    return {"evidence": evidence, "pieces": pieces(evidence)}
 
 
 slotted(
@@ -32,8 +32,8 @@ slotted(
         open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
         each task's outcome, each a labeled `row-below` block of the row's open line. Runs draws it in a
         run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
-        a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts,
-        `layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
+        a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts
+        (`run_pages.pieces`). A section shows it only to a reader who may open Runs
         (`service_context.recent_work`). A section's rows end with what may be done to each record
         through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
         button (`work_runs.cancel_action`); a section none of whose rows has one draws no column

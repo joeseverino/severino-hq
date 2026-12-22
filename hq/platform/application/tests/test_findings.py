@@ -174,20 +174,6 @@ class FindingsTests(SentinelMixin, TestCase):
             list(ManagedResource.objects.values_list("key", "last_observed_at", "conditions")),
         )
 
-    def test_a_principal_who_cannot_run_it_is_offered_nothing(self):
-        """Absent, not disabled. An offer that cannot work is worse than none."""
-
-        skipped = self.rewrite("skipped-record")
-        observed(self.rewrite("swept"), self.now)
-        observed(skipped, self.now - timedelta(hours=6))
-
-        as_operator = self.raised(MANAGER)
-        as_reader = self.raised(READER)
-
-        self.assertTrue(any(list(f.presses) for f in as_operator))
-        self.assertTrue(as_reader, "the reader still sees the finding")
-        self.assertEqual([list(f.presses) for f in as_reader], [[] for _ in as_reader])
-
     def test_findings_cannot_widen_what_the_principal_could_see(self):
         observed(self.rewrite("one"), self.now - timedelta(hours=9))
         observed(self.rewrite("two"), self.now)

@@ -1,0 +1,277 @@
+"""A value HQ shows (``tables.Cell``) as markup, wherever it stands: a table's
+cell, a fact, a line beneath either. The one drawing of what a declaration
+says, so a state, a link, a moment or why there is none looks alike on every
+page. No markup is read back."""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from django.utils.safestring import SafeString, mark_safe
+
+from hq.platform.application.absence import Absent
+from hq.platform.application.labels import DOT_MARKUP, Listed
+from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.printable import format_html, name_html, printed
+from hq.platform.application.table_layout import GIST
+from hq.platform.application.tables import Cell, Piece
+from hq.platform.core.template_parts import enclosed
+from hq.platform.core.templatetags.frame_tags import muted
+from hq.platform.core.templatetags.list_tags import LIST
+from hq.platform.core.templatetags.value_tags import (
+    absence,
+    cell_line,
+    code_spans,
+    data_attributes,
+    empty_value,
+    entity,
+    money,
+    outside,
+    reads_as_code,
+    when,
+)
+
+if TYPE_CHECKING:
+    from .drawn_tables import DrawnCell
+
+# The class a value that shows only part of the time is drawn in, which the
+# open line reads (``table_layout.HELD``).
+SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-more", "gist": GIST}
+
+
+def linked(value: Cell) -> bool:
+    """Whether a value's words are one plain link of HQ's."""
+
+    return bool(value.url) and not (value.link or value.external or value.cut or value.name)
+
+
+def bare(value: Cell) -> bool:
+    """Whether a value has no words of its own, so its run is its line."""
+
+    words = value.text or value.quoted or value.url or value.link or value.status or value.piece or value.fold
+    return not words and value.moment is None and value.amount is None and value.count is None
+
+
+def _values(cell: Cell) -> tuple[Cell, ...]:
+    """The cell, and each value it holds on its line, beneath it and below it."""
+
+    lines = (*cell.lines, *(line for block in cell.below for line in block.lines))
+    return (cell, *cell.parts, *lines, *(part for each in (*cell.parts, *lines) for part in each.parts))
+
+
+@dataclass(slots=True)
+class Drawing:
+    """What a cell's markup reads beyond its declaration: the page being
+    drawn, which an entity's link to itself reads and a partial is drawn in,
+    each piece the table draws, and a row's toggle, drawn once each way."""
+
+    context: Any
+    pieces: Mapping[Piece, SafeString] = field(default_factory=dict)
+    toggles: dict[bool, SafeString] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, context: Any, cells: Iterable[Cell]) -> Drawing:
+        """What draws ``cells`` in ``context``, each piece they hold drawn once,
+        by its part's partial as an include draws it, never through the page's
+        context processors again. The space a partial's file keeps around its
+        markup is cut: a value starts and ends at its words, so none stands
+        after the dot that opens a run's part."""
+
+        drawing = cls(context)
+        pieces = {value.piece for cell in cells for value in _values(cell) if value.piece is not None}
+        drawing.pieces = {
+            piece: mark_safe(drawing.included(piece.partial, **piece.context).strip())  # noqa: S308 - escaped by its own template
+            for piece in pieces
+        }
+        return drawing
+
+    def included(self, name: str, **values: Any) -> SafeString:
+        """A partial as ``{% include name with ... only %}`` draws it here."""
+
+        return self.context.template.engine.get_template(name).render(self.context.new(values))
+
+    def toggle(self, shown: bool) -> SafeString:
+        if shown not in self.toggles:
+            self.toggles[shown] = self.included("partials/_row_toggle.html", open=shown)
+        return self.toggles[shown]
+
+
+def safe(*drawn: str) -> SafeString:
+    return mark_safe("".join(drawn))  # noqa: S308 - each piece escaped by what drew it, the rest literal markup
+
+
+def joined(
+    first: Cell,
+    drawn: SafeString,
+    parts: Listed[Cell],
+    cell: DrawnCell | None,
+    drawing: Drawing,
+    *,
+    hushed: bool = False,
+) -> SafeString:
+    """A value, then each part of its run after it on its line, as the run
+    joins it: after a space, or after a dot, which shows as the part does. A
+    value with no words of its own leaves its run alone on the line."""
+
+    pieces = [] if parts and bare(first) else [drawn]
+    for join, part in parts.joined():
+        beside = (first, *(each for each in parts if each is not part))
+        value = value_html(part, cell, drawing, own=False, hushed=hushed, beside=beside)
+        if not pieces:
+            pieces.append(value)
+        elif join == "dots":
+            shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
+            dot = safe('<span class="', shown, '">', DOT_MARKUP, "</span>") if shown else DOT_MARKUP
+            pieces += [dot, value]
+        else:
+            pieces += [SafeString(" "), value]
+    return safe(*pieces)
+
+
+def lone_link(value: Cell, beside: tuple[Cell, ...]) -> bool:
+    """Whether a value is a link of its own words with no words beside it
+    on its line, every value there a link or a state. A muted voice is words
+    to the stylesheet, which underlines a link among them (base.css), and a
+    link keeps its own color inside it, so a lone link is drawn without it."""
+
+    plain = value.url and not (value.link or value.external or value.cut or value.name or value.role)
+    return bool(plain) and all((each.url or each.link or each.status) and not each.after for each in beside)
+
+
+def value_html(
+    value: Cell,
+    cell: DrawnCell | None,
+    drawing: Drawing,
+    *,
+    own: bool = True,
+    whole: bool = False,
+    hushed: bool = False,
+    beside: tuple[Cell, ...] = (),
+) -> SafeString:
+    """One value as its declaration says it: around its words, from the
+    inside out, its kind's markup, its bold or link, what a reader hears, its
+    tip or muted voice, its box, its span when it shows only part
+    of the time, its count, and its hooks. ``own`` is the cell's own value,
+    whose bold names its row; ``whole`` a line, whose own box is its item;
+    ``hushed`` a value on a line muted whole; ``beside`` the values on its
+    line with it."""
+
+    drawn = _named(value, cell, drawing, own=own)
+    gist = value.shows == "gist"
+    if value.aloud:
+        drawn = format_html(
+            '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
+        )
+    if gist:
+        # A gist is the quiet words after its row's title, a run of its own, its hooks on it,
+        # cut to its line by its own box, the run a box inside it the line can hide.
+        drawn = joined(value, drawn, value.parts, cell, drawing, hushed=True)
+        if value.cut:
+            drawn = safe("<span>", drawn, "</span>")
+        hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
+        drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
+    elif value.muted and not hushed and not lone_link(value, beside):
+        drawn = muted(drawn, tip=value.tip, title=value.title)
+    elif value.tip or value.title:
+        tipped = html_attributes({"title": value.title, "tabindex": "0" if value.tip else None, "data-tip": value.tip})
+        drawn = safe("<span", tipped, ">", drawn, "</span>")
+    if value.shows and not (whole or gist):
+        drawn = safe('<span class="', SHOWN[value.shows], '">', drawn, "</span>")
+    if value.count is not None:
+        drawn = safe(drawn, ' <span class="count">', printed(value.count), "</span>")
+    if value.data and not (whole or gist or (linked(value) and (value.role or cell is None))):
+        drawn = safe("<span", data_attributes(value.data), ">", drawn, "</span>")
+    return drawn
+
+
+def _named(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, own: bool) -> SafeString:
+    """A value in bold where it is a name, a link round the bold of a name
+    that only links, and in a span its role marks where it is one of a cell's parts."""
+
+    names = ' data-cell="name"' if own and cell is not None and cell.named else ""
+    if value.name and value.url and not (value.link or value.external or value.cut):
+        opened = safe(format_html('<a href="{}"', value.url), data_attributes(value.data), ">")
+        return safe(opened, "<strong", names, ">", _text(value), "</strong></a>")
+    if value.name:
+        return safe("<strong", names, ">", _words(value, cell, drawing), "</strong>")
+    if value.role and linked(value):
+        opened = format_html('<a data-cell="{}" href="{}"', value.role, value.url)
+        return safe(opened, data_attributes(value.data), ">", _text(value), "</a>")
+    if value.role and not own:
+        return safe(format_html('<span data-cell="{}">', value.role), _words(value, cell, drawing), "</span>")
+    return _words(value, cell, drawing)
+
+
+def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing) -> SafeString:
+    """A value's words as what it is draws them: a state, a piece, an entity,
+    a link, a cut line, a moment, an amount, text, or the empty value's mark."""
+
+    context = drawing.context
+    if isinstance(value.text, Absent):
+        return absence(value.text)
+    if value.status is not None:
+        return printed(value.status)
+    if value.piece is not None:
+        return drawing.pieces.get(value.piece, SafeString())
+    if value.link:
+        return entity(context, value.link, code=value.readout)
+    if value.url and value.external:
+        return entity(context, outside(value.url), code=in_code(value), label=value.text)
+    if value.cut and value.shows != "gist":
+        return cell_line(value.text, value.url)
+    if value.url:
+        hooks = data_attributes(value.data) if cell is None else ""
+        return safe(format_html('<a href="{}"', value.url), hooks, ">", _text(value), "</a>")
+    if value.moment is not None:
+        return when(value.moment, value.form)
+    if value.amount is not None:
+        return printed(money(value.amount))
+    if value.text or value.quoted:
+        return _text(value)
+    if cell is not None and cell.cell.says_nothing and not cell.quiet:
+        return empty_value()
+    return SafeString()
+
+
+def in_code(value: Cell) -> bool:
+    """Whether a value is an identifier a readout draws in code."""
+
+    return value.readout and reads_as_code(value.text if isinstance(value.text, str) else str(value.text))
+
+
+def _text(value: Cell) -> SafeString:
+    if value.quoted:
+        said = code_spans(value.quoted)
+    elif in_code(value):
+        # The words a box of their own, the one the row's line cuts (cuts.css).
+        said = format_html('<code><span class="status-words">{}</span></code>', name_html(value.text))
+    else:
+        names = value.url or value.name or reads_as_code(str(value.text))
+        said = name_html(value.text) if names else printed(value.text)
+    return safe(said, printed(value.after))
+
+
+def block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: Drawing) -> SafeString:
+    """Lines read down, each one value and its parts, a muted one muted whole;
+    a ``fit`` line is a dots list of its own, each part an item."""
+
+    blocks: list[SafeString] = []
+    items = []
+    for line in lines:
+        if line.says_nothing:
+            continue
+        if line.fit:
+            if items:
+                blocks.append(enclosed(LIST, safe(*items)))
+                items = []
+            run = safe(*(safe("<li>", value_html(part, cell, drawing, own=False), "</li>") for part in line.parts))
+            blocks.append(enclosed(LIST, run, kind="dots", muted=line.muted))
+            continue
+        shown = f' class="{SHOWN[line.shows]}"' if line.shows else ""
+        hushed = line.muted and not lone_link(line, tuple(line.parts))
+        drawn = value_html(line, cell, drawing, own=False, whole=True, hushed=hushed)
+        drawn = joined(line, drawn, line.parts, cell, drawing, hushed=hushed)
+        items.append(safe("<li", shown, data_attributes(line.data), ">", muted(drawn) if hushed else drawn, "</li>"))
+    if items or not blocks:
+        blocks.append(enclosed(LIST, safe(*items)))
+    return safe(*blocks)

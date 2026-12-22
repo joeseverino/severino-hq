@@ -16,14 +16,18 @@ from django.db.models import Model
 from hq.platform.application.table_layout import SAYS_NOTHING, TRACKS
 
 from .absence import Absent, DoesNotApply
+from .card_items import Answer, Counted
 from .describe import Describe
-from .display_words import QUOTED, display, quoted_when
+from .display_words import QUOTED, Code, display, quoted_when
+from .drawings import AllocationBar, Dots, Trend
 from .figured import Figure
-from .labels import Listed
+from .labels import Commit, Listed, lower_first, short_commit
+from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
 from .status_pill import Ink, pilled, status_pill
-from .tone import Phrase, Toned
+from .tone import Phrase, Toned, words_and_tone
+from .web_addresses import web_url
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
@@ -83,7 +87,7 @@ def field_kind(model: type[Model] | None, path: str) -> str:
     return "numeric" if isinstance(field, _NUMERIC_FIELDS) else "prose"
 
 
-def typed(columns: tuple[TableColumn, ...], model: type[Model] | None) -> tuple[TableColumn, ...]:
+def typed(columns: tuple[Field[Any], ...], model: type[Model] | None) -> tuple[Field[Any], ...]:
     """The columns, each that declares no kind given the kind of the field it sorts by."""
 
     return tuple(column if column.kind else replace(column, kind=field_kind(model, column.sort)) for column in columns)
@@ -189,7 +193,7 @@ class Piece:
 
 @display
 class Cell:
-    """One cell of a table, said once: its value, drawn by what it is (words,
+    """What a cell of a table or a fact says, said once: its value, drawn by what it is (words,
     a link, an entity, a state, a moment, an amount), then what follows it
     on its line and the lines beneath it. Everything the stylesheet reads off
     a cell (its emptiness, its length, whether it names the row or holds a
@@ -296,6 +300,67 @@ class Cell:
             raise ValueError("A row's title says the rest of its row on its own line, never on lines beneath it.")
 
     @classmethod
+    def saying(cls, said: Said) -> Cell:
+        """What a declaration answers, drawn by its kind: words, code, a
+        commit, a state, a link, a moment, an amount, a figure, a run of
+        them, an answer over its reasons, or nothing."""
+
+        match said:
+            case Cell():
+                return said
+            case None:
+                return cls()
+            case Listed():
+                return cls(parts=_run(said))
+            case tuple():
+                return cls(lines=tuple(map(cls.saying, said)))
+            case Answer():
+                each = (Below("", tuple(map(cls.saying, said.each))),) if said.each else ()
+                return replace(cls.saying(said.lead), lines=tuple(map(cls.saying, said.because)), below=each)
+            case Commit():
+                return cls(short_commit(said), readout=True, title=Code(said)).leading_to(said.href)
+            case Code():
+                return cls(said, readout=True)
+            case Linked():
+                return cls(str(said)).leading_to(said.href)
+            case Toned():
+                return cls.state(said)
+            case Phrase() if said.tone:
+                return cls.toned(said, said.tone)
+            case date():
+                return cls(moment=said)
+            case Decimal():
+                return cls(amount=said)
+            case int():
+                return cls(Figure(f"{said:,}", said))
+            case str() | Absent():
+                return cls(said)
+        # An entity's link: its module reads the registry, which this one stands under.
+        return replace(cls.of(said), parts=Listed(*quiet(said.detail), join="spaced"))
+
+    def leading_to(self, url: str) -> Cell:
+        """It with its value a link to ``url``, or as it is for none, or where it says nothing."""
+
+        if not url or self.says_nothing:
+            return self
+        outside = bool(web_url(url))
+        if self.status is None:
+            return replace(self, url=url, external=outside)
+        if outside and not self.status.pill:
+            return replace(self, status=None, text=self.status.parts[0], url=url, external=True)
+        options = {**self.status.options, "href": url}
+        return replace(self, status=StatusMark(*self.status.parts, **options))
+
+    @property
+    def tone(self) -> str:
+        """The tone of the words it opens with, their own ink and never the
+        text's around them; "" for none."""
+
+        mark = self.status
+        lead = mark.parts[0] if mark and mark.parts and mark.options.get("ink") != "context" else self.text
+        return words_and_tone(lead)[1] if isinstance(lead, str) else ""
+
+    @classmethod
     def of(cls, link: EntityLink, *, muted: bool = False, name: bool = False) -> Cell:
         """A cell naming one entity, from ``entity_link``."""
 
@@ -399,6 +464,53 @@ class Cell:
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
 
+# What a declaration may answer for one value (``Cell.saying``).
+type Said = Cell | Answer | tuple[Said, ...] | Listed[Any] | EntityLink | Absent | str | date | Decimal | int | None
+
+
+def _lowered(cell: Cell) -> Cell:
+    """A value in the middle of a line: HQ's own words open on a small
+    letter; a name, a link, a pill, code or a quotation is as written."""
+
+    mark = cell.status
+    words = mark.parts[0] if mark else cell.text
+    if (
+        cell.url
+        or cell.link
+        or cell.name
+        or cell.readout
+        or (mark and (mark.pill or mark.options.get("chip")))
+        or type(words) not in (str, Phrase)
+    ):
+        return cell
+    said = Phrase(lower_first(str(words)), getattr(words, "tone", ""))
+    said.as_written = True
+    return replace(cell, status=StatusMark(said, *mark.parts[1:], **mark.options)) if mark else replace(cell, text=said)
+
+
+def _run(said: Listed[Any], *, opens: bool = True) -> Listed[Cell]:
+    """A run of values, each drawn by its kind, a run inside it one of its
+    own; one that says nothing is left out, and each after the first is lowered."""
+
+    kept: list[Cell | Listed[Cell]] = []
+    for each in said.items:
+        first = opens and not kept
+        if isinstance(each, Listed):
+            if inner := _run(each, opens=first).items:
+                kept.append(Listed(*inner, join=each.join))
+        elif not (cell := Cell.saying(each)).says_nothing:
+            itself = replace(cell, parts=Listed())
+            shown = itself if first else _lowered(itself)
+            kept.append(Listed(None if itself.says_nothing else shown, *cell.parts, join=cell.parts.join))
+    return Listed(*kept, join=said.join)
+
+
+def labeled(pairs: Iterable[tuple[str, Said]]) -> Cell:
+    """Several values, each after its label, the labels in one column: a machine's address on each network."""
+
+    return Cell(lines=tuple(Cell(label, header=True, parts=_run(Listed(said))) for label, said in pairs))
+
+
 def quiet(text: str) -> tuple[Cell, ...]:
     """A muted note beneath a value, or after it in a run, or none where it says nothing."""
 
@@ -420,13 +532,22 @@ class RowEditor:
 
 
 @dataclass(frozen=True, slots=True)
-class TableColumn:
-    """One column: its heading, and the sort of its list it is ordered by if
-    it sorts, which its list read declares both ways (``ListSort.both``)."""
+class Field[R = Any]:
+    """One fact of a record of type ``R``, declared once beside its read: what
+    it is called and what it says of a record, or nothing. A list draws it as
+    a column and the record's page as a fact (``facts``)."""
 
     # Left blank for a column of a row's controls, which shows no heading and
     # is named "Actions" to a screen reader.
     label: str
+    # What it says; None for a column whose rows are built whole.
+    value: Callable[[R], Said] | None = None
+    # What it says in a column too narrow for the whole of it.
+    brief: Callable[[R], Said] | None = None
+    # The mark before its label as a fact of a band, and what a hover over it says.
+    icon: str = ""
+    # The sort of its list a column is ordered by if it sorts, which the list
+    # read declares both ways (``ListSort.both``).
     sort: str = ""
     # Classes for the heading. ``key-col`` keeps the column at every width;
     # what a narrow box lets go is listed when a row is expanded.
@@ -438,8 +559,10 @@ class TableColumn:
     # The order a narrow table lets the column go in, 1 first; 0 keeps it.
     # Never on the column that names the row or on a key column.
     drop: int = 0
-    # Its one plain value in a row, for a table drawn whole (``DataTable.of``).
-    cell: Callable[[Any], Cell] | None = None
+    # In a column it is held to a line or two, whole on a press.
+    cut: bool = False
+    # In a column it is said in the muted voice, beside what the row is read for.
+    quiet: bool = False
     # Its heading unseen, its words still said to a screen reader.
     hidden: bool = False
     # False for a column whose values have no order, such as prose, in a
@@ -452,6 +575,21 @@ class TableColumn:
         object.__setattr__(self, "kind", column_kind(self.kind, self.css, otherwise=""))
         check_drop(self.drop, self.css, self.label)
 
+    def fact(self, record: R) -> Fact:
+        """What ``record``'s page says of it."""
+
+        return Fact(self.label, self.value(record) if self.value else None, icon=self.icon)
+
+    def cell(self, record: R) -> Cell:
+        """What a column says of ``record``."""
+
+        said = self.brief or self.value
+        if said is None:
+            raise TypeError(f"The column {self.label!r} says nothing of a record: its rows are built whole.")
+        cell = Cell.saying(said(record))
+        cell = replace(cell, muted=True) if self.quiet else cell
+        return replace(cell, cut=True) if self.cut and not cell.says_nothing else cell
+
 
 # A ``data-`` attribute's name after ``data-``.
 _DATA_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -463,6 +601,60 @@ def held_data(data: Mapping[str, str], whose: str) -> None:
 
     if not all(_DATA_NAME.fullmatch(name) for name in data):
         raise ValueError(f"{whose}'s data names are lowercase words joined by hyphens, never {sorted(data)!r}.")
+
+
+@display
+class Fact:
+    """A label, its value, and what is said under it. A figure that counts
+    things takes a ``Counted`` as its label and no value: both are drawn from it."""
+
+    label: str | Counted
+    value: Said = field(default=None, metadata=QUOTED)
+    # Said under the value, a line each.
+    detail: Said | tuple[Said, ...] = field(default=(), metadata=QUOTED)
+    # The page its value opens.
+    url: str = ""
+    # A mark before the label, by its symbol in ``static/img/icons.svg``.
+    icon: str = ""
+    # What the value looks like beside it, or, under it, the parts it is made of.
+    drawing: Dots | Trend | AllocationBar | None = None
+    # What pointing at it says, where its cell holds only a word or two of it.
+    tip: str = ""
+    # What may be asked of it, under the value.
+    press: PageAction | tuple[PageAction, ...] | None = None
+    # All of it as the one value it is drawn from.
+    said: Cell = field(init=False, default=Cell())
+    # Nothing counted, drawn quiet.
+    is_zero: bool = False
+    # What the panel its value opens is found by, where a refresh draws it again.
+    id: str = ""
+    # Each ``data-`` attribute a script or a test finds it by.
+    data: Mapping[str, str] = frozendict()
+
+    @property
+    def presses(self) -> tuple[PageAction, ...]:
+        return self.press if isinstance(self.press, tuple) else (self.press,) if self.press else ()
+
+    def __post_init__(self) -> None:
+        held_data(self.data, "A fact")
+        if isinstance(count := self.label, Counted):
+            if self.value:
+                raise ValueError("A fact counting things takes its figure from its Counted, and no value.")
+            object.__setattr__(self, "label", count.words)
+            object.__setattr__(self, "value", Figure(count.figure, count.count))
+            object.__setattr__(self, "is_zero", self.is_zero or not count.count)
+        elif type(self.value) is int and not self.value:
+            object.__setattr__(self, "is_zero", True)
+        said = Cell.saying(self.value).leading_to(self.url)
+        under = self.detail if isinstance(self.detail, tuple) else (self.detail,)
+        lines = (*said.lines, *(line for each in under if not (line := Cell.saying(each)).says_nothing))
+        object.__setattr__(self, "said", replace(said, lines=lines))
+
+
+def facts[R](record: R, *fields: Field[R]) -> tuple[Fact, ...]:
+    """Each of ``fields`` as ``record``'s page says it."""
+
+    return tuple(each.fact(record) for each in fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -611,7 +803,7 @@ class DataTable:
     headings sort there; any other table sorts on the page."""
 
     label: str
-    columns: tuple[TableColumn, ...]
+    columns: tuple[Field[Any], ...]
     rows: tuple[Row, ...] = ()
     groups: tuple[Group, ...] = ()
     selectable: bool = False
@@ -668,10 +860,10 @@ class DataTable:
         object.__setattr__(self, "region", {**_UNBOXED, **self.region})
 
     @classmethod
-    def of(cls, label: str, columns: tuple[TableColumn, ...], records: Iterable[Any], **options: Any) -> DataTable:
+    def of(cls, label: str, columns: tuple[Field[Any], ...], records: Iterable[Any], **options: Any) -> DataTable:
         """The table of ``records``, each cell the one its column declares."""
 
-        return cls(label, columns, tuple(Row(tuple(c.cell(r) for c in columns if c.cell)) for r in records), **options)
+        return cls(label, columns, tuple(Row(tuple(c.cell(r) for c in columns if c.value)) for r in records), **options)
 
     @property
     def things(self) -> tuple[Row, ...]:
@@ -725,7 +917,7 @@ class DataTable:
         if self.footer is not None:
             object.__setattr__(self, "footer", kept(self.footer))
 
-    def _dated(self) -> tuple[TableColumn, ...]:
+    def _dated(self) -> tuple[Field[Any], ...]:
         """Its columns, each whose rows each say a moment or nothing marked a
         date (``date-col``), which a row keeps as it keeps its state."""
 

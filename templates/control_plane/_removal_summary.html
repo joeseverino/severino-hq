@@ -21,17 +21,9 @@ What this is, then the tuning underneath. At equal weight, defaults nobody
 chose ("Hsts subdomains: No", "Access list: 0") crowd the rows that say what
 is about to be deleted.
 {% endcomment %}
-{% facts %}
-  {% for label, value in spec_rows.primary %}
-    {% fact label %}<code>{{ value }}</code>{% endfact %}
-  {% endfor %}
-{% endfacts %}
+{% facts items=spec_rows.primary %}
 {% if spec_rows.advanced %}
   {% section "Other settings" counts=spec_rows.advanced fold=True %}
-    {% facts %}
-      {% for label, value in spec_rows.advanced %}
-        {% fact label %}<code>{{ value }}</code>{% endfact %}
-      {% endfor %}
-    {% endfacts %}
+    {% facts items=spec_rows.advanced %}
   {% endsection %}
 {% endif %}

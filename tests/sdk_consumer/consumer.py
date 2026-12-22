@@ -87,9 +87,8 @@ def measures(pace: float, beats: int, unread: float | None) -> None:
 
 def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
-    ui.Kpi("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
+    tables.Fact("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
     ui.Phrase("Behind", tone=3)  # type: ignore[arg-type]
-    ui.Kpi("Notes", 3)  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Group"), actions=("Up",))  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Backup host"), snippet="nightly backup")  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Backup host"), chips="Running")  # type: ignore[arg-type]
@@ -326,7 +325,7 @@ class WronglyDeclared(tables.ListPageMixin):
 
 
 def a_column() -> None:
-    tables.TableColumn("Note", drop="2")  # type: ignore[arg-type]
+    tables.Field("Note", drop="2")  # type: ignore[arg-type]
 
 
 def the_deployment() -> None:
@@ -428,9 +427,9 @@ def a_subscribed_calendars_events(note: Note) -> None:
 
 
 def a_finding_press() -> None:
-    # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
-    findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
-    findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
+    # A press names a command HQ has and the record it runs on by its identity; its words are its command's.
+    findings.Press("example.grade.record", target=3)  # type: ignore[arg-type]
+    findings.Press("example.grade.record", label="Record it")  # type: ignore[call-arg]
 
 
 def an_allocation(cash: Decimal, owed: Decimal) -> None:

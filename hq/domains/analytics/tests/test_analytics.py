@@ -485,7 +485,6 @@ class OverviewPageTests(SignedInTestCase):
         self.assertEqual(response.context["totals"]["sample_interval"], 10)
         coverage = response.context["coverage"]
         self.assertEqual((coverage["covered_days"], coverage["expected_days"], coverage["complete"]), (1, 7, False))
-        self.assertFalse(response.context["vitals_measured"])
 
     def test_a_window_it_does_not_offer_falls_back_to_the_default(self):
         bridged("analytics", _payload([_row()]))

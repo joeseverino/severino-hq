@@ -9,16 +9,19 @@ from typing import Any
 from django.utils.text import slugify
 
 from hq.platform.application import action_items
-from hq.platform.application.action_links import read_now_link
+from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
-from hq.platform.application.cadence import CONTROLLER_REFRESH
+from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
+from hq.platform.application.display_words import Code
 from hq.platform.application.labels import Listed
+from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction
 from hq.platform.application.pieces import Partial
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import Principal
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, Said
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
@@ -27,7 +30,7 @@ from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip
 from hq.platform.core.templatetags.value_tags import _is_this_page
 
-_COLUMNS = (TableColumn("Item"),)
+_COLUMNS = (Field("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
 _QUEUE: dict[str, Any] = {"headed": False, "controls_per_row": True}
 
@@ -205,7 +208,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         mark,
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
-        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
+        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item, "facts": origin_facts(item["origin"])}, words="")),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item.get("detail"):
@@ -224,6 +227,33 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     # Away from the queue a row of work folds nothing: what it did is its page's.
     below = () if where.glance and work else _below(item, refused, doing, where)
     return replace(title, parts=Listed(*line, join="spaced"), below=below)
+
+
+def read_facts(read: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
+    """What was read (``decisions._facts``): each label once, every value it was given beside it."""
+
+    return tuple(Fact(fact["label"], Listed(*map(_read_value, fact["values"]), join="dots")) for fact in read)
+
+
+def _read_value(value: Mapping[str, Any]) -> Said:
+    if value["link"]:
+        return value["link"]
+    return Code(value["text"]) if value["code"] else moment(value["text"]) or Quoted(value["text"])
+
+
+def origin_facts(origin: Mapping[str, Any]) -> tuple[Fact, ...]:
+    """Why an item is as urgent as it is, and what raised it (``decisions._origin``)."""
+
+    rule = origin.get("rule")
+    return (
+        Fact("Why", origin["why"]),
+        Fact("Domain", Quoted(origin["source"])),
+        Fact("Rule", rule and Listed(origin["title"], Code(rule), join="spaced")),
+        Fact("Severity", rule and origin["severity"]),
+        Fact("Defined at", rule and Code(origin["where"])),
+        Fact("Key", Code(origin["key"])),
+        Fact("Stands in for", Listed(*map(Code, origin.get("subsumes") or ()), join="spaced")),
+    )
 
 
 def _mark_of(standing: Standing) -> Cell:
@@ -254,7 +284,9 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None,
 
     lines = [doing] if doing else []
     if item["facts"]:
-        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
+        lines.append(
+            Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": read_facts(item["facts"])}, words=INSIGHT_FACTS.about))
+        )
     if item["advice"]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:
@@ -264,8 +296,8 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None,
     if item.get("links"):
         lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
     if lines and not where.grouped:
-        area = {"label": "Area", "values": [{"text": item["source"], "link": None, "code": False}]}
-        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": [area]}, words=item["source"])))
+        area = (Fact("Area", Quoted(item["source"])),)
+        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": area}, words=item["source"])))
     return (Below("", tuple(lines)),) if lines else ()
 
 
@@ -283,14 +315,12 @@ def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str)
     if not asked:
         return None
     every = any(read.get("every_connection") for read in asked)
-    read = read_now_link(
-        principal,
-        connection_refs=()
-        if every
-        else dict.fromkeys(ref for read in asked for ref in read.get("connection_refs", ())),
-        kinds=() if every else dict.fromkeys(kind for read in asked for kind in read.get("kinds", ())),
-        every_connection=every,
-    )
+    named = {
+        each: tuple(dict.fromkeys(one for read in asked for one in read.get(each, ())))
+        for each in ("connection_refs", "kinds")
+    }
+    wanted = ControllerSweepCommand(every_connection=True) if every else ControllerSweepCommand(**named)
+    read = offer(read_now(wanted), principal)
     if read is None:
         return None
     return read_ask(CONTROLLER_REFRESH.words(), with_query(read.url, {"next": here}), title=read.reason)

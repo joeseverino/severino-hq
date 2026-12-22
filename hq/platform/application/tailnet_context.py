@@ -20,11 +20,13 @@ from .findings.derived import estate_findings, serialize_finding
 from .findings.model import Finding
 from .integration_specs import ListRead, ResourceSpec
 from .json_schemas import as_written
-from .policy_links import PolicyName, PolicyNames, tagged
+from .labels import Listed
+from .policy_links import PolicyName, PolicyNames, names_said, tagged
 from .projection import page_of, projection_scope
 from .resources import EmptyQuery
 from .routes import reverse
 from .security import Capability, Principal
+from .tables import Cell, Fact
 from .tailnet import (
     NEW_DEVICES,
     RESOLVES_THROUGH,
@@ -38,6 +40,7 @@ from .tailnet import (
 from .tailnet_ports import grant_ports
 from .tailnet_presence import tailnet_presence
 from .tailnet_signers import Signer, signers
+from .tone import Tone
 from .topology import derive_topology
 lazy from .connections.answers import PolicyRulePart, Tailnet, UnreadPart
 
@@ -60,17 +63,6 @@ class NamedRule:
 
 
 @dataclass(frozen=True, slots=True)
-class TailnetSetting:
-    """One tailnet setting; ``addresses`` when its value names machines."""
-
-    label: str
-    value: str
-    addresses: tuple[PolicyName, ...] | None = None
-    # The findings page filtered to the rule this setting breaks, when it does.
-    problem_url: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class TagRow:
     tag: dict
     devices: tuple[EntityLink, ...]
@@ -82,7 +74,10 @@ class TagRow:
 class TailnetContext:
     policy: Policy
     declaration: str
-    settings: tuple[TailnetSetting, ...]
+    # Each setting's value by its label, the names it holds when they stand for machines.
+    settings: dict[str, str | tuple[PolicyName, ...]]
+    # The findings page filtered to the rule a setting breaks, by its label.
+    problems: dict[str, str]
     grants: tuple[NamedRule, ...]
     ssh_rules: tuple[NamedRule, ...]
     tags: tuple[TagRow, ...]
@@ -96,6 +91,37 @@ class TailnetContext:
     @property
     def known(self) -> bool:
         return self.policy.known
+
+    @property
+    def band(self) -> tuple[Fact, ...]:
+        """The policy counted, its ACL rules only where it still has any."""
+
+        held = self.policy
+        return (
+            Fact("Grants", len(held.grants)),
+            Fact("ACL rules", len(held.acls) or None),
+            Fact("Groups", len(held.groups)),
+            Fact("Tags", len(held.tags)),
+            Fact("Policy tests", len(held.tests)),
+        )
+
+    @property
+    def setting_facts(self) -> tuple[Fact, ...]:
+        """Each setting, one that breaks a rule leading to its finding."""
+
+        return tuple(
+            Fact(
+                label,
+                Listed(
+                    value if isinstance(value, str) else names_said(value),
+                    Cell.toned("Problem", Tone.ATTENTION, self.problems.get(label, ""))
+                    if label in self.problems
+                    else None,
+                    join="spaced",
+                ),
+            )
+            for label, value in self.settings.items()
+        )
 
     @property
     def unreadable(self) -> tuple[str, ...]:
@@ -126,11 +152,11 @@ class TailnetContext:
             },
             "settings": [
                 {
-                    "label": item.label,
-                    "value": item.value,
-                    "machines": _names(item.addresses) if item.addresses else None,
+                    "label": label,
+                    "value": value if isinstance(value, str) else ", ".join(name.text for name in value),
+                    "machines": _names(value) if value and not isinstance(value, str) else None,
                 }
-                for item in self.settings
+                for label, value in self.settings.items()
             ],
             "grants": [_rule(item, ports=True) for item in self.grants],
             "ssh_rules": [_rule(item) for item in self.ssh_rules],
@@ -211,21 +237,18 @@ def _findings(principal: Principal) -> tuple[Finding, ...]:
 _SETTING_RULES = {"devices-join-without-approval": NEW_DEVICES, "tailnet-lock-server-signs": SIGNING_DEVICES}
 
 
-def _settings(facts, names: PolicyNames, held: tuple[Signer, ...], problems: dict[str, str]):
-    """The setting rows, with the devices that can sign after tailnet lock's."""
+def _settings(facts, names: PolicyNames, held: tuple[Signer, ...]):
+    """The settings, with the devices that can sign after tailnet lock's."""
 
     for label, value in facts:
-        addresses = names.addresses(value.split(", ")) if label == RESOLVES_THROUGH else None
-        yield TailnetSetting(label, value, addresses, problems.get(label, ""))
+        yield label, names.addresses(value.split(", ")) if label == RESOLVES_THROUGH else value
         if label == TAILNET_LOCK and held:
-            yield TailnetSetting(
+            yield (
                 SIGNING_DEVICES,
-                ", ".join(signer.label for signer in held),
                 tuple(
                     PolicyName(signer.label, entity_link("machine", signer.machine) if signer.machine else None)
                     for signer in held
                 ),
-                problems.get(SIGNING_DEVICES, ""),
             )
 
 
@@ -269,11 +292,11 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
         # A key nobody is seen to hold is an unknown signer only once every device's key was read.
         keys_read = all(presence.lock_key is not None for presence in tailnet_presence().values())
         held = tuple(signer for signer in signers() if signer.machine or keys_read)
-        problems = _setting_problems(findings)
         return TailnetContext(
             policy=found,
             declaration=declaration(),
-            settings=tuple(_settings(found.facts, names, held, problems)),
+            settings=dict(_settings(found.facts, names, held)),
+            problems=_setting_problems(findings),
             signers=signers(),
             grants=tuple(
                 NamedRule(rule, names.of(rule.get("src") or ()), names.of(rule.get("dst") or ()))

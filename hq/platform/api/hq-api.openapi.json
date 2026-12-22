@@ -52,6 +52,7 @@
               "steps.link.recommended",
               "steps.link.refusal",
               "steps.link.settles",
+              "steps.link.held",
               "steps.kind",
               "steps.label",
               "steps.command",
@@ -73,6 +74,7 @@
               "actions.recommended",
               "actions.refusal",
               "actions.settles",
+              "actions.held",
               "subject",
               "subject.name",
               "subject.label",
@@ -85,6 +87,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "subject.held",
               "instance",
               "notice",
               "observed_at",
@@ -105,6 +108,7 @@
               "links.recommended",
               "links.refusal",
               "links.settles",
+              "links.held",
               "*"
             ],
             "type": "string"
@@ -444,6 +448,7 @@
               "actions.recommended",
               "actions.refusal",
               "actions.settles",
+              "actions.held",
               "dependencies",
               "dependencies.label",
               "dependencies.url",
@@ -505,6 +510,7 @@
               "reads.ability.action.recommended",
               "reads.ability.action.refusal",
               "reads.ability.action.settles",
+              "reads.ability.action.held",
               "reads.newest",
               "reads.newest.label",
               "reads.newest.url",
@@ -538,6 +544,7 @@
               "changes.action.recommended",
               "changes.action.refusal",
               "changes.action.settles",
+              "changes.action.held",
               "family_label",
               "used_for",
               "secret_store",
@@ -597,6 +604,7 @@
               "read_now.recommended",
               "read_now.refusal",
               "read_now.settles",
+              "read_now.held",
               "read_requested_at",
               "*"
             ],
@@ -2107,6 +2115,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "subject.held",
               "since",
               "*"
             ],
@@ -3227,6 +3236,7 @@
               "findings.steps.link.recommended",
               "findings.steps.link.refusal",
               "findings.steps.link.settles",
+              "findings.steps.link.held",
               "findings.steps.kind",
               "findings.steps.label",
               "findings.steps.command",
@@ -3247,6 +3257,7 @@
               "findings.offers.recommended",
               "findings.offers.refusal",
               "findings.offers.settles",
+              "findings.offers.held",
               "findings.investigations",
               "findings.investigations.name",
               "findings.investigations.label",
@@ -3259,6 +3270,7 @@
               "findings.investigations.recommended",
               "findings.investigations.refusal",
               "findings.investigations.settles",
+              "findings.investigations.held",
               "unread",
               "unread.kind",
               "unread.label",
@@ -5604,6 +5616,11 @@
           "effect": {
             "$ref": "#/components/schemas/Effect"
           },
+          "held": {
+            "default": false,
+            "description": "Whether a call of its command from this reader waits for an operator's approval rather than running.",
+            "type": "boolean"
+          },
           "label": {
             "description": "The words on the link or button: its command's own, where it runs one.",
             "type": "string"
@@ -5658,7 +5675,8 @@
           "reason",
           "recommended",
           "refusal",
-          "settles"
+          "settles",
+          "held"
         ],
         "type": "object"
       },
@@ -5671,6 +5689,9 @@
           },
           "effect": {
             "$ref": "#/components/schemas/Effect"
+          },
+          "held": {
+            "$ref": "#/components/schemas/ActionLink/properties/held"
           },
           "label": {
             "$ref": "#/components/schemas/ActionLink/properties/label"
@@ -23240,6 +23261,39 @@
         "description": "The doc's path in the vault; empty for none.",
         "type": "string"
       },
+      "OfferedPress": {
+        "additionalProperties": false,
+        "description": "A command HQ runs, as the reader it is offered to presses it.",
+        "properties": {
+          "kind": {
+            "const": "press",
+            "default": "press",
+            "description": "A command HQ runs, pressed through `link`.",
+            "type": "string"
+          },
+          "link": {
+            "$ref": "#/components/schemas/ActionLink"
+          }
+        },
+        "required": [
+          "link",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "OfferedPressPartial": {
+        "additionalProperties": false,
+        "description": "A command HQ runs, as the reader it is offered to presses it.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/OfferedPress/properties/kind"
+          },
+          "link": {
+            "$ref": "#/components/schemas/ActionLinkPartial"
+          }
+        },
+        "type": "object"
+      },
       "OpenapiSuccess": {
         "properties": {
           "openapi": {
@@ -25576,26 +25630,6 @@
         },
         "type": "object"
       },
-      "Press": {
-        "additionalProperties": false,
-        "description": "A command HQ runs through its own route, offered only to a reader who may run it.\n\nDerivation writes it, from a detector's ``Does``: a detector names the\ncommand, and never the link a reader presses.",
-        "properties": {
-          "kind": {
-            "const": "press",
-            "default": "press",
-            "description": "A command HQ runs, pressed through `link`.",
-            "type": "string"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLink"
-          }
-        },
-        "required": [
-          "link",
-          "kind"
-        ],
-        "type": "object"
-      },
       "PressAnswer": {
         "additionalProperties": false,
         "description": "The press of the person's next step, as the row on Needs you draws it.",
@@ -25674,19 +25708,6 @@
           "target": {
             "description": "The record it acts on, where its command takes one.",
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "PressPartial": {
-        "additionalProperties": false,
-        "description": "A command HQ runs through its own route, offered only to a reader who may run it.\n\nDerivation writes it, from a detector's ``Does``: a detector names the\ncommand, and never the link a reader presses.",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/Press/properties/kind"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLinkPartial"
           }
         },
         "type": "object"
@@ -33103,15 +33124,15 @@
         "discriminator": {
           "mapping": {
             "do": "#/components/schemas/Do",
-            "press": "#/components/schemas/Press",
+            "press": "#/components/schemas/OfferedPress",
             "run": "#/components/schemas/ByHand"
           },
           "propertyName": "kind"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/Press",
-            "title": "Press"
+            "$ref": "#/components/schemas/OfferedPress",
+            "title": "Offered press"
           },
           {
             "$ref": "#/components/schemas/ByHand",
@@ -33191,8 +33212,8 @@
       "StepPartial": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/PressPartial",
-            "title": "Press"
+            "$ref": "#/components/schemas/OfferedPressPartial",
+            "title": "Offered press"
           },
           {
             "$ref": "#/components/schemas/ByHandPartial",

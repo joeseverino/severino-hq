@@ -1,6 +1,6 @@
 """What a figure may be drawn as, beside being said.
 
-A ``Kpi`` takes one drawing or none: dots for a part of a whole, a trend for
+A ``Fact`` takes one drawing or none: dots for a part of a whole, a trend for
 recent readings, or an ``AllocationBar``, the parts of one whole as one bar.
 ``hq_sdk.ui`` hands these to extensions.
 """

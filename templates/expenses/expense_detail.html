@@ -1,19 +1,7 @@
 {% extends "page.html" %}
 {% block page %}
 {% layout %}
-{% card label="Expense" %}{% facts %}
-  {% fact "Cost" %}{{ expense.total_cost|money }}{% endfact %}
-  {% fact "Business use" %}{{ expense.business_use_percentage|measured:"%" }}{% endfact %}
-  {% fact "Deductible (est.)" %}{{ expense.estimated_deductible_amount|money }}{% endfact %}
-  {% if expense.payment_method %}{% fact "Payment method" value=expense.payment_method_label %}{% endif %}
-  {% if account %}{% fact "Paid from" %}{% entity account %}{% endfact %}{% endif %}
-  {% if expense.business_purpose %}{% fact "Business purpose" value=expense.business_purpose %}{% endif %}
-  {% if links.project %}{% fact "Project" %}{% entity links.project %}{% endfact %}{% endif %}
-  {% if links.asset %}{% fact "Asset" %}{% entity links.asset %}{% endfact %}{% endif %}
-  {% if links.writeup %}{% fact "Writeup or page" %}{% entity links.writeup %}{% endfact %}{% endif %}
-  {% if document %}{% fact "Document" %}{% entity document %}{% endfact %}{% endif %}
-  {% if about %}{% fact "For" %}{{ about.kind_label }} {% entity about %}{% endfact %}{% endif %}
-{% endfacts %}{% endcard %}
+{% card label="Expense" %}{% facts items=facts %}{% endcard %}
 
 {% if expense.notes %}{% section "Notes" %}{% include "partials/_linked_text.html" with parts=expense.notes|named_links only %}{% endsection %}{% endif %}
 

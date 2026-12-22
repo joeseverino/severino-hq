@@ -12,6 +12,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .approval_subjects import DECLARATIONS
 from .security import Principal, is_agent
+lazy from .infrastructure import declared_resources
 
 
 def may_be_held_by_default(spec) -> bool:
@@ -23,12 +24,15 @@ def may_be_held_by_default(spec) -> bool:
 def held_by_default(spec, command: Any, target: Any, *, principal: Principal) -> bool:
     """The default before any operator rule: a call that writes a gated
     declaration waits, by the kinds its command says it writes, else by the
-    kind of the record it names or makes."""
+    kind of the record it names or makes. A press, with no ``command`` yet, is
+    asked of every row a page draws, so its record is found in the one read of them."""
 
     if not may_be_held_by_default(spec):
         return False
     if spec.writes:
         kinds = spec.writes
+    elif target is not None and command is None:
+        kinds = tuple(each.kind for each in declared_resources() if each.key == str(target))
     elif target is not None:
         kinds = ManagedResource.objects.filter(key=str(target)).values_list("kind", flat=True)[:1]
     else:

@@ -2,7 +2,9 @@
 
 lazy from collections.abc import Iterable
 
+from hq.platform.application.pieces import Partial
 from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL, Channel
+from hq.platform.application.tables import Cell, Fact, Piece
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.request.connection import Connection, Peering
@@ -101,13 +103,12 @@ IDENTITY_STATES: dict[str, Example] = {
         '{% card label="Example profile" %}{% include "partials/_identity.html" with picture=picture '
         'name="Example Person" handle="@example" url="https://example.com/example" badge=badge '
         'tip="An example reason it is yours." about="Runs an example homelab." only %}'
-        '{% facts layout="band" label="Example account" %}'
-        '{% fact "Example followers" value=12 url="https://example.com/followers" %}'
-        '{% fact "Example following" value=9 url="https://example.com/following" %}'
-        '{% fact "Example repositories" value=4 url="https://example.com/repositories" %}'
-        '{% fact "Example starred" value=38 url="https://example.com/stars" %}'
-        "{% endfacts %}{% endcard %}",
-        {
+        '{% facts layout="band" label="Example account" items=counts %}{% endcard %}',
+        lambda: {
+            "counts": tuple(
+                Fact(f"Example {name}", count, url=f"https://example.com/{name}")
+                for name, count in (("followers", 12), ("following", 9), ("repositories", 4), ("stars", 38))
+            ),
             "picture": (
                 "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E"
                 "%3Crect width='8' height='8' fill='%23888'/%3E%3C/svg%3E"
@@ -130,17 +131,16 @@ CONNECTION_PEERING_STATES = {
     # it: across the internet with the address to look up, through a relay,
     # and on the reader's own network.
     "carriage": Example(
-        '{% section "Example link 7" %}{% facts %}'
-        '{% fact "Connection" %}{% include "partials/_connection_peering.html#carriage" with peering=internet only %}'
-        "{% endfact %}"
-        '{% fact "Relayed" %}{% include "partials/_connection_peering.html#carriage" with peering=relay only %}'
-        "{% endfact %}"
-        '{% fact "Local" %}{% include "partials/_connection_peering.html#carriage" with peering=local only %}'
-        "{% endfact %}{% endfacts %}{% endsection %}",
+        '{% section "Example link 7" %}{% facts items=peerings %}{% endsection %}',
         lambda: {
-            "internet": Peering("internet", "Direct, over the internet", address="203.0.113.7"),
-            "relay": Peering("relay", "Relayed via DERP example-region"),
-            "local": Peering("local", "Direct, on your network", address="192.0.2.30"),
+            "peerings": tuple(
+                Fact(label, Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)))
+                for label, peering in (
+                    ("Connection", Peering("internet", "Direct, over the internet", address="203.0.113.7")),
+                    ("Relayed", Peering("relay", "Relayed via DERP example-region")),
+                    ("Local", Peering("local", "Direct, on your network", address="192.0.2.30")),
+                )
+            )
         },
     ),
     # Off the tailnet with no reading of it: the address alone, and HQ by
@@ -176,8 +176,7 @@ EXAMPLE_CONNECTION_STATES = {
     # said of the example visit: as a panel's notice, and as the short mark.
     "states": Example(
         '{% section "Example connection" %}{% include "partials/_example_connection.html" with notice=True %}'
-        '{% facts %}{% fact "Example address" %}192.0.2.10 '
-        '{% include "partials/_example_connection.html" %}{% endfact %}{% endfacts %}{% endsection %}',
+        '<p>192.0.2.10 {% include "partials/_example_connection.html" %}</p>{% endsection %}',
         settings={"SEVERINO_RENDERED_COPY": True},
     ),
 }

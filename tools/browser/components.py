@@ -9,8 +9,9 @@ from django.template.loader import render_to_string
 from hq.platform.application import asks
 from hq.platform.application.asks import Ask, Standing
 from hq.platform.application.drawings import SERIES_SLOTS
+from hq.platform.application.linked import Linked
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row
 from hq.platform.application.ui import line_chart
 from hq.platform.core.part_examples.charts import ACTIVITY_CALENDAR_STATES
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
@@ -100,7 +101,7 @@ _HELD_BENEATH = "(row, selector) => Boolean(row.nextElementSibling?.querySelecto
 def _answering() -> str:
     state = DataTable(
         "Answering",
-        (TableColumn("State", kind="status"),),
+        (Field("State", kind="status"),),
         (Row((Cell.toned("Example running", "good"),)),),
     )
     return probe("{% data_table table %}", table=state)
@@ -245,7 +246,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 "{% data_table table %}",
                 table=DataTable(
                     "Folding",
-                    (TableColumn("Name"), TableColumn("Value")),
+                    (Field("Name"), Field("Value")),
                     groups=(
                         Group(
                             "Example group",
@@ -305,10 +306,15 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.pages = {
             **self.pages,
             "band-fact-probe": probe(
-                '<h3 class="eyebrow">Example heading over the band</h3>{% facts layout="band" %}'
-                '{% fact "An example label long enough to crowd its value" icon="search" %}'
-                '<a href="#example">An example value long enough that it has to wrap in a whole row</a>{% endfact %}'
-                '{% fact "Example" value="One" icon="shield" %}{% endfacts %}'
+                '<h3 class="eyebrow">Example heading over the band</h3>{% facts layout="band" items=facts %}',
+                facts=(
+                    Fact(
+                        "An example label long enough to crowd its value",
+                        Linked("An example value long enough that it has to wrap in a whole row", "#example"),
+                        icon="search",
+                    ),
+                    Fact("Example", "One", icon="shield"),
+                ),
             ),
         }
         for width in (NARROWEST, PHONE_SCREEN[0]):
@@ -459,7 +465,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 "{% data_table table %}"
                 '<form id="hq-post" method="post" hidden></form>'
                 '{% include "scripts/fragment.html" %}{% include "scripts/ask.html" %}',
-                table=DataTable("Things", (TableColumn("Name"),), (Row((Cell("A"),), asks=(ask,)),)),
+                table=DataTable("Things", (Field("Name"),), (Row((Cell("A"),), asks=(ask,)),)),
             )
 
         self.pages = {
@@ -489,7 +495,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 '{% include "scripts/fragment.html" %}{% include "scripts/ask.html" %}',
                 table=DataTable(
                     "Things",
-                    (TableColumn("Name"),),
+                    (Field("Name"),),
                     (Row((Cell("A"),), actions=(PageAction("Remove", "/example/remove/"),), asks=(ask,)),),
                 ),
             )

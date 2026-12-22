@@ -24,6 +24,7 @@ from .default_hold import held_by_default, may_be_held_by_default, needs_approva
 from .doors import interface_label
 from .labels import Listed, dotted, field_label, lower_first
 from .pieces import Partial
+from .projection import read_once
 from .security import (
     AGENT_SURFACES,
     NEEDS_A_PERSON,
@@ -80,7 +81,8 @@ def _own_rule(spec, principal: Principal) -> str | None:
 
 
 def decide(spec, principal: Principal, command, target) -> Decision:
-    """At most one query. ``command`` is the validated command, which is what runs."""
+    """At most one query. ``command`` is the validated command, which is what
+    runs, or None for a press not filled in yet, held wherever some call of it is."""
 
     default = default_rule(spec, command, target, principal=principal)
     if is_interactive(principal):
@@ -94,12 +96,25 @@ def decide(spec, principal: Principal, command, target) -> Decision:
     # The agent's own rule beats the default outright: it is how one agent is
     # allowed what the rest still wait for, and how one is kept off what its
     # grant carries. Only a call wider than any standing consent waits past it.
-    rule = _own_rule(spec, principal)
-    if rule == Rule.ALLOW and wider is not None and wider(command):
+    # A press is asked of every row a page draws, so the rules are read once for them all.
+    rule = (
+        read_once("policy.rules", rules).get((agent_subject(principal), spec.name))
+        if command is None
+        else _own_rule(spec, principal)
+    )
+    if rule == Rule.ALLOW and wider is not None and (command is None or wider(command)):
         return Decision(Rule.APPROVE, "default", default)
     if rule is None:
         return Decision(default, "default", default)
     return Decision(rule, f"{principal.actor} policy", default)
+
+
+def standing(spec, principal: Principal, target: str | None) -> str | None:
+    """What a press of ``spec`` on ``target`` meets when ``principal`` makes
+    it, before its form is filled: ``decide``'s rule, or None where they may not run it."""
+
+    rule = decide(spec, principal, None, target).rule if spec.permitted_to(principal) else Rule.DENY
+    return None if rule == Rule.DENY else rule
 
 
 def rules() -> dict[tuple[str, str], str]:
@@ -312,9 +327,9 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
         )
 
     heads = (
-        tables.TableColumn("Action"),
-        tables.TableColumn("Default", css="key-col"),
-        *(tables.TableColumn(each.label, kind="control", title=each.detail) for each in columns),
+        tables.Field("Action"),
+        tables.Field("Default", css="key-col"),
+        *(tables.Field(each.label, kind="control", title=each.detail) for each in columns),
     )
     rows = (
         tables.Group(

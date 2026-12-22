@@ -15,10 +15,11 @@ RUN = f"automation.{CACHE_FLUSH}.run"
 
 class CommandAboutTests(SimpleTestCase):
     def test_facts_are_drawn_under_a_heading_so_they_need_one(self):
-        from hq.platform.application.integration_specs import CommandAbout, CommandFact
+        from hq.platform.application.integration_specs import CommandAbout
+        from hq.platform.application.tables import Fact
 
         with self.assertRaisesRegex(ValueError, "label"):
-            CommandAbout(facts=(CommandFact("Runs on", "Any machine"),))
+            CommandAbout(facts=(Fact("Runs on", "Any machine"),))
 
 
 class ProcedurePageTests(TestCase):

@@ -16,6 +16,8 @@ from django import template
 from django.template import Context
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
+lazy from django.contrib.auth.base_user import AbstractBaseUser
+lazy from django.contrib.auth.models import AnonymousUser
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import ARROW
@@ -27,14 +29,16 @@ from hq.platform.core.template_parts import Example, Part, Purpose, answers, slo
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
+lazy from hq.platform.application.action_links import Press, offer
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, queue_pages
+lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, offered_rows, queue_pages
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
 lazy from hq.platform.application.problems import problems_about
+lazy from hq.platform.application.request.context import current as current_request
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.tables import DataTable
@@ -176,9 +180,19 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
 
 @register.filter
 def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
-    """The entries ``plugin_attention_items`` gathers as the queue's rows."""
+    """The entries ``plugin_attention_items`` gathers as the queue's rows, as
+    the person the page is for is offered them."""
 
-    return gathered_rows(entries, queue_pages())
+    rows, request = gathered_rows(entries, queue_pages()), current_request()
+    return offered_rows(rows, web_principal(signed_in(request) or AnonymousUser()))
+
+
+@register.filter
+def offered_to(presses: Iterable[Press], user: AbstractBaseUser | AnonymousUser) -> list[ActionLink]:
+    """``{{ presses|offered_to:user }}``: the links of those ``user`` may press."""
+
+    reader = web_principal(user)
+    return [link for press in presses if (link := offer(press, reader)) is not None]
 
 
 @register.filter

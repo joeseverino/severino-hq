@@ -5,7 +5,7 @@ failed, the events it holds from today on, and when the controller last read it.
 {% endcomment %}
 {% block page %}
 {% if standing.failure %}
-  {% facts %}{% fact "Read failed" %}{% status standing.failure %}{% endfact %}{% endfacts %}
+  {% facts items=failed %}
 {% endif %}
 
 {% section "Ahead" counts=rows %}

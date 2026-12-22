@@ -8,24 +8,13 @@
 
 {% layout %}
 {% section "Message" %}
-  {% facts %}
-    {% fact "Email" %}<a href="{{ reply_href }}">{{ submission.email }}</a>{% endfact %}
-  {% endfacts %}
+  {% facts items=asker %}
   {% include "partials/_linked_text.html" with parts=submission.message|named_links only %}
 {% aside %}{% status state %}{% if submission.pending %} {% waiting as waits %}{% status waits %}{% endif %}
 {% endsection %}
 
 {% section "Delivery" %}
-  {% facts %}
-    {% fact "Bot check" %}{{ submission.turnstile|or_empty }}{% endfact %}
-    {% fact "Updated" %}{{ submission.updated_at|when }}{% endfact %}
-    {% fact "IP address" %}{{ submission.ip_address|or_empty }}{% endfact %}
-    {% fact "Browser" %}{{ submission.browser|or_empty }}{% endfact %}
-    {% fact "Device" %}{{ submission.device|or_empty }}{% endfact %}
-    {% fact "Country" %}{{ submission.country|or_empty }}{% endfact %}
-    {% if submission.source_url %}{% fact "Sent from" %}{% entity submission.source_url|outside label=submission.source_url %}{% endfact %}{% endif %}
-    {% fact "User agent" %}{% muted %}{{ submission.user_agent|or_empty }}{% endmuted %}{% endfact %}
-  {% endfacts %}
+  {% facts items=facts %}
 {% endsection %}
 
 {% if notes_kept %}

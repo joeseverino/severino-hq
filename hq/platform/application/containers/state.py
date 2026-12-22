@@ -70,7 +70,7 @@ class ContainerCount:
 
     @property
     def said(self) -> str:
-        """The count as every page says it (``_container_count.html``)."""
+        """The count as every page says it."""
 
         listed = f"{self.running} of {measured(self.total - self.unlisted, 'running')}"
         unlisted = measured(self.unlisted, "not listed")

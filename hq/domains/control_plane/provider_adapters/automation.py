@@ -26,6 +26,7 @@ lazy from hq.platform.application.automation_runs import (
     timeout_words,
 )
 lazy from hq.platform.application.command_routes import command_url
+lazy from hq.platform.application.labels import short_commit
 lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.routes import reverse
 
@@ -86,7 +87,7 @@ def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow,
     """What was adopted. A run's own operation says what it found."""
 
     return (
-        ReadoutRow("Reviewed commit", "", str(spec.get("revision", "")), ("revision",)),
+        ReadoutRow("Reviewed commit", "", short_commit(spec.get("revision", "")), ("revision",)),
         ReadoutRow("Playbook file", "", str(spec.get("playbook", "")), ("playbook",)),
         ReadoutRow(
             "Effect",

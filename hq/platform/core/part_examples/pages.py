@@ -23,7 +23,7 @@ lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshn
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
 lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
-lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Field, Row
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
 lazy from hq.platform.core import source
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
@@ -36,7 +36,7 @@ def _asked(label: str, *asks: Ask) -> dict[str, DataTable]:
     rows = tuple(
         Row((Cell(name),), asks=(ask,)) for name, ask in zip(("example-main", "example-backup"), asks, strict=False)
     )
-    return {"table": DataTable(label, (TableColumn("Name", kind="identifier"),), rows)}
+    return {"table": DataTable(label, (Field("Name", kind="identifier"),), rows)}
 
 
 def _signed_in() -> dict[str, Any]:
@@ -567,15 +567,15 @@ READING_AGE_STATES = {
     # time, out of date, a try that failed, the moment alone, none, and none
     # with why. Any other reading on time says nothing.
     "states": Example(
-        '{% section "Example readings 4" %}{% facts %}'
-        '{% fact "Example heartbeat" %}{% include "partials/_reading_age.html" with reading=heartbeat only %}{% endfact %}'
-        '{% fact "Example stale" %}{% include "partials/_reading_age.html" with reading=stale only %}{% endfact %}'
-        '{% fact "Example failing" %}{% include "partials/_reading_age.html" with reading=stale tried=tried only %}'
-        "{% endfact %}"
-        '{% fact "Example moment" %}{% include "partials/_reading_age.html" with at=at only %}{% endfact %}'
-        '{% fact "Example never" %}{% include "partials/_reading_age.html" with reading=never only %}{% endfact %}'
-        '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
-        "{% endfacts %}{% endsection %}",
+        '{% section "Example readings 4" %}{% list kind="labeled" %}'
+        '<li><span>Example heartbeat</span>{% include "partials/_reading_age.html" with reading=heartbeat only %}</li>'
+        '<li><span>Example stale</span>{% include "partials/_reading_age.html" with reading=stale only %}</li>'
+        '<li><span>Example failing</span>{% include "partials/_reading_age.html" with reading=stale tried=tried only %}'
+        "</li>"
+        '<li><span>Example moment</span>{% include "partials/_reading_age.html" with at=at only %}</li>'
+        '<li><span>Example never</span>{% include "partials/_reading_age.html" with reading=never only %}</li>'
+        '<li><span>Example unread</span>{% include "partials/_reading_age.html" with unread=unread only %}</li>'
+        "{% endlist %}{% endsection %}",
         lambda: {
             "unread": Unreadable("The registry keeps ghcr.io/example/app private"),
             "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),

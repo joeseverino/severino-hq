@@ -9,24 +9,7 @@ refresh does, daily and whenever a sweep finds a new image, and the band says wh
 {% endcomment %}
 {% block page %}
 {% if containers %}
-  {% card element="div" %}{% facts layout="band" %}
-    {% fact "Containers" icon="container" %}{% include "control_plane/_container_count.html" with running=tally.count.running total=tally.count.total only %}{% detail %}<small>on {{ machines|counted:"machine" }}</small>{% endfact %}
-    {% fact "Known vulnerabilities" icon="shield" %}
-      {% status tally.vulnerable_said %}
-    {% detail %}
-      <small>{% if tally.vulnerable %}in {{ tally.vulnerable_images|counted:"image" }}{% if tally.unfixed %}{% dot %}{{ tally.unfixed_said }}{% endif %}{% endif %}{% if tally.unchecked %}{% if tally.vulnerable %}{% dot %}{% endif %}{{ tally.unchecked }} of {{ tally.count.total }} cannot be checked{% endif %}</small>
-    {% endfact %}
-    {% fact "Updates" icon="deploy" %}
-      {% status tally.updates_said %}
-    {% detail %}
-      {% if tally.update_available and tally.up_to_date or tally.update_unknown or reading.said %}<small>{% if tally.update_available and tally.up_to_date %}{{ tally.up_to_date|measured:"up to date" }}{% if tally.update_unknown %}, {% endif %}{% endif %}{% if tally.update_unknown %}{{ tally.update_unknown|measured:"unknown" }}{% endif %}{% if reading.said %}{% if tally.update_available and tally.up_to_date or tally.update_unknown %}{% dot %}{% endif %}{% include "partials/_reading_age.html" with reading=reading only %}{% endif %}</small>{% endif %}
-    {% endfact %}
-    {% fact "Pinned" icon="lock" %}
-      {% status tally.pinned_said %}
-    {% detail %}
-      <small>{% if tally.pinned == tally.pulled %}All by digest{% else %}The rest run by tag{% endif %}</small>
-    {% endfact %}
-  {% endfacts %}{% endcard %}
+  {% card element="div" %}{% facts layout="band" items=band %}{% endcard %}
 
   {% for need in need_sections %}
     {% section need.heading counts=need.groups noun="image" lede=need.lede %}

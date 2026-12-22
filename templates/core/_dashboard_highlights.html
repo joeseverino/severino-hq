@@ -4,7 +4,7 @@
   {% for section in sections %}
     {% firstof section.overview.url section.cards.0.url as overview_url %}
     {% section section.label more_label="View "|add:section.label more_url=overview_url %}
-      {% if section.overview.kpis %}{% facts layout="band" size="lead" items=section.overview.kpis %}{% else %}{% facts layout="band" size="lead" items=section.cards %}{% endif %}
+      {% facts layout="band" size="lead" items=section.figures %}
     {% aside %}{{ section.overview.period }}
     {% endsection %}
   {% endfor %}

@@ -18,6 +18,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
+from ..action_links import Press
 from ..entity_links import entity_link
 from ..exposure import FRONT_DOOR_PORTS, front_door_names, listening_ports, public_name, publicly_answering
 from ..references import Kind
@@ -33,7 +34,7 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Does, Runs, Why, Yours
+from .steps import Advice, ByHand, Do, Runs, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..certificates import served
 lazy from ..containers.running import container_watchers, containers
@@ -49,8 +50,8 @@ lazy from ..whereabouts import reads_containers_on
 SERVICE_FAULT = "service-fault"
 
 
-def _update(key: str, *, intent: str) -> Does:
-    return Does(UPDATE_CAPABILITY, key, intent=intent)
+def _update(key: str, *, intent: str) -> Press:
+    return Press(UPDATE_CAPABILITY, key, intent=intent)
 
 
 def _claims(hostname: str, facet_ids: Iterable[str] = ()) -> tuple[Any, ...]:
@@ -173,10 +174,9 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
     """Start a container HQ watches through its own command; one it does not
     watch is started by hand."""
 
+    if watcher := container_watchers().get((machine, container), ("", False))[0]:
+        return (Press("infrastructure.resource.start", watcher),)
     by_hand = ByHand.on(machine, "Start container", f"docker start {shlex.quote(container)}", Why.NOT_GRANTED)
-    watcher = container_watchers().get((machine, container), ("", False))[0]
-    if watcher:
-        return (Does("infrastructure.resource.start", watcher, by_hand=next(iter(by_hand), None)),)
     return by_hand or (Do(f"Start {container} on {machine}", label="Start container"),)
 
 

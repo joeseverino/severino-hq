@@ -13,6 +13,7 @@ lazy from django.http import HttpRequest
 lazy from django.test import RequestFactory
 
 from hq.platform.application.doors import NOBODY, Attribution
+from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import DRAWN_AT, table
 from hq.platform.core.template_parts import Example, Part
 lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
@@ -23,6 +24,7 @@ lazy from hq.platform.application.approval_review import (
     SUMMARY,
     ChangePreview,
     applies_to,
+    approval_facts,
     compare,
     following,
     grouped,
@@ -41,7 +43,7 @@ lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
-lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Field
 lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.records import RUN_IN_THE_WAY, absences
@@ -180,26 +182,23 @@ def _approval(
         _RUN_PLAYBOOK if runs else "Playbooks",
         "/example/",
     )
-    return {
-        "entry": {
-            "held": held,
-            "who": Attribution("example-agent", MCP_INTERFACE),
-            "decided_by": decided_by,
-            "tone": "attention" if pending else "",
-            "preview": shown,
-            "warnings": ("The check playbook can read changed files beyond its playbook and roles.",)
-            if pending
-            else (),
-            "ends": ends,
-            **following(shown, work),
-            "resource_url": applies_url,
-            "resource_label": applies,
-            # As an operator is offered it: both decisions while it waits.
-            "offer": Offer(tuple(_decision_link(held.id, each, _refused(each, refused)) for each in DECISIONS), "")
-            if pending
-            else NO_OFFER,
-        }
+    entry = {
+        "held": held,
+        "who": Attribution("example-agent", MCP_INTERFACE),
+        "decided_by": decided_by,
+        "tone": "attention" if pending else "",
+        "preview": shown,
+        "warnings": ("The check playbook can read changed files beyond its playbook and roles.",) if pending else (),
+        "ends": ends,
+        **following(shown, work),
+        "resource_url": applies_url,
+        "resource_label": applies,
+        # As an operator is offered it: both decisions while it waits.
+        "offer": Offer(tuple(_decision_link(held.id, each, _refused(each, refused)) for each in DECISIONS), "")
+        if pending
+        else NO_OFFER,
     }
+    return {"entry": entry | {"facts": approval_facts(entry)}}
 
 
 def _refused(decision: str, words: str) -> Refusal | None:
@@ -224,7 +223,7 @@ def _arranged_rows() -> DataTable:
     rows = tuple(
         tables.Row((Cell(name), Cell("Example network")), mark=mark, order=order) for name, mark, order in arranged
     )
-    return DataTable("Example services", (TableColumn("Service", kind="identifier"), TableColumn("Open to")), rows)
+    return DataTable("Example services", (Field("Service", kind="identifier"), Field("Open to")), rows)
 
 
 class _ExampleDistance(forms.Form):
@@ -247,7 +246,7 @@ def _edited_rows(name: str, first: str, second: str, address: str, *, said: bool
             lines = (Cell.toned("Checked", "good"), Cell(f"{miles} by the watch", muted=True)) if said else ()
             return (key, Cell(miles), Cell(editor=editor, lines=lines))
 
-        columns = ("Run", TableColumn("Miles", kind="numeric"), TableColumn("Distance check", kind="control"))
+        columns = ("Run", Field("Miles", kind="numeric"), Field("Distance check", kind="control"))
         return {"table": table(name, columns, row(first, "3.10"), row(second, "5.00"))}
 
     return Example(f'{{% section "{name}" %}}{{% data_table table %}}{{% endsection %}}', context, address=address)
@@ -408,7 +407,7 @@ PAGE_ACTION_STATES = {
         lambda: {
             "table": DataTable(
                 "Example plans",
-                (TableColumn("Container"),),
+                (Field("Container"),),
                 tuple(
                     tables.Row((Cell(name),), actions=(PageAction(f"Upgrade plan for {name}", f"/example/{name}/"),))
                     for name in ("example", "example-app")
@@ -460,9 +459,9 @@ WRITE_GAP_STATES = {
             "table": DataTable(
                 "Example messages",
                 (
-                    TableColumn("From", kind="identifier"),
-                    TableColumn("Subject"),
-                    TableColumn("Received", kind="status"),
+                    Field("From", kind="identifier"),
+                    Field("Subject"),
+                    Field("Received", kind="status"),
                 ),
                 (
                     tables.Row(
@@ -790,7 +789,7 @@ CHECK_LADDER_STATES = {
     "route": Example(
         '{% section "Example path 4" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" open=True data_example="device" %}example-laptop{% detail %}Example OS'
-        '{% more %}2 checks{% body %}{% facts %}{% fact "Address" value="192.0.2.10" %}{% endfacts %}'
+        "{% more %}2 checks{% body %}{% facts items=address %}"
         "{% check_ladder %}{% check_rung result=met %}{% check_rung result=unmet open=True %}{% endcheck_ladder %}"
         '{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
         '<li><a href="/example/machines/example-laptop/">Open machine example-laptop</a></li>'
@@ -801,7 +800,7 @@ CHECK_LADDER_STATES = {
         "{% body %}<p>The name points to example-proxy, and this request came from 192.0.2.10.</p>"
         '{% notice tone="warning" %}Point example-hq.example.com at the example proxy.{% endnotice %}{% endcheck_rung %}'
         "{% endcheck_ladder %}{% endsection %}",
-        _check_results,
+        lambda: _check_results() | {"address": (Fact("Address", "192.0.2.10"),)},
     ),
     # A route with no stop open, so it runs across its box: a stop that holds,
     # stops no check reads, each drawn as what it is, one with nothing to open
@@ -871,7 +870,7 @@ ROW_ACTIONS = Example(
     lambda: {
         "table": DataTable(
             "Example actions",
-            (TableColumn("Name"),),
+            (Field("Name"),),
             (
                 tables.Row(
                     (Cell("example-01"),),
@@ -902,11 +901,9 @@ def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = Fal
     return DataTable.of(
         "Example hosts",
         (
-            TableColumn("Host", cell=lambda name: Cell(name, f"/example/{name}/")),
-            TableColumn(
-                "State", cell=lambda name: Cell.state(MachineState.AWAY if name == away else MachineState.ONLINE)
-            ),
-            TableColumn("Cost", kind="numeric", cell=lambda name: Cell(amount=Decimal(len(name)))),
+            Field("Host", value=lambda name: Cell(name, f"/example/{name}/")),
+            Field("State", value=lambda name: Cell.state(MachineState.AWAY if name == away else MachineState.ONLINE)),
+            Field("Cost", kind="numeric", value=lambda name: Cell(amount=Decimal(len(name)))),
         ),
         ("example-host-01", "example-host-two"),
         note=note,
@@ -929,8 +926,8 @@ def _requirements() -> DataTable:
     return DataTable.of(
         "Example requirements",
         (
-            TableColumn("Requirement", cell=lambda row: Cell(row[0], name=True)),
-            TableColumn("Courses", kind="status", cell=lambda row: meter(*row[1])),
+            Field("Requirement", value=lambda row: Cell(row[0], name=True)),
+            Field("Courses", kind="status", value=lambda row: meter(*row[1])),
         ),
         (
             ("Example core", (Tone.GOOD, Tone.GOOD, Tone.ATTENTION)),
@@ -945,7 +942,7 @@ TABLE_HEADING = Example(
     context=lambda: {
         "table": table(
             "Example updates",
-            ("Name", TableColumn("Updated", kind="status", drop=2)),
+            ("Name", Field("Updated", kind="status", drop=2)),
             ("example-host", "An hour ago"),
         )
     },
@@ -955,7 +952,7 @@ ROW_GROUP = Example(
     context=lambda: {
         "table": DataTable(
             "Example groups",
-            (TableColumn("Host"),),
+            (Field("Host"),),
             groups=(
                 tables.Group(
                     "Example group",
@@ -972,7 +969,7 @@ ROW_SELECT = Example(
     context=lambda: {
         "table": DataTable(
             "Example selections",
-            (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
+            (Field("Name", kind="identifier"), Field("State", kind="status")),
             (tables.Row((Cell("example-01"), Cell.state(MachineState.ONLINE)), key=1),),
             selectable=True,
         )
@@ -1071,12 +1068,12 @@ def _every_kind() -> DataTable:
     return DataTable(
         "Example kinds",
         (
-            TableColumn("Name"),
-            TableColumn("User", css="optional-col"),
-            TableColumn("Time", css="date-col key-col"),
-            TableColumn("Cost", kind="numeric"),
-            TableColumn("State", kind="status"),
-            TableColumn("Note"),
+            Field("Name"),
+            Field("User", css="optional-col"),
+            Field("Time", css="date-col key-col"),
+            Field("Cost", kind="numeric"),
+            Field("State", kind="status"),
+            Field("Note"),
         ),
         groups=(
             tables.Group(
@@ -1101,7 +1098,7 @@ def _queue_kind() -> DataTable:
     from hq.platform.application.decisions import decision
     from hq.platform.application.pieces import Partial
     from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
-    from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, opened_problems
+    from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, INSIGHT_FACTS as READ, opened_problems
 
     def piece(part: Part, **given: Any) -> Cell:
         # Each says on its line what it is about, so its line says something.
@@ -1112,7 +1109,7 @@ def _queue_kind() -> DataTable:
         mark = Cell.toned(item["urgency"], item["status"], css=css)
         gist = Cell(item["detail"], shows="gist", data={"example": "gist"})
         pieces = (
-            piece(INSIGHT_FACTS, facts=item["facts"]),
+            piece(INSIGHT_FACTS, **READ.given()),
             piece(OPERATOR_STEPS, steps=item["steps"]),
             piece(ICON_LINKS, **LINKS.given()),
         )
@@ -1121,7 +1118,7 @@ def _queue_kind() -> DataTable:
         )
         return tables.Row((title,))
 
-    return DataTable("Example queue", (TableColumn("Item"),), tuple(row(decision(each)) for each in opened_problems()))
+    return DataTable("Example queue", (Field("Item"),), tuple(row(decision(each)) for each in opened_problems()))
 
 
 def _identifiers() -> DataTable:
@@ -1131,7 +1128,7 @@ def _identifiers() -> DataTable:
 
     return DataTable(
         "Example identifiers",
-        (TableColumn("Connection"), TableColumn("Reaches"), TableColumn("Grant"), TableColumn("Note", css="key-col")),
+        (Field("Connection"), Field("Reaches"), Field("Grant"), Field("Note", css="key-col")),
         tuple(
             tables.Row(
                 (
@@ -1171,9 +1168,9 @@ def _long_identifiers() -> DataTable:
     return table(
         "Example images",
         (
-            TableColumn("Image", kind="identifier"),
-            TableColumn("Runs as", css="key-col"),
-            TableColumn("State", kind="status"),
+            Field("Image", kind="identifier"),
+            Field("Runs as", css="key-col"),
+            Field("State", kind="status"),
         ),
         (
             Cell(
@@ -1193,7 +1190,7 @@ def _long_identifiers() -> DataTable:
 def _runs(label: str, headings: tuple[str, str], rows: dict[str, tuple[Cell, ...]]) -> DataTable:
     """A table whose second column runs each row's parts as far as its line holds."""
 
-    columns = (TableColumn(headings[0], kind="identifier"), TableColumn(headings[1]))
+    columns = (Field(headings[0], kind="identifier"), Field(headings[1]))
     drawn = tuple(tables.Row((Cell(name), Cell(fit=True, parts=Listed(*parts)))) for name, parts in rows.items())
     return DataTable(label, columns, drawn)
 
@@ -1328,7 +1325,7 @@ ROW_TOGGLE = Example(
     context=lambda: {
         "table": DataTable(
             "Example toggles",
-            (TableColumn("Host"),),
+            (Field("Host"),),
             (tables.Row((Cell("example-host-01", lines=(Cell("An example note", shows="more"),)),)),),
             headed=False,
         )

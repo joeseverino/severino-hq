@@ -13,7 +13,7 @@ from hq.platform.application.pages import PageAction, RowOrder
 from hq.platform.application.printable import Unprintable
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.table_layout import TRACKS
-from hq.platform.application.tables import Cell, DataTable, Row, RowEditor, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row, RowEditor
 from hq.platform.core.templatetags.action_tags import MOST_BESIDE, head_actions
 from hq.platform.core.templatetags.value_tags import or_empty
 from hq.platform.core.testing import leaving, render
@@ -202,16 +202,16 @@ class TableRefusalTests(SimpleTestCase):
     def test_a_column_refuses_what_cannot_be(self):
         for options in ({"kind": "color"}, {"css": "key-col", "drop": 1}, {"drop": -1}):
             with self.subTest(options), self.assertRaises(ValueError):
-                TableColumn("Name", **options)
+                Field("Name", **options)
         with self.assertRaises(ValueError):
-            leaving(TableColumn("Name", drop=1), TableColumn("Note"))
+            leaving(Field("Name", drop=1), Field("Note"))
 
     def test_a_table_draws_no_more_columns_than_its_grid_has_tracks(self):
-        columns = tuple(TableColumn(f"Column {at}") for at in range(TRACKS))
+        columns = tuple(Field(f"Column {at}") for at in range(TRACKS))
         acted = Row(tuple(Cell(column.label) for column in columns), actions=(PageAction("Open", "/"),))
         DataTable("Things", columns)
         for refused in (
-            lambda: DataTable("Things", (*columns, TableColumn("Over"))),
+            lambda: DataTable("Things", (*columns, Field("Over"))),
             lambda: DataTable("Things", columns, (acted,)),
         ):
             with self.subTest(refused), self.assertRaises(ValueError):
@@ -222,7 +222,7 @@ class TableRefusalTests(SimpleTestCase):
         would draw twice: it stands in place, or moves there whole."""
 
         held = Cell(field=object(), parts=Listed(Cell("since", shows="more"), join="spaced"))
-        table = DataTable("Things", (TableColumn("Name"), TableColumn("Note")), (Row((Cell("A"), held)),))
+        table = DataTable("Things", (Field("Name"), Field("Note")), (Row((Cell("A"), held)),))
         with self.assertRaisesMessage(ValueError, "holds no control"):
             drawn("{% data_table table %}", table=table)
 
@@ -232,7 +232,7 @@ class TableRefusalTests(SimpleTestCase):
 
         editor = RowEditor(Distance(), "example-01", "Correct", "/example/distance/", "Save", {"miles": "3.10"})
         row = Row((Cell("example-01", name=True), Cell(editor=editor)))
-        table = DataTable("Example runs", (TableColumn("Run"), TableColumn("Fix", kind="control")), (row,))
+        table = DataTable("Example runs", (Field("Run"), Field("Fix", kind="control")), (row,))
         request = RequestFactory().get("/example/runs/?edit=example-01")
         with self.assertRaisesMessage(TemplateSyntaxError, "miles"):
             drawn("{% data_table table %}", request, table=table)

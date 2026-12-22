@@ -16,9 +16,7 @@ queued work lands on that work's own page, so no result here says only that.
   show.
   {% endcomment %}
   {% if result_facts %}
-    {% facts %}
-      {% for label, value in result_facts %}{% fact label value=value %}{% endfor %}
-    {% endfacts %}
+    {% facts items=result_facts %}
   {% endif %}
   {% include "partials/_page_sections.html" with sections=result_sections spans_row=True %}
   {% include "partials/_page_sections.html" with sections=result_sections spans_row=False %}
@@ -87,9 +85,7 @@ gone (its latest runs, wide, so first) and the facts of what it is.
 {% include "partials/_page_sections.html" with sections=about.sections spans_row=True %}
 {% if about.facts %}
 {% section about.label id="command-about" %}
-  {% facts %}
-    {% for fact in about.facts %}{% if fact.links %}{% fact fact.label %}{% listed fact.links kind="words" %}{% detail %}{% for line in fact.detail %}<small>{{ line }}</small>{% endfor %}{% endfact %}{% else %}{% fact fact.label value=fact.value detail=fact.detail %}{% endif %}{% endfor %}
-  {% endfacts %}
+  {% facts items=about.facts %}
 {% endsection %}
 {% endif %}
 {% include "partials/_page_sections.html" with sections=about.sections spans_row=False %}

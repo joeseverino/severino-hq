@@ -44,9 +44,8 @@ class DeviceApprovalTests(TestCase):
 
         found = tailnet_context(principal=EVERYTHING)
 
-        marked = {item.label: item.problem_url for item in found.settings if item.problem_url}
         self.assertEqual(
-            marked,
+            found.problems,
             {"New devices": reverse("control_plane:findings") + "?rule=devices-join-without-approval"},
         )
         self.assertEqual(

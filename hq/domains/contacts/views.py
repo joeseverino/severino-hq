@@ -25,12 +25,14 @@ from hq.platform.application.entity_links import page_url
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
+from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from . import inbox
@@ -114,15 +116,16 @@ def _status(submission: dict) -> Cell:
     )
 
 
+COUNTRY = Field("Country", lambda each: each.get("country"), drop=2, quiet=True)
 _MESSAGE_COLUMNS = (
-    TableColumn("From", cell=_sender),
-    TableColumn(
-        "Received", kind="status", drop=5, cell=lambda each: Cell(moment=moment(each.get("created_at")), muted=True)
+    Field("From", value=_sender),
+    Field(
+        "Received", kind="status", drop=5, value=lambda each: Cell(moment=moment(each.get("created_at")), muted=True)
     ),
-    TableColumn("Message", drop=4, cell=lambda each: Cell(each.get("message_preview") or "", each["url"], cut=True)),
-    TableColumn("Status", kind="status", cell=_status),
-    TableColumn("Country", drop=2, cell=lambda each: Cell(each.get("country") or "", muted=True)),
-    TableColumn("#", kind="identifier", drop=1, cell=lambda each: Cell(str(each["id"]))),
+    Field("Message", drop=4, value=lambda each: Cell(each.get("message_preview") or "", each["url"], cut=True)),
+    Field("Status", kind="status", value=_status),
+    COUNTRY,
+    Field("#", kind="identifier", drop=1, value=lambda each: Cell(str(each["id"]))),
 )
 
 
@@ -245,7 +248,17 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
         return super().get_context_data(
             **kwargs,
             state=submission_state(submission),
-            reply_href=self.reply,
+            asker=(Fact("Email", submission.get("email"), url=self.reply),),
+            facts=(
+                Fact("Bot check", submission.get("turnstile")),
+                Fact("Updated", moment(submission.get("updated_at"))),
+                Fact("IP address", submission.get("ip_address")),
+                Fact("Browser", submission.get("browser")),
+                Fact("Device", submission.get("device")),
+                COUNTRY.fact(submission),
+                Fact("Sent from", Quoted(submission.get("source_url", "")), url=web_url(submission.get("source_url"))),
+                Fact("User agent", Cell(Quoted(submission.get("user_agent", "")), muted=True)),
+            ),
             gap=change_gap(),
             offered=_page_actions(submission),
             notes_kept=runs_here(REVIEW),

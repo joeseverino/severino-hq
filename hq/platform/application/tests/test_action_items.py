@@ -52,6 +52,9 @@ ITEM = {
     "steps": [],
     "no_help_reason": "",
     "read_now": None,
+    "finding": Finding(rule="example", subject="", severity="attention", claim="Example"),
+    "leads_with": "",
+    "consequences": [],
 }
 OTHER = {**ITEM, "key": "example:gadget", "label": "A gadget is stale", "count": 1}
 

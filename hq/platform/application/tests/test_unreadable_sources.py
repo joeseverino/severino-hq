@@ -8,10 +8,11 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase
 
 from hq.platform.application.findings.steps import Do
+from hq.platform.application.tables import Fact
 from hq.platform.core.testing import operator
 
 from .. import plugins
-from ..card_items import Counted, Kpi
+from ..card_items import Counted
 from ..findings.derived import estate_findings
 from ..findings.model import Finding, FindingRule
 from ..plugin_testing import installed, providers_derived_again, raising, sibling
@@ -72,7 +73,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         return unreadable
 
     def overviews(self, failing):
-        overview = DomainOverview("Example", "/example/", (Kpi("Good reading", "1"),))
+        overview = DomainOverview("Example", "/example/", (Fact("Good reading", "1"),))
         self.installed(PluginIntegration(overview=lambda: overview), PluginIntegration(overview=failing))
         with self.assertLogs(LOGGER, "ERROR") as logs:
             overviews = plugins.plugin_overviews()
@@ -176,7 +177,7 @@ class KitNamesARefusedAnswerTests(TestCase):
         self.assertEqual([line.partition(":")[0] for line in found], ["findings"])
 
     def test_the_kit_names_nothing_of_a_well_formed_provider(self):
-        overview = DomainOverview("Example", "/example/", (Kpi("Good reading", "1"),))
+        overview = DomainOverview("Example", "/example/", (Fact("Good reading", "1"),))
         manifest, contribution = sibling(
             identifier="example.wellformed",
             name="Well formed",

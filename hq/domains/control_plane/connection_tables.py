@@ -15,7 +15,7 @@ from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
 from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row
 from hq.platform.application.ui import counted
 from hq.platform.core.templatetags.action_tags import as_ask
 from hq.platform.core.templatetags.value_tags import is_this_page
@@ -30,9 +30,9 @@ def _value(field: Any) -> Cell:
 
 
 FIELD_COLUMNS = (
-    TableColumn("Field", kind="identifier", cell=lambda field: Cell(Code(field.name), readout=True)),
-    TableColumn("Value", kind="identifier", drop=2, cell=_value),
-    TableColumn("Description", css="optional-col", drop=1, cell=lambda field: Cell(field.note, muted=True)),
+    Field("Field", kind="identifier", value=lambda field: Cell(Code(field.name), readout=True)),
+    Field("Value", kind="identifier", drop=2, value=_value),
+    Field("Description", css="optional-col", drop=1, value=lambda field: Cell(field.note, muted=True)),
 )
 
 
@@ -59,10 +59,10 @@ def connections_table(found: Any, request: Any) -> DataTable:
 
 
 CONNECTION_COLUMNS = (
-    TableColumn("Connection", kind="identifier"),
-    TableColumn("Reads", drop=3),
-    TableColumn("Reaches", css="optional-col", drop=1),
-    TableColumn("State", kind="status", css="key-col"),
+    Field("Connection", kind="identifier"),
+    Field("Reads", drop=3),
+    Field("Reaches", css="optional-col", drop=1),
+    Field("State", kind="status", css="key-col"),
 )
 
 

@@ -12,7 +12,6 @@ from hq.domains.assets.services import PaymentMethod
 from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICES, Expense
 from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
 from hq.platform.application.business_use import BusinessUseShare
-from hq.platform.application.card_items import Kpi
 from hq.platform.application.command_fields import Day, Describe, Names, Refers
 from hq.platform.application.cost_sums import CostTotals, cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
@@ -24,6 +23,7 @@ from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import shared_doc
+from hq.platform.application.tables import Fact
 from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
@@ -101,7 +101,7 @@ def said_totals(totals: ListTotals, *, narrowed: bool) -> CostTotals:
     return CostTotals(Decimal(totals["total"]), Decimal(totals["deductible"]), totals["count"], narrowed)
 
 
-def category_figures(categories: list[CategorySums], *, query, choices) -> tuple[Kpi, ...]:
+def category_figures(categories: list[CategorySums], *, query, choices) -> tuple[Fact, ...]:
     """Each category's total as a figure linking to the list narrowed to it,
     said only where two or more divide the list, which a list narrowed to one
     category never is. ``query`` is the request's own, which each link keeps."""
@@ -112,9 +112,11 @@ def category_figures(categories: list[CategorySums], *, query, choices) -> tuple
     kept = query.copy()
     kept.pop("page", None)
 
-    def figure(sums: CategorySums) -> Kpi:
+    def figure(sums: CategorySums) -> Fact:
         category = kept["category"] = sums["category"]
-        return Kpi(labels.get(category, category), money(Decimal(sums["total"]), cents=False), url=with_query("", kept))
+        return Fact(
+            labels.get(category, category), money(Decimal(sums["total"]), cents=False), url=with_query("", kept)
+        )
 
     return tuple(figure(sums) for sums in categories)
 

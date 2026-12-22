@@ -11,8 +11,8 @@ once for them all with each beneath it (``one_per_cause``).
 from collections.abc import Container, Iterable, Mapping
 from dataclasses import replace
 from typing import cast
-from urllib.parse import parse_qs, urlsplit
 
+from ..action_links import Press
 from ..entity_links import NODE_KINDS, EntityLink
 from ..labels import capfirst, say
 from ..references import Reference
@@ -20,8 +20,7 @@ from ..tone import Phrase
 from ..topology_model import TopologyNode
 from ..ui import counted, unended
 from .model import Fact, Finding, FindingRule, matter_key, opens
-from .steps import Do, Plays, Press, Step
-lazy from ..action_links import command_action
+from .steps import Do, Plays, Step
 lazy from ..display_words import Code
 lazy from ..finding_flow import FINDING_RUN
 lazy from ..routes import reverse
@@ -233,7 +232,7 @@ def _own(noun: str) -> tuple[Do]:
     return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)
 
 
-def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
+def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step | Press, ...]:
     """What one cause says to do for all its ``members``: their step where it
     is the same; one run over every member's machine where their rule's
     playbook (``Plays``) runs the same one on each; else that each has its
@@ -242,14 +241,11 @@ def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
     steps = {member.steps for member in members}
     if len(steps) == 1:
         return steps.pop()
-    presses = [link for member in members for link in member.presses if not link.refusal]
-    capabilities = {link.capability for link in presses}
+    presses = [press for member in members for press in member.presses if press.refused is None]
+    capabilities = {press.capability for press in presses}
     if isinstance(members[0].remedy, Plays) and len(capabilities) == 1 and all(member.one_press for member in members):
         (capability,) = capabilities
-        hosts = tuple(
-            dict.fromkeys(host for link in presses for host in parse_qs(urlsplit(link.url).query).get("hosts", ()))
-        )
+        hosts = tuple(dict.fromkeys(host for press in presses for host in press.given.get("hosts", ())))
         if hosts:
-            url = FINDING_RUN.press_url(key, capability, hosts=hosts)
-            return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
+            return (Press(capability, given={"hosts": hosts, **FINDING_RUN.naming(key)}).asked(),)
     return _own(noun)

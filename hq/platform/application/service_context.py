@@ -21,14 +21,13 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port
 
-from .absence import Absent, Unreadable
-from .card_items import Kpi
-from .entity_links import EntityLink, entity_link, kind_label
+from .absence import Unreadable
+from .entity_links import entity_link, kind_label
 from .labels import Listed, say
 from .moments import Span, when
 from .published_sites import projects_by_hostname
-from .tables import Cell, DataTable, Row, TableColumn
-from .tone import Phrase, Tone, words_and_tone
+from .tables import Cell, DataTable, Fact, Field, Row
+from .tone import Phrase, Tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines, worker_sections
 lazy from .automation_runs import PREVIEW
@@ -76,10 +75,10 @@ class ServiceSection:
     id: str
     label: str
     # Each column's heading, or the column whole where it says more (its kind, its hover).
-    columns: tuple[str | TableColumn, ...] = ()
+    columns: tuple[str | Field[Any], ...] = ()
     records: tuple[tuple[Cell, ...], ...] = ()
     # Drawn in place of ``records`` as a list of facts (``{% facts items= %}``).
-    facts: tuple[Kpi, ...] = ()
+    facts: tuple[Fact, ...] = ()
     # ``(label, text)`` shown read-only under a disclosure, for raw readouts.
     readouts: tuple[tuple[str, str], ...] = ()
     # The reading kinds whose records it lists, so a page leaves those out of
@@ -153,7 +152,7 @@ class ServiceSection:
         actions = self.actions or ((),) * len(self.records)
         return DataTable(
             self.label,
-            tuple(column if isinstance(column, TableColumn) else TableColumn(column) for column in self.columns),
+            tuple(Field(column) if isinstance(column, str) else column for column in self.columns),
             tuple(
                 Row(cells, actions=done, evidence=evidence)
                 for cells, evidence, done in zip(self.records, below, actions, strict=True)
@@ -318,7 +317,7 @@ def machines_cell(hosts: Sequence[str]) -> Cell:
     return Cell(", ".join(hosts))
 
 
-def _traffic(service) -> SummaryItem | None:
+def _traffic(service) -> Fact | None:
     """What this host actually served, for the hosts something measures.
 
     Joined by the hostname analytics stores a reading against. A service
@@ -336,7 +335,7 @@ def _traffic(service) -> SummaryItem | None:
     # Carried rather than hidden: a figure extrapolated from one beacon in ten
     # is the best number available and still not a count.
     basis = "counted" if interval <= 1 else f"sampled 1 in {interval}"
-    return SummaryItem(
+    return Fact(
         str(dotted("Traffic", Span(timedelta(days=HOST_TRAFFIC_DAYS)))),
         counted(measured["pageviews"], "pageview"),
         detail=lines(counted(measured["visits"], "visit"), basis),
@@ -347,27 +346,7 @@ def _traffic(service) -> SummaryItem | None:
 # ----- Summary ---------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class SummaryItem:
-    """One line of a service's summary: a label, a value, and what backs it,
-    each part of that a line of its own under the value."""
-
-    label: str
-    # Its words, in their tone where they carry one (a ``Phrase``).
-    value: str | Absent
-    link: EntityLink | None = None
-    detail: tuple[str, ...] = ()
-    # What kind of fact it is, drawn as its tile: a symbol of static/img/icons.svg.
-    icon: str = ""
-
-    @property
-    def tone(self) -> str:
-        """The tone its words carry, as the answer states it beside them."""
-
-        return words_and_tone(self.value)[1] if isinstance(self.value, str) else ""
-
-
-def service_summary(service) -> tuple[SummaryItem, ...]:
+def service_summary(service) -> tuple[Fact, ...]:
     """What it is, where it runs, and whether it is healthy.
 
     Not the path: the path section follows at once and draws it hop by hop,
@@ -378,7 +357,7 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
     return tuple(
         item
         for item in (
-            SummaryItem(
+            Fact(
                 "Health",
                 Phrase(service.health.label, service.tone),
                 detail=_health_detail(service),
@@ -389,7 +368,7 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
             None if service.path.routes else replace(_where(service.path), icon="server"),
             # Only when it says something: "declared" is true of nearly every
             # name on the board, and first on the page it tells nobody anything.
-            SummaryItem("What it is", what, icon="layers") if what else None,
+            Fact("What it is", what, icon="layers") if what else None,
             _certificate(service.path),
             _project(service),
             _traffic(service),
@@ -433,29 +412,23 @@ def _what(service) -> str:
     return ""
 
 
-def _where(path) -> SummaryItem:
+def _where(path) -> Fact:
     """Where a request for the name ends: another name, a reading, a machine, or unknown."""
 
     end = path.ends_at
     if path.redirects_to:
-        return SummaryItem(
-            "Where it runs",
-            f"Redirects to {path.redirects_to}",
-            entity_link("service", path.redirects_to),
-        )
+        link = entity_link("service", path.redirects_to)
+        return Fact("Where it runs", replace(link, label=f"Redirects to {path.redirects_to}"))
     if end is not None and end.step == "hq" and path.machine:
         # HQ's own name ends at HQ; where it runs is the machine HQ is on.
-        return SummaryItem("Where it runs", path.machine, entity_link("machine", path.machine), lines(end.detail))
+        return Fact("Where it runs", entity_link("machine", path.machine), lines(end.detail))
     if end is not None and end.step in ("served", "external", "origin", "hq"):
-        return SummaryItem("Where it runs", f"{end.label} {end.name}".strip(), end.link, lines(end.detail))
+        said = f"{end.label} {end.name}".strip()
+        return Fact("Where it runs", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
-        return SummaryItem(
-            "Where it runs",
-            path.machine,
-            entity_link("machine", path.machine),
-            _container_detail(path.machine, path.answers.container),
-        )
-    return SummaryItem("Where it runs", Unreadable("not found"), detail=lines(path.gaps[0] if path.gaps else ""))
+        detail = _container_detail(path.machine, path.answers.container)
+        return Fact("Where it runs", entity_link("machine", path.machine), detail)
+    return Fact("Where it runs", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
 
 
 def _container_detail(machine: str, container: str) -> tuple[str, ...]:
@@ -468,7 +441,7 @@ def _container_detail(machine: str, container: str) -> tuple[str, ...]:
     return lines(f"Container {container}", standing.summary if standing else "")
 
 
-def _certificate(path) -> SummaryItem | None:
+def _certificate(path) -> Fact | None:
     """The certificate a client is served, when a hop reads one."""
 
     certificate = next(
@@ -482,16 +455,11 @@ def _certificate(path) -> SummaryItem | None:
     )
     if certificate is None:
         return None
-    return SummaryItem(
-        "Certificate",
-        certificate.name,
-        certificate.link,
-        lines(certificate.issuer, certificate.left),
-        icon="lock",
-    )
+    link = replace(certificate.link, label=certificate.name) if certificate.link else certificate.name
+    return Fact("Certificate", link, lines(certificate.issuer, certificate.left), icon="lock")
 
 
-def _project(service) -> SummaryItem | None:
+def _project(service) -> Fact | None:
     """The project that publishes it: where its code is, when it last moved,
     and what the GitHub App says is open or not yet deployed."""
 
@@ -508,7 +476,7 @@ def _project(service) -> SummaryItem | None:
         ),
         say(t"pushed {when(pushed)}") if project and (pushed := last_push(project)) else "",
     )
-    return SummaryItem("Project", service.project["name"], link, lines(*parts), icon="commit")
+    return Fact("Project", replace(link, label=service.project["name"]), lines(*parts), icon="commit")
 
 
 def _repository_detail(repo) -> tuple[str, ...]:

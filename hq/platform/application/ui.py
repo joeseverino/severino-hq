@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, override
 from django.utils.formats import date_format
 from django.utils.html import strip_tags
 
-from .card_items import Kpi, TimelineItem
+from .card_items import TimelineItem
 from .chart_numbers import (
     Axis,
     _format_reading,
@@ -38,6 +38,7 @@ lazy from .absence import DoesNotApply
 
 if TYPE_CHECKING:
     from .activity_calendar import ActivityCalendar
+    from .tables import Fact
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -793,7 +794,7 @@ class DomainOverview:
 
     description: str
     url: str
-    kpis: tuple[Kpi, ...]
+    kpis: tuple[Fact, ...]
     charts: tuple[StackedBarChart, ...] = ()
     calendars: tuple[ActivityCalendar, ...] = ()
     timeline: tuple[TimelineItem, ...] = ()

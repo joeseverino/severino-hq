@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import cached_property
 from typing import Any, ClassVar, override
@@ -18,7 +18,7 @@ from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
-from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name
+from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
@@ -55,22 +55,31 @@ from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import operation_history
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, quiet
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
+lazy from hq.platform.application.certificates import certificate_expires, served
+lazy from hq.platform.application.containers.facts import (
+    container_band,
+    declared_facts,
+    runtime_facts,
+    source_facts,
+    upgrade_facts,
+)
 lazy from hq.platform.application.page_relations import for_container
 lazy from hq.platform.application.projection import iso
 
-from .cells import run
+from .cells import codes, run
 from .models import ApprovalRequest, ManagedResource, OperationRequest
 from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
-from .provider_adapters.tls import CERTIFICATE_KIND
-from .provider_spec import ReadoutRow
+from .provider_adapters.tls import PublishedFact
+from .provider_spec import ReadoutRow, expiry_phrase
 from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
 lazy from .container_views import container_detail
 
@@ -93,7 +102,7 @@ def _json(value: Any) -> str:
 
 def _spec_rows(
     kind: str, key: str, spec: dict[str, Any], readout: Iterable[ReadoutRow] | None = None
-) -> dict[str, tuple[tuple[str, str], ...]]:
+) -> dict[str, tuple[Fact, ...]]:
     """A spec as an operator reads it before a destructive action, split the way
     the form splits it: fields by their model titles, an unset optional left out
     rather than shown as "None", and fields the provider declares routine folded.
@@ -106,13 +115,13 @@ def _spec_rows(
     fields = provider.spec_type.model_fields
     covered = {name for row in readout for name in row.covers} if readout is not None else set()
     titled = set(service_hostnames(kind, spec)) if readout is not None else set()
-    primary: list[tuple[str, str]] = []
-    advanced: list[tuple[str, str]] = []
+    primary: list[Fact] = []
+    advanced: list[Fact] = []
     for name, value in shown_spec(kind, spec).items():
         # A reported field's setting is the fixed goal its readout already states.
         if value is None or name in provider.reported_fields or name in covered:
             continue
-        label = field_label(name, fields[name].title) if name in fields else name
+        label = field_label(name, fields[name].title if name in fields else None)
         rendered = value_words(value)
         # And not the thing the page is already titled. A machine's name is its
         # identifier here, so the last row left after the readout would be the
@@ -123,8 +132,8 @@ def _spec_rows(
         # showing.
         if rendered == key or rendered in titled:
             continue
-        row = (label, rendered)
-        (advanced if name in provider.advanced_fields else primary).append(row)
+        shown = advanced if name in provider.advanced_fields else primary
+        shown.append(Fact(label, Cell(rendered, readout=True)))
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
 
 
@@ -138,9 +147,12 @@ def _titled(row: ReadoutRow, title: str) -> bool:
     return title == value or title.endswith(f"{LEADS_TO}{value}")
 
 
-def _linked_readout(readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
-    """The readout, with each value that names a related entity, by its name
-    or what addresses it, as its link."""
+def _readout_facts(
+    readout: tuple[ReadoutRow, ...], relationships: Any, on: Mapping[str, EntityLink]
+) -> tuple[Fact, ...]:
+    """The readout as facts: what was read, else what HQ asks, each value that
+    names a related entity its link, what HQ asks after a reading that differs,
+    and the machine ``on`` names after the row it is for."""
 
     related = {
         said: item.entity
@@ -152,18 +164,23 @@ def _linked_readout(readout: tuple[ReadoutRow, ...], relationships) -> tuple[tup
     rows = []
     for label, desired, observed, _covers in readout:
         value = str(observed or desired or "")
-        rows.append((label, desired, observed, (related[value],) if value in related else ()))
+        said = replace(Cell.of(related[value]) if value in related else Cell(value), readout=True)
+        differs = (
+            Cell.toned(f"HQ expects {desired}", Tone.SERIOUS) if observed and desired not in ("", observed) else None
+        )
+        machine = Listed("on", on[label], join="spaced") if label in on else None
+        rows.append(Fact(label, Listed(said, machine, differs, join="spaced") if value else None))
     return tuple(rows)
 
 
-def _removal_rows(resource) -> dict[str, tuple[tuple[str, str], ...]]:
+def _removal_rows(resource) -> dict[str, tuple[Fact, ...]]:
     """What a removal's confirmation states about the record: its settings,
     then each fact its own page states beyond them (the connection serving a
     domain), so the confirmation says all the page does."""
 
     rows = _spec_rows(resource.kind, resource.key, resource.spec)
     beyond = tuple(
-        (row.label, value)
+        Fact(row.label, Cell(value, readout=True))
         for row in readout_rows(resource)
         if not row.covers and (value := row.observed or row.desired)
     )
@@ -279,16 +296,16 @@ class InfrastructureListView(RecordListMixin, TemplateView):
 
 
 RECORD_COLUMNS = (
-    TableColumn("Name", kind="identifier"),
-    TableColumn("State", kind="status", css="key-col"),
-    TableColumn("Reading", kind="status", css="date-col", drop=1),
+    Field("Name", kind="identifier"),
+    Field("State", kind="status", css="key-col"),
+    Field("Reading", kind="status", css="date-col", drop=1),
 )
 CHANGE_COLUMNS = (
-    TableColumn("Record", kind="identifier"),
-    TableColumn("Change", drop=3),
-    TableColumn("Result", css="key-col"),
-    TableColumn("By", drop=2),
-    TableColumn("Time", kind="status", css="date-col", drop=1),
+    Field("Record", kind="identifier"),
+    Field("Change", drop=3),
+    Field("Result", css="key-col"),
+    Field("By", drop=2),
+    Field("Time", kind="status", css="date-col", drop=1),
 )
 # The characters of a change's note its row shows; its run's page says it whole.
 _NOTE_SHOWN = 120
@@ -455,6 +472,21 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             actions.append(PageAction.command(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant))
         return tuple(actions)
 
+    def _certificate_facts(self, way) -> tuple[Fact, ...]:
+        """When it expires is its way's row while that is listed; when HQ
+        renews it, the day its renewal's window opens, is said while that is to come."""
+
+        name, held = self.record["certificate"]["certificate_name"], served(self.row)
+        until = way.waits.until if way.waits else None
+        expires = certificate_expires(self.row)
+        return (
+            Fact("Name", name if name != self.get_page_title() else None),
+            Fact("Issuer", held.issuer if held else "Not read yet"),
+            Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
+            Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
+            Fact("Renews", Cell(moment=until, form="day") if until else None),
+        )
+
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -492,10 +524,18 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["problems"] = context["way"].problems
         if self.container is not None:
             context["container"] = self.container
+            if item := self.container["item"]:
+                context["source_facts"] = source_facts(item, self.container["managed"], self.container["edit"])
+                context["runtime_facts"] = runtime_facts(item)
+                if plan := self.container["plan"]:
+                    context["upgrade_facts"] = upgrade_facts(item.standing, plan)
+            else:
+                context["declared_facts"] = declared_facts(self.container)
             # Its State names the machine it runs on only where the trail does not.
             machine = self.container.get("machine")
             trailed = machine is not None and self.home is not None and self.home.url == machine.url
-            context["band_machine"] = None if trailed else machine
+            if self.container["standing"]:
+                context["container_band"] = container_band(self.container, None if trailed else machine)
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.
@@ -506,16 +546,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # container declares identity and nothing else.
         readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
         title = self.get_page_title()
-        context["readout_rows"] = _linked_readout(
-            tuple(row for row in readout if not _titled(row, title)), self.relationships
-        )
+        shown = tuple(row for row in readout if not _titled(row, title))
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.
-        context["origin_row"] = (
-            next((row[0] for row in context["readout_rows"] if row[0] == context["origin_phrase"]), "")
-            if record.get("origin_machine")
-            else ""
-        )
+        origin = record.get("origin_machine")
+        context["origin_row"] = bool(origin) and any(row.label == context["origin_phrase"] for row in shown)
+        on = {context["origin_phrase"]: entity_link("machine", origin["name"])} if origin else {}
+        context["readout"] = _readout_facts(shown, self.relationships, on)
         # The readings joined to it are raw data beside its own, in one fold.
         # Where a certificate is installed is its own panel, with the names checked there.
         installs = RELATIONS["installs"].phrase
@@ -523,7 +560,14 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         own = (self.home.label,) if self.home and self.home.kind == "service" else ()
         context["relationships"] = replace(self.relationships.without(installs, said=own), readouts=())
         context["readouts"] = self.relationships.readouts
-        context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], readout)
+        settings = _spec_rows(kind, record["key"], record["spec"], readout)
+        context["settings"] = (*settings["primary"], *settings["advanced"])
+        waits = context["way"].waits
+        context["waits"] = (Fact(waits.title, waits.words or waits.standing.label),) if waits else ()
+        if record["certificate"]:
+            context["certificate_facts"] = self._certificate_facts(context["way"])
+            unused = record.get("unused_names") or ()
+            context["not_served"] = (Fact("Not served", codes(unused)),) if unused else ()
         history = operation_history([run for run, _operation in history_runs(self.row)])
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
@@ -537,23 +581,23 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             INSTALL_COLUMNS,
             [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
         )
-        facts = record["status"].get("published_facts") or ()
-        targets = ManagedResource.objects.filter(key__in=[fact["target"] for fact in facts])
+        facts = held.published_facts if (held := served(self.row)) else ()
+        targets = ManagedResource.objects.filter(key__in=[fact.target for fact in facts])
         saved_to = {target.key: target for target in targets}
         context["saved"] = DataTable.of(
-            "1Password", SAVED_COLUMNS, [(fact, saved_to.get(fact["target"])) for fact in facts]
+            "1Password", SAVED_COLUMNS, [(fact, saved_to.get(fact.target)) for fact in facts]
         )
         return context
 
 
-def _item(saved: tuple[dict, ManagedResource | None]) -> Cell:
+def _item(saved: tuple[PublishedFact, ManagedResource | None]) -> Cell:
     """The item a certificate's facts are saved to, as its target declares it
     (its item and vault, else the name it declares), linked to that target;
     the save names only the target's key, all there is once its record is gone."""
 
     publication, target = saved
     if target is None:
-        return Cell(publication["target"])
+        return Cell(publication.target)
     spec = target.spec or {}
     name = str(spec.get("item") or record_name(target.kind, spec, target.key))
     vault = str(spec.get("vault") or "")
@@ -562,33 +606,33 @@ def _item(saved: tuple[dict, ManagedResource | None]) -> Cell:
     )
 
 
-def _saved(saved: tuple[dict, ManagedResource | None]) -> Cell:
+def _saved(saved: tuple[PublishedFact, ManagedResource | None]) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
     publication = saved[0]
-    if publication.get("detail"):
-        return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication["detail"], muted=True),))
-    if not publication.get("written"):
+    if publication.detail:
+        return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication.detail, muted=True),))
+    if not publication.written:
         return Cell.toned("Already up to date", "good")
     fields = [
-        *(("certificate", "key") if publication.get("material") == "written" else ()),
-        *(field.lower() for field in publication.get("fields") or ()),
+        *(("certificate", "key") if publication.material == "written" else ()),
+        *(field.lower() for field in publication.fields or ()),
     ]
     return replace(Cell.toned("Saved", "good"), lines=quiet(", ".join(fields)))
 
 
 # Each ``(connection, names checked there)`` a certificate is installed through.
 INSTALL_COLUMNS = (
-    TableColumn("Place", kind="identifier", cell=lambda place: Cell.of(place[0])),
-    TableColumn(
+    Field("Place", kind="identifier", value=lambda place: Cell.of(place[0])),
+    Field(
         "Names checked",
         kind="identifier",
-        cell=lambda place: run(Cell.of(entity_link("service", domain)) for domain in place[1]),
+        value=lambda place: run(Cell.of(entity_link("service", domain)) for domain in place[1]),
     ),
 )
 SAVED_COLUMNS = (
-    TableColumn("Item", kind="identifier", cell=_item),
-    TableColumn("Last saved", kind="status", cell=_saved),
+    Field("Item", kind="identifier", value=_item),
+    Field("Last saved", kind="status", value=_saved),
 )
 
 
@@ -676,8 +720,9 @@ class OperationView(AskMixin, View):
 class CertificateDownloadView(View):
     def get(self, _request, key):
         resource = get_object_or_404(ManagedResource, key=key)
-        certificate_pem = resource.status.get("certificate_pem", "")
-        if resource.kind != CERTIFICATE_KIND or not certificate_pem:
+        held = served(resource)
+        certificate_pem = held.certificate_pem if held else ""
+        if not certificate_pem:
             return refusal_response(refuse(Code.NOT_FOUND, "No verified certificate to download."))
         if "PRIVATE KEY-----" in certificate_pem:
             # HQ stored something it should never have: its fault, never the asker's.

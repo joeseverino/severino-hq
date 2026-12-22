@@ -30,16 +30,18 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import workers
 from .cadence import WorkerStanding, WorkerState, heard
-from .card_items import Answer, Kpi
+from .card_items import Answer
 from .entity_links import provider_label
 from .labels import capfirst
 from .projection import projected
 from .record_errors import worded
+from .tables import Cell, Fact
 from .tone import Phrase, Tone
 lazy from . import releases
-lazy from .connections.credential_sight import standing
+lazy from .connections.credential_sight import PARTIAL, standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
+lazy from .freshness import last_read
 
 if TYPE_CHECKING:
     from .connections.credential_sight import Standing
@@ -352,10 +354,29 @@ class EventsWorker:
         return workers.versions(self.record)
 
     @property
-    def facts(self) -> tuple[Kpi, ...]:
-        """What every page says of a Worker, said of this one."""
+    def facts(self) -> tuple[Fact, ...]:
+        """What every page says of a Worker, said of this one: whether its
+        deployment carries the routes HQ generates after its version, how it
+        answered each route over the last day, then how its reading stands."""
 
-        return workers.facts(self.record) if self.record else ()
+        standing, partial = self.standing, self.standing.state == PARTIAL
+        first, *rest = workers.facts(self.record) if self.record else (None,)
+        routed = Phrase("Behind", Tone.ATTENTION) if self.behind else Phrase("Current", Tone.GOOD)
+        taken = standing.age.observed_at
+        why = (Cell(capfirst(line), muted=True, tip=cause) for line, cause in standing.sight.why)
+        return (
+            *((first,) if first else ()),
+            *((Fact("Routes", routed),) if self.versions else ()),
+            *rest,
+            *(Fact(f"{route.label}, 24 h", route.said) for route in self.routes or ()),
+            Fact(
+                "Reading",
+                Cell.reading(reading=standing.age, at=taken)
+                if standing.read and not partial
+                else Phrase(standing.label, standing.tone),
+                (last_read(taken) if partial else None, *why),
+            ),
+        )
 
     @property
     def behind(self) -> bool:

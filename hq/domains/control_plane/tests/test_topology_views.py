@@ -118,9 +118,9 @@ class RecordStandingTests(TestCase):
         from hq.platform.core.part_examples.graph import topology_map
 
         item = topology_map("machine:example-host-01")["topology_detail"]
-        declared, device = (held["standing"] for held in item["records"])
+        said = [
+            [fact.label for fact in each if not fact.said.says_nothing]
+            for each in (item["facts"], *(held["facts"] for held in item["records"]))
+        ]
 
-        self.assertEqual(item["standing"].applied, "Applied and checked")
-        self.assertEqual((item["standing"].read_only, item["standing"].unchecked), (False, ()))
-        self.assertEqual((declared.applied, declared.read_only, declared.unchecked), (None, False, ()))
-        self.assertEqual((device.applied, device.read_only, device.unchecked), (None, True, ("hostname",)))
+        self.assertEqual(said, [["Settings", "Reading"], [], ["Changes", "HQ could not check"]])

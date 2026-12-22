@@ -452,7 +452,7 @@ class CommandResultProjectionTests(SignedInTestCase):
         self.assertEqual(response.status_code, 200)
         # Each is labeled as a form labels its field, from the answer's declaration.
         self.assertEqual(
-            dict(response.context["result_facts"]),
+            {fact.label: fact.value for fact in response.context["result_facts"]},
             {"Name": "example.test", "Resolver": "Example", "Resolves": "yes"},
         )
         # Each heading is its column's label, then the sort control's mark,
@@ -493,7 +493,7 @@ class CommandResultProjectionTests(SignedInTestCase):
             {"ok": True, "count": 2, "note": None, "rows": [{"b": 1, "a": 2}, {"c": 3}]}, {}, {}
         )
 
-        self.assertEqual(facts, (("Count", "2"), ("Note", missing)))
+        self.assertEqual([(fact.label, fact.value) for fact in facts], [("Count", "2"), ("Note", missing)])
         self.assertEqual(tuple(column.label for column in table.columns), ("B", "A", "C"))
         self.assertEqual(cells(table), (("1", "2", missing), (missing, missing, "3")))
 

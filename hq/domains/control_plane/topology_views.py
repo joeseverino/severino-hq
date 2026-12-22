@@ -1,8 +1,8 @@
 """The topology workspace and the drill-in for one node."""
 
 from collections import Counter
-from dataclasses import dataclass, fields, replace
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Any, override
 
 from django.core.exceptions import ImproperlyConfigured
@@ -13,14 +13,14 @@ from hq.platform.application.action_links import topology_url
 from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
-from hq.platform.application.labels import capfirst, lower_first, restates
-from hq.platform.application.moments import moment
+from hq.platform.application.labels import Listed, capfirst, lower_first, restates
+from hq.platform.application.moments import Span, moment
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import tone_class
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, Said, facts
 from hq.platform.application.tone import Tally, Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
@@ -43,7 +43,7 @@ from hq.platform.application.topology_model import (
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 
-from .models import Applied
+from .cells import codes
 from .providers import PROVIDERS
 
 # What a lane of the map is called, and what one card in it is counted as,
@@ -78,32 +78,24 @@ if repeated := [heading for heading, count in Counter(nouns[0] for nouns in _LAN
     raise ImproperlyConfigured(f"Map lanes share a heading: {', '.join(repeated)}. Name each kind apart.")
 
 
-@dataclass(frozen=True, slots=True)
-class Standing:
-    """What a node's details say of how one record stands; each field at its
-    default says nothing."""
-
-    read_only: bool = False
-    applied: Applied | None = None
-    unchecked: tuple[str, ...] = ()
-
-    @classmethod
-    def of(cls, record: TopologyRecord) -> Standing:
-        return cls(not record.managed, record.applied, record.unconfirmed_fields)
+# How one record of a node stands, each said only where it says something.
+_STANDING = (
+    Field[TopologyRecord](
+        "Changes", lambda r: None if r.managed else Cell("Read only", lines=(Cell("HQ does not change it"),))
+    ),
+    Field[TopologyRecord]("Settings", lambda r: r.applied),
+    Field[TopologyRecord]("HQ could not check", lambda r: codes(r.unconfirmed_fields)),
+)
 
 
-def said_once(records: tuple[TopologyRecord, ...]) -> tuple[Standing, tuple[Standing, ...]]:
+def said_once(records: tuple[TopologyRecord, ...]) -> tuple[tuple[Fact, ...], tuple[tuple[Fact, ...], ...]]:
     """What every record of a thing agrees on, said once for the thing, and
     what each says apart from that, said under its own name."""
 
-    standings = tuple(Standing.of(record) for record in records)
-    agreed = {
-        each.name: getattr(standings[0], each.name)
-        for each in fields(Standing)
-        if standings and len({getattr(standing, each.name) for standing in standings}) == 1
-    }
-    unsaid = {name: getattr(Standing(), name) for name in agreed}
-    return Standing(**agreed), tuple(replace(standing, **unsaid) for standing in standings)
+    each = [facts(record, *_STANDING) for record in records]
+    agreed = {at for at, said in enumerate(zip(*each, strict=True)) if all(fact == said[0] for fact in said)}
+    apart = (tuple(fact for at, fact in enumerate(said) if at not in agreed) for said in each)
+    return tuple(each[0][at] for at in sorted(agreed)), tuple(apart)
 
 
 def lane_of(node) -> str:
@@ -261,10 +253,6 @@ class TopologyView(PageMixin, TemplateView):
             topology_kinds=tuple(
                 {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes.groups
             ),
-            # Passed rather than written into the template: the window is one
-            # number, and a page that restates it drifts from the query that
-            # produced the figures the moment either changes.
-            traffic_window_days=HOST_TRAFFIC_DAYS,
             topology_detail=lanes.detail,
             topology_legend=_Legend.of(lanes.groups),
             # The cards drawn, out of every card the view holds, those held
@@ -303,10 +291,10 @@ class TopologyView(PageMixin, TemplateView):
             "topology_links": DataTable(
                 "Links shown",
                 (
-                    TableColumn("From", kind="identifier"),
-                    TableColumn("Link", drop=3),
-                    TableColumn("To", kind="identifier", drop=2),
-                    TableColumn("State", kind="status"),
+                    Field("From", kind="identifier"),
+                    Field("Link", drop=3),
+                    Field("To", kind="identifier", drop=2),
+                    Field("State", kind="status"),
                 ),
                 tuple(_link_row(edge, by_id[edge.source], by_id[edge.target]) for edge in topology.edges),
                 region={"pane": True},
@@ -424,13 +412,12 @@ class TopologyView(PageMixin, TemplateView):
                     "neighbors": " ".join(sorted(neighbors[node.id])),
                     "degree": len(rows),
                     "relations": rows,
-                    "observed_age": cls._observed_age(node.observed_at),
-                    "observable": observable(node),
-                    "standing": standing,
-                    # Each record HQ keeps of it, the node itself where it is one.
+                    "facts": (_traffic(node), *standing, _reading(node)),
+                    # What each other record of it says apart, under its name.
                     "records": tuple(
-                        {"node": record, "link": node_link(record), "standing": own}
+                        {"heading": _record_named(record), "facts": own}
                         for record, own in zip(node.held, apart, strict=True)
+                        if record.id != node.id
                     ),
                     "hop": hops.get(node.id),
                     "focus_url": cls._focus_link(node.id, lens_name),
@@ -493,8 +480,32 @@ class TopologyNodeView(TemplateView):
         )
         if not items:
             raise Http404("No such node.")
-        context.update(item=items[0], traffic_window_days=HOST_TRAFFIC_DAYS)
+        context.update(item=items[0])
         return context
+
+
+def _traffic(node) -> Fact:
+    if node.pageviews is None:
+        return Fact("Traffic")
+    views, visits = counted(node.pageviews, "pageview"), counted(node.visits, "visit")
+    return Fact("Traffic", f"{views} from {visits}", f"in the last {Span(timedelta(days=HOST_TRAFFIC_DAYS))}")
+
+
+def _reading(node) -> Fact:
+    """When it was last read, and by what."""
+
+    if not observable(node):
+        return Fact("Reading", "None", "HQ does not read this")
+    by = f"Reported by the controller on {node.controller_id}" if node.controller_id else ()
+    return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")), by)
+
+
+def _record_named(record) -> Said:
+    """A record of a node by its name, its kind and how it stands."""
+
+    link = node_link(record)
+    state = Cell.toned(record.status_label, record.status) if record.status_label else None
+    return Listed(link, Cell(link.kind_label, muted=True), state, join="spaced")
 
 
 def _link_row(edge, source, target) -> Row:

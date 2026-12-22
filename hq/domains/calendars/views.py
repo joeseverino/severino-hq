@@ -21,6 +21,7 @@ from hq.platform.application.moments import stamp_day, when, when_day, when_rang
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
 from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.tables import Fact
 from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage, CommandPress
 
@@ -192,9 +193,11 @@ class FeedView(PageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         today = timezone.localdate()
+        standing = feeds.standing_of(self.subscription)
         events = feeds.held_events(self.subscription, today=today, limit=FEED_AHEAD)
         context.update(
-            standing=feeds.standing_of(self.subscription),
+            standing=standing,
+            failed=(Fact("Read failed", standing["failure"]),),
             rows=tuple(
                 ListRow(
                     RowTitle(event.title or event.uid, event.url, external=bool(event.url)),

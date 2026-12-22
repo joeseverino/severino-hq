@@ -93,7 +93,6 @@ CLASSES = (
     "keyboard-only",
     "narrow-more",
     "narrow-only",
-    "one-line",
     "optional-col",
     "page-lede",
     "primary",

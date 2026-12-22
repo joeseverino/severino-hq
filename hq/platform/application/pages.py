@@ -45,11 +45,12 @@ lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
 lazy from .security import AuthorizationError, Capability, Principal, web_principal
+lazy from .tables import facts
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
-    from .tables import Filling
+    from .tables import Field, Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 # Each refusal page's title and words, wherever it is drawn. They never
@@ -649,6 +650,8 @@ class RecordPageMixin(PageMixin):
     # The ``ResourceSpec`` whose read of one draws the page, by its name.
     resource = ""
     context_object_name = ""
+    # The kind's fields its page draws, in order (``{% facts items=facts %}``).
+    record_facts: tuple[Field[Any], ...] = ()
     # The route's name for the identifier, where it is not the identifier's own (``pk``).
     url_kwarg = ""
     record: dict[str, Any]
@@ -707,6 +710,7 @@ class RecordPageMixin(PageMixin):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.record
+        context.setdefault("facts", facts(self.record, *self.record_facts))
         return context
 
 

@@ -12,7 +12,7 @@ from django.template import Context
 from django.template.base import FilterExpression, Parser, Token, token_kwargs
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
-from django.utils.html import conditional_escape
+from django.utils.html import conditional_escape, escape
 from django.utils.safestring import SafeData, SafeString, mark_safe
 lazy from django.conf import settings
 
@@ -50,6 +50,8 @@ from hq.platform.application.moments import (
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import SEAM, admitted, format_html, name_html, printed
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.routes import reverse
+from hq.platform.application.tables import Cell, Fact
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
     agreed as _agreed,
@@ -60,11 +62,11 @@ from hq.platform.application.ui import (
     no_value,
     urgencies,
 )
+from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
-from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import freshness, references, security
@@ -192,6 +194,14 @@ def capfirst(value: object) -> str:
     ``Code`` or ``Quoted`` value and an acronym as written."""
 
     return _capfirst(value)
+
+
+@register.filter
+def data_attributes(data: Any) -> SafeString:
+    """Each ``data-`` attribute a declaration names (``tables.held_data``), as
+    the start tag it belongs to writes it."""
+
+    return mark_safe("".join(f' data-{name}="{escape(value)}"' for name, value in data.items()))  # noqa: S308 - each value escaped, each name held
 
 
 @register.filter
@@ -795,6 +805,21 @@ def not_urgent(problems: Iterable[object] | None) -> list[object]:
 
 
 @answers(register)
+def demo_facts() -> tuple[Fact, ...]:
+    """What a visitor to a saved copy may try, each leading to the page it names."""
+
+    held = with_query(reverse("core:audit_list"), {"awaiting": 1})
+    search = Cell("Find anything", reverse("search"), data={"modal-open": "command-center"})
+    return (
+        Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
+        Fact("Approval", "Agent DNS change", url=held, icon="shield"),
+        Fact("Containers", "Trace to host", url=reverse("control_plane:containers"), icon="container"),
+        Fact("Needs you", "Triage the queue", url=reverse("action_items"), icon="check-circle"),
+        Fact("Search", search, icon="search"),
+    )
+
+
+@answers(register)
 def rendered_copy() -> datetime | None:
     """When this saved copy of HQ was saved (``SEVERINO_RENDERED_COPY``), which
     is the moment it was rendered; None for a running HQ."""
@@ -802,32 +827,29 @@ def rendered_copy() -> datetime | None:
     return timezone.now() if settings.SEVERINO_RENDERED_COPY else None
 
 
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.VALUES,
-        name="outside_link",
-        classes=("external-link",),
-        draws=(FACT,),
-        partial=OUTSIDE_LINK,
-        about=(
-            "A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); "
-            "a name is `{% entity url|outside label=name %}`."
-        ),
-        options={
-            "url": Option(about="Where it leads; anything but a web address draws what it holds, unlinked."),
-            "css": Option(about="The classes of where it stands."),
-            "tone": Option(about="A status tone its words are drawn in."),
-            "tip": Option(about="What a press or a hover shows, in place of the page it opens."),
-            "title": Option(about="Its `title`, which otherwise names the page it opens."),
-            "label": Option(about="The name a reader hears, for a link whose markup says none."),
-            "modal": Option(about="The dialog it opens where script runs, the page being its fallback."),
-            "entity": Option(about="The kind of thing it names, as `data-entity`."),
-        },
-        public=True,
-        example='{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}',
+OUTSIDE = Part(
+    purpose=Purpose.VALUES,
+    name="outside_link",
+    classes=("external-link", "tone-*"),
+    partial=OUTSIDE_LINK,
+    about=(
+        "A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); "
+        "a name is `{% entity url|outside label=name %}`."
     ),
+    options={
+        "url": Option(about="Where it leads; anything but a web address draws what it holds, unlinked."),
+        "css": Option(about="The classes of where it stands."),
+        "tone": Option(about="A status tone its words are drawn in."),
+        "tip": Option(about="What a press or a hover shows, in place of the page it opens."),
+        "title": Option(about="Its `title`, which otherwise names the page it opens."),
+        "label": Option(about="The name a reader hears, for a link whose markup says none."),
+        "modal": Option(about="The dialog it opens where script runs, the page being its fallback."),
+        "entity": Option(about="The kind of thing it names, as `data-entity`."),
+    },
+    public=True,
+    example='{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}',
 )
+slotted(OUTSIDE, library=register)
 slotted(
     library=register,
     part=Part(

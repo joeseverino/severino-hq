@@ -34,6 +34,7 @@ from ..glance import (
     DASHBOARD_MACHINE,
     DASHBOARD_SETTINGS,
     dashboard_panels,
+    panel_fact,
     panel_specs,
 )
 from ..glance_refresh import DASHBOARD_REFRESH, GLANCE_REGION, dashboard_refresh_plan, refresh_ask
@@ -96,7 +97,7 @@ class DashboardGlanceTests(TestCase):
             {(m["label"], m["value"]) for m in panel["caption"]},
             {("CPU", "37%"), ("Memory", "25%"), ("Docker storage", "3.0 GB")},
         )
-        shown = text(render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [panel]}))
+        shown = text(render_to_string("core/_dashboard_glance.html", {"glance": (panel_fact(panel),)}))
         self.assertIn("2.0 GB of 8.0 GB", shown)
         self.assertIn("4 cores", shown)
         self.assertIn("3.0 GB", shown)
@@ -126,7 +127,7 @@ class DashboardGlanceTests(TestCase):
         DashboardMachine.objects.create(machine=other, position=1)
         for machine in (self.machine, other):
             keep_machine(reported_machine(machine.key, host=HOST))
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": dashboard_panels()})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": tuple(map(panel_fact, dashboard_panels()))})
 
         for machine, name in ((self.machine, "app"), (other, "db")):
             (part,) = select(html, "data-fragment-part", f"machine-{machine.pk}")
@@ -140,7 +141,7 @@ class DashboardGlanceTests(TestCase):
     def test_compact_summary_preserves_full_readings_in_the_menu_it_opens(self):
         keep_machine(reported_machine("app-server", host=HOST))
         panel = self.machine_panel()
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [panel]})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": (panel_fact(panel),)})
 
         self.assertEqual((panel["lead"]["label"], panel["lead"]["value"]), ("CPU", "9%"))
         (opener,) = select(html, "popovertarget")
@@ -296,7 +297,7 @@ class DashboardGlanceTests(TestCase):
         DashboardRefreshRequest.objects.create(panel_id="weather", requested_at=now - cadence(MACHINE_KIND).stale_after)
         keep_weather(CLEAR, at=now - timedelta(days=1))
         weather = next(panel for panel in dashboard_panels() if panel["id"] == "weather")
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [weather]})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": (panel_fact(weather),)})
 
         self.assertIn('data-reading-age="stale"', html)
 
@@ -491,7 +492,7 @@ class GlanceRenderingTests(TestCase):
         self.assertEqual(weather["alert"].tone, "attention")
 
         self.assertEqual((weather["lead"]["label"], weather["alert"]), ("Conditions", "Wind Advisory +1"))
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [weather]})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": (panel_fact(weather),)})
         self.assertIn("Wind Advisory +1", text(html))
 
     @override_settings(TIME_ZONE="America/Chicago")
@@ -508,7 +509,7 @@ class GlanceRenderingTests(TestCase):
             )
         )
         weather = next(p for p in dashboard_panels() if p["id"] == "weather")
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [weather]})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": (panel_fact(weather),)})
 
         self.assertEqual((weather["lead"]["value"], weather["alert"]), ("83°F", "Heat Advisory"))
         self.assertEqual(weather["alert"].tone, "serious")
@@ -551,7 +552,7 @@ class GlanceRenderingTests(TestCase):
 
     def test_each_panels_refresh_is_the_shared_ask_and_fetches_the_strip(self):
         panels = tuple({**panel, "ask": refresh_ask(panel["standing"], panel["id"])} for panel in dashboard_panels())
-        html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": panels})
+        html = render_to_string("core/_dashboard_glance.html", {"glance": tuple(map(panel_fact, panels))})
 
         controls = select(html, "data-ask-refresh", GLANCE_REGION)
         self.assertEqual(len(controls), len(panels))

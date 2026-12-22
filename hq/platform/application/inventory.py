@@ -9,7 +9,7 @@ second copy of AdGuard.
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Annotated, Any, NotRequired, TypedDict
 
@@ -47,6 +47,7 @@ from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
 from .projection import projected
+from .tables import Cell, Fact
 from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
@@ -953,9 +954,25 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
                 "state": seen.state,
                 # Its state in its tone, none while it reads.
                 "state_label": Phrase(seen.label, "" if seen.state == READABLE else seen.tone),
-                "refused": get_text_list([refused.phrase for refused in refused_parts(snapshot)], "and"),
+                # What a hover over it says: the parts it was refused, else why it could not be read.
+                "tip": get_text_list([refused.phrase for refused in refused_parts(snapshot)], "and")
+                if seen.read
+                else snapshot.error,
             }
         )
+    return tuple(found)
+
+
+def sweep_facts(sweeps: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
+    """Each provider's last sweep (``inventory_state``): what it counted and how old that is, or how its read stands."""
+
+    found = []
+    for sweep in sweeps:
+        stands = sweep["state_label"]
+        count = f"{sweep['count']:,} read" if stands.tone else sweep["count"]
+        read = Cell.reading(at=sweep["age"].observed_at)
+        said = (stands, (count, read)) if stands.tone else (count, read)
+        found.append(Fact(sweep["label"], *(said if sweep["read"] else (stands,)), tip=sweep["tip"]))
     return tuple(found)
 
 

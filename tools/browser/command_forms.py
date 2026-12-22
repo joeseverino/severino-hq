@@ -16,7 +16,7 @@ from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import NONCE, ORIGIN
@@ -52,7 +52,7 @@ def _accounts() -> DataTable:
             label="Group", choices=[("", "No example group"), ("example", "Example")], required=False
         )
     remove = PageAction._built(label="Remove", url="/example/remove/", method="post")
-    columns = (TableColumn("Account", kind="identifier"), TableColumn("Group", kind="control"))
+    columns = (Field("Account", kind="identifier"), Field("Group", kind="control"))
     rows = tuple(
         Row((Cell(f"Example account {row}"), Cell(field=form[f"group-{row}"])), actions=(remove,))
         for row in range(1, 25)

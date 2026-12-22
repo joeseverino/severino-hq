@@ -9,8 +9,9 @@ lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.linked import Linked
+from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
-from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
+from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, numbered, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
@@ -38,13 +39,14 @@ lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.instances import Stands
 lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.inventory import sweep_facts
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Field, Piece
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
 
@@ -133,7 +135,7 @@ def _images() -> DataTable:
 
     return table(
         "Example images",
-        (TableColumn("Name", kind="identifier"), "Image", "Note"),
+        (Field("Name", kind="identifier"), "Image", "Note"),
         ("example-01", change("example:1.2", "example:1.4", "https://example.com/releases/"), "An example release"),
         (
             "example-02",
@@ -198,7 +200,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(CURRENT, DRAWN_AT - timedelta(minutes=5), hourly),
             "state": "readable",
             "state_label": Phrase("Readable"),
-            "refused": "",
+            "tip": "",
         },
         {
             "kind": "example.hosts",
@@ -209,7 +211,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(STALE, DRAWN_AT - timedelta(days=2), hourly),
             "state": "stale",
             "state_label": Phrase("Out of date", Tone.ATTENTION),
-            "refused": "Example addresses not read",
+            "tip": "Example addresses not read",
         },
         {
             "kind": "example.zones",
@@ -220,7 +222,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(NEVER, None, hourly),
             "state": "refused",
             "state_label": Phrase("Refused", Tone.SERIOUS),
-            "refused": "",
+            "tip": "The example provider refused the credential.",
         },
     )
 
@@ -442,12 +444,11 @@ def absences() -> DataTable:
 
 EMPTY_STATE_STATES = {
     # An absence said where a value would stand, beside a value that is
-    # there, in a list of facts and in a table's cell.
+    # there.
     "inline": Example(
-        '{% section "Example runs on" %}{% facts %}'
-        '{% fact "Example container" %}{% include "partials/_empty_state.html" with message="No example container is known." inline=True %}{% endfact %}'
-        '{% fact "Example image" value="example-1.2.3" %}'
-        "{% endfacts %}{% endsection %}"
+        '{% section "Example runs on" %}{% list kind="labeled" %}<li><span>Example container</span>'
+        '{% include "partials/_empty_state.html" with message="No example container is known." inline=True %}</li>'
+        "<li><span>Example image</span>example-1.2.3</li>{% endlist %}{% endsection %}"
     ),
     # An absence that says why: what reads it, and when it first does.
     "absent": Example(
@@ -531,9 +532,7 @@ MONTH_GRID_STATES = {
     # is stretched to, so the month ends with the row.
     "beside-taller": Example(
         '{% layout kind="split" %}{% section "Example month 4" %}{% include "partials/_month_grid.html" %}'
-        '{% endsection %}{% section "Example records" %}{% facts %}'
-        + "".join(f'{{% fact "Example fact {n}" value="example-{n:02}" %}}' for n in range(1, 25))
-        + "{% endfacts %}{% endsection %}{% endlayout %}",
+        '{% endsection %}{% section "Example records" %}' + numbered(24) + "{% endsection %}{% endlayout %}",
         lambda: {"calendar": _month_gone_by()},
     ),
 }
@@ -667,7 +666,7 @@ DOTS_STATES = {
         lambda: {
             "table": table(
                 "Example work",
-                (TableColumn("Name", kind="identifier"), "Runs"),
+                (Field("Name", kind="identifier"), "Runs"),
                 ("example.read", Cell(piece=Piece(Partial.DOTS, {"dots": runs()}, words="Example runs"))),
             )
         },
@@ -702,7 +701,7 @@ TABLE_TOOLBAR_STATES = {
             "table": _toolbar(),
             "hosts": table(
                 "Example hosts",
-                (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
+                (Field("Name", kind="identifier"), Field("State", kind="status")),
                 ("example-01", "Online"),
                 ("example-02", "Offline"),
             ),
@@ -715,18 +714,12 @@ TABLE_TOOLBAR_STATES = {
 # How old each provider's last reading is: folded as a grid, one of them
 # out of date and one unreachable; one provider's as a sentence; and its
 # age alone, in a heading's aside.
-SWEEP_FRESHNESS = Example(context=lambda: {"inventory": _inventory()})
+SWEEP_FRESHNESS = Example(context=lambda: {"facts": sweep_facts(_inventory())})
 
 
 SWEEP_FRESHNESS_STATES = {
     "one": Example(
         '{% section "Example records 2" %}{% include "partials/_sweep_freshness.html" with only_kind="example.records" %}'
-        "{% endsection %}",
-        lambda: {"inventory": _inventory()},
-    ),
-    "inline": Example(
-        '{% section "Example records 3" %}<p>An example line.</p>{% aside %}12 example records'
-        '{% include "partials/_sweep_freshness.html" with only_kind="example.records" inline=True %}'
         "{% endsection %}",
         lambda: {"inventory": _inventory()},
     ),
@@ -863,7 +856,7 @@ def _reads(*reads: Read) -> DataTable:
     )
     return table(
         "Example connections",
-        (TableColumn("Connection", kind="identifier"), TableColumn("Reads", drop=3)),
+        (Field("Connection", kind="identifier"), Field("Reads", drop=3)),
         ("example-backups", Cell(parts=pieces, fit=True)),
     )
 
@@ -1065,11 +1058,23 @@ def _opened(key: str) -> Callable[[], dict[str, Any]]:
 # What raised a row, opened by its urgency: its rule, severity and key, and how old its reading is.
 ORIGIN_PANEL = Example(
     '{% include "partials/_urgency_pill.html" %}{% include "partials/_origin_panel.html" %}',
-    lambda: {"item": decision(opened_problems()[0])},
+    lambda: {
+        "item": decision(opened_problems()[0]),
+        "facts": (Fact("Domain", "Example area"), Fact("Rule", Code("example.stale"))),
+    },
 )
 # What was read: each label once, a record HQ has a page for and one outside it linked, then a value of
 # several words beside one of several names, and a path a machine wrote, in code.
-INSIGHT_FACTS = Example(context=_opened("facts"))
+INSIGHT_FACTS = Example(
+    context=lambda: {
+        "facts": (
+            Fact("Server", Linked("host-a", "/example/")),
+            Fact("Source", Linked("1.2.1 release", "https://example.com/")),
+            Fact("Checks", Listed("disk space", "memory and swap", join="dots")),
+            Fact("Path", Code("/srv/example/compose.yaml")),
+        )
+    }
+)
 # Two commands, the second with its note.
 OPERATOR_STEPS = Example(context=_opened("steps"))
 # The pages HQ draws an icon for, each with its words, then one it names in words alone.

@@ -37,17 +37,7 @@
     once with its ends beside it, and under it on a narrow screen. Who read
     the ends and when is said once where one source read them all.
   {% endcomment %}
-  {% facts %}
-    {% for group in relationships.groups %}
-    {% with shared=group.shared %}
-    {% fact group.phrase %}{% list kind=group.read_as %}
-      {% for item in group.items %}
-      <li>{% entity item.entity %}{% if item.entity.detail %} {% muted %}{{ item.entity.detail }}{% endmuted %}{% endif %}{% if not shared %}{% if item.source or item.observed_at %} {% muted %}({% if item.source %}through {% entity item.source %}{% endif %}{% if item.source and item.observed_at %}{% dot %}{% endif %}{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}){% endmuted %}{% endif %}{% endif %}{% if item.stale %} {% status "Out of date" tone="attention" %}{% endif %}</li>
-      {% endfor %}
-    {% endlist %}{% detail %}{% if shared %}<small>{% if shared.source.url not in relationships.read_through %}From {% entity shared.source %}{% if shared.observed_at %}{% dot %}{% endif %}{% endif %}{% if shared.observed_at %}{% include "partials/_reading_age.html" with at=shared.observed_at only %}{% endif %}</small>{% endif %}{% endfact %}
-    {% endwith %}
-    {% endfor %}
-  {% endfacts %}
+  {% facts items=relationships.facts %}
   {% partial rest %}
 {% aside %}{% for link in relationships.investigations %}{% if link.name != "topology" or not topology_url %}{% button link.label link.url look="ghost compact" %}{% endif %}{% endfor %}
 {% endsection %}

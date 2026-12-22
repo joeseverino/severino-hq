@@ -195,12 +195,12 @@
   --text-4xl: 22px;
   --text-display: 40px;
 
-  /* Tones. A status color is never one value: it is a fill, ink that stays
-     legible on that fill, and a border a shade deeper than both. Those three
-     have to agree, so each tone is defined once here for every component.
+  /* Tones. A status color is a fill, a border a shade deeper, and the one
+     ink its words and marks take on that fill and off it (`--ok`, `--warn`,
+     `--danger`), so each tone is defined once here for every component.
 
      Named once here, a component asks for a tone and a new variant chooses
-     one. `--tone-bg/-ink/-line` are the contract a component reads; the
+     one. `--tone-bg/-mark/-line` are the contract a component reads; the
      `--tone-*-*` sets below are what a variant assigns to it. The neutral
      values are the fallbacks, so a component with no tone still renders.
 
@@ -209,19 +209,15 @@
      lighter in dark. An opaque gray matches a tint of about its own
      lightness. */
   --tone-neutral-bg: color-mix(in srgb, var(--ink) 7%, transparent);
-  --tone-neutral-ink: var(--ink-2);
   --tone-neutral-line: var(--line);
 
   --tone-positive-bg: light-dark(#e1efe5, #16301f);
-  --tone-positive-ink: light-dark(#16522a, #9adcb0);
   --tone-positive-line: light-dark(#b8dac3, #2a5238);
 
   --tone-caution-bg: light-dark(#fbf1d6, #302810);
-  --tone-caution-ink: light-dark(#6c5300, #ebcd6e);
   --tone-caution-line: light-dark(#ecdba0, #574619);
 
   --tone-critical-bg: light-dark(#f0dcdc, #3a1c1c);
-  --tone-critical-ink: light-dark(#6a1f1f, #f4afaf);
   --tone-critical-line: light-dark(#dfb4b4, #653232);
 
   /* The second fill level. A chip is small enough to carry a saturated tint;
@@ -235,23 +231,18 @@
   --tone-critical-wash: light-dark(#fbeaea, #331a1a);
   --tone-info-wash: light-dark(#f4f7fb, #172030);
 
-  /* The third fill, for marks that carry the strong ink rather than the muted
-     one: a tick inside a decision step, a kind badge on a hop. Paired with
-     `--ok`/`--warn`/`--danger` above, which are darker and more saturated than
-     the tone inks because they sit on less fill and often stand alone. */
+  /* The third fill, under a strong mark: a tick inside a decision step, a
+     kind badge on a hop. */
   --tone-positive-tint: light-dark(#e2efe6, #193422);
   --tone-caution-tint: light-dark(#f4ead8, #342b15);
   --tone-critical-tint: light-dark(#f6e2e0, #3a1d1d);
 
   --tone-severe-bg: light-dark(#fcdcd0, #3a2212);
-  --tone-severe-ink: light-dark(#843300, #f7bb94);
   --tone-severe-line: light-dark(#ffbfa8, #693b1d);
 
   --tone-info-bg: light-dark(#e4ebf3, #1a2536);
-  --tone-info-ink: light-dark(#1f3656, #b0c8ea);
   --tone-info-line: light-dark(#c9d3e3, #2f425e);
 
-  --tone-special-ink: light-dark(#4a2a72, #d4bff2);
 
   /* Categorical series palette. Assigned in fixed order, never cycled: color
      follows the entity, not its rank, so filtering a series must not repaint
@@ -375,14 +366,13 @@
    the roles it sets, never a palette of its own. A tone is one of the four
    (`Tone`), so `published`, `done` and `success` cannot become three
    greens. A part decides which role it reads: `--tone-bg` for a chip,
-   `--tone-wash` for a banner, `--tone-tint` under a strong mark, `--tone-ink`
-   for words on a fill, `--tone-mark` for a mark or words that stand alone.
+   `--tone-wash` for a banner, `--tone-tint` under a strong mark, `--tone-mark`
+   for words and marks, on a fill or alone.
    A notice keeps the four levels Django's messages carry. */
 .tone-good, .series-good, .notice-success {
   --tone-bg: var(--tone-positive-bg);
   --tone-wash: var(--tone-positive-wash);
   --tone-tint: var(--tone-positive-tint);
-  --tone-ink: var(--tone-positive-ink);
   --tone-line: var(--tone-positive-line);
   --tone-mark: var(--ok);
 }
@@ -390,35 +380,31 @@
   --tone-bg: var(--tone-caution-bg);
   --tone-wash: var(--tone-caution-wash);
   --tone-tint: var(--tone-caution-tint);
-  --tone-ink: var(--tone-caution-ink);
   --tone-line: var(--tone-caution-line);
   --tone-mark: var(--warn);
 }
 .tone-serious, .series-serious {
   --tone-bg: var(--tone-severe-bg);
   --tone-tint: var(--tone-critical-tint);
-  --tone-ink: var(--tone-severe-ink);
   --tone-line: var(--tone-severe-line);
   --tone-mark: var(--danger);
 }
 .tone-neutral {
   --tone-bg: var(--tone-neutral-bg);
-  --tone-ink: var(--tone-neutral-ink);
   --tone-line: var(--tone-neutral-line);
   --tone-mark: var(--ink-2);
 }
 .notice-error {
   --tone-bg: var(--tone-critical-bg);
   --tone-wash: var(--tone-critical-wash);
-  --tone-ink: var(--tone-critical-ink);
   --tone-line: var(--tone-critical-line);
   --tone-mark: var(--danger);
 }
 .notice-info {
   --tone-bg: var(--tone-info-bg);
   --tone-wash: var(--tone-info-wash);
-  --tone-ink: var(--tone-info-ink);
   --tone-line: var(--tone-info-line);
+  --tone-mark: var(--ink);
 }
 
 }

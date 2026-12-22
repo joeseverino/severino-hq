@@ -5,86 +5,8 @@ open, each list a section of its own after it. The page reads a stored
 reading; nothing here calls GitHub.
 {% endcomment %}
 {% section "GitHub" %}
-  {% facts layout="band" %}
-    {% fact "Latest commit on "|add:repo.default_branch icon="commit" %}
-      {% entity repo.head.url|outside code=True label=repo.head.sha|short_commit %}
-    {% detail %}
-      <small class="one-line" title="{{ repo.head.message }}">{{ repo.head.message }}</small>
-      <small>{% if repo.head.author %}{{ repo.head.author }}{% if repo.head.date %}{% dot %}{% endif %}{% endif %}{% if repo.head.date %}{{ repo.head.date|when_text }}{% endif %}</small>
-    {% endfact %}
-    {% fact "Checks" icon="check-circle" %}
-      {% status repo.checks_said %}
-    {% detail %}
-      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}No checks on this commit.{% endif %}</small>
-    {% endfact %}
-    {% fact "Production" icon="deploy" %}
-      {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}
-    {% detail %}
-      {% if repo.production %}
-        <small><code>{{ repo.production.sha|short_commit }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.undeployed %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
-        {% if repo.verification_said %}<small>{% status repo.verification_said %}</small>{% endif %}
-      {% else %}
-        <small>No deployments on GitHub.</small>
-      {% endif %}
-    {% endfact %}
-    {% fact "Security" icon="shield" %}
-      {% if repo.alerts %}{% entity repo.alerts_url|outside label=repo.alerts_said %}{% else %}{% status repo.alerts_said %}{% endif %}
-    {% detail %}
-      {% if repo.alerts %}
-        <small>{% if repo.severities %}{% listed repo.severities kind="words" %}{% else %}No open alerts.{% endif %}</small>
-      {% else %}
-        <small>GitHub does not offer security alerts for this repository's plan.</small>
-      {% endif %}
-    {% endfact %}
-  {% endfacts %}
-  {% with rules=repo.rules environment=repo.production_environment %}
-  {% facts %}
-    {% fact "Dependency updates" %}<div id="updates-state" class="prose" data-updates-state>{{ updated_by.label }}{% if updated_by != "none" %}{% with pulls=repo.update_pulls|length %}, {% if pulls %}<a href="#updates">{{ pulls|counted:"open update,open updates" }}</a>{% else %}none open{% endif %}{% endwith %}{% endif %}
-      {% include "projects/_updates_run.html" with run=updates_run asked=run_asked %}
-    </div>{% endfact %}
-    {% if posture.measured %}
-      {% url "posture" as posture_url %}
-      {% fact "Repository settings" url=posture_url id="github-settings" %}
-        {% status posture.passing %}
-      {% detail %}
-        <small>{% if repo.private %}Private{% else %}Public{% endif %} repo rules</small>
-      {% panel %}
-        {% if posture.unmet %}{% list %}{% for shortfall in posture.shortfalls %}<li>{% status shortfall %}</li>{% endfor %}{% endlist %}{% endif %}
-      {% foot %}
-        {% if posture.unmet %}<a href="{{ posture_url }}">Repository settings{% arrow %}</a>{% endif %}
-      {% endfact %}
-    {% endif %}
-    {% if rules %}
-      {% fact "Changes to "|add:repo.default_branch id="github-branch-rules" %}
-        {% if not repo.ruled %}No ruleset{% else %}{% if rules.pull_request %}Pull request{% if rules.reviews %} with {{ rules.reviews|counted:"approval" }}{% endif %}{% else %}No pull request{% endif %} and {% if rules.required_checks %}{{ rules.required_checks|length|counted:"check" }}{% else %}no checks{% endif %}{% endif %}
-      {% detail %}
-        {% if repo.unrequired_checks %}<small>{% status repo.unrequired_said %}</small>{% endif %}
-      {% panel %}
-        {% facts %}
-          {% if repo.ruled %}{% fact "Required" %}{% if rules.required_checks %}{% list kind="dots" %}{% for name in rules.required_checks %}<li>{{ name }}</li>{% endfor %}{% endlist %}{% else %}None{% endif %}{% endfact %}{% endif %}
-          {% if repo.unrequired_checks %}{% fact "Not required" %}{% list kind="dots" %}{% for name in repo.unrequired_checks %}<li>{{ name }}</li>{% endfor %}{% endlist %}{% endfact %}{% endif %}
-          {% fact "Force-push" %}{% if rules.blocks_force_push %}Blocked{% else %}Allowed{% endif %}{% endfact %}
-        {% endfacts %}
-      {% endfact %}
-    {% elif "branch_rules" in repo.refused %}
-      {% fact "Changes to "|add:repo.default_branch value="Not on this plan" %}
-    {% endif %}
-    {% if environment %}
-      {% fact "Deploy rules" %}
-        {% if environment.reviewers %}Approval from {% listed environment.reviewers kind="words" %}{% else %}No approval{% endif %}
-      {% detail %}
-        {% if environment.wait_minutes or environment.branches != "any" %}<small>{% if environment.wait_minutes %}{{ environment.wait_minutes|span:"minutes" }} wait{% if environment.branches != "any" %}{% dot %}{% endif %}{% endif %}{% if environment.branches == "protected" %}Protected branches only{% elif environment.branches != "any" %}Chosen branches only{% endif %}</small>{% endif %}
-      {% endfact %}
-    {% endif %}
-    {% for runner in repo.runners %}
-      {% fact "Runner" %}
-        {% if runner.status != "online" %}{% status "Offline" tone="attention" %}{% elif runner.busy %}Running a job{% else %}Idle{% endif %}
-      {% detail %}
-        <small>On {% entity "machine"|entity_of:runner.name %}</small>
-      {% endfact %}
-    {% endfor %}
-  {% endfacts %}
-  {% endwith %}
+  {% facts layout="band" items=standing %}
+  {% facts items=repo_rules %}
 {% aside %}{% entity repo.url|outside label=repo.name %}{% if repo.private %}{% dot %}private{% endif %}{% if repo.reading.said %}{% dot %}{% include "partials/_reading_age.html" with reading=repo.reading only %}{% endif %}
 {% endsection %}
 

@@ -12,7 +12,7 @@
   display: inline-flex; align-items: center; gap: var(--space-2);
   padding: 1px var(--space-4); border-radius: var(--radius-pill); font-size: var(--text-2xs); font-weight: 500;
   background: var(--tone-bg);
-  color: var(--tone-ink);
+  color: var(--tone-mark);
   border-color: var(--tone-line);
   letter-spacing: .01em;
   /* A pill is one short state; it never wraps. */
@@ -154,7 +154,7 @@
 .step-list.is-numbered > li { align-items: baseline; gap: var(--space-3); counter-increment: step; }
 .step-list.is-numbered > li::before { content: counter(step) "."; min-inline-size: 1.5em; color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 /* A numbered step's tone colors its number, where an icon's would be. */
-.step-list.is-numbered > li:is(.tone-good, .tone-attention, .tone-serious)::before { color: var(--tone-ink); }
+.step-list.is-numbered > li:is(.tone-good, .tone-attention, .tone-serious)::before { color: var(--tone-mark); }
 /* One step stands alone, with no number. */
 .step-list.is-numbered > li:only-child::before { content: none; }
 /* Steps that pair a label with its command (partials/_operator_step.html) sit

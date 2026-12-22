@@ -1,10 +1,10 @@
 """The layout's examples: each kind, holding the runs of sections a page gives it."""
 
-from hq.platform.core.part_examples import NARROW, table
+from hq.platform.application.tables import Fact
+from hq.platform.core.part_examples import NARROW, numbered, pairs, table
 from hq.platform.core.part_examples.charts import readings, weeks
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.card_items import Kpi
-lazy from hq.platform.application.tables import DataTable, TableColumn
+lazy from hq.platform.application.tables import DataTable, Field
 
 
 def _sections(*sections: tuple[str, str]) -> str:
@@ -20,7 +20,7 @@ def _flow(*sections: tuple[str, str]) -> str:
 def _named(n: int) -> str:
     """A narrow section's body naming a thing of its own."""
 
-    return f'{{% facts %}}{{% fact "Example name" value="example-{n + 10}" %}}{{% endfacts %}}'
+    return pairs(("Example name", f"example-{n + 10}"))
 
 
 # A wide section's body: a table of four columns, which takes the whole row.
@@ -28,7 +28,7 @@ _WIDE = "{% data_table hosts %}"
 
 
 def _hosts() -> dict[str, DataTable]:
-    columns = ("Name", TableColumn("State", drop=3), TableColumn("Address", drop=1), TableColumn("Seen", drop=2))
+    columns = ("Name", Field("State", drop=3), Field("Address", drop=1), Field("Seen", drop=2))
     return {"hosts": table("Example hosts", columns, ("example-01", "Online", "192.0.2.10", "Today"))}
 
 
@@ -41,12 +41,8 @@ _ROUTE = (
 )
 
 
-# A long section's body: more facts than a narrow one holds.
-_LONG = (
-    "{% facts %}"
-    + "".join(f'{{% fact "Example fact {n}" value="example-{n:02}" %}}' for n in range(1, 7))
-    + "{% endfacts %}"
-)
+# A long section's body: more than a narrow one holds.
+_LONG = numbered(6)
 
 
 # Each flow's sections stand in rows none of which holds one alone under a
@@ -145,7 +141,7 @@ LAYOUT_STATES = {
         "{% foot %}Example of how to read it.{% endsection %}"
         '{% include "partials/_chart.html" with chart=trend data_open=True %}{% endlayout %}',
         lambda: {
-            "totals": [Kpi("Example net worth", "$15,500.00", "+$1,240.00 in the last 30 days")],
+            "totals": [Fact("Example net worth", "$15,500.00", "+$1,240.00 in the last 30 days")],
             "trend": readings("Example trend", "Example readings over a month.", "Example", unit="$", days=30),
         },
     ),
@@ -158,7 +154,7 @@ LAYOUT_STATES = {
         lambda: {
             "hosts": table(
                 "Example hosts",
-                ("Name", TableColumn("State", drop=3), TableColumn("Address", drop=1), TableColumn("Seen", drop=2)),
+                ("Name", Field("State", drop=3), Field("Address", drop=1), Field("Seen", drop=2)),
                 *((f"example-{n:02}", "Online", f"192.0.2.{n}", "Today") for n in range(1, 13)),
             )
         },

@@ -43,7 +43,7 @@ class ProxyInFrontOfHQTests(TestCase):
 
         with projection_scope():
             (raised,) = estate_findings(principal=EVERYTHING, rule="proxy-refuses-uploads")
-            (press,) = raised.presses
+            (press,) = raised.offered
             held = approval_subject(command_spec(press.capability), OperationCommand(), "example-proxy")
         answer = execute_capability(
             press.capability, {"idempotency_key": "once"}, principal=mcp_principal(), target="example-proxy"
