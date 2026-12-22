@@ -767,7 +767,7 @@ def _decided(planned: AdoptionPlan, playbook: str | None) -> tuple[PlaybookChang
     if playbook in planned.proposal.rejected_playbooks:
         raise PolicyError("That playbook's change was rejected.")
     if playbook not in planned.procedures and playbook not in planned.before:
-        raise PolicyError("No playbook of this scan result has that id.")
+        raise RecordNotFound("No playbook of this scan result has that id.")
     return ()
 
 

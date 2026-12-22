@@ -29,7 +29,7 @@ from .command_fields import Describe
 from .freshness import PAGE_VISIT, freshness
 from .pages import PageVisit
 from .read_requests import ForcedRead, forced_reads
-from .record_errors import InputError
+from .record_errors import RecordNotFound
 lazy from . import machines
 lazy from .connections.credential_sight import fed_kinds
 lazy from .connections.security import ingress_kinds
@@ -239,7 +239,7 @@ def request_visit_refresh(command: VisitRefreshCommand) -> VisitRefreshed:
 
     reads = reads_of(command.subject, command.name)
     if reads is None:
-        raise InputError("HQ has no such page.")
+        raise RecordNotFound("HQ has no such page.")
     if not controller_standing().takes_reads:
         return _answer([], ())
     requested = _due(reads.kinds, timezone.now())

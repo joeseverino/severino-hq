@@ -228,11 +228,11 @@ class Press:
         return replace(self, answered=(self.refused,))
 
 
-def offer(press: Press, reader: Principal, *, refusal: str = "") -> ActionLink | None:
+def offer(press: Press, reader: Principal) -> ActionLink | None:
     """``press`` as ``reader`` is offered it: None where they may not run it
     or it is not mounted; else its link, unusable with its ``refusal`` while
-    its command would be refused (``capabilities.refusal``), or what it acts on
-    refuses it (``refusal``), and ``held`` where their call waits for a person.
+    its command would be refused (``capabilities.refusal``), and ``held`` where
+    their call waits for a person.
 
     The one place a press becomes a link, for every page, row and answer. It
     is asked for the reader being answered, never inside an answer kept for
@@ -254,7 +254,7 @@ def offer(press: Press, reader: Principal, *, refusal: str = "") -> ActionLink |
         capability=press.capability,
         target=press.subject,
         reason=press.reason,
-        refusal=refused.said if refused else refusal,
+        refusal=refused.said if refused else "",
         settles=bool(refused and refused.settles),
         held=decided == CapabilityRule.Rule.APPROVE,
     )

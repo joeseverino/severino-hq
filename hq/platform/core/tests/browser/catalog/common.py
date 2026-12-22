@@ -3,6 +3,8 @@ a part's ``Example``, drawn alone and on the page of its own."""
 
 from unittest import mock
 
+from django.core.exceptions import ImproperlyConfigured
+from django.db import connection
 from django.forms import BaseForm
 from django.template import Context, Engine
 from django.template.loader import render_to_string
@@ -45,6 +47,10 @@ def drawn(example: Example, name: str) -> str:
     return head + alone(example, name)
 
 
+def _asked(_execute, sql, *_given):
+    raise ImproperlyConfigured(f"An example states what it shows, so it reads no record: {sql}")
+
+
 def alone(example: Example, name: str) -> str:
     """The part alone, as its template draws it."""
 
@@ -53,6 +59,7 @@ def alone(example: Example, name: str) -> str:
         mock.patch.object(write_tags, "new_key", return_value=EXAMPLE_KEY),
         mock.patch.object(write_tags, "csrf_token", return_value=EXAMPLE_KEY),
         frozen(DRAWN_AT),
+        connection.execute_wrapper(_asked),
         mock.patch.object(references, "referenced_by", return_value=EXAMPLE_MENTIONS),
     ):
         given = example.given()

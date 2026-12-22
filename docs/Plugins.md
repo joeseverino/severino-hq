@@ -837,9 +837,9 @@ with a `Reading` where a refusal says what it read, and one it could not read
 what breaks each, and `hq_sdk.testing.walked(self, EXAMPLES, under="example.")`
 holds every one of those places to it, for each command under that name.
 Commands that share a need, a change or an address share its example. Under
-test, a change whose handler refuses its record for what the command does not
-declare fails the call (`UndeclaredRefusal`), whichever test makes it. A read
-that finds nothing raises `RecordNotFound`.
+test, a handler that refuses its record for what the command does not declare
+fails the call (`UndeclaredRefusal`), whichever test makes it. One whose field
+names nothing HQ has raises `RecordNotFound`, answered as 404.
 
 A handler refuses with one of the host's error codes, the ones the API
 reference lists on each operation (`Code` in

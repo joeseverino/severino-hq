@@ -26,7 +26,7 @@ from hq.platform.application.derivations import derivation
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import clock, in_units, weekday, when_day, when_range
 from hq.platform.application.projection import iso, page_of
-from hq.platform.application.record_errors import InputError
+from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes
 from hq.platform.application.records.saves import Created, as_sent, held, row, written
 from hq.platform.application.routes import reverse
@@ -329,7 +329,7 @@ def choose_source(command: SourceChoiceCommand, *, principal: Principal) -> Sour
 
     user = person(principal)
     if command.source not in {source.id for _group, source in calendar.calendar_sources()}:
-        raise InputError("No calendar source has that name.")
+        raise RecordNotFound("No calendar source has that name.")
     preference, _ = Preference.objects.select_for_update().get_or_create(user=user)
     preference.choices = {**preference.choices, command.source: bool(command.shown)}
     preference.save(update_fields=("choices", "updated_at"))

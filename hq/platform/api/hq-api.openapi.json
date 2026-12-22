@@ -4318,21 +4318,6 @@
           }
         }
       },
-      "PolicyAmendedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/PolicyAmendedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "ProfileReadRequestedSuccess": {
         "content": {
           "application/json": {
@@ -4882,21 +4867,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/UpgradeRecordSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "UploadsAllowedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/UploadsAllowedSuccess"
             }
           }
         },
@@ -24872,53 +24842,6 @@
         },
         "type": "object"
       },
-      "PolicyAmended": {
-        "additionalProperties": false,
-        "description": "The tailnet policy as saved with an amendment, and what that changes.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "change": {
-            "description": "What the amendment changes, in a clause.",
-            "type": "string"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "change"
-        ],
-        "type": "object"
-      },
-      "PolicyAmendedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PolicyAmended"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "PolicyCounts": {
         "additionalProperties": false,
         "description": "How many grants, groups, tags and tests the policy holds.",
@@ -35827,52 +35750,6 @@
         ],
         "type": "object"
       },
-      "UploadsAllowed": {
-        "additionalProperties": false,
-        "description": "The proxy as saved letting through the largest request HQ takes, and why that was asked.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "UploadsAllowedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/UploadsAllowed"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "UsagePart": {
         "additionalProperties": false,
         "properties": {
@@ -41125,7 +41002,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/UploadsAllowedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42601,7 +42478,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42676,7 +42553,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42751,7 +42628,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -47454,7 +47331,6 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneChallengesDeleteV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47462,7 +47338,6 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneTlsUpdateV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47470,7 +47345,6 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47478,7 +47352,6 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47486,7 +47359,6 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "tailnetReachAllowV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },

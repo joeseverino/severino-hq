@@ -145,7 +145,7 @@ class PlanTests(TestCase):
     def test_only_an_account_a_sign_in_names_is_asked_for(self):
         result = execute_capability(github_profile.READ_NOW, {"login": "someone-else"}, principal=operator())
 
-        self.assertEqual(result["error"], {"code": "invalid_input", "message": "No sign-in names that GitHub account."})
+        self.assertEqual(result["error"], {"code": "not_found", "message": "No sign-in names that GitHub account."})
         self.assertIsNone(asked_at(github_profile.KIND))
 
     def test_the_profiles_own_age_never_makes_a_sweep_due(self):

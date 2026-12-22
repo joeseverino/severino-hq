@@ -37,7 +37,7 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.instances import Stands
-lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.integration_specs import ListSort, Refused
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
@@ -1142,12 +1142,13 @@ def _glance() -> dict[str, Any]:
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
     first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
+    in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
             "actions": [
-                asdict(_decision_link(behind, each, RUN_IN_THE_WAY if each == APPROVE else "")) for each in DECISIONS
+                asdict(_decision_link(behind, each, in_the_way if each == APPROVE else None)) for each in DECISIONS
             ],
         },
         *rest,

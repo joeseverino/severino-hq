@@ -18,6 +18,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
+from .approval_subjects import WAITS_FOR_APPROVAL, no_rule_allows
 from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide, permit
@@ -333,7 +334,7 @@ def describe_capabilities(
             "target_label": spec.target.label if spec.target else "",
             "target_help": spec.target.help if spec.target else "",
             "target_query": dict(spec.target.query) if spec.target else {},
-            "execution_notes": list(spec.execution_notes),
+            "execution_notes": [*spec.execution_notes, *((WAITS_FOR_APPROVAL,) if no_rule_allows(spec) else ())],
             "target_initial_fields": list(spec.target_initial_fields),
             "input_schema": capability_schema(spec),
             "permitted": spec.permitted_to(principal),
@@ -811,11 +812,11 @@ def _run(
             if spec.target is None:
                 raise
             raise StaleRecord(f"That {spec.target.noun} changed after it was read.") from exc
-        except (PolicyError, RecordNotFound) as said:
+        except PolicyError as said:
             # What it needs was met as it began. Asked again, a record that
             # moved since says so; met still, nothing it declares says this. A
-            # read has no press, hold or Approve to say it first.
-            if spec.effect.changes and settings.SEVERINO_STRICT_READS:
+            # field that names nothing HQ has is the call's own, answered as not found.
+            if settings.SEVERINO_STRICT_READS:
                 with suppress(HostRefusal), projection_scope(apart=True):
                     if refused_now(spec, named_by(spec, command, target), principal, command) is None:
                         raise UndeclaredRefusal(f"{spec.name} refuses for what it does not declare: {said}") from said

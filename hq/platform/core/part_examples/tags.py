@@ -36,6 +36,7 @@ lazy from hq.platform.application.connections.credential_mint import CredentialF
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
+lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
@@ -197,7 +198,13 @@ def _approval(
             "resource_label": applies,
             # As an operator is offered it: both decisions while it waits.
             "offer": Offer(
-                tuple(_decision_link(held.id, each, refused if each == APPROVE else "") for each in DECISIONS), ""
+                tuple(
+                    _decision_link(
+                        held.id, each, Refused(refused, settles=False) if refused and each == APPROVE else None
+                    )
+                    for each in DECISIONS
+                ),
+                "",
             )
             if pending
             else NO_OFFER,

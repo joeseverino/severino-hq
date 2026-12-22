@@ -554,7 +554,6 @@ def _apply_spec() -> CapabilitySpec:
         execution_notes=(
             "Refuse one whose playbook you may not run.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
-            WAITS_FOR_APPROVAL,
         ),
         label="Apply preview",
         verb="Apply",
@@ -668,7 +667,6 @@ def _reviewed_notes(manifest: OperationManifest) -> tuple[str, ...]:
     )
 
 
-WAITS_FOR_APPROVAL = "When an agent asks, the run waits for an operator's approval."
 PREVIEW_NOTE = (
     "With `check` true it is a preview, Ansible's check mode: granted, approved and logged in as a run that acts, "
     "where only a task its playbook marks `check_mode: false` acts."
@@ -716,8 +714,7 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         execution_notes=(
             "Find each machine named.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
-            # What ``waits`` above holds, for an agent to read before it asks.
-            *((WAITS_FOR_APPROVAL,) if manifest.effect.changes else (asked_again,)),
+            *(() if manifest.effect.changes else (asked_again,)),
             f"Read how it went from `{RUNS}`, by the `operation.id` this answers.",
             *_reading_notes(manifest),
             PREVIEW_NOTE,

@@ -550,6 +550,10 @@ def apply_merged(merge: OperationRequest) -> dict[str, str]:
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}
 
 
+# What each command that ends in a run of that playbook asks of its caller.
+RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
+
+
 def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
@@ -568,13 +572,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             approves=True,
             shown=_shown,
             execution_notes=(
-                "Refuse unless you may run the one adopted playbook that applies app updates.",
+                RUNS_ITS_PLAYBOOK,
                 (
                     "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
                     "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
                     "a step of the update."
                 ),
-                "An agent's call waits for an operator's approval.",
             ),
             label="Approve update",
             verb="Approve",
@@ -595,9 +598,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             change=_applying,
             waits=every_call,
             execution_notes=(
-                "Refuse unless you may run the one adopted playbook that applies app updates.",
+                RUNS_ITS_PLAYBOOK,
                 "Queue one run of the playbook with the head as its revision, as you.",
-                "An agent's call waits for an operator's approval.",
             ),
             label="Apply update",
             verb="Apply",

@@ -269,13 +269,14 @@ def drawn_by_name(case) -> bool:
     OIDC_RP_SIGN_ALGO="RS256",
     SEVERINO_API_RESOURCE=RESOURCE,
     SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
+    SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True,
     SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
 )
 class APIProperties(InProcessAPITestCase):
     """Each generated operation reaches middleware and the authenticated adapter.
 
-    HQ holds the controller's sealing key, as a deployment that takes a secret
-    does. The showcase estate gives reads and targets records to find. Each example
+    HQ holds the controller's sealing key and may change public DNS, as a
+    deployment set up for what these commands need does. The showcase estate gives reads and targets records to find. Each example
     rolls back what it wrote, and every effect outside the database waits for
     a commit that never comes, so a generated write reaches nothing.
     """

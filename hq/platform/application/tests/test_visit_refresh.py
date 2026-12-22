@@ -13,7 +13,7 @@ from hq.platform.core.testing import declare
 from .. import visit_refresh
 from ..asks import Standing
 from ..cadence_testing import controller_arrived, controller_never_arrived
-from ..record_errors import InputError
+from ..record_errors import RecordNotFound
 from ..visit_refresh import Reads, VisitRefreshCommand, request_visit_refresh
 
 SWEEPS = override_settings(
@@ -67,7 +67,7 @@ class VisitRefreshTests(TestCase):
 
         with page(FAST):
             for subject, name in (("example", "unknown"), ("no-such-subject", "known")):
-                with self.subTest(subject=subject), self.assertRaises(InputError):
+                with self.subTest(subject=subject), self.assertRaises(RecordNotFound):
                     request_visit_refresh(VisitRefreshCommand(subject, name))
         self.assertEqual(asked(), set())
 

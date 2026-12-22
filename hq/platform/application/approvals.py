@@ -69,7 +69,7 @@ lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
 lazy from .instances import file_in, flow_of, unoffered, workflow_of
-lazy from .integration_specs import capability_fields
+lazy from .integration_specs import Refused, capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
@@ -529,11 +529,24 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     asked = {row.pk: row for row in rows}
     offered = {}
     for pk, refused in refusals(principal, rows).items():
-        kept = {APPROVE: _unappliable(asked[pk], principal)} if refused[APPROVE] is None else {}
-        actions = tuple(_decision_link(pk, each, kept.get(each, "")) for each, why in refused.items() if why is None)
+        actions = tuple(
+            _decision_link(pk, each, _refused_now(asked[pk], each, principal))
+            for each, why in refused.items()
+            if why is None
+        )
         withheld = next((why.words for why in refused.values() if why), "")
         offered[pk] = Offer(actions, withheld)
     return offered
+
+
+def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> Refused | None:
+    """Why ``decision`` on ``held`` would be refused now, or None: its
+    command's own answer, then, for an Approve, what it could not apply."""
+
+    refused = capabilities.refusal(decision, {"approval_id": str(held.pk)})
+    if refused is None and decision == APPROVE and (why := _unappliable(held, principal)):
+        return Refused(why, settles=False)
+    return refused
 
 
 def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
@@ -565,9 +578,9 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
 _DECIDER = Principal("", WEB_INTERFACE, frozenset({Capability.DECIDE_APPROVALS}))
 
 
-def _decision_link(approval_id: Any, decision: str, refused: str = "") -> ActionLink:
-    press = Press(decision, {"approval_id": str(approval_id)}, name=decision)
-    link = cast(ActionLink, offer(press, _DECIDER, refusal=refused))
+def _decision_link(approval_id: Any, decision: str, refused: Refused | None = None) -> ActionLink:
+    press = Press(decision, {"approval_id": str(approval_id)}, name=decision, answered=(refused,))
+    link = cast(ActionLink, offer(press, _DECIDER))
     return with_lead(link, leads=decision == APPROVE)
 
 

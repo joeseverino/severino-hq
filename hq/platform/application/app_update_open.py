@@ -70,7 +70,7 @@ from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, P
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
-from .app_update_approval import App, Holder
+from .app_update_approval import RUNS_ITS_PLAYBOOK, App, Holder
 from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 from .checks import Need
 from .command_fields import Describe
@@ -389,14 +389,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             change=Declares(PROPOSAL_KIND, _proposing),
             waits=every_call,
             execution_notes=(
-                "Refuse unless you may run the one adopted playbook that applies app updates.",
+                RUNS_ITS_PLAYBOOK,
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
                     "Once every check on the commit HQ made has passed, merge at that commit and apply the merge "
                     "where the container runs, each as you. A head that moved since stops it."
                 ),
-                "An agent's call waits for an operator's approval.",
             ),
             label="Fix hardening check",
             verb="Fix",
