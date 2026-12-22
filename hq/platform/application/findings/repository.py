@@ -16,7 +16,6 @@ from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
 from ..derivations import reached
-from ..entity_links import web_url
 from ..github_estate import (
     ALERT_PAGES,
     ARTIFACT_ATTENTION_DAYS,
@@ -39,6 +38,7 @@ from ..moments import Span, length, moment
 from ..standards import Check
 from ..tone import Tone
 from ..ui import counted, ended
+from ..web_addresses import web_url
 from .model import Finding, FindingEstate, FindingRule, Notice, opens
 from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why, Yours

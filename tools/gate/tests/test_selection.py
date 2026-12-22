@@ -93,63 +93,6 @@ class LoadedImportTests(SimpleTestCase):
                 self.assertLessEqual(expected, selection.importing({module}, {}, files))
 
 
-# A tree of its own that Django starts: settings naming a middleware and the URLconf, an app whose ready()
-# imports its signals, a web entry that reads one lazy import as it loads and another only in a function, and a
-# test that measures the start in a process of its own, importing nothing of it.
-STARTED = {
-    "example/__init__.py": "",
-    "example/settings.py": 'ROOT_URLCONF = "example.urls"\nMIDDLEWARE = ["example.middleware.Gate"]\n',
-    "example/middleware.py": "class Gate:\n    pass\n",
-    "example/urls.py": "from example import views\n\nurlpatterns = [views.page]\n",
-    "example/views.py": "def page(request):\n    return None\n",
-    "example/apps.py": (
-        "from django.apps import AppConfig\n\n\nclass ExampleConfig(AppConfig):\n"
-        '    name = "example"\n\n    def ready(self):\n        from example import signals  # noqa: F401\n'
-    ),
-    "example/signals.py": "RECEIVERS = []\n",
-    "example/models.py": "",
-    "example/asgi.py": (
-        "lazy from django.core.asgi import get_asgi_application\n\nlazy from example import compression\nlazy from example import console\n\n"
-        "application = compression.Compressed(get_asgi_application())\n\n\ndef debug():\n    return console.open()\n"
-    ),
-    "example/compression.py": "class Compressed:\n    pass\n",
-    "example/console.py": "def open():\n    return None\n",
-    "example/tests/__init__.py": "",
-    "example/tests/test_startup.py": (
-        'from django.test import SimpleTestCase, tag\n\n\n@tag("startup")\nclass StartupTests(SimpleTestCase):\n    pass\n'
-    ),
-}
-
-
-class StartupSelectionTests(SimpleTestCase):
-    def test_a_change_to_what_starting_loads_selects_the_tests_that_measure_a_start(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(chain, "ROOT", Path(folder)):
-            root = Path(folder)
-            for path, text in STARTED.items():
-                (root / path).parent.mkdir(parents=True, exist_ok=True)
-                (root / path).write_text(text)
-            files = [Path(path) for path in STARTED]
-            with (
-                patch.object(sys, "path", [folder, *sys.path]),
-                patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
-                patch.object(selection, "at_base", return_value={}),
-            ):
-                for changed, measured in (
-                    ("example/apps.py", True),
-                    ("example/signals.py", True),
-                    ("example/models.py", True),
-                    ("example/settings.py", True),
-                    ("example/middleware.py", True),
-                    ("example/compression.py", True),
-                    ("example/views.py", False),
-                    ("example/urls.py", False),
-                    ("example/console.py", False),
-                ):
-                    with self.subTest(changed):
-                        labels, *_ = selection.selection([changed], [], files, "base")
-                        self.assertEqual("example.tests.test_startup" in labels, measured)
-
-
 # A tree of its own whose URL module renames a route: a helper a test imports reverses the old name, as do a
 # browser gate's test and a template a view draws for a route of another URL module, which a test drives.
 ROUTED = {
@@ -209,7 +152,7 @@ class RouteNameSelectionTests(SimpleTestCase):
                 patch.object(sys, "path", [folder, *sys.path]),
                 patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
             ):
-                reached, *_ = selection.affected(["example/urls.py"], [], files, "HEAD")
+                reached, _ = selection.affected(["example/urls.py"], [], files, "HEAD")
                 labels, *_ = selection.selection(["example/urls.py"], [], files, "HEAD")
 
         self.assertLessEqual({"example.demo.first_glance", "example.browser.agent_devices"}, reached)
@@ -390,8 +333,8 @@ RAN = {
 }
 
 
-def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]], tree: dict[str, str] = NAMED):
-    """The record of a coverage run of ``tree`` that ran ``ran`` (test -> file -> lines), as CI keeps it."""
+def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]]):
+    """The record of a coverage run of ``NAMED`` that ran ``ran`` (test -> file -> lines), as CI keeps it."""
 
     from coverage import CoverageData
 
@@ -403,45 +346,42 @@ def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]], tree: dict[st
         data.set_context(test)
         data.add_lines(lines)
     data.write()
-    (folder / "record.json").write_text(json.dumps(recorded_from(data, tree)))
+    (folder / "record.json").write_text(json.dumps(recorded_from(data, NAMED)))
     return Record(folder / "record.json")
 
 
 # A tree of its own with a page two test modules draw: one that is nothing but a walk of the estate, and one with a
-# walk beside a test of the page.
+# walk beside a test of the page. A third measures a start.
 WALKED = {
     "example/__init__.py": "",
     "example/estate.py": "ROWS = [1]\n",
-    "example/page.py": "def shown():\n    return 1\n\n\ndef folded():\n    return 2\n",
+    "example/page.py": "def shown():\n    return 1\n",
     "example/tests/__init__.py": "",
     "example/tests/test_estate.py": (
         "from django.test import TestCase, tag\n\nfrom example import estate, page\n\n\n"
         '@tag("walk")\nclass EveryPageTests(TestCase):\n'
-        "    def test_every_page(self):\n        page.shown(), page.folded(), estate.ROWS\n"
+        "    def test_every_page(self):\n        page.shown(), estate.ROWS\n"
     ),
     "example/tests/test_drawn.py": (
         "from django.test import TestCase, tag\n\nfrom example import page\n\n\n"
         "class PageTests(TestCase):\n    def test_shown(self):\n        page.shown()\n\n"
         '    @tag("walk")\n    def test_every_order(self):\n        page.shown()\n'
     ),
-}
-WALK_RAN = {
-    "example.tests.test_estate": {"example/page.py": {2, 6}},
-    "example.tests.test_drawn": {"example/page.py": {2}},
+    "example/tests/test_start.py": (
+        'from django.test import TestCase, tag\n\n\n@tag("startup")\nclass StartTests(TestCase):\n    pass\n'
+    ),
 }
 
 
 class WalkSelectionTests(SimpleTestCase):
-    def test_a_walk_runs_only_for_a_change_it_alone_holds(self):
-        """Its own module, the one it is named for, or a body no other test ran; the rest is CI's, and said."""
+    def test_a_walk_runs_only_for_a_change_to_what_it_is_named_for(self):
+        """Its own module or the one it is named for; the rest is CI's, and said."""
 
-        estate, page = "example.tests.test_estate", "example.tests.test_drawn"
-        shown, folded = "return 1", "return 2"
+        estate, page, start = (f"example.tests.test_{name}" for name in ("estate", "drawn", "start"))
         for path, old, new, labels, walks, left in (
-            ("example/page.py", shown, "return 3", [page], [], [page, estate]),
-            ("example/page.py", folded, "return 3", [estate], [estate], []),
-            ("example/estate.py", "[1]", "[2]", [estate], [estate], []),
-            ("example/tests/test_drawn.py", "test_shown", "test_again", [page], [page], []),
+            ("example/page.py", "return 1", "return 3", [page, start], False, [page, estate]),
+            ("example/estate.py", "[1]", "[2]", [estate, start], True, []),
+            ("example/tests/test_drawn.py", "test_shown", "test_again", [page], True, []),
         ):
             with (
                 self.subTest(path=path, old=old),
@@ -453,31 +393,13 @@ class WalkSelectionTests(SimpleTestCase):
                 for each, text in (WALKED | {path: WALKED[path].replace(old, new)}).items():
                     (root / each).parent.mkdir(parents=True, exist_ok=True)
                     (root / each).write_text(text)
-                kept = selection.ran.Found(kept_record(root / "record", WALK_RAN, WALKED), "kept")
                 with (
-                    patch.object(selection.ran, "recorded", return_value=kept),
+                    patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
                     patch.object(selection, "at_base", return_value={path: WALKED[path]}),
                 ):
                     found = selection.selection([path], [], [Path(each) for each in WALKED], "base")
 
                 self.assertEqual((found.labels, found.walks, found.left), (labels, walks, left))
-
-
-@tag("source")
-class WalkTagTests(SimpleTestCase):
-    def test_the_runner_leaves_out_of_each_module_what_selection_says_is_a_walk(self):
-        """A module selection leaves whole to CI holds no other test, and one it keeps runs some."""
-
-        from hq.platform.core.test_runner import SeverinoTestRunner
-
-        found = selection.walks(selection.python_files())
-        self.assertTrue(found)
-        for module, whole in found.items():
-            with self.subTest(module):
-                kept = SeverinoTestRunner(walks="", verbosity=0).build_suite([module]).countTestCases()
-                every = SeverinoTestRunner(verbosity=0).build_suite([module]).countTestCases()
-                self.assertEqual(kept == 0, whole)
-                self.assertLess(kept, every)
 
 
 class StaleRecordTests(SimpleTestCase):

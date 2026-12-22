@@ -25,6 +25,7 @@ press, approval and merge that set it going, linking the whole chain.
 {% layout %}
 {% card element="div" %}
   {% facts label="Run" %}
+    {% if workflow %}{% fact "Workflow" %}{% entity workflow %}{% endfact %}{% endif %}
     {% if run.playbook %}{% fact "Playbook" value=run.title url=playbook_url %}{% endif %}
     {% fact "Asked by" value=asked_by.asker|or_empty detail=asked_by.approved detail_url=asked_by.approval_url %}
     {% fact "Asked" %}{{ run.created_at|when }}{% endfact %}
@@ -37,7 +38,6 @@ press, approval and merge that set it going, linking the whole chain.
     {% run_evidence evidence layout="facts" %}
   {% endfacts %}
 {% endcard %}
-{% for sequence in sequences %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endfor %}
 {% endlayout %}
 {% for each in preview %}{% section "Changes" %}{% if evidence.names_each_machine %}{% list kind="dots" %}<li>{% entity "machine"|entity_of:each.host %}</li>{% endlist %}{% endif %}{% for part in each.parts %}{% if not part.name %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% elif part.lines %}{% section part.name fold=True line=True %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% aside %}{% if part.outcome %}{% status part.outcome %}{% endif %}{% endsection %}{% else %}<strong>{{ part.name }}</strong>{% endif %}{% endfor %}{% endsection %}{% endfor %}
 {% if evidence.raw_readings %}{% section "Raw data" fold=True %}<pre tabindex="0">{{ evidence.raw_readings }}</pre>{% endsection %}{% endif %}

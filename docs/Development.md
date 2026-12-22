@@ -269,10 +269,10 @@ to a job never touches the repository's settings (`VerdictNeedsTests`).
 
 ### What a pull request runs
 
-A pull request runs Lint, Test, Test's Go tests and Browser only where its
-change can affect them, and Ready counts a leg left out as passed. Each leg
+A pull request runs Lint, Lint's `lint:audit`, Test, Test's Go tests and
+Browser only where its change can affect them, and Ready counts a leg left out as passed. Each leg
 declares the files it reads once, as the `sources` of the task its job runs:
-`lint` in `mise.toml`, `test` in `mise-tasks/test/_default`, `test:controller`
+`lint` in `mise.toml`, `lint:audit` in `mise-tasks/lint/audit`, `test` in `mise-tasks/test/_default`, `test:controller`
 in `mise-tasks/test.toml` and `browser` in `mise-tasks/browser`. CI's **Legs**
 job runs `tools/pipeline/legs.py`, which asks mise's `--affected` which of
 those tasks the change touches. A changed path that no leg's sources name runs
@@ -288,8 +288,8 @@ python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
 A push to `main` whose pull request proved its tree promotes that image and
-runs no leg; any other runs every leg ([Checked
-once](Deployment.md#checked-once)). So a leg's sources are what keeps a
+runs no leg; any other runs every leg but `lint:audit`
+([Checked once](Deployment.md#checked-once), [Advisories](Dependencies.md#advisories)). So a leg's sources are what keeps a
 change from reaching `main` past a gate that reads it.
 
 Selection by GitHub's `on.pull_request.paths` gates a whole workflow, never a
@@ -513,15 +513,7 @@ The tests it selects are:
   directory is one;
 - every test tagged `startup`, which measures what a fresh process loads as
   HQ starts (the module budgets in `test_startup.py`) and so imports nothing
-  it measures, when the change touched a module starting HQ loads
-  (`starting` in `tools/gate/selection.py`): the settings (the module that
-  sets `ROOT_URLCONF`) and each module they name by a dotted string, the
-  module that calls `get_asgi_application`, each app's config module and
-  models, every import an app config's `ready()` makes, and all those import
-  as they load, all the way. A URL module loads on a first request, so it is
-  left out. The imports are read as written, a `lazy` one counted when a
-  statement reads its name as the module loads, so the set holds what the
-  lazy start loads;
+  it measures, when the change touched any module but a test;
 - every module holding a test tagged `source` that spells a glob a changed
   file matches (`rglob("*.html")`), or is at most two imports from one that
   does. A check that walks the checkout names what it reads by that pattern, so one that
@@ -531,9 +523,9 @@ A walk is a test class or method tagged `walk`: one that goes over the whole
 estate (every page, seed, rule or kind, or every order of a workflow), so most
 changes reach it. fast leaves it to CI's Test job and says how many modules'
 walks it left, so a pass means every test the change reaches but those. It runs
-a walk when the change edits the walk's module, a module or package the walk
+a walk when the change edits the walk's module, or a module or package the walk
 is named for (`test_seeds` and `seeds`, `test_finding_examples` and
-`finding_examples`), or a function body no other test ran, as the record says.
+`finding_examples`).
 `mise run test <label>` runs one by name. A test is tagged when it goes over
 the estate and CI's record shows it slow (about ten seconds or more) and run
 by a wide share of the function bodies.
@@ -938,14 +930,12 @@ fast's tests and its `heavy` gates take one share: what the tests weigh, one
 token for each such gate, and every token beside a gate that takes the lock.
 `dev:look` declares its share (`turn_share`): a browser's two tokens for each
 process it splits its pages among, one for each twenty pages up to what the
-machine holds, or perf's when `--base` or `--perf` runs perf after it and it
-draws more. A look that is one process however many tokens it holds (fewer
-than two processes' pages, `shares.alone`) with no perf after it takes
-none: it starts at once on the machine it was typed on, beside whatever holds
-the turn, and never goes to a second machine, since its seconds of work are
-shorter than the trip. `all`, a family or a sweep of forty pages or more, a
-`catalog:` name and `--deep`, whose pages are counted only as they run, take
-their share as before. A share of none (`turn_share=0`) holds no lock of the
+machine holds. A look that is one process however many tokens it holds (fewer
+than two processes' pages, `shares.alone`) takes none: it starts at once on
+the machine it was typed on, beside whatever holds the turn, and never goes to a second machine, since its seconds of work are
+shorter than the trip. `all`, a family or a sweep of forty pages or more
+and a `catalog:` name, whose pages are counted only as it runs, take their
+share. A share of none (`turn_share=0`) holds no lock of the
 turn and takes `heavy.beside` instead, which one run holds at a time, so what
 it adds beside a run of every token is one look's browser, about 1.2 GB at
 most, inside the room an 8 GB Mac keeps beside its four tokens (a token for
@@ -1098,7 +1088,7 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    a push to its forge, since these refs publish nothing. fast's default base is resolved here too, from this
    checkout's chain of passed trees, which is also synced there,
    so it selects what it would select here. A run that may compose (the
-   composed suite, fast, perf, and a look that runs perf) picks the set here,
+   composed suite, fast, perf and a composed look) picks the set here,
    as a run here would, and sends the extension tree it picked the same way,
    to the clone of the same name as the checkout `HQ_LOCAL_PYTHONPATH` names,
    beside HQ's there, with `HQ_LOCAL_PLUGINS`. The tree sent composes it there
@@ -1444,7 +1434,7 @@ browser gate's sweep (`tools/look/shares.py`). Each says
 the page it is on as it starts, after its share (`share 2/4:`); every page's
 lines then follow in the order asked, as one process prints them, and a
 line names how many processes looked. A share that ends early fails the
-run, naming its pages. `--deep` stays one process.
+run, naming its pages.
 
 A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
@@ -1503,10 +1493,6 @@ animations finished. A file that changes in the checkout while the run draws
 (any file git does not ignore) fails it, since its shots and verdict would mix
 two trees.
 
-`--operation 'GET /api/v2/...'` on `api/docs` opens that one operation before
-the shot: its tag, and its body and every response with each property in
-them. The shot's line names the band files that show it.
-
 `--open` opens disclosures round after round until nothing more opens, then
 shows one popover of each kind on its own, shot as
 `<page>-<width>.popover-<id>.png`. A kind is the popover's classes and the
@@ -1514,15 +1500,11 @@ table and column it sits in, so a list's many panels from one partial cost one
 run.
 
 With `--expand` an open row holds the columns at the widths they had before it
-opened (`tables.js`), and `--columns` measures a held table's min and max on a
-copy without the hold. `--dialog` presses a control that opens the dialog,
+opened (`tables.js`). `--dialog` presses a control that opens the dialog,
 after any menu holding it, so the page's own wiring opens it. A dialog fills
 itself from its region's own request (`X-Fragment`), which only a server
 answers, so `--dialog` signs in to the seed's estate behind any page, a gate
 page answered from memory too, and a region of another page is asked of it.
-
-`--deep` asks every linked page marked as a prefetch, so a page that would act
-or reach out is refused and reported instead.
 
 `--rule survey` runs every check the gates hold (`BrowserGate.findings`), so
 what it finds on a page the gates read is what they fail on. Markup a vendored
@@ -1543,8 +1525,8 @@ the survey does too, from the first width it looks at, under "at every
 width".
 
 A run that judges takes no screenshots, since a shot and its bands cost more
-than the rule that reads the page: `--shots` takes them too, and `--base`,
-`--eval` and `--operation`, which read them, take them anyway. What a rule
+than the rule that reads the page: `--shots` takes them too, and `--base`
+and `--eval`, which read them, take them anyway. What a rule
 finds is written in the run's folder (`<page>-<width>.txt`) as the run goes, so a run stopped part way keeps it, and to `report.txt` there
 once the run ends; a run that fails prints each page's first finding, its
 check named first. Console errors, uncaught script errors and policy refusals
@@ -1575,7 +1557,7 @@ sides draw on one machine, in one engine and on one clock, so a shot that
 holds still is the same file byte for byte: any change is a pixel that moved,
 however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
-`--only-shots` drops the survey, perf and the bands a tall shot is cut into,
+`--only-shots` drops the survey and the bands a tall shot is cut into,
 so that list is the whole report. It also leaves out each catalog entry the
 change cannot draw differently: its markup is read in each tree by that tree's
 own catalog, on the run's clock, and only an entry whose markup differs, or
@@ -1602,7 +1584,7 @@ contrast is kept to its power of four. So a finding whose row number moved,
 whose overflow grew by a few pixels, or that names another record is neither
 new nor fixed, and one grown many times over is new.
 
-With `--columns`, `--eval` or `--probe`, each line the base measured otherwise
+With `--eval` or `--probe`, each line the base measured otherwise
 is printed under this checkout's, marked with the ref.
 
 `--probe <module>:<NAME>` runs one probe of

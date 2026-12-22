@@ -43,7 +43,7 @@ lazy from hq.platform.application.controller import (
 )
 lazy from hq.platform.application.findings.derived import estate_findings
 lazy from hq.platform.application.security import web_principal
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 from . import doors, network, work
 from .names import (

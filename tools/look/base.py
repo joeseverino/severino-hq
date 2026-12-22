@@ -36,8 +36,6 @@ lazy from tools.dev import extension_set
 
 # A run the gate sent to its second machine is told so.
 
-# dev:look runs perf in its share, and perf declares what it draws.
-
 # The base's shots, written by the run at the base into this run's folder, so
 # the two sides of a change are read together and outlive the base's worktree.
 BASE_OUT = "base"

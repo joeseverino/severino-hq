@@ -1804,7 +1804,7 @@ head it was last previewed at, as the scans of the two list their files
 scan, which asks for the repository to be read again once it is stored, and
 the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
-its way at the revision it runs (`automation_sources.head_flows`), so the
+its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
 stands at Approve while that preview's `host.recap` says a task would change
@@ -1844,12 +1844,24 @@ commit HQ would refuse fails the repository's CI before it merges.
 
 A workflow HQ declares (`sequences.SequenceSpec`) has instances, each named
 `<workflow>:<key>`: an update by its identity, a certificate by its record, a
-finding a run is pressed from by the finding's key. Every operation and every
-held request that is a step of one is filed under it as it is asked, as a
-`Filing` row naming exactly one of the two; `resource_operations.enqueue`
-writes an operation's, and `approvals.hold_for_approval` a held request's, so
-a request waiting for a person belongs to its instance before anyone decides
-it, and its approved replay is filed where it was.
+finding a run is pressed from by the finding's key. Each time through one is a
+`WorkflowInstance` row, opened as the first work is asked in it
+(`instance_rows.opened`), which says what it is titled, who asked, what it
+changes and what it acts on for good. One instance of a workflow and key is
+open at a time. While it is open its steps are read live; it ends when its own
+steps do, where the fact that ends it arrives (`instance_rows.close_ended`),
+and keeps them as they were last said. Its page is at its id, so the address
+an approval opened is the whole workflow's for good. A record that is its own
+instance (a unit, a certificate, a deploy) has its record's page.
+
+An operation or a held request is a step of one instance at most, which its
+own row names (`OperationRequest.instance`, `ApprovalRequest.instance`):
+`resource_operations.enqueue` writes an operation's as it is queued, and
+`approvals.hold_for_approval` a held request's, so a request waiting for a
+person belongs to its instance before anyone decides it, and its approved
+replay goes where it was. Where several workflows take the same work
+(`instances.one_flow`), it is a step of the one that carries it furthest, and
+a finding it was started from is kept on that instance.
 
 The instance comes from HQ, never from what an asker sends. The capability
 runner works it out once per call (`instances.filed_for`) and carries it in
@@ -1937,8 +1949,8 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query. A run pressed from a finding is likewise a
-`Filing` row, a step of that finding's way: the finding its link names
+below, are one indexed query. A run pressed from a finding is likewise
+a step of that finding's way: the finding its link names
 (`SequenceSpec.press_url`), or, asked with no link, the one finding its asker
 sees offering that run on those machines, and none where several do
 ([Workflow instances](#workflow-instances)).
@@ -2080,17 +2092,16 @@ repository's reading, which the apply step draws as its parts, each linking
 GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
 Every operation of an update is filed under its identity
-(`app_update_approval.update_id`), a `Filing` row HQ writes as it
-queues the operation (`resource_operations.enqueue`): the app, its repository
+(`app_update_approval.update_id`) as HQ
+queues it (`resource_operations.enqueue`): the app, its repository
 and what it moves to, the pin as written or, where it moves no pin, the
 commit that brings it. It reads the same before the merge and after, whoever
 merged it, and an unrelated commit leaves it alone, so the card finds each
 step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
-targets the apply is filed under. A run's own page draws each workflow it is
-filed in as a step, read from its filings (`instances.way`), whose step opens the newest
-run where a newer one replaced it, one per pull request an apply
+targets the apply is filed under. A run's own page leads back to the workflow
+it is a step of (`run_pages.workflow_for`), one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,

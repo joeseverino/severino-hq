@@ -71,12 +71,6 @@ class Record:
         held = self.bodies
         return set().union(*(held[m][n][1] for m, names in bodies.items() if m in held for n in names if n in held[m]))
 
-    def alone(self, bodies: Mapping[str, Iterable[str]], tests: frozenset[str]) -> set[str]:
-        """Those of ``tests`` that ran one of ``bodies`` no other test module ran."""
-
-        each = (self.ran({module: [name]}) - {""} for module, names in bodies.items() for name in names)
-        return set().union(*(by for by in each if by <= tests))
-
     def changed(self, every: Mapping[str, tuple[Statement, ...]]) -> set[str]:
         """The test modules that ran a body whose fingerprint differs in ``every`` (the tree now), or that is
         gone from it: what each runs now may differ from what it ran."""

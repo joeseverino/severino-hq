@@ -186,10 +186,13 @@ def _ended_a_while_ago() -> None:
     on Needs you: a static copy never moves on, so the outcome would stay."""
 
     ago = OUTCOME_SHOWN + timedelta(minutes=5)
-    ended = OperationRequest.objects.filter(completed_at__isnull=False, filings__isnull=False).values("pk")
+    ended = OperationRequest.objects.filter(completed_at__isnull=False, instance__isnull=False).values("pk")
     OperationRequest.objects.filter(pk__in=ended).update(
         created_at=F("created_at") - ago, claimed_at=F("claimed_at") - ago, completed_at=F("completed_at") - ago
     )
+    decided = ApprovalRequest.objects.filter(decided_at__isnull=False, instance__isnull=False)
+    decided.update(created_at=F("created_at") - ago, decided_at=F("decided_at") - ago)
+    automation.date_instances()
 
 
 def _ran_to_the_end() -> None:

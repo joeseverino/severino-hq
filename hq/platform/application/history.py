@@ -44,7 +44,7 @@ lazy from hq.platform.core.models import AuditLog, object_type_label
 
 from .derivations import written_with
 from .doors import Attribution
-from .entity_links import container_link, entity_link, web_url
+from .entity_links import container_link, entity_link
 from .facts import inventory_records
 from .figured import Figure
 from .labels import Listed, lower_first, short_commit
@@ -56,6 +56,7 @@ from .routes import reverse
 from .tables import Cell, DataTable, Group, Row, TableColumn
 from .ui import counted
 from .url_query import with_query
+from .web_addresses import web_url
 lazy from .cadence import AUTOMATION_WORK
 lazy from .github_estate import repositories
 lazy from .inventory import READING_AUDIT_TYPE

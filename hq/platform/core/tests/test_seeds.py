@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
@@ -18,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
-from hq.domains.control_plane.models import Filing, OperationRequest
+from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.automation_runs import capability_name, operation_registry
@@ -118,11 +119,7 @@ class BuiltTests(TestCase):
                 # a set where none waits and no example stands has nothing on Needs you to hold.
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
-                filed = [
-                    (each.spec.name, work.pk)
-                    for each in instances().values()
-                    for work in each.spec.filed().get(each.key, ())
-                ]
+                filed = [(each.spec.name, work.pk) for each in instances().values() for work in each.row.runs]
             # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(
@@ -150,7 +147,8 @@ class BuiltTests(TestCase):
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
                     sequence = spec.read(example.key, reader) if subject else listed(instance)
                     # Its instance has one row on Needs you, in the group its step puts it in,
-                    # leading, while it waits on work under way, to that work.
+                    # leading, while HQ moves it, to its one page, which says it the same once it ended.
+                    read = get_sequence(instance, principal=reader)
                     rows = [item for item in queue if item["instance"] == instance]
                     self.assertEqual(
                         [doing(item) for item in rows],
@@ -158,8 +156,8 @@ class BuiltTests(TestCase):
                         f"{name}: the rows of {instance}",
                     )
                     for item in rows:
-                        if waits_on := (item["under_way"] or {}).get("url"):
-                            self.assertEqual(item["url"], waits_on, f"{name}: the lead of {instance}")
+                        if item["under_way"]:
+                            self.assertEqual(item["url"], read["url"], f"{name}: the lead of {instance}")
                     # The page of the record it is a way of holds that row, and only it says the way.
                     if spec.record and subject:
                         url = reverse("control_plane:detail", kwargs={"key": example.key})
@@ -180,16 +178,20 @@ class BuiltTests(TestCase):
                             f"{name}: {own.claim!r} says {said!r}",
                         )
                     # An agent reads the same row in the workflow's answer.
-                    if subject:
-                        read = get_sequence(instance, principal=web_principal(owner))
-                        self.assertEqual(read["row"], example.row, f"{name}: the answer of {instance}")
-                    # HQ's own pages, a provider's (a pull request on GitHub) being no press of HQ's.
+                    self.assertEqual(read["row"], example.row, f"{name}: the answer of {instance}")
+                    # Its own page, and each step's: HQ's own, a provider's (a pull request on GitHub)
+                    # being no press of HQ's.
+                    pages[read["url"]] = None
                     pages |= dict.fromkeys(
                         step.standing.url
                         for each in sequence.steps
                         for step in (each, *each.parts)
                         if step.standing.url.startswith("/")
                     )
+                    # A step a run of HQ's finished says when it did.
+                    done = [step for step in sequence.steps if step.done and step.standing.url.startswith("/")]
+                    runs = [step for step in done if "/runs/" in step.standing.url]
+                    self.assertEqual([step.title for step in runs if step.ended is None], [], f"{name}: {instance}")
                     at, yours = sequence.at, sequence.yours
                     self.assertEqual(
                         ((at.title, at.standing.state) if at else ("", ""), yours.title if yours else ""),
@@ -205,7 +207,7 @@ class BuiltTests(TestCase):
         pressed: list[int] = []
         alone = {
             "restart-ready": self.a_reader_who_sees_no_machine_is_offered_no_restart,
-            "restart-verified": self.reading_the_restarts_costs_the_same_however_many_ended_before,
+            "restart-scheduled": self.reading_the_restarts_costs_the_same_however_many_ended_before,
             "unattended": self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,
         }
         compared = {"showcase": "the estate", "reading": "the estate", "held-run-asked": "held-run-asked"}
@@ -258,9 +260,14 @@ class BuiltTests(TestCase):
                 RESTART.of(restart, key)
             return len(queries)
 
-        run, once = OperationRequest.objects.filter(filings__sequence=RESTART.name).first(), cost()
+        once = cost()
+        run = OperationRequest.objects.filter(instance__workflow=RESTART.name).first()
         keys = [f"machine:{MACHINE}@2026-11-{day:02}T03:00:00Z" for day in range(1, 21)]
-        Filing.objects.bulk_create(Filing(operation=run, sequence=RESTART.name, key=key) for key in keys)
+        ended = [WorkflowInstance(workflow=RESTART.name, key=key, ended_at=timezone.now()) for key in keys]
+        WorkflowInstance.objects.bulk_create(ended)
+        for each in ended:
+            run.pk, run.instance, run.idempotency_key = uuid.uuid4(), each, each.key
+            run.save(force_insert=True)
         self.assertEqual(cost(), once)
 
     def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:

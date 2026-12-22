@@ -11,13 +11,14 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.app_updates import update_said, update_state
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import declared_link, entity_link, web_url
+from hq.platform.application.entity_links import declared_link, entity_link
 from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
+from hq.platform.application.web_addresses import web_url
 
 from .cells import change
 

@@ -185,7 +185,7 @@ class AppUpdateTests(TestCase):
         container = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]
 
         self.assertEqual((container["plan"].target_tag, container["plan"].change), ("v1.2.1", "patch"))
-        self.assertEqual(container["state"].move, "v1.2.0 to v1.2.1")
+        self.assertEqual(container["state"].move.said, "v1.2.0 to v1.2.1")
 
     def test_each_row_names_the_pin_its_pull_request_moves_to_and_a_later_release_of_its_line_beside(self):
         from django.urls import reverse

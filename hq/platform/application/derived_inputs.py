@@ -184,8 +184,8 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "control_plane.ApprovalRequest",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
-    # The operations filed in each workflow, whose steps raise its findings.
-    "control_plane.Filing",
+    # Each time through a workflow, whose steps raise its findings.
+    "control_plane.WorkflowInstance",
     # The releases kept, and the server errors each raised.
     "core.ReleaseSnapshot",
     "core.ServerError",

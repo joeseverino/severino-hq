@@ -242,11 +242,9 @@ def sender() -> str:
 
 def composes(task: str, values: dict[str, str]) -> bool:
     """Whether the run may compose the extension set: the composed suite, a composed look, fast, which runs the
-    suite when a change reaches the extensions, perf, and a look that runs perf after it (--perf, or --base
-    unless --no-perf)."""
+    suite when a change reaches the extensions, and perf."""
 
-    measures = values.get("perf") == "true" or (bool(values.get("base")) and values.get("perf") != "false")
-    return task in COMPOSING or values.get("composed") == "true" or (task == "dev:look" and measures)
+    return task in COMPOSING or values.get("composed") == "true"
 
 
 def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:

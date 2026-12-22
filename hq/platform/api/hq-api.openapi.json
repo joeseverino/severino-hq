@@ -1456,8 +1456,8 @@
               "steps.standing.seconds",
               "steps.standing.percent",
               "steps.standing.url",
+              "steps.ended",
               "steps.by",
-              "steps.told",
               "steps.parts",
               "steps.parts.title",
               "steps.parts.standing",
@@ -1470,9 +1470,10 @@
               "steps.parts.standing.seconds",
               "steps.parts.standing.percent",
               "steps.parts.standing.url",
+              "steps.parts.ended",
               "steps.parts.by",
-              "steps.parts.told",
               "audit",
+              "url",
               "instance",
               "row",
               "press",
@@ -19878,6 +19879,9 @@
           },
           "steps": {
             "$ref": "#/components/schemas/SequenceAnswer/properties/steps"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/url"
           }
         },
         "required": [
@@ -19890,6 +19894,7 @@
           "live",
           "steps",
           "audit",
+          "url",
           "instance",
           "row",
           "press"
@@ -19974,6 +19979,9 @@
           },
           "steps": {
             "$ref": "#/components/schemas/SequenceAnswerPartial/properties/steps"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial/properties/url"
           }
         },
         "type": "object"
@@ -24183,23 +24191,23 @@
             "description": "Who moves it on: `person`, or the key of the provider HQ admits.",
             "type": "string"
           },
+          "ended": {
+            "description": "When it finished, as ISO 8601; empty while it has not, or where nothing says.",
+            "type": "string"
+          },
           "standing": {
             "$ref": "#/components/schemas/StandingAnswer"
           },
           "title": {
             "description": "What it is, in the words its page shows.",
             "type": "string"
-          },
-          "told": {
-            "description": "Whether an event told HQ how it stands since its record was last read.",
-            "type": "boolean"
           }
         },
         "required": [
           "title",
           "standing",
-          "by",
-          "told"
+          "ended",
+          "by"
         ],
         "type": "object"
       },
@@ -24209,14 +24217,14 @@
           "by": {
             "$ref": "#/components/schemas/PartAnswer/properties/by"
           },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswer/properties/ended"
+          },
           "standing": {
             "$ref": "#/components/schemas/StandingAnswerPartial"
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswer/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswer/properties/told"
           }
         },
         "type": "object"
@@ -31713,6 +31721,10 @@
               "$ref": "#/components/schemas/StepAnswer"
             },
             "type": "array"
+          },
+          "url": {
+            "description": "Its one page in HQ, the same before it moves, while it does and once it ended.",
+            "type": "string"
           }
         },
         "required": [
@@ -31724,7 +31736,8 @@
           "next",
           "live",
           "steps",
-          "audit"
+          "audit",
+          "url"
         ],
         "type": "object"
       },
@@ -31762,6 +31775,9 @@
               "$ref": "#/components/schemas/StepAnswerPartial"
             },
             "type": "array"
+          },
+          "url": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/url"
           }
         },
         "type": "object"
@@ -33274,6 +33290,9 @@
           "by": {
             "$ref": "#/components/schemas/PartAnswer/properties/by"
           },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswer/properties/ended"
+          },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
             "items": {
@@ -33286,16 +33305,13 @@
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswer/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswer/properties/told"
           }
         },
         "required": [
           "title",
           "standing",
+          "ended",
           "by",
-          "told",
           "parts"
         ],
         "type": "object"
@@ -33305,6 +33321,9 @@
         "properties": {
           "by": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/by"
+          },
+          "ended": {
+            "$ref": "#/components/schemas/PartAnswerPartial/properties/ended"
           },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
@@ -33318,9 +33337,6 @@
           },
           "title": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/title"
-          },
-          "told": {
-            "$ref": "#/components/schemas/PartAnswerPartial/properties/told"
           }
         },
         "type": "object"

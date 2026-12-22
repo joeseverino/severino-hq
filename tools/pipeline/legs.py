@@ -18,7 +18,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 # Each leg's CI output name, and the task whose sources select it.
-LEGS = {"lint": "lint", "test": "test", "controller": "test:controller", "browser": "browser"}
+LEGS = {
+    "lint": "lint",
+    "audit": "lint:audit",
+    "test": "test",
+    "controller": "test:controller",
+    "browser": "browser",
+}
 
 
 @dataclass(frozen=True)

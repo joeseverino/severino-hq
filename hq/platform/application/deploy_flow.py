@@ -34,7 +34,8 @@ from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .labels import say, short_commit
 from .moments import Span, moment
-from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
+from .sequence_steps import UNLESS_STALLED, Step
+from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
@@ -155,7 +156,8 @@ def _merged(deploy: Deploy) -> Read:
         )
         return Read(Standing(DONE, word=counted(len(parts), "extension", "extensions")), parts)
     subject, sha = _carrying(deploy)
-    return Read(Standing(DONE, subject, word=short_commit(sha) or "Merged"))
+    set_out = deploy.release.created_at if deploy.release else None
+    return Read(Standing(DONE, subject, word=short_commit(sha) or "Merged", ended=set_out))
 
 
 def _compose(deploy: Deploy) -> Read | None:
@@ -164,7 +166,7 @@ def _compose(deploy: Deploy) -> Read | None:
         return None
     state, url, since = stage.get("stage_state"), str(stage.get("run_url") or ""), deploy.started
     if deploy.held is not None or deploy.release is not None or state == _WAITING:
-        return Read(Standing(DONE, word="Done"))
+        return Read(Standing(DONE, word="Done", ended=deploy.release.created_at if deploy.release else None))
     if state == _STARTING:
         return Read(Standing(IDLE, since=since, word="Not started"))
     if state == _RUNNING:
@@ -239,11 +241,11 @@ def _deploy(deploy: Deploy) -> Read | None:
     url = release.url
     if deploy_outcomes.went_live(release):
         word, _tone = deploy_outcomes.said(release, reviewed=deploy.reviewed)
-        return Read(Standing(DONE, word=word, url=url))
+        return Read(Standing(DONE, word=word, url=url, ended=release.state_at))
     if release.ended:
         # Said as the step failed, and what production runs after it as its sentence.
         declared = deploy_outcomes.outcome(release) or {}
-        return Read(Standing(FAILED, str(declared.get("description") or ""), url=url))
+        return Read(Standing(FAILED, str(declared.get("description") or ""), url=url, ended=release.state_at))
     stage = deploy.stage or {}
     if stage.get("stage_state") == "failed":
         return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
@@ -256,7 +258,7 @@ def _deploy(deploy: Deploy) -> Read | None:
 def _production(deploy: Deploy) -> Read:
     if deploy.going:
         return Read(Standing(IDLE, word="Once production runs it"))
-    return Read(Standing(DONE, word="Current"))
+    return Read(Standing(DONE, word="Current", ended=deploy.release.state_at if deploy.release else None))
 
 
 def _about(_deploy: Deploy) -> str:
@@ -361,7 +363,7 @@ def sequences() -> tuple[SequenceSpec[Any], ...]:
 
 def deploy_from(repository: str) -> ActionLink | None:
     """Where the deploy from ``repository`` stands, as its finding leads
-    with it (``SequenceSpec.leads``); None where no deploy HQ reads is from it."""
+    with it (``SequenceSpec.opens``); None where no deploy HQ reads is from it."""
 
     found = (key for key, deploy in DEPLOYS.now().items() if deploy.repository and deploy.repository.name == repository)
-    return DEPLOYS.leads(key) if (key := next(found, None)) else None
+    return DEPLOYS.opens(key) if (key := next(found, None)) else None

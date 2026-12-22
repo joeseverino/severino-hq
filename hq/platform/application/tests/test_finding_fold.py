@@ -59,7 +59,7 @@ class ReaderTests(SimpleTestCase):
     def told(self, cause: tuple[str, ...], consequence: tuple[str, ...]) -> list:
         root = finding("example-mount", read_capabilities=cause)
         failed = finding("example-failed", follows=(key("example-mount"),), read_capabilities=consequence)
-        return readable_by(READER, list(finding_rows("hq.findings", "Findings", beneath_causes((failed, root)))))
+        return readable_by(READER, list(finding_rows("hq.findings", "Findings", beneath_causes((failed, root)), {})))
 
     def test_what_follows_from_a_cause_it_may_not_read_is_its_item(self):
         (item,) = self.told((Capability.MANAGE_INFRASTRUCTURE,), (Capability.READ,))
@@ -98,7 +98,7 @@ class OneCauseTests(SimpleTestCase):
         alike = [self.alike(f"machine:example-{name}") for name in ("alpha", "beta", "gamma")]
 
         rows = sorted(
-            finding_rows("hq.findings", "Findings", self.queued(alike[0], apart, *alike[1:])),
+            finding_rows("hq.findings", "Findings", self.queued(alike[0], apart, *alike[1:]), {}),
             key=lambda row: -row["count"],
         )
 
@@ -113,7 +113,7 @@ class OneCauseTests(SimpleTestCase):
         alike = [self.alike(f"machine:example-{name}", read_capabilities=gated) for name in ("alpha", "beta")]
         told = self.alike("machine:example-gamma")
 
-        rows = readable_by(READER, list(finding_rows("hq.findings", "Findings", self.queued(*alike, told))))
+        rows = readable_by(READER, list(finding_rows("hq.findings", "Findings", self.queued(*alike, told), {})))
 
         self.assertEqual([row["count"] for row in rows], [1])
         self.assertEqual(rows[0]["label"], "Example update available")

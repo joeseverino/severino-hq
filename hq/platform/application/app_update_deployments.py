@@ -28,7 +28,7 @@ lazy from hq.platform.core.models import AuditLog
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .record_errors import PolicyError
-from .sequences import Step
+from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .derivations import written_with
 lazy from .github_estate import repositories
@@ -120,7 +120,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
             (item for item in held.deployments if (item.environment, item.sha, item.run) == (host, sha, str(run.pk))),
             None,
         )
-        state, told_it = (found.state, found.told) if found is not None else ("", False)
+        state = found.state if found is not None else ""
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
@@ -131,7 +131,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         # GitHub catching up on a run that ended holds no step open.
         if standing.live and run.state not in UNENDED:
             standing = Standing(word=standing.label, url=standing.url)
-        parts.append(Step(host, standing, by=GITHUB, told=told_it))
+        parts.append(Step(host, standing, by=GITHUB))
     return tuple(parts)
 
 

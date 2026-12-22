@@ -173,7 +173,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
         finding.notice.written if finding.notice else None,
-        doing(finding_rows("example", "Example", (finding,))[0]) if raised and raised.asks else None,
+        doing(finding_rows("example", "Example", (finding,), {})[0]) if raised and raised.asks else None,
     )
 
 

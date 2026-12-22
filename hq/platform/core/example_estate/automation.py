@@ -28,6 +28,7 @@ from hq.domains.control_plane.models import (
     OperationHost,
     OperationRequest,
     ReadRequest,
+    WorkflowInstance,
 )
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
@@ -46,6 +47,7 @@ from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbea
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
@@ -790,6 +792,15 @@ def head_previewed_then_adopted(person: Principal) -> None:
         run = _previews().get(state=OperationRequest.State.QUEUED)
         OperationRequest.objects.filter(pk=run.pk).update(created_at=adopted_at, updated_at=adopted_at)
         _carry_out(run, adopted_at, _reported(HOST_CHANGES))
+
+
+def date_instances() -> None:
+    """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
+
+    for row in rows():
+        opened = min(each.created_at for each in (*row.runs, *row.requests))
+        ended = row.ended_at and work_ended(row)
+        WorkflowInstance.objects.filter(pk=row.pk).update(opened_at=opened, ended_at=ended)
 
 
 def approved_held(owner, ended: str) -> None:
@@ -1647,6 +1658,8 @@ def restarting(owner, stand: str) -> None:
     else:
         _restart_read(pending=False, since="", packages=[], read_at=stamp(timedelta(minutes=10)))
         _checked(_came_back(timedelta(minutes=6)), timedelta(minutes=5), working=stand == "verifying")
+        with doors.controller("sweep"):
+            close_ended()
 
 
 def _restart_read(**change: Any) -> None:
@@ -1663,7 +1676,7 @@ def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"):
         ask_due(("host.reboot",), principal=hq)
-    for run in OperationRequest.objects.filter(filings__sequence=RESTART.name, state=OperationRequest.State.QUEUED):
+    for run in OperationRequest.objects.filter(instance__workflow=RESTART.name, state=OperationRequest.State.QUEUED):
         at = timezone.now() - ago
         # Ahead of every other run waiting, so the worker's claim takes it however long ago the estate was built.
         waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exclude(pk=run.pk)

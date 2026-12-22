@@ -29,7 +29,7 @@ lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, queue_pages
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
@@ -180,7 +180,7 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
 def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     """The entries ``plugin_attention_items`` gathers as the queue's rows."""
 
-    return gathered_rows(entries)
+    return gathered_rows(entries, queue_pages())
 
 
 @register.filter

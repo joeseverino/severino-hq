@@ -1,5 +1,5 @@
-"""What a reader sees on a page the demo saved: its open queue items, its
-links, and its text line by line."""
+"""What a reader sees on a drawn page: its open queue items and the way each
+offers on, its links, and its text line by line."""
 
 import re
 from html import unescape
@@ -7,11 +7,15 @@ from html.parser import HTMLParser
 
 
 class _OpenItems(HTMLParser):
-    """The id of each queue item on a page outside the part that holds what was dismissed."""
+    """Each queue item on a page outside the part that holds what was
+    dismissed, by its id, and whether its row offers a way on: a control
+    that ends its line, or else a title that opens the work it waits on."""
 
     def __init__(self):
         super().__init__()
-        self.ids: list[str] = []
+        self.offers: dict[str, bool] = {}
+        self._row = ""
+        self._controls = False
         self._aside: list[str] = []
         self._depth = 0
 
@@ -22,7 +26,17 @@ class _OpenItems(HTMLParser):
         elif "data-set-aside" in found:
             self._aside, self._depth = [tag], 1
         elif "data-attention-item" in found:
-            self.ids.append(found.get("id", ""))
+            self._row, self._controls = found.get("id", ""), False
+            self.offers[self._row] = False
+        elif tag == "tr":
+            self._row = ""
+        elif "row-actions" in found.get("class", "").split():
+            self._controls = True
+        elif self._row and (
+            (self._controls and tag in ("a", "button"))
+            or (tag == "a" and "data-attention-title" in found and found.get("href"))
+        ):
+            self.offers[self._row] = True
 
     def handle_endtag(self, tag):
         if self._aside and tag == self._aside[0]:
@@ -31,10 +45,20 @@ class _OpenItems(HTMLParser):
                 self._aside = []
 
 
-def open_items(page: str) -> list[str]:
+def _offers(page: str) -> dict[str, bool]:
     parser = _OpenItems()
     parser.feed(page)
-    return parser.ids
+    return parser.offers
+
+
+def open_items(page: str) -> list[str]:
+    return list(_offers(page))
+
+
+def dead_ends(page: str) -> list[str]:
+    """The open queue items whose row offers no way on, by id."""
+
+    return [item for item, offered in _offers(page).items() if not offered]
 
 
 class _Anchors(HTMLParser):

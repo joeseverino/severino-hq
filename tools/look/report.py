@@ -15,7 +15,7 @@ lazy from tools.browser.survey import declared, finding, reports
 
 # What a look found, by page and width, each finding a line.
 type Found = dict[tuple[str, int], list[str]]
-# What a look measured, by page and width: `columns` and `eval`, as printed.
+# What a look measured, by page and width: `eval` and `probe`, as printed.
 type Measured = dict[tuple[str, int], dict[str, str]]
 
 

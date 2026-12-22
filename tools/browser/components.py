@@ -18,6 +18,7 @@ from hq.platform.core.test_runner import browser_engine
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from hq.platform.core.tests.test_browser_fixtures import PAGES
+from tools import demo_pages
 from tools.browser.gate import add_css, tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.overlaps import OVERLAPPING_TEXT
@@ -175,7 +176,8 @@ class ComponentLayoutTests(LayoutBrowserTests):
 
     @with_script
     def test_a_queue_row_is_its_words_and_buttons_and_opens_to_its_steps(self):
-        """Closed, a row is what is wrong, what it means and the buttons that settle it;
+        """Closed, a row is what is wrong, what it means and the buttons that
+        settle it, or the work it waits on, which its title opens;
         its steps are a press away, beneath it, and a family is a press away
         from its rows."""
 
@@ -186,12 +188,12 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 for family in families.all():
                     family.click()
                 rows = self.page.locator(self.css(SELECTORS["decisions"]))
+                self.assertEqual(demo_pages.dead_ends(self.page.content()), [])
                 opened = 0
                 for row in rows.all():
                     self.assertTrue(row.locator(self.css(SELECTORS["decision_title"])).is_visible())
                     # Its controls never leave its end, at every width (tables.css).
                     controls = row.locator(self.css(SELECTORS["decision_controls"]))
-                    self.assertGreater(controls.count(), 0)
                     self.assertEqual(controls.filter(visible=True).count(), controls.count())
                     # The row's steps are in its line beneath, drawn by the server.
                     if not row.evaluate(_HELD_BENEATH, self.css(SELECTORS["decision_steps"])):

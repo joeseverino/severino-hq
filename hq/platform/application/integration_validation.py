@@ -26,7 +26,7 @@ from .integration_specs import (
 )
 from .search_contracts import SearchDefinition
 from .security import Capability
-lazy from .entity_links import link_url
+lazy from .web_addresses import link_url
 
 type IntegrationSpec = CapabilitySpec | ResourceSpec | ConnectionSpec
 

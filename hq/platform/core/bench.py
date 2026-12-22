@@ -796,7 +796,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             with own_operation(each, operation=REQUEST, principal=asker):
                 each.save(force_insert=True)
     for work in (*operations, *held):
-        file_in(work, ())
+        file_in(work, None)
 
 
 def _runs(scale: float, user) -> None:

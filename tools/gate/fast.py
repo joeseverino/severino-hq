@@ -22,7 +22,7 @@ from tests.mise_tasks import HEAVY_LOCK, locks, mise_tasks
 from tools.gate import chain, shell_sources, turn as gate_turn
 from tools.gate.chain import SENT, fast_base, record_pass
 from tools.gate.names import module_name
-from tools.gate.selection import importers, python_files, selection, whole_suite
+from tools.gate.selection import WALK, importers, python_files, selection, whole_suite
 from tools.gate.turn import ONE, in_share, weighed
 from tools.gate.verdict import Gate, Step, run
 from tools.task import FAST_BASE, Usage, changed_paths, usage
@@ -375,9 +375,8 @@ def main(asked: Usage) -> int:
 
     tasks = quick_gates() if every_test else selected
     rest = tuple(task for task in tasks if task not in early)
-    # Named to the test run, which leaves out the walks of every other module; the whole suite leaves out none.
-    if labels and not whole_asked:
-        labels = [f"--walks={','.join(picked.walks)}", *labels]
+    if labels and not picked.walks and not whole_asked:
+        labels = [f"--exclude-tag={WALK}", *labels]
     steps = [*first, *gates_and_tests(rest, labels, parallel, handing, base)]
     steps.append(step("patch integrity", ["git", "diff", "--check", base]))
     return judge(gate, steps, base, whole=every_test, fixed=fixed)

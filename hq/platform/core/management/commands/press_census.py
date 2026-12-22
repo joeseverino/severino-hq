@@ -12,7 +12,7 @@ after, and judged by the rows it left: an operation queued (work that outlives
 the request), a held request, a declaration whose generation moved (work the
 controller converges later), a read asked, or nothing that outlasts it. It
 ends with each press that starts work no workflow (``SequenceSpec``) files:
-none filed its operation (``Filing``), and no workflow's way moved.
+none is of its operation (``OperationRequest.instance``), and no workflow's way moved.
 """
 
 import logging
@@ -34,7 +34,6 @@ from django.test.utils import setup_databases, setup_test_environment, teardown_
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
-    Filing,
     ManagedResource,
     OperationRequest,
     ReadRequest,
@@ -385,10 +384,14 @@ def _held() -> _Rows:
 
 def _filed(operations: frozenset[Any], before: dict[str, tuple[Any, ...]]) -> tuple[str, ...]:
     """The workflows the work a press left is a step of: each its operations
-    were filed in (``Filing``), and each whose ways it moved, a step reading
+    is of, and each whose ways it moved, a step reading
     the work it asked (a read, a declaration's change)."""
 
-    flows = Filing.objects.filter(operation__in=operations).values_list("sequence", flat=True)
+    flows = (
+        OperationRequest.objects.filter(pk__in=operations)
+        .exclude(instance=None)
+        .values_list("instance__workflow", flat=True)
+    )
     after = _ways()
     moved = {name.partition(":")[0] for name in after.keys() | before.keys() if after.get(name) != before.get(name)}
     return tuple(sorted({*flows, *(f"{name} (its way)" for name in moved)}))

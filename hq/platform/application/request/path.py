@@ -623,6 +623,7 @@ class RequestPath:
                 )
                 for hop in self.findings
             ),
+            {},
         )
 
     @property

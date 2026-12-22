@@ -9,7 +9,8 @@ from collections.abc import Iterable, Mapping, Sequence as Run
 from dataclasses import dataclass
 from typing import Any
 
-from .sequences import Sequence, Step, named
+from .sequence_steps import Sequence, Step
+from .sequences import named
 lazy from .dashboard import readable_queue
 lazy from .problems import problems_about
 lazy from .security import Principal

@@ -28,7 +28,6 @@ from hq.platform.application.entity_links import (
     entity_link,
     kind_label as label,
     record_link,
-    web_url as _web_url,
 )
 from hq.platform.application.labels import (
     DOT_MARKUP,
@@ -61,6 +60,7 @@ from hq.platform.application.ui import (
     no_value,
     urgencies,
 )
+from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading

@@ -23,7 +23,7 @@ from hq.platform.application.reach import public_host
 from hq.platform.application.security import Capability
 from hq.platform.application.url_query import with_query
 from hq.platform.core.errors import UpstreamUnavailable
-lazy from hq.platform.application.entity_links import https_url
+lazy from hq.platform.application.web_addresses import https_url
 
 from .observations.public_registry import PUBLIC_DNS, RDAP
 

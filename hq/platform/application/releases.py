@@ -22,7 +22,6 @@ from hq.platform.core.models import ReleaseSnapshot, ServerError
 from . import deploy_outcomes, release_pages, release_timeline
 from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
 from .describe import Describe, listed
-from .entity_links import web_url
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .labels import short_commit
 from .moments import moment
@@ -36,6 +35,7 @@ from .routes import reverse
 from .security import Capability
 from .tone import Tone
 from .ui import ended
+from .web_addresses import web_url
 lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 

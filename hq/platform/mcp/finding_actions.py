@@ -29,7 +29,7 @@ from hq.platform.application.findings.model import Finding, SaidEvidence, said_f
 from hq.platform.application.findings.steps import ByHand, Do, Press
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
-from hq.platform.application.sequences import INSTANCE
+from hq.platform.application.sequence_steps import INSTANCE
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.

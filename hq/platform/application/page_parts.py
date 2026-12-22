@@ -92,6 +92,9 @@ class SectionPart:
     line: bool = field(
         default=False, doc="A fold drawn as one line, its heading and aside the summary, its body under it, unframed."
     )
+    arrow: bool = field(
+        default=False, doc="With `line`, its arrow alone, at the end of the line that already says its heading."
+    )
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
     )
@@ -196,6 +199,7 @@ class SectionPart:
                     None,
                     (
                         "section-line" if self.line else "section",
+                        "section-arrow" if self.arrow else "",
                         "section-fold" if self.fold and not self.line else "",
                         *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",

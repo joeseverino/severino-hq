@@ -51,7 +51,6 @@ from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
 from .check_refusals import Refused, refused
 from .containers.image_findings import SERIOUS
-from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
 from .github_public import repository_key
@@ -59,10 +58,11 @@ from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
 from .projection import projected, read_once
-from .sequences import Step
+from .sequence_steps import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
 from .ui import counted
+from .web_addresses import web_url
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import loaded, snapshots_of
@@ -212,21 +212,11 @@ def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
     return pull_checks(pull.checks, pull.artifact_problem, pull.check_runs, pull.url)
 
 
-class PullCheck(NamedTuple):
-    """One check on a pull request's head, and whether GitHub told HQ of it
-    since the pull request was read, which its next read replaces."""
-
-    run: CheckRun
-    told: bool = False
-
-
-def check_step(check: PullCheck) -> Step:
+def check_step(run: CheckRun) -> Step:
     """One check of a pull request's head as a step every page draws: its
-    name, ``Passed`` in ``58 s`` or ``Running`` since 2 minutes ago, told
-    where an event said it since the read, linked to its run on GitHub where
-    one is named."""
+    name, ``Passed`` in ``58 s`` or ``Running`` since 2 minutes ago, linked
+    to its run on GitHub where one is named."""
 
-    run = check.run
     # One that ended neither passed nor failed (skipped, neutral) stands idle.
     state = check_state(run.conclusion if run.status == "completed" else run.status)
     took = ""
@@ -237,7 +227,7 @@ def check_step(check: PullCheck) -> Step:
             else say(t"since {when(run.started_at)}")
         )
     standing = asks.Standing(state.state, took, word=state.word, url=web_url(run.url))
-    return Step(run.name, standing, by=PROVIDER, told=check.told)
+    return Step(run.name, standing, by=PROVIDER)
 
 
 # What GitHub's log marks a step's end with when the tool said nothing of
@@ -779,18 +769,17 @@ def repositories() -> dict[str, Repository]:
     return found
 
 
-def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
+def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[CheckRun, ...]]]:
     """Each repository's open pull requests' checks, by its name and the pull's number: each as it
-    was read, with what a job's event said since that read laid over it as told, the one place a
-    told check stands in for a read one."""
+    was read, with what a job's event said since that read laid over it."""
 
-    checks: dict[str, dict[int, tuple[PullCheck, ...]]] = {}
+    checks: dict[str, dict[int, tuple[CheckRun, ...]]] = {}
     for name, repository in found.items():
         for pull in repository.pull_requests:
-            runs = {run.name: PullCheck(run) for run in pull.check_runs}
+            runs = {run.name: run for run in pull.check_runs}
             for each in repository.told.get(pull.head, ()):
                 if isinstance(each.fact, CheckRun):
-                    runs[each.fact.name] = PullCheck(each.fact, told=True)
+                    runs[each.fact.name] = each.fact
             checks.setdefault(name, {})[pull.number] = tuple(runs.values())
     return checks
 

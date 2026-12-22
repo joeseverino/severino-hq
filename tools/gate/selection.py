@@ -113,7 +113,8 @@ def _loaded(root: Path, files: tuple[Path, ...]) -> dict[str, set[str]]:
     along them goes all the way. A module's import also runs the package ``__init__`` files above it."""
 
     modules = {module_name(p) for p in files}
-    graph = grimp_graph(root, files)
+    tops = sorted({p.parts[0] for p in files if len(p.parts) > 1 and (root / p.parts[0] / "__init__.py").is_file()})
+    graph = grimp.build_graph(*tops, cache_dir=None)
     reverse: dict[str, set[str]] = {m: set() for m in modules}
     paths = {module_name(p): p for p in files}
     for importer in graph.modules & paths.keys():
@@ -124,80 +125,6 @@ def _loaded(root: Path, files: tuple[Path, ...]) -> dict[str, set[str]]:
                 for module in packages(imported, modules) - {importer}:
                     reverse[module].add(importer)
     return reverse
-
-
-@functools.cache
-def grimp_graph(root: Path, files: tuple[Path, ...]) -> grimp.ImportGraph:
-    """grimp's graph of every import, in a function or ``lazy`` too, of the packages ``files`` lie in."""
-
-    tops = sorted({p.parts[0] for p in files if len(p.parts) > 1 and (root / p.parts[0] / "__init__.py").is_file()})
-    return grimp.build_graph(*tops, cache_dir=None)
-
-
-def starting(files: list[Path]) -> set[str]:
-    """The modules starting HQ loads, read once per tree and file list."""
-
-    return _starting(chain.ROOT, tuple(files))
-
-
-@functools.cache
-def _starting(root: Path, files: tuple[Path, ...]) -> set[str]:
-    """What a process loads as Django starts: the settings (the module that names ``ROOT_URLCONF``) and the
-    modules they name by a dotted string, the module the web process starts from (one that calls
-    ``WEB_STARTS``), each app config's module, its app's models and every import its ``ready()`` makes, and
-    all those import as they load (``_loaded``), all the way. Imports are read as written, so the set holds
-    what a process that makes every import lazy (``hq/config/imports.py``) loads. A URL module loads on a first
-    request, never at start, and the imports a function the settings call makes are not followed."""
-
-    paths = {module_name(p): p for p in files}
-    roots: set[str] = set()
-    for module, path in paths.items():
-        text = (root / path).read_text(encoding="utf-8")
-        if path.name != "apps.py" and not any(word in text for word in (ROOT_URLCONF, *WEB_STARTS)):
-            continue
-        tree = ast.parse(text)
-        urlconf = {
-            node.value.value
-            for node in tree.body
-            if isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Constant)
-            and any(isinstance(target, ast.Name) and target.id == ROOT_URLCONF for target in node.targets)
-        }
-        if urlconf:
-            urls = urlconf | {route.urls for route in routes(root, files)}
-            named = import_graph([path], "--detect-string-imports", "--min-dots", "1").values()
-            roots |= {module} | {module_name(Path(target)) for targets in named for target in targets} - urls
-        if any(isinstance(n, ast.Call) and call_name(n.func) in WEB_STARTS for n in ast.walk(tree)):
-            roots.add(module)
-        if path.name == "apps.py" and module in grimp_graph(root, files).modules:
-            configs = {f"{name.replace('/', '.')}.models" for name in app_configs(tree)}
-            roots |= {module} | configs | readied(module, tree, root, files)
-    forward: dict[str, set[str]] = {}
-    for imported, importers in _loaded(root, files).items():
-        for importer in importers:
-            forward.setdefault(importer, set()).add(imported)
-    return import_reach({package for name in roots for package in packages(name, set(paths))}, forward, None)
-
-
-def readied(module: str, tree: ast.Module, root: Path, files: tuple[Path, ...]) -> set[str]:
-    """The modules an app config's ``ready()`` imports, ``lazy`` or in a function too: ``ready()`` runs them
-    as Django starts."""
-
-    graph = grimp_graph(root, files)
-    lines = {
-        node.lineno
-        for config in tree.body
-        if isinstance(config, ast.ClassDef)
-        for ready in config.body
-        if isinstance(ready, ast.FunctionDef) and ready.name == "ready"
-        for node in ast.walk(ready)
-        if isinstance(node, ast.Import | ast.ImportFrom)
-    }
-    return {
-        imported
-        for imported in graph.find_modules_directly_imported_by(module)
-        if any(d["line_number"] in lines for d in graph.get_import_details(importer=module, imported=imported))
-    }
 
 
 def load_lines(tree: ast.Module) -> set[int]:
@@ -277,25 +204,13 @@ def import_graph(files: list[Path], *flags: str) -> dict[str, list[str]]:
     return json.loads(found.stdout)
 
 
-def django_apps(files: list[Path] | None = None) -> dict[str, str]:
-    """Actual AppConfig source prefixes mapped to their stable Django labels."""
+def django_apps(files: list[Path]) -> dict[str, str]:
+    """Each app's source prefix, mapped to its label, or to its name's last part without one."""
 
-    apps: dict[str, str] = {}
-    for path in python_files() if files is None else files:
-        if path.name == "apps.py" and path.parts[0] == "hq":
-            apps.update(app_configs(ast.parse((chain.ROOT / path).read_text(encoding="utf-8"))))
-    return apps
-
-
-def app_configs(tree: ast.Module) -> dict[str, str]:
-    """Each class in a module that names an app: its name as a source prefix,
-    mapped to its label, or to its name's last part without one."""
-
+    apps = [path for path in files if path.name == "apps.py" and path.parts[0] == "hq"]
     found: dict[str, str] = {}
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        values = string_attributes(node)
+    for node in (node for path in apps for node in ast.parse((chain.ROOT / path).read_text(encoding="utf-8")).body):
+        values = string_attributes(node) if isinstance(node, ast.ClassDef) else {}
         if name := values.get("name"):
             found[name.replace(".", "/")] = values.get("label", name.rsplit(".", 1)[-1])
     return found
@@ -315,10 +230,8 @@ def string_attributes(node: ast.ClassDef) -> dict[str, str]:
     }
 
 
-def affected(
-    changed: list[str], deleted: list[str], files: list[Path], base: str
-) -> tuple[set[str], set[str], set[str]]:
-    """(modules the change reaches, the apps whose models it reaches, the walks that alone hold what it edits).
+def affected(changed: list[str], deleted: list[str], files: list[Path], base: str) -> tuple[set[str], set[str]]:
+    """(modules the change reaches, the apps whose models it reaches).
 
     It reaches the modules that refer to what it changed (``reached``), those that name a file it touched,
     and those that name a route whose view it reaches, by its name or its path: a test that drives a view
@@ -328,7 +241,7 @@ def affected(
     paths = [*changed, *deleted]
     started = seeds(paths)
     every = routes(chain.ROOT, tuple(files))
-    names, loading, held = reached(started, changed, deleted, files, base, {route.urls for route in every})
+    names, loading = reached(started, changed, deleted, files, base, {route.urls for route in every})
     # A route name gone since the base reaches what still reverses it: a template as a change to it would, and a
     # module with what imports it, one hop out, as a module that names a changed file does.
     gone = gone_routes(changed, deleted, every, base)
@@ -354,9 +267,9 @@ def affected(
     callers = {module_name(Path(path)) for name in gone for path in Naming(index)((name,))}
     by_path = {path for parts, paths in requested(index, every).items() if parts in hit for path in paths}
     touched = {label for prefix, label in django_apps(files).items() if f"{prefix.replace('/', '.')}.models" in near}
-    timed = tagged(files, STARTUP) if started and started & starting(files) else set()
+    timed = tagged(files, STARTUP) if any(path.endswith(".py") and not is_test(Path(path)) for path in paths) else set()
     reversing = import_reach(callers, importers(files), 1)
-    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched, held
+    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched
 
 
 def tagged(files: list[Path], tag: str) -> set[str]:
@@ -395,9 +308,9 @@ def walks(files: list[Path]) -> dict[str, bool]:
 
 def reached(
     started: set[str], changed: list[str], deleted: list[str], files: list[Path], base: str, urls: set[str]
-) -> tuple[dict[str, set[str]], set[str], set[str]]:
+) -> tuple[dict[str, set[str]], set[str]]:
     """(each module the change reaches through the names it changed since ``base``, with the names it
-    changes there; the modules it reaches as they load; the walks that alone ran a body it edits).
+    changes there; the modules it reaches as they load).
 
     A test depends on what it runs, pytest-testmon's model: an edited function body reaches the tests the
     record says ran it (tools/gate/ran.py), and a definition edited as its module loads (a constant, a
@@ -409,12 +322,11 @@ def reached(
     """
 
     if not started:
-        return {}, set(), set()
+        return {}, set()
     changed_tests = {module_name(p) for p in map(Path, changed) if "tests" in p.parts[:-1] and is_test(p)}
     if started <= changed_tests and all(importers(files).get(module) == set() for module in started):
-        return {}, started, set()
+        return {}, started
     every = outlines(files)
-    held: set[str] = set()
     found_record = ran.recorded(base, sent=os.environ.get(ran.SENT_RECORD) if os.environ.get(chain.SENT) else None)
     record = found_record.record
     tests = {module_name(path) for path in files if is_test(path)}
@@ -433,11 +345,9 @@ def reached(
         print(f"[fast] {ran.said(found_record, len(described & tests), len(tests))}")
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
         names = names | {test: set() for test in record.ran(found.ran) | static}
-        walking = frozenset(module for module, whole in walks(files).items() if whole)
-        held = record.alone({module: edit.units for module, edit in seeded.items()}, walking)
     start = (started - seeded.keys()) | found.dynamic
     names |= {test: set() for module in found.checked for test in nearest_loader(module, tests, files)}
-    return names, importing(start, reverse, files), held
+    return names, importing(start, reverse, files)
 
 
 def python(paths: Iterable[str], every: Container[str]) -> list[str]:
@@ -499,15 +409,13 @@ MIGRATIONS = "migrations"
 # The functions a URL module declares a route with, and the setting that names the root one.
 ROUTE_CALLS = ("path", "re_path")
 ROOT_URLCONF = "ROOT_URLCONF"
-# The calls that start Django for a web server, which the module it imports makes as it loads.
-WEB_STARTS = ("get_asgi_application", "get_wsgi_application")
 # A test that reads the repository's files.
 SOURCE = "source"
 # A test that walks the whole estate: every page, seed, rule or kind, or every order of a workflow. Most changes
-# reach one, so fast leaves it to CI's Test job unless it alone holds what changed (``selection``).
+# reach one, so fast leaves it to CI's Test job unless the change edits what it is named for (``selection``).
 WALK = "walk"
-# A test that measures what a fresh process loads as HQ starts, which it imports nothing of: a change to a module
-# starting HQ loads (``starting``) selects it.
+# A test that measures what a fresh process loads as HQ starts, which it imports nothing of: it takes a second, so
+# any module changed but a test selects it.
 STARTUP = "startup"
 
 
@@ -975,11 +883,11 @@ def chosen(modules: dict[str, Path], reached: set[str], touched: set[str]) -> se
 
 
 class Selected(NamedTuple):
-    """The test modules to run, those of them whose walks run too, the modules whose walks are left to CI, and how
+    """The test modules to run, whether the walks in them run too, the modules whose walks are left to CI, and how
     many test modules there are."""
 
     labels: list[str]
-    walks: list[str]
+    walks: bool
     left: list[str]
     total: int
 
@@ -992,16 +900,14 @@ class Selected(NamedTuple):
 
 def selection(changed: list[str], deleted: list[str], files: list[Path], base: str) -> Selected:
     """What fast runs of the tests the change reaches: all but the walks, which CI's Test job runs. A walk runs
-    when the change edits its module, a module or package it is named for (``test_seeds`` and ``seeds``), or a
-    body no other test ran."""
+    when the change edits its module, or a module or package it is named for (``test_seeds`` and ``seeds``), and
+    those beside other tests in a selected module run with it."""
 
     paths = [Path(path).with_suffix("") for path in (*changed, *deleted) if path.endswith(".py")]
     edited = {part for path in paths for part in path.parts}
-    reach, touched, held = affected(changed, deleted, files, base)
-    labels, total = test_labels(files, reach, touched)
+    labels, total = test_labels(files, *affected(changed, deleted, files, base))
     walking = walks(files)
-    names = {module: module.rpartition(".")[2] for module in walking}
-    run = held | {module for module, name in names.items() if {name, name.removeprefix("test_")} & edited}
-    left = (walking.keys() & set(labels)) - run
-    kept = {label for label in labels if label not in left or not walking[label]}
-    return Selected(sorted(kept | run), sorted(run), sorted(left), total)
+    run = {m for m in walking if {name := m.rpartition(".")[2], name.removeprefix("test_")} & edited}
+    left = {m for m in walking.keys() & set(labels) - run if walking[m] or not run}
+    kept = {label for label in labels if not (label in left and walking[label])}
+    return Selected(sorted(kept | run), bool(run), sorted(left), total)
