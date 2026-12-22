@@ -45,6 +45,7 @@ from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refusal_of, refuse
 from .sealing import Sealed, sealer
 from .security import (
+    WEB_INTERFACE,
     AuthorizationError,
     Capability,
     Principal,
@@ -54,7 +55,7 @@ from .security import (
 from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
-lazy from .action_links import command_action, held_back
+lazy from .action_links import Press, offer, with_lead
 lazy from .approval_review import asked, ends, work
 lazy from .automation_runs import CHECK
 lazy from .automation_verdict import held_words
@@ -537,14 +538,15 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> Refusal | None:
     return Refusal(Linked(holding.waits, holding.href) if holding is not None else refused.said, now=True)
 
 
+# Whoever ``_refusal`` lets decide: it asks more of a reader than the
+# decision's own grant, so a decision's link is made only once it has answered.
+_DECIDER = Principal("", WEB_INTERFACE, frozenset({Capability.DECIDE_APPROVALS}))
+
+
 def _decision_link(approval_id: Any, decision: str, refused: Refusal | None = None) -> ActionLink:
-    link = command_action(
-        decision,
-        decision,
-        target={"approval_id": str(approval_id)},
-        recommended=decision == APPROVE,
-    )
-    return link if refused is None else held_back(link, refused.words)
+    press = Press(decision, {"approval_id": str(approval_id)}, name=decision)
+    link = cast(ActionLink, offer(press, _DECIDER, refusal=refused.words if refused is not None else ""))
+    return with_lead(link, leads=decision == APPROVE)
 
 
 def _stopped_askers(principal: Principal, rows: tuple[ApprovalRequest, ...]) -> frozenset[Any]:

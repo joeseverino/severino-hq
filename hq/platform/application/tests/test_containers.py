@@ -525,6 +525,7 @@ class PageTests(SignedInTestCase):
             mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries),
             mock.patch("hq.platform.application.problems.gathered_rows", return_value=items),
             mock.patch("hq.platform.application.problems.readable_by", side_effect=lambda _who, found: found),
+            mock.patch("hq.platform.application.problems.offered_rows", side_effect=lambda rows, _who: rows),
         ):
             found = grouped(problems_by_part(problem_parts(record), None))
         drawn = {part: [item["key"] for item in items] for part, items in found.items()}

@@ -2,28 +2,23 @@
 
 from hq.domains.control_plane.providers import PROVIDERS
 
-from .action_links import command_action
+from .action_links import Press
 from .resource_capabilities import UPDATE_CAPABILITY
-from .workflow_contracts import ActionLink
 
 
-def gate_links(service) -> tuple[ActionLink, ...]:
+def gate_links(service) -> tuple[Press, ...]:
     """The declarations HQ can put a gate on for this name: any ingress whose
     provider states an ingress policy, updated through its own command."""
 
-    found = []
-    for facet in service.facets:
-        for claim in facet.claims:
-            provider = PROVIDERS.get(claim.kind)
-            if provider is None or provider.ingress_policy is None:
-                continue
-            found.append(
-                command_action(
-                    "gate",
-                    UPDATE_CAPABILITY,
-                    target=claim.resource_key,
-                    intent="Add access list",
-                    reason="Set its access list, so the proxy admits only whom the list allows.",
-                )
-            )
-    return tuple(found)
+    return tuple(
+        Press(
+            UPDATE_CAPABILITY,
+            claim.resource_key,
+            name="gate",
+            intent="Add access list",
+            reason="Set its access list, so the proxy admits only whom the list allows.",
+        )
+        for facet in service.facets
+        for claim in facet.claims
+        if (provider := PROVIDERS.get(claim.kind)) is not None and provider.ingress_policy is not None
+    )

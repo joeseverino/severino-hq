@@ -428,9 +428,9 @@ def a_subscribed_calendars_events(note: Note) -> None:
 
 
 def a_finding_press() -> None:
-    # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
-    findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
-    findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
+    # A press names a command HQ has and the record it runs on by its identity; its words are its command's.
+    findings.Press("example.grade.record", target=3)  # type: ignore[arg-type]
+    findings.Press("example.grade.record", label="Record it")  # type: ignore[call-arg]
 
 
 def an_allocation(cash: Decimal, owed: Decimal) -> None:

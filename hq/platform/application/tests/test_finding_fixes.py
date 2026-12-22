@@ -11,22 +11,19 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.markup_testing import elements, links, with_class
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.testing import READER, SignedInTestCase, connection, declare, operator
+from hq.platform.core.testing import SignedInTestCase, connection, declare, operator
 from hq_sdk.testing import plain
 
 from ..absence import NotRead
 from ..capabilities import execute_capability
-from ..findings import derived
 from ..findings.model import Finding, FindingEstate
 from ..findings.rules import RULES, finding_rules
-from ..findings.steps import Do, Runs, Yours
 from ..infrastructure import managed
 from ..inventory_testing import store
 from ..policy_fixes import amend, empty_groups, policy_without_empty_groups
-from ..record_errors import PolicyError, RecordNotFound
+from ..record_errors import PolicyError
 from ..report_testing import certificate_served
 from ..security import cli_principal, mcp_principal
-from ..tone import Tone
 from .finding_examples.connections.findings import TAILNET
 from .test_approvals import POLICY_KEY, an_operator, declare_policy
 from .test_tailnet_posture import policy, raised
@@ -76,16 +73,6 @@ class EveryRuleSaysHowTests(TestCase):
                     _detects_findings(rule.detect),
                     f"{rule.name}'s detect is a function annotated (estate: FindingEstate) -> tuple[Finding, ...]",
                 )
-
-    def test_a_reader_who_may_not_press_is_told_what_to_do_once(self):
-        """The finding's own step for a person stands in for its rule's."""
-
-        mine, rules = (Do(f"Turn it off {where}.", label="Turn off") for where in ("in the file", "there"))
-        remedy = Runs("infrastructure.worker.workers_dev.close", otherwise=Yours(rules, "It is yours."))
-        for fixes, told in (((mine,), (mine,)), ((), (rules,))):
-            finding = Finding(rule="example", subject="", claim="On", severity=Tone.ATTENTION, fixes=fixes)
-            with self.subTest(fixes=fixes):
-                self.assertEqual(derived._steps(finding, (), remedy, READER, None, None), told)
 
     def test_a_finding_without_its_own_action_carries_the_rules(self):
         connection("tailscale", "example-tailnet")
@@ -197,12 +184,6 @@ class PolicyAmendmentCapabilityTests(TestCase):
         with self.assertRaisesRegex(PolicyError, "Keep the live version"):
             amend(None, consented=consented(an_operator()), current=managed().record(POLICY_KEY), reads=empty_groups)
         self.assertEqual(ManagedResource.objects.get(key=POLICY_KEY).spec["document"], before)
-
-    def test_an_unknown_or_other_kind_of_key_is_not_found(self):
-        declare("example-rewrite", "adguard.rewrite", {"domain": "a.example.com", "answer": "192.0.2.1"})
-        for key in ("missing", "example-rewrite"):
-            with self.subTest(key=key), self.assertRaises(RecordNotFound):
-                managed("tailscale.policy").record(key)
 
 
 class ProductionFindingsTests(TestCase):

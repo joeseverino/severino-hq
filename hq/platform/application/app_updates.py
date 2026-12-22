@@ -34,6 +34,7 @@ from .projection import projected, projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
+lazy from .action_links import Press
 lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, merged_in, moves_in, opened_in
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
@@ -41,7 +42,6 @@ lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
 lazy from .findings.model import Fact, opens
-lazy from .findings.steps import Does
 lazy from .labels import capfirst, dotted, lower_first, say, short_commit
 lazy from .pages import PageAction
 lazy from .sequence_steps import Lines, Sequence
@@ -458,10 +458,10 @@ class UpdateAction:
     instance: str = ""
 
     @property
-    def remedy(self) -> Does:
+    def remedy(self) -> Press:
         if self.instance:
             return UPDATE.pressing(self.instance, self.capability, self.target, posted=True)
-        return Does(self.capability, self.target, method="POST")
+        return Press(self.capability, self.target)
 
     def control(self, back: str) -> PageAction | None:
         """Its control, drawn unusable with its capability's reason while the press would be refused."""

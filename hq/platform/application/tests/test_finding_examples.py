@@ -15,7 +15,6 @@ from django.test import TestCase, override_settings, tag
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
-from hq.platform.mcp.finding_actions import agent_finding
 
 from .. import hq_self
 from ..action_items import item_key
@@ -25,10 +24,10 @@ from ..dashboard import estate_rows, finding_rows, work_queue
 from ..decisions import doing
 from ..derivation_testing import frozen, uncached
 from ..findings import derived, rules, rules_testing
-from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
+from ..findings.derived import _estate, estate_findings, finding_key, raised_findings, read_gate, rule_of
 from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
-from ..findings.steps import Press
+from ..findings.steps import OfferedPress
 from ..host_sections import HOST_DOMAINS
 from ..instances import rows_of
 from ..inventory_testing import store
@@ -37,6 +36,7 @@ from ..security import cli_principal
 from ..tone import Tone
 from ..topology_model import Topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
+from .finding_offers import every_door_offers_one_answer
 from .host_only import host_only
 
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
@@ -126,6 +126,7 @@ class Walked:
             self.every: tuple[Finding, ...] = estate_findings(principal=operator) if beside else ()
             self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
             self.topology = derived.derive_topology(principal=operator)
+            self.raised: tuple[Finding, ...] = raised_findings(principal=operator, rule=rule.name)
             self.detected = rule.detect(_estate(self.topology, operator))
             # An item's own key, and each of what it says beneath it.
             queue = work_queue() if beside else ()
@@ -156,8 +157,8 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     """What ``finding`` says, in the terms ``raised`` states it in: its
     reason, evidence, steps and lead only where ``raised`` names them."""
 
-    told = tuple(step for step in finding.steps if not isinstance(step, Press))
-    presses = tuple(press.capability or press.label for press in finding.presses)
+    told = tuple(step for step in finding.steps if not isinstance(step, OfferedPress))
+    presses = tuple(press.capability or press.label for press in finding.offered)
     return (
         finding.said,
         finding.said_here,
@@ -227,6 +228,7 @@ class EveryRuleTests(TestCase):
 
     def test_every_example_of_every_rule(self):
         walked_beside = quieted = False
+        self.kept_from = 0
         for module in rule_modules():
             # As HQ composes it: raised under the section that declares it.
             rules = {rule.name: rule_for(rule.name) for rule in module.RULES}
@@ -263,6 +265,7 @@ class EveryRuleTests(TestCase):
                                 "raises of the failure",
                             )
         self.assertTrue(walked_beside, "some rule raises beside another rule's findings")
+        self.assertTrue(self.kept_from, "some reader is told a press is an operator's")
         self.assertTrue(quieted, "some rule's finding about a name is quiet once the name serves nothing")
 
     def _walk_unserved(self, rule: FindingRule, example: Example, served: Walked) -> bool:
@@ -335,6 +338,8 @@ class EveryRuleTests(TestCase):
         return walked
 
     def _keeps_promises(self, rule: FindingRule, walked: Walked, found: Iterable[Finding]) -> None:
+        for raised in walked.raised:
+            self.kept_from += every_door_offers_one_answer(self, raised)
         causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
         standing = {finding_key(finding) for finding in walked.every}
         for finding in found:
@@ -342,20 +347,10 @@ class EveryRuleTests(TestCase):
             self.assertIn(rule.bars[finding.severity].lower(), finding_why(finding, rule).lower())
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
-                finding.presses or finding.subject or finding.subject_link or finding.primary,
+                finding.offered or finding.subject or finding.subject_link or finding.primary,
                 "it has something to press or a page to open",
             )
-            # An agent reading it is answered each command it offers as that
-            # command's call, with why it would be refused now.
-            self.assertLessEqual(
-                {(press.capability, press.refusal) for press in finding.presses if press.capability},
-                {
-                    (step["call"]["arguments"]["name"], step["refusal"])
-                    for step in agent_finding(finding)["steps"]
-                    if step["kind"] == "press"
-                },
-            )
-            for press in finding.presses:
+            for press in finding.offered:
                 if press.capability == READ_NOW_CAPABILITY:
                     self.assertEqual(press.method, "POST", "reading again is a post, never the command's form")
                     self.assertTrue(read_now_payload(QueryDict(urlsplit(press.url).query)), "it reads what it rests on")
@@ -414,7 +409,7 @@ def _as_example(rule: FindingRule, finding: Finding) -> str:
     parts = [f"said={finding.said!r}, here={finding.said_here!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
-    if presses := tuple(press.capability or press.label for press in finding.presses):
+    if presses := tuple(press.capability or press.label for press in finding.offered):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")

@@ -184,7 +184,7 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         links: list[tuple[str, str, str]] = []
         with projection_scope():
             for finding in estate_findings(principal=principal):
-                links += [(action.label, action.url, action.method) for action in finding.presses]
+                links += [(action.label, action.url, action.method) for action in finding.offered]
             for item in work_queue():
                 offered = [*item["actions"], *(step["link"] for step in item["steps"] if step["kind"] == "press")]
                 links += [(action["label"], action["url"], action["method"]) for action in offered]

@@ -14,7 +14,7 @@ from ..tables import Cell, DataTable, Group, Row, TableColumn
 from ..tone import Tone
 from ..ui import ended
 from ..url_query import with_query
-from .derived import estate_findings
+from .derived import raised_findings
 from .model import FindingRule
 from .rules import finding_rules
 from .steps import Plays, Remedy, Runs
@@ -99,7 +99,7 @@ def checks(principal: Principal) -> DataTable:
     the order the rules are declared."""
 
     raised = Counter(
-        each.rule for finding in estate_findings(principal=principal) for each in (finding, *finding.consequences)
+        each.rule for finding in raised_findings(principal=principal) for each in (finding, *finding.consequences)
     )
     labels = {domain.id: domain.label for domain in host_domains()}
     grouped: dict[str, list[Row]] = {}
