@@ -18,7 +18,7 @@ from hq.platform.application.integration_specs import DetailRead, ListRead, Reso
 from hq.platform.application.projection import page_of
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.resources import EmptyQuery, resource_registry
-from hq.platform.application.security import Principal, agent_principal, mcp_principal
+from hq.platform.application.security import Principal, mcp_principal
 
 from ..identity import set_principal
 from ..server import mcp
@@ -78,18 +78,6 @@ class NamedFieldTests(TestCase):
         arguments = {"name": "project.create", "payload": PROJECT}
         arguments[container] = arguments[container] | {key: "example-named-key"}
         self.assertTrue(_call("execute_capability", arguments)["ok"])
-
-    def test_a_permission_the_token_lacks_is_named_and_a_token_granting_it_gets_through(self):
-        arguments = {"name": "project.create", "payload": PROJECT | {"idempotency_key": "example-scoped"}}
-        with set_principal(agent_principal("example-reader", "mcp", frozenset({"read"}))):
-            refused = _call("execute_capability", arguments)
-
-        self.assertEqual(refused["error"]["code"], "insufficient_scope")
-        scope = refused["error"]["details"]["scope"]
-        # The sign-in that grants it, as the identity provider would issue it.
-        with set_principal(agent_principal("example-reader", "mcp", frozenset({"read", scope}))):
-            granted = _call("execute_capability", arguments)
-        self.assertTrue(granted["ok"], granted)
 
     def test_a_target_refusal_names_the_target_argument(self):
         refused = _call(

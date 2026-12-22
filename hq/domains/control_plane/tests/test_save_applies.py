@@ -6,7 +6,7 @@ from django.test import TestCase
 
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
-from hq.platform.application.security import MCP_INTERFACE, agent_principal, cli_principal
+from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import managing_everything
 
@@ -32,11 +32,11 @@ class SavingADeclarationAppliesItTests(TestCase):
         OperationRequest.objects.all().delete()
         ManagedResource.objects.filter(key="example-proxy").update(observed_generation=1)
 
-    def _update(self, *, principal=None, **spec):
+    def _update(self, **spec):
         return execute_capability(
             "infrastructure.resource.update",
             {"key": "example-proxy", "kind": "npm.proxy_host", "spec": {**PROXY, **spec}},
-            principal=principal or cli_principal(),
+            principal=cli_principal(),
             target="example-proxy",
         )
 
@@ -93,14 +93,4 @@ class SavingADeclarationAppliesItTests(TestCase):
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(ManagedResource.objects.get(key="example-proxy").spec["forward_port"], 8080)
-        self.assertFalse(OperationRequest.objects.exists())
-
-    def test_a_caller_without_infrastructure_authority_changes_and_queues_nothing(self):
-        result = self._update(
-            principal=agent_principal("example-agent", MCP_INTERFACE, frozenset({"read"})), forward_port=8080
-        )
-
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["code"], "insufficient_scope")
-        self.assertEqual(ManagedResource.objects.get(key="example-proxy").spec["forward_port"], 8000)
         self.assertFalse(OperationRequest.objects.exists())

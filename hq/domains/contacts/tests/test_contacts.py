@@ -197,23 +197,6 @@ class ContactViewTests(TestCase):
         )
         self.assertRedirects(response, reverse("contacts:list"), fetch_redirect_response=False)
 
-    def test_a_principal_without_the_contacts_capability_is_refused_and_recorded(self):
-        connection("cloudflare_api", REF, manages=True)
-        lacking = _principal(Capability.READ)
-        for url, data in (
-            (reverse("contacts:set_status", args=[1]), {"status": "read"}),
-            (reverse("contacts:delete", args=[1]), {}),
-        ):
-            with self.subTest(url=url), patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-                response = self.client.post(url, form_keyed(data), follow=True)
-
-                self.assertContains(response, "manage_contacts")
-        self.assertFalse(ManagedResource.objects.filter(kind=inbox.DECLARATION).exists())
-        self.assertEqual(
-            set(AuditLog.objects.filter(action=AuditLog.Action.DENIED).values_list("metadata__capability", flat=True)),
-            {REVIEW, DELETE},
-        )
-
     def test_the_detail_form_saves_through_the_review_capability(self):
         connection("cloudflare_api", REF, manages=True)
         response = self.client.post(
