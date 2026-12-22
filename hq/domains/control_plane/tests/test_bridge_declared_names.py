@@ -110,7 +110,7 @@ class RepositoryAccessTests(TestCase):
         answer = _send("inventory", inventory, ran)
         self.assertEqual(answer.status, 200, answer.body)
         self.assertEqual(ran, [("inventory", inventory)])
-        kept, refused = OBSERVATIONS["github.repository"].clean([record])
+        kept, refused = OBSERVATIONS["github.repository"].record.clean([record])
         self.assertEqual((kept[0]["access"], refused), (ACCESS, 0))
 
 
@@ -145,4 +145,4 @@ class InstallationPermissionTests(TestCase):
         ):
             with self.subTest(access=access):
                 record = {"connection_ref": "example", "repository": "example/alpha", "access": access}
-                self.assertEqual(OBSERVATIONS["github.repository"].clean([record]), ([], 1))
+                self.assertEqual(OBSERVATIONS["github.repository"].record.clean([record]), ([], 1))

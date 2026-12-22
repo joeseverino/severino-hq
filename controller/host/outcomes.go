@@ -21,8 +21,6 @@ type DeployOutcome struct {
 	State, Description string
 	// Production is what production runs after it: release, previous or unknown.
 	Production string
-	// CheckFailed is whether a check the deploy ran failed, whatever runs.
-	CheckFailed bool
 }
 
 // ReportedOutcome is the outcome a deployment status reports, found by its

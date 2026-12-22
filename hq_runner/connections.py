@@ -15,12 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-# The bridge contract's ConnectionsVersion, ConnectionsDocument maxLength,
-# RunnerRole and ReadProfile (the profile of a login that escalates to nothing).
-SCHEMA_VERSION = 2
-MAX_BYTES = 1 << 20
-ROLE = "runner"
-READ_PROFILE = "read"
+from . import contract
+
+SCHEMA_VERSION = contract.limit("ConnectionsVersion", "const")
+MAX_BYTES = contract.limit("ConnectionsDocument", "maxLength")
+ROLE = contract.word("RunnerRole", "const")
+# The profile of a login that escalates to nothing.
+READ_PROFILE = contract.word("ReadProfile", "const")
 KNOWN_HOSTS = "known_hosts"
 
 # The keys of the document this reads; the contract test holds each to the
@@ -51,11 +52,10 @@ _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]*")
 _USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
 _PORT = re.compile(r"[0-9]{1,5}")
 _SHELL_TYPES = frozenset({"sh", "powershell", "cmd"})
-# The bridge contract's ConnectionRef (a file name in the ssh directory),
-# RunnerMachine and PrivilegeProfile patterns.
-_REF = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
-_MACHINE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,252}$")
-PROFILE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
+# A connection's name is a file name in the ssh directory.
+_REF = contract.pattern("ConnectionRef")
+_MACHINE = contract.pattern("RunnerMachine")
+PROFILE = contract.pattern("PrivilegeProfile")
 
 
 class ConnectionsError(Exception):

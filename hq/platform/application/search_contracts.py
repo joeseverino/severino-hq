@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self
 lazy from datetime import date
 
@@ -16,7 +15,7 @@ if TYPE_CHECKING:
     from .security import Principal
 
 
-def search_lines(value: Any, labels: Mapping[str, str] = MappingProxyType({})) -> Iterator[str]:
+def search_lines(value: Any, labels: Mapping[str, str] = frozendict()) -> Iterator[str]:
     """One readable line per leaf of a field value, whatever shape it has.
 
     A body is read by the index and by a person: the snippet under a result

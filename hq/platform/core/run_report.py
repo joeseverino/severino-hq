@@ -171,9 +171,9 @@ class Defect(unittest.TestCase):
 
 class Findings(unittest.TextTestResult):
     """Each finding the run's browser tests recorded, failed once per defect
-    as the run stops (``verdicts``), before its failures are printed, and
-    each report listed, failing nothing; a share of a split run writes them
-    to the folder its verdict reads instead."""
+    as the run stops (``verdicts``), before its failures are printed; a
+    share of a split run writes them to the folder its verdict reads
+    instead."""
 
     def addFindings(self, test, findings):
         vars(self).setdefault("findings", []).extend(findings)
@@ -187,14 +187,11 @@ class Findings(unittest.TextTestResult):
             print(f"{verdicts.tally(verdicts.verdicts(found))}, for the verdict over every share: {path}")
             return
         for verdict in verdicts.verdicts(found):
-            if verdict.report:
-                self.stream.write(f"{verdict}\n\n")
-            else:
-                # Its words as they are, never through addFailure, which formats a
-                # test's exception and reads the output buffered while it ran.
-                defect = Defect(verdict)
-                self.failures.append((defect, str(verdict)))
-                _failed(self, FailedTest(defect.id(), verdict.head(), str(verdict)))
+            # Its words as they are, never through addFailure, which formats a
+            # test's exception and reads the output buffered while it ran.
+            defect = Defect(verdict)
+            self.failures.append((defect, str(verdict)))
+            _failed(self, FailedTest(defect.id(), verdict.head(), str(verdict)))
 
 
 class CompositionTextResult(

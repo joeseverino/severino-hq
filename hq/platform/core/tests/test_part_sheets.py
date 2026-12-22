@@ -116,7 +116,7 @@ def one_place_rules() -> list[str]:
     return faults
 
 
-@tag("source", "tree")
+@tag("source")
 class PartSheetTests(SimpleTestCase):
     def test_a_rule_styles_a_shared_part_never_one_only_one_page_draws(self):
         faults = one_place_rules()

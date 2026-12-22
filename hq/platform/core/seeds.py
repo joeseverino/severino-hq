@@ -320,9 +320,11 @@ def _posture_short(owner: AbstractBaseUser) -> None:
 def _readings_aged(owner: AbstractBaseUser) -> None:
     """The example estate with a reading out of date, one failing and one
     read with a part refused, so each standing the Controller page lists a
-    reading in is drawn, and the images' readings out of date."""
+    reading in is drawn, the images' readings out of date, and the tailnet's
+    devices as its daemon alone gives them."""
 
     example_estate.work.readings_aged()
+    example_estate.network.tailnet_api_refused()
 
 
 def _reading_awaits_adoption(owner: AbstractBaseUser) -> None:
@@ -545,15 +547,19 @@ def _restart_waits(owner: AbstractBaseUser) -> None:
     set_aside(owner, [dismissed["key"]], aside=True, current=queue)
 
 
-def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
+def _approved(ended: str, *, paired: bool = False, built: bool = False) -> Callable[[Any], None]:
     """The example estate with the playbook that applies app updates
     adopted, and its app update approved and ended as ``ended`` says, so its
     container's Upgrade card draws that standing; given ``paired``, its pull
-    request moves a second app too."""
+    request moves a second app too; given ``built``, it is the update of the
+    app whose image its host builds."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
-        update_steps.approval(owner, ended, paired=paired)
+        if built:
+            _updates(owner)
+        else:
+            example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
+        update_steps.approval(owner, ended, paired=paired, built=built)
 
     return seed
 
@@ -815,6 +821,8 @@ SEEDS: dict[str, Seed] = {
     },
     # One pull request moving two apps, applying: its run a step of each app's update.
     "update-applying-paired": _on_estate(_approved("applying", paired=True)),
+    # An update of the sources a built image comes from, which pins none, past the commit its merge made.
+    **{f"update-built-{ended}": _on_estate(_approved(ended, built=True)) for ended in ("applying", "applied")},
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": _on_estate(_unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.
@@ -890,6 +898,12 @@ def _refuse_held() -> None:
         )
 
 
+def _write(seed: Seed, owner: AbstractBaseUser) -> None:
+    with example_estate.automation.numbered(_PLANTED):
+        seed.plant(owner)
+    example_estate.automation.date_instances()
+
+
 def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> None:
     """The named set written into this database, owned by ``owner``, at
     ``scale`` where given; refused whole, before anything is written, by a
@@ -900,8 +914,7 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
     if scale is None:
         if seed.on_estate:
             _estate(owner)
-        with example_estate.automation.numbered(_PLANTED):
-            seed.plant(owner)
+        _write(seed, owner)
     elif seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
     else:
@@ -933,8 +946,7 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
             for name in members:
                 with transaction.atomic():
                     if on_estate:
-                        with example_estate.automation.numbered(_PLANTED):
-                            get(name).plant(owner)
+                        _write(get(name), owner)
                     else:
                         plant(name, owner)
                     # The catalog it adopted, not the set before's, which its rollback left this process holding.

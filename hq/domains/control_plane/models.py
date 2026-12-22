@@ -9,7 +9,7 @@ from django.db import models
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Lower, NullIf, Trim
 from django.utils import timezone
-from pydantic import BaseModel
+from django.utils.functional import cached_property
 
 from hq.domains.jobs.models import JobState
 from hq.platform.application.routes import reverse
@@ -29,6 +29,7 @@ lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 lazy from hq.platform.application.work_runs import operation_name
 
+lazy from .observations.contract import ObservationRecord
 lazy from .providers import registry_label, resource_home
 
 
@@ -350,13 +351,13 @@ class InboundOutcome(TonedChoices):
     IGNORED = "ignored", Tone.NEUTRAL, "Ignored"
 
 
-def told_fact(told: InboundFact) -> BaseModel | None:
-    """What ``told``'s body said, as its event's declaration reads it, or
-    None for an event no declaration gives a fact."""
+def told_fact(told: InboundFact) -> ObservationRecord | None:
+    """What ``told``'s body said, as the partial its event's declaration
+    reads it as, or None for an event no declaration gives a fact."""
 
     spec = INBOUND.get(told.provider)
     declared = spec.facts.get(spec.declared(told.event)) if spec else None
-    return declared.shape.model_validate(told.fact) if declared and told.fact else None
+    return declared.told(told.fact, told.about) if declared and told.fact else None
 
 
 class InboundEvent(TimestampedModel):
@@ -623,6 +624,11 @@ class OperationRequest(TimestampedModel):
     approval = models.ForeignKey(
         "ApprovalRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="operations"
     )
+    # The time through a workflow it is work of, null for none. HQ writes it,
+    # never an asker: it is what HQ finds offering the call (``instances.filed_for``), and it grants nothing.
+    instance = models.ForeignKey(
+        "WorkflowInstance", on_delete=models.SET_NULL, null=True, editable=False, related_name="operations"
+    )
     requested_actor = models.CharField(max_length=160)
     requested_interface = models.CharField(max_length=32)
     # The tailnet device the asker called from (``Principal.device``), so a
@@ -724,49 +730,71 @@ class OperationHost(models.Model):
         return self.host
 
 
-class Filing(models.Model):
-    """One workflow instance an operation or a held request belongs to, as a
-    row: the workflow by its name and the key of the instance there (an
-    update's id, a finding's key), so "the work of this update" is an indexed
-    query rather than a scan of every operation's ``input``.
+class WorkflowInstance(models.Model):
+    """One time through a workflow, opened as the first work is filed in it
+    and ended once its own steps end (``instance_rows``, its one writer).
 
-    HQ writes it, never an asker: the instance is what HQ finds offering the
-    call (``instances.filed_for``), so no asker can put their work in a
-    workflow, and a filing grants nothing. An operation's is written with it,
-    in its transaction, by ``resource_operations.enqueue``; a held request's
-    as it is held (``approvals.hold_for_approval``).
+    While it is open its steps are read live from the records that hold
+    them, and nothing about them is stored; as it ends they are kept as they
+    were last said, so its page reads the same for good. A matter that comes
+    back once it ended is another instance under the same key.
     """
 
-    operation = models.ForeignKey(
-        OperationRequest, on_delete=models.CASCADE, null=True, blank=True, related_name="filings"
-    )
-    approval = models.ForeignKey(
-        "ApprovalRequest", on_delete=models.CASCADE, null=True, blank=True, related_name="filings"
-    )
-    sequence = models.CharField(max_length=64)
+    id = models.UUIDField("ID", primary_key=True, default=uuid.uuid4, editable=False)
+    # The workflow by its name, and what it is of there (an update's pull request, a finding's key).
+    workflow = models.CharField(max_length=64)
     key = models.CharField(max_length=253)
+    title = models.TextField(blank=True)
+    # The person or agent who first asked in it, by name; "" while only HQ has.
+    asked_by = models.CharField(max_length=200, blank=True)
+    # The key of the finding its work was started from, "" for none.
+    finding = models.CharField(max_length=300, blank=True)
+    # What it was opened with that a later reading may no longer say.
+    carries = StoredJSONField(default=dict, blank=True, load="hq.platform.application.instance_rows.carried")
+    opened_at = models.DateTimeField(default=timezone.now, editable=False)
+    # When its work ended; null while it is open.
+    ended_at = models.DateTimeField(null=True, blank=True)
+    # Its steps as last said, once it ended.
+    steps = StoredJSONField(default=list, blank=True, load="hq.platform.application.instance_rows.steps_said")
 
     class Meta:
+        indexes = [
+            models.Index(fields=("workflow", "key", "opened_at"), name="wf_instance_by_key"),
+            models.Index(fields=("ended_at",), name="wf_instance_by_end"),
+        ]
         constraints = [
-            # Leads with the workflow and key, so it is also the index a subject's operations are found by.
-            models.UniqueConstraint(fields=("sequence", "key", "operation"), name="one_row_per_operation_and_flow_key"),
             models.UniqueConstraint(
-                fields=("sequence", "key", "approval"),
-                condition=models.Q(approval__isnull=False),
-                name="one_row_per_approval_and_flow_key",
+                fields=("workflow", "key"),
+                condition=models.Q(ended_at__isnull=True),
+                name="one_open_instance_per_workflow_and_key",
             ),
             Rule(
-                condition=models.Q(operation__isnull=False, approval__isnull=True)
-                | models.Q(operation__isnull=True, approval__isnull=False),
-                name="filing_has_one_target",
-                violation_error_message="A filing files one operation or one held request.",
-                field="operation",
+                condition=models.Q(ended_at__isnull=False) | models.Q(steps=[]),
+                name="open_instance_keeps_no_steps",
+                violation_error_message="An open instance's steps are read live, never stored.",
+                field="steps",
             ),
         ]
 
     @override
     def __str__(self) -> str:
-        return f"{self.sequence}:{self.key}"
+        return self.name
+
+    @property
+    def name(self) -> str:
+        return f"{self.workflow}:{self.key}"
+
+    @cached_property
+    def runs(self) -> tuple[OperationRequest, ...]:
+        """The operations filed in it, newest first."""
+
+        return tuple(sorted(self.operations.all(), key=lambda each: each.created_at, reverse=True))
+
+    @cached_property
+    def requests(self) -> tuple[ApprovalRequest, ...]:
+        """The held requests filed in it, newest first."""
+
+        return tuple(sorted(self.approvals.all(), key=lambda each: each.created_at, reverse=True))
 
 
 class ApprovalState(models.TextChoices):
@@ -833,6 +861,11 @@ class ApprovalRequest(TimestampedModel):
     # What the replayed call answered, so the queue can say what approving it
     # actually did without the reader having to go and find the operation.
     result = models.JSONField(default=dict, blank=True)
+    # The time through a workflow it is work of, null for none. HQ writes it,
+    # never an asker: it is what HQ finds offering the call (``instances.filed_for``), and it grants nothing.
+    instance = models.ForeignKey(
+        "WorkflowInstance", on_delete=models.SET_NULL, null=True, editable=False, related_name="approvals"
+    )
 
     @property
     def queued(self) -> OperationRequest | None:

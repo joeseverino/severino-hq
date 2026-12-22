@@ -1,7 +1,7 @@
 """Probes of color: field and button edges, the fills a theme paints, and the tokens that paint them."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Plant, Role
+from tools.browser.probes import Check, Example, Plant
 from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.settle import FINISH_TRANSITIONS, settled
 
@@ -224,97 +224,6 @@ BUTTON_EDGES = settled(
 }"""
 )
 
-# How far each box that paints a fill (a chip, a code span, the item a menu is
-# at, a group's heading row) steps from the surface behind it: by its fill or
-# by its edge, whichever shows more, with every box it read (`seen`). A live
-# page changes between the two readings (a figure that samples adds a bar), so
-# a box is keyed by itself, the same key on this load however the document
-# around it grows, and is judged only where both palettes read it. A vendored
-# widget carries its own two palettes, and is not HQ's to hold.
-_FILL_BOXES = "(window.hqFillBoxes ??= {keys: new WeakMap(), boxes: []})"
-
-FILL_STEPS = (
-    "([scope, vendored]) => {"
-    + DESCRIBE
-    + _COLOR
-    + f"""
-  const known = {_FILL_BOXES};"""
-    + """
-  const key = (el) => {
-    if (!known.keys.has(el)) known.keys.set(el, known.boxes.push(el) - 1);
-    return known.keys.get(el);
-  };
-  const steps = {};
-  const seen = [];
-  for (const root of document.querySelectorAll(scope)) {
-    for (const el of root.querySelectorAll('*')) {
-      if (!el.parentElement || el.closest(vendored) || !el.checkVisibility()) continue;
-      const r = box(el);
-      if (r.width < 2 || r.height < 2) continue;
-      seen.push(key(el));
-      const style = getComputedStyle(el);
-      const fill = rgba(style.backgroundColor);
-      if (fill[3] === 0) continue;
-      const behind = background(el.parentElement);
-      const edges = ['Top', 'Right', 'Bottom', 'Left']
-        .filter((side) => parseFloat(style[`border${side}Width`]) >= 1 && !['none', 'hidden'].includes(style[`border${side}Style`]))
-        .map((side) => ratio(over(rgba(style[`border${side}Color`]), behind), behind));
-      const painted = over(fill, behind);
-      const words = el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 30);
-      steps[key(el)] = [Math.max(ratio(painted, behind), ...edges), `${describe(el)} (${painted.slice(0, 3).map(Math.round)} on ${behind.slice(0, 3).map(Math.round)}): ${words}`];
-    }
-  }
-  return {steps, seen};
-}"""
-)
-
-
-# What paints the fill of each box `places` names (its FILL_STEPS key), in the
-# palette the page is drawn in: read only for the boxes a palette loses, in the
-# palette that loses them, and only those still on the page.
-FILL_PAINTERS = (
-    "([places, vendored]) => {"
-    + _COLOR
-    + _PAINTED_BY
-    + f"""
-  const known = {_FILL_BOXES};"""
-    + """
-  return Object.fromEntries(places.map((at) => [at, known.boxes[Number(at)]])
-    .filter(([, el]) => el?.isConnected).map(([at, el]) => [at, paintedBy(el, 'background')]));
-}"""
-)
-
-
-def losses(steps, least):
-    """Each box a fill sets apart in one palette and not in the other, from
-    each palette's ``FILL_STEPS``, with the palette that loses it: the two
-    palettes are one set of distinctions, so a fill one shows and the other
-    loses is a token whose other half was never checked. A fill as faint in
-    both is passed: its faintness was chosen."""
-
-    found = []
-    for at in sorted(steps["light"].keys() | steps["dark"].keys(), key=int):
-        light, dark = (steps[palette].get(at, (1, ""))[0] for palette in ("light", "dark"))
-        if min(light, dark) < least <= max(light, dark):
-            found.append((at, "dark" if dark < light else "light"))
-    return found
-
-
-def lost_fills(steps, least, painted=None):
-    """What ``losses`` finds, said: the box in the palette that loses it, and,
-    from ``painted`` (FILL_PAINTERS read in that palette), what paints its
-    fill there."""
-
-    found = []
-    for at, lost in losses(steps, least):
-        read = {palette: steps[palette].get(at, (1, "")) for palette in ("light", "dark")}
-        light, dark = read["light"][0], read["dark"][0]
-        said = read[lost][1] or read["light" if lost == "dark" else "dark"][1]
-        fill = f"; fill: {painted[at]}" if painted and at in painted else ""
-        found.append(f"{lost} loses {said}: {light:.2f}:1 in light, {dark:.2f}:1 in dark{fill}")
-    return found
-
-
 # The page painted in a palette as the server paints an operator's chosen one:
 # `data-theme` on the root pins its `color-scheme`, which picks the half of
 # every `light-dark()` token (css/app/tokens.css). It is one style pass in the
@@ -336,18 +245,99 @@ PAINT_IN = (
 )
 
 
+# Compare the same elements in one synchronous turn. A live update cannot
+# land between palettes, and neither the elements nor their colors leave the
+# probe. A box hidden in one palette has no pair. A transparent one still
+# counts: a fill visible in the other palette can have disappeared.
+FILLS = (
+    "([scope, vendored, least]) => {"
+    + DESCRIBE
+    + _COLOR
+    + f"const paint = {PAINT_IN};"
+    + """
+  const step = (el) => {
+    const r = box(el);
+    if (r.width < 2 || r.height < 2 || !el.checkVisibility()) return null;
+    const style = getComputedStyle(el);
+    const fill = rgba(style.backgroundColor);
+    if (fill[3] === 0) return {ratio: 1};
+    const behind = background(el.parentElement);
+    const edges = ['Top', 'Right', 'Bottom', 'Left']
+      .filter((side) => parseFloat(style[`border${side}Width`]) >= 1 && !['none', 'hidden'].includes(style[`border${side}Style`]))
+      .map((side) => ratio(over(rgba(style[`border${side}Color`]), behind), behind));
+    const painted = over(fill, behind);
+    return {ratio: Math.max(ratio(painted, behind), ...edges), painted, behind};
+  };
+  const losses = {light: [], dark: []};
+  const report = (palette) => {
+    if (!losses[palette].length) return [];
+    paint(palette);
+"""
+    + _PAINTED_BY
+    + """
+    return losses[palette].map(([el, light, dark]) => {
+      const lost = palette === 'light' ? light : dark;
+      const {painted, behind} = lost.painted ? lost : light.painted ? light : dark;
+      const rgb = (color) => color.slice(0, 3).map(Math.round);
+      const words = el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 30);
+      return `${palette} loses ${describe(el)} (${rgb(painted)} on ${rgb(behind)}): ${words}: `
+        + `${light.ratio.toFixed(2)}:1 in light, ${dark.ratio.toFixed(2)}:1 in dark; fill: ${paintedBy(el, 'background')}`;
+    });
+  };
+  const before = paint('light');
+  try {
+    const boxes = new Map();
+    for (const root of document.querySelectorAll(scope)) {
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.closest(vendored)) boxes.set(el, step(el));
+      }
+    }
+    paint('dark');
+    for (const [el, light] of boxes) {
+      if (!light || !el.isConnected) continue;
+      const dark = step(el);
+      if (!dark || (light.ratio < least) === (dark.ratio < least)) continue;
+      losses[light.ratio < least ? 'light' : 'dark'].push([el, light, dark]);
+    }
+    return [...report('dark'), ...report('light')];
+  } finally {
+    paint(before);
+  }
+}"""
+)
+
+
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
+    "fills": Check(
+        (FILLS, [SELECTORS["contrast_scope"], SELECTORS["vendored"], LINE_CONTRAST]),
+        reader_sees="a fill that sets a box apart in one palette and disappears in the other",
+        plants=(
+            Plant(
+                '<div style="background:white">'
+                '<span class="example-chip" style="background:light-dark(black, transparent)">Chip</span>'
+                '<span class="example-tag" style="background:light-dark(white, black)">Tag</span>'
+                '<span style="--example-fill:light-dark(black, white);background:var(--example-fill)">Token</span>'
+                "</div>",
+                finds=("dark loses span.example-chip", "light loses span.example-tag", "fill: --example-fill in dark"),
+            ),
+        ),
+        clear=(
+            Example(
+                '<div style="background:white"><span style="background:white">Faint in both</span>'
+                '<span style="background:black">Clear in both</span>'
+                '<span style="border:1px solid black;background:light-dark(black,white)">Edged</span></div>'
+            ),
+        ),
+    ),
     "fields": Check(
         (FIELD_EDGES, [SELECTORS["fillable"], FIELD_CONTRAST, SELECTORS["pressed"]]),
         palette=True,
-        role=Role.GATE,
         reader_sees="a field whose edge is too faint to find",
     ),
     "button edges": Check(
         (BUTTON_EDGES, SELECTORS["pressed"]),
         palette=True,
-        role=Role.GATE,
         reader_sees="a button whose edge is too faint to find",
         # A pressed control is never edged as a field is.
         plants=(

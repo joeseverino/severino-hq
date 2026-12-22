@@ -451,12 +451,7 @@ class DemoSiteTests(unittest.TestCase):
         pages = [OUT / found.group(1).strip("/") / "index.html" for found in opened if found]
         held = [page for page in pages if page.is_file() and "data-approval=" in page.read_text(encoding="utf-8")]
         self.assertEqual(len(held), 1, pages)
-        for row in rows:
-            title = re.search(r"data-attention-title>(.*?)</(?:a|span)>", row, re.DOTALL)
-            with self.subTest(item=re.sub(r"<[^>]+>", "", title.group(1)) if title else row[:80]):
-                # Its presses end its line (``DataTable.controls_per_row``), in its own cell.
-                actions = re.search(r'\sclass="row-actions"[^>]*>(.*?)</td>', row, re.DOTALL)
-                self.assertTrue(actions and re.search(r"<(?:a|button)\b", actions.group(1)))
+        self.assertEqual(demo_pages.dead_ends(queue), [])
 
     def test_what_describes_the_reader_says_it_is_an_example(self):
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")

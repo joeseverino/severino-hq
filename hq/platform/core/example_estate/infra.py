@@ -43,7 +43,7 @@ lazy from hq.platform.application.controller import (
 )
 lazy from hq.platform.application.findings.derived import estate_findings
 lazy from hq.platform.application.security import web_principal
-lazy from hq.platform.application.sequences import INSTANCE
+lazy from hq.platform.application.sequence_steps import INSTANCE
 
 from . import doors, network, work
 from .names import (
@@ -384,6 +384,8 @@ def edge():
             "os": "linux",
             "online": True,
             "tags": ["tag:server"],
+            "authorized": True,
+            "lock_key": network.lock_key(EDGE),
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
             # Updated already, so Tailscale offers it nothing.
@@ -520,10 +522,7 @@ def retired():
     )
     amend(
         "npm.proxy_host",
-        *(
-            {**_route(hostname, port), "connection_ref": PROXY_REF, "access_list_id": 1}
-            for hostname, port, _state in ON_DEMAND.values()
-        ),
+        *({**_route(hostname, port), "access_list_id": 1} for hostname, port, _state in ON_DEMAND.values()),
     )
     amend(
         "adguard.rewrite",
@@ -537,10 +536,7 @@ def proxy():
     hosts = [hostname for hostname, *_rest in SERVICES]
     store(
         "npm.proxy_host",
-        *(
-            {**_route(h, p), "connection_ref": PROXY_REF, "access_list_id": 1, "access_policy": network.TAILNET_ONLY}
-            for h, _c, p, _i in SERVICES
-        ),
+        *({**_route(h, p), "access_list_id": 1, "access_policy": network.TAILNET_ONLY} for h, _c, p, _i in SERVICES),
     )
     store(
         "npm.certificate",

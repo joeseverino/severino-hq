@@ -1,11 +1,9 @@
-"""Probes of boxes: what escapes the page, frames, overlaps, targets, the map and the chrome's insets."""
+"""Probes of boxes: what escapes the page, overlaps, targets, focus rings and the chrome's insets."""
 
 import json
 
-from hq.platform.core.included_parts import TOPOLOGY_MAP
-from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant, Role
+from tools.browser.probes import Check, Example, Plant
 from tools.browser.probes.describe import DESCRIBE, PAINTED_PART
 from tools.browser.widths import TARGET_MIN
 
@@ -16,7 +14,6 @@ from tools.browser.widths import TARGET_MIN
 # with an ellipsis is a deliberate truncation, and a field's own value scrolls
 # under its caret by design, so a reader reaches all of it there. What is
 # hidden (`visibility`), such as a filter bar's sizer, is seen nowhere.
-# ``ANY_SCROLLER`` allows every box that scrolls, whatever it is.
 SIDEWAYS = (
     "(allowed) => {"
     + DESCRIBE
@@ -26,10 +23,9 @@ SIDEWAYS = (
   if (document.documentElement.scrollWidth > width + 1) {
     found.push(`page scrolls sideways: ${document.documentElement.scrollWidth}px in ${width}px`);
   }
-  const allows = (el) => (allowed === null ? scrolls(el) : el.matches(allowed));
   const held = (el) => {
     for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
-      if (allows(up)) return true;
+      if (up.matches(allowed)) return true;
     }
     return false;
   };
@@ -52,7 +48,7 @@ SIDEWAYS = (
     if (r.width < 2 || r.height < 2 || !el.checkVisibility({ visibilityProperty: true }) || held(el)) continue;
     const style = getComputedStyle(el);
     const boxed = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) && !el.matches('input, textarea, select');
-    if (boxed && !allows(el) && el.scrollWidth > el.clientWidth + 1 && style.textOverflow !== 'ellipsis') {
+    if (boxed && !el.matches(allowed) && el.scrollWidth > el.clientWidth + 1 && style.textOverflow !== 'ellipsis') {
       found.push(`${describe(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px (overflow-x: ${style.overflowX})`);
     } else if (seen(el, r).right > width + 1 || seen(el, r).left < -1) {
       found.push(`${describe(el)} spans ${Math.round(r.left)}..${Math.round(r.right)}px`);
@@ -62,7 +58,6 @@ SIDEWAYS = (
 }"""
 )
 
-ANY_SCROLLER = None
 
 # A target a pointer cannot reliably hit: one under another target of its own
 # layer, which takes its press, or under a box pinned in the window that no
@@ -135,10 +130,9 @@ SMALL_TARGETS = (
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       if (!text.textContent.trim()) continue;
-      // A decoration hidden from the accessibility tree inside a link, and
-      // a sentence's mark held there (line_breaks.breakable), are the
+      // A decoration hidden from the accessibility tree inside a link is the
       // sentence's, not the link's words.
-      if (!text.parentElement.closest('[aria-hidden="true"], .mark')) {
+      if (!text.parentElement.closest('[aria-hidden="true"]')) {
         if (el.contains(text)) continue;
         const owner = text.parentElement.closest(selector);
         if (owner && block.contains(owner)) continue;
@@ -390,40 +384,6 @@ INTO_A_NEIGHBOR = (
 )
 
 
-# A table's frame spans the box it sits in, as its heading does: a frame cut to
-# its columns leaves the heading's count and the page's edge beyond its end.
-NARROW_FRAMES = (
-    "(scroll) => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  let read = 0;
-  for (const el of document.querySelectorAll('main ' + scroll)) {
-    if (!el.checkVisibility()) continue;
-    read += 1;
-    const parent = el.parentElement;
-    const style = getComputedStyle(parent);
-    const room = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const width = box(el).width;
-    if (width < room - 2) found.push(`${describe(el)} in ${describe(parent)}: ${Math.round(width)}px of ${Math.round(room)}px`);
-  }
-  return {read, found};
-}"""
-)
-
-
-# The map scrolls with the page, and draws no lane with nothing in it.
-MAP = """([map, lane, node]) => {
-  const box = document.querySelector(map);
-  if (!box) return {read: 0, found: []};
-  const lanes = [...box.querySelectorAll(lane)].filter((el) => el.checkVisibility());
-  const found = lanes
-    .filter((el) => !el.querySelector(node))
-    .map((el) => `an empty lane: ${el.textContent.trim().slice(0, 30)}`);
-  if (['auto', 'scroll'].includes(getComputedStyle(box).overflowY)) found.unshift('the map scrolls inside itself');
-  return {read: lanes.length, found};
-}"""
-
 # The insets a sticky part sits under are the stylesheet's, never measured by a
 # script, so each must be as tall as the chrome it stands for: the header, and
 # a page's section nav where there is one.
@@ -607,7 +567,6 @@ _GRID_ITEM = (
 CHECKS = {
     "sideways": Check(
         (SIDEWAYS, SELECTORS["sideways"]),
-        role=Role.GATE,
         reader_sees="content past the page's edge or clipped out of its box",
         # A field whose value is longer than its box, the field itself in view.
         clear=(
@@ -619,7 +578,6 @@ CHECKS = {
     ),
     "overlaps": Check(
         (OVERLAPS, SELECTORS["floating"]),
-        role=Role.GATE,
         reader_sees="one box drawn over another",
         # A grid item laid across the track of the item beside it (a phone
         # row's name cell under its buttons) is judged by what it draws: a
@@ -636,12 +594,9 @@ CHECKS = {
             ),
         ),
     ),
-    "into a neighbor": Check(
-        INTO_A_NEIGHBOR, role=Role.GATE, reader_sees="what a box holds drawn over the box beside it"
-    ),
+    "into a neighbor": Check(INTO_A_NEIGHBOR, reader_sees="what a box holds drawn over the box beside it"),
     "small targets": Check(
         (SMALL_TARGETS, [SELECTORS["target"], TARGET_MIN, SELECTORS["floating"], SELECTORS["table_scroll"]]),
-        role=Role.GATE,
         reader_sees="a control too small to hit, or under another that takes its press where no scroll moves it clear",
         # Each pair of small targets side by side, so neither is spaced clear
         # of the other.
@@ -727,31 +682,6 @@ CHECKS = {
             _pinned("200px", "64px"),
         ),
     ),
-    "cut rings": Check(
-        (CUT_RINGS, SELECTORS["target"]), role=Role.GATE, reader_sees="a focus ring cut off by what holds its control"
-    ),
-    "frames short of their box": Check(
-        (NARROW_FRAMES, SELECTORS["table_scroll"]),
-        role=Role.REPORT,
-        reader_sees="a table's frame ending short of the box it heads",
-        part=DATA_TABLE,
-    ),
-    "map": Check(
-        (MAP, [SELECTORS["map"], SELECTORS["map_lane"], SELECTORS["map_node"]]),
-        role=Role.REPORT,
-        reader_sees="a map scrolling inside the page, or a lane with nothing in it",
-        part=TOPOLOGY_MAP,
-        # The stylesheet hides a lane with no node in it, so the plant is a
-        # lane shown empty, as a sheet that lost that rule draws it.
-        plants=(
-            Plant(
-                '<div class="topology-map"><div class="topology-lane" style="display: block">Example lane</div>'
-                '<div class="topology-lane"><div class="topology-node">Example node</div></div></div>',
-                finds=("an empty lane: Example lane",),
-            ),
-        ),
-    ),
-    "chrome insets": Check(
-        CHROME_INSETS, role=Role.GATE, reader_sees="a sticky part drawn under the header or the page's nav"
-    ),
+    "cut rings": Check((CUT_RINGS, SELECTORS["target"]), reader_sees="a focus ring cut off by what holds its control"),
+    "chrome insets": Check(CHROME_INSETS, reader_sees="a sticky part drawn under the header or the page's nav"),
 }

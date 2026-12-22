@@ -68,8 +68,8 @@ func (r *Registry) cloudflareToken(ctx context.Context, ref string) (runtime.Clo
 }
 
 // cloudflareTokens is the token each Cloudflare credential holds.
-func (r *Registry) cloudflareTokens(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareTokens(ctx context.Context) ([]runtime.CloudflareAPITokenRecord, error) {
+	found := []runtime.CloudflareAPITokenRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		token, err := r.cloudflareToken(ctx, ref)
 		if err != nil {

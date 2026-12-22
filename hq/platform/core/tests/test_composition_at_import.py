@@ -93,7 +93,7 @@ PLANTED = {
 }
 
 
-@tag("source", "tree")
+@tag("source")
 class CompositionAtImportTests(SimpleTestCase):
     def test_no_module_reads_the_composition_as_it_loads(self):
         found = composition_reads(module_names(REPO_ROOT, HOST))

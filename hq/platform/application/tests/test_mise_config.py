@@ -102,7 +102,6 @@ def unreadable_config(image: str) -> tuple[int, list[str]]:
 class MiseConfigTravelsTests(SimpleTestCase):
     """A stage that installs from mise.toml carries go.mod beside it, and its build context admits it."""
 
-    @tag("tree")
     def test_every_image_that_copies_mise_toml_copies_what_it_reads(self):
         self.assertIn("controller/go.mod", mise_reads())
         configs = 0
@@ -183,7 +182,6 @@ def expand(source: str, args: dict[str, set[str]]) -> set[str]:
 class BuildContextTests(SimpleTestCase):
     """A path an image copies from its context is one its .dockerignore admits, whatever value a workflow gives its ARG."""
 
-    @tag("tree")
     def test_every_path_an_image_copies_is_in_its_build_context(self):
         checked = 0
         for image in image_files():
@@ -198,7 +196,6 @@ class BuildContextTests(SimpleTestCase):
                     )
         self.assertGreater(checked, 1)
 
-    @tag("tree")
     def test_a_staged_directory_a_workflow_passes_that_the_context_leaves_out_fails(self):
         dockerfile = "FROM base\nARG STAGED=build/composition\nCOPY ${STAGED}/ /tmp/plugin/\n"
         workflow = (

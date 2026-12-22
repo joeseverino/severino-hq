@@ -12,27 +12,28 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .approval_subjects import DECLARATIONS
 from .security import Principal, is_agent
-lazy from .adoption import ADOPT, ADOPT_SERVICE
-lazy from .zones import ADOPT_ZONE
 
 
 def may_be_held_by_default(spec) -> bool:
     """The capability-level half of held_by_default, for describing a default without a target."""
 
-    return spec.effect.changes and spec.subject_resource == DECLARATIONS
+    return spec.effect.changes and bool(spec.writes or spec.subject_resource == DECLARATIONS)
 
 
 def held_by_default(spec, command: Any, target: Any, *, principal: Principal) -> bool:
-    """The default before any operator rule: a change to a gated declaration waits."""
+    """The default before any operator rule: a call that writes a gated
+    declaration waits, by the kinds its command says it writes, else by the
+    kind of the record it names or makes."""
 
     if not may_be_held_by_default(spec):
         return False
-    if target is not None:
-        kind = ManagedResource.objects.filter(key=str(target)).values_list("kind", flat=True).first()
+    if spec.writes:
+        kinds = spec.writes
+    elif target is not None:
+        kinds = ManagedResource.objects.filter(key=str(target)).values_list("kind", flat=True)[:1]
     else:
-        kind = str(getattr(command, "kind", ""))
-    provider = PROVIDERS.get(kind) if kind else None
-    return provider is not None and kind_waits(provider, principal, spec)
+        kinds = (getattr(command, "kind", ""),)
+    return any(kind in PROVIDERS and kind_waits(PROVIDERS[kind], principal, spec) for kind in kinds)
 
 
 def needs_approval(provider, spec=None) -> bool:
@@ -48,7 +49,7 @@ def needs_approval(provider, spec=None) -> bool:
     if provider.requires_approval:
         return True
     # Adopting makes HQ's copy equal what is live, so nothing public moves.
-    return provider.public_effect and (spec is None or spec.name not in _copies_live())
+    return provider.public_effect and (spec is None or not spec.copies_live)
 
 
 def kind_waits(provider, principal: Principal, spec=None) -> bool:
@@ -62,7 +63,3 @@ def kind_waits(provider, principal: Principal, spec=None) -> bool:
     if not needs_approval(provider, spec):
         return False
     return provider.requires_approval or is_agent(principal.interface)
-
-
-def _copies_live() -> frozenset[str]:
-    return frozenset({ADOPT, ADOPT_SERVICE, ADOPT_ZONE})

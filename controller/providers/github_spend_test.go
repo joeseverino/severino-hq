@@ -54,7 +54,7 @@ func heldAfter(t *testing.T, report runtime.KindReport) []runtime.GitHubReposito
 	t.Helper()
 	held := []runtime.GitHubRepositoryHeld{}
 	for _, record := range report.Records {
-		read, ok := record.(GitHubRepositoryRecord)
+		read, ok := record.(runtime.GitHubRepositoryRecord)
 		if !ok {
 			t.Fatalf("a first read carried %+v", record)
 		}
@@ -69,9 +69,9 @@ func heldAfter(t *testing.T, report runtime.KindReport) []runtime.GitHubReposito
 // carried is the repositories a report carries rather than reads.
 func carried(report runtime.KindReport) []string {
 	found := []string{}
-	for _, record := range report.Records {
-		if stub, ok := record.(githubCarried); ok && stub.Carried {
-			found = append(found, stub.Repository)
+	for _, record := range asRecords(report.Records) {
+		if record["carried"] == true {
+			found = append(found, record["repository"].(string))
 		}
 	}
 	return found
@@ -395,45 +395,33 @@ func githubBudgetRead(t *testing.T, h *githubHarness, plan string) (githubPass, 
 // githubBudgetPlan is the plan HQ sends once it holds a pass's records, as
 // github_repositories.plan derives it: each held pull request whose checks
 // had settled with its head and code scanning counts, and each failure a job
-// id names.
-func githubBudgetPlan(t *testing.T, pass githubPass) string {
-	t.Helper()
-	records := func(of []any) []map[string]any {
-		data, _ := json.Marshal(of)
-		var found []map[string]any
-		if err := json.Unmarshal(data, &found); err != nil {
-			t.Fatal(err)
-		}
-		return found
-	}
-	failures := []any{}
-	held := func(checks any) {
-		named, _ := checks.(map[string]any)
-		said, _ := named["failures"].(map[string]any)
-		for _, failure := range said {
-			if job, _ := failure.(map[string]any)["job"].(float64); job > 0 {
-				failures = append(failures, failure)
+// id names. Its moments are spelled as HQ stores them, never as GitHub sent them.
+func githubBudgetPlan(pass githubPass) string {
+	held := runtime.GitHubRepositoryHeld{Repository: "example/app"}
+	named := func(failures map[string]runtime.JobFailure) {
+		for _, failure := range failures {
+			if failure.Job > 0 {
+				held.Failures = append(held.Failures, failure)
 			}
 		}
 	}
-	repository := records(pass.repositories)[0]
-	held(repository["checks"])
-	for _, run := range records(pass.runs) {
-		held(map[string]any{"failures": run["failures"]})
+	repository := pass.repositories[0]
+	held.Fingerprint = repository.Fingerprint
+	named(repository.Checks.Failures)
+	for _, run := range pass.runs {
+		named(run.Failures)
 	}
-	pulls := []any{}
-	for _, pull := range records(pass.pulls) {
-		held(pull["checks"])
-		checks, _ := pull["checks"].(map[string]any)
-		alerts, _ := pull["alerts"].(map[string]any)
-		if counts, read := alerts[string(runtime.PartCodeScanning)]; read && checks != nil && checks["running"] == float64(0) {
-			pulls = append(pulls, map[string]any{"number": pull["number"], "head": pull["head"], "check_runs": pull["check_runs"], "code_scanning": counts})
+	for _, pull := range pass.pulls {
+		if pull.Checks == nil {
+			continue
+		}
+		named(pull.Checks.Failures)
+		if counts, read := pull.Alerts[string(runtime.PartCodeScanning)]; read && pull.Checks.Running == 0 {
+			held.Pulls = append(held.Pulls, runtime.GitHubPullHeld{Number: pull.Number, Head: pull.Head, CheckRuns: pull.CheckRuns, CodeScanning: counts})
 		}
 	}
-	plan, _ := json.Marshal(map[string]any{"held": []any{map[string]any{
-		"repository": "example/app", "fingerprint": repository["fingerprint"], "due": false, "pulls": pulls, "failures": failures,
-	}}})
-	return string(plan)
+	plan, _ := json.Marshal(runtime.GitHubRepositoriesPlan{Held: []runtime.GitHubRepositoryHeld{held}})
+	return strings.ReplaceAll(string(plan), `Z"`, `+00:00"`)
 }
 
 // A read spends on what moved, not on how many pull requests are open: each
@@ -451,7 +439,7 @@ func TestARepositoryReadSpendsInProportionToWhatChanged(t *testing.T) {
 			if spent >= githubSweepCeiling {
 				t.Errorf("%v: a read spent %d, the round's ceiling", size, spent)
 			}
-			reads, plan = append(reads, spent), githubBudgetPlan(t, pass)
+			reads, plan = append(reads, spent), githubBudgetPlan(pass)
 		}
 		settled[size] = reads[len(reads)-1]
 		t.Logf("%d open pull requests, %d failing jobs each: reads spent %v", size[0], size[1], reads)

@@ -1,7 +1,6 @@
 """The stress estate: every page of the crowded estate and the derived lists."""
 
 from functools import cache
-from types import MappingProxyType
 
 from hq.platform.core.tests.browser.estate_pages import owner_client
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
@@ -33,4 +32,4 @@ def stress_estate():
     handed a second layout class does not build the estates again."""
 
     lists = tuple(derived_pages())
-    return MappingProxyType(stress_pages([*PAGES, *lists])), lists
+    return frozendict(stress_pages([*PAGES, *lists])), lists

@@ -6,24 +6,30 @@ finds what it was measured against already moved. A credential reads only its
 own held requests, wherever they are listed to it; a person reads every one.
 """
 
+import json
 from unittest.mock import patch
 
 from django.db import transaction
 from django.test import TestCase
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Filing
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors
 from hq.platform.core.example_estate.agents import CLAIMS, ruled
 from hq.platform.core.example_estate.automation import MACHINE
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.testing import operator
 
 from ..approval_review import asked
-from ..approvals import lapse_expired
+from ..approvals import ApproveCommand, RejectCommand, approve, lapse_expired, reject
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, run_capability
+from ..instance_rows import close_ended
+from ..record_errors import RecordNotFound
 from ..security import MCP_INTERFACE, Capability, Principal, web_principal
+from ..sequence_reads import get_sequence, list_sequences
 from ..tokens import token_principal
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
@@ -95,6 +101,41 @@ class HoldsBelongToTheirAskerTests(TestCase):
         # alone; whose authority it asked under is the request's own words above.
         self.assertEqual(card.asked_by, "example-agent")
 
+    def test_another_credential_learns_nothing_of_a_request_in_an_instance_before_its_work_or_after(self):
+        other, person = Principal("other-agent", "mcp", GRANT), web_principal(operator())
+        held = ask_reconcile(FIRST)["approval"]["id"]
+        row = ApprovalRequest.objects.get(pk=held).instance
+
+        def told(reader: Principal) -> str:
+            try:
+                return json.dumps([get_sequence(str(row.pk), principal=reader), list_sequences(principal=reader)])
+            except RecordNotFound:
+                return json.dumps(list_sequences(principal=reader))
+
+        self.assertIn(str(row.pk), told(FIRST))
+        self.assertNotIn(held, told(other))
+        self.assertNotIn(str(row.pk), told(other))
+        # Refused, it ended with no work, and is still the asker's alone.
+        reject(RejectCommand(held, "Not on a Friday."), principal=person)
+        row.refresh_from_db()
+        self.assertIsNotNone(row.ended_at)
+        self.assertIn("Not on a Friday.", told(FIRST))
+        self.assertNotIn(str(row.pk), told(other))
+
+        # Approved, its run is every reader's, and what was decided is not.
+        ask_reconcile(FIRST)
+        held = str(ApprovalRequest.objects.get(state="pending").pk)
+        row = ApprovalRequest.objects.get(pk=held).instance
+        approve(ApproveCommand(held), principal=person)
+        for stands in ("running", "ended"):
+            with self.subTest(stands):
+                self.assertIn('"Approved"', told(FIRST))
+                self.assertIn('"Approval"', told(other))
+                self.assertNotIn('"Approved"', told(other))
+                self.assertNotIn("/approvals/", told(other))
+            OperationRequest.objects.update(state="succeeded", completed_at=timezone.now())
+            close_ended()
+
 
 class AFindingsAskTests(TestCase):
     """An ask from a finding waits for as long as the finding does."""
@@ -109,7 +150,7 @@ class AFindingsAskTests(TestCase):
                 capability = capability_name(f"homelab.{playbook}")
                 ruled(owner, capability, CapabilityRule.Rule.APPROVE)
                 agent = token_principal(CLAIMS, MCP_INTERFACE)
-                key = Filing.objects.filter(sequence=workflow).latest("pk").key
+                key = WorkflowInstance.objects.filter(workflow=workflow).latest("opened_at").key
                 payload = {"hosts": [MACHINE], "correlation": ""}
 
                 def ask(principal, sent, instance=f"{workflow}:{key}", capability=capability, payload=payload, **more):

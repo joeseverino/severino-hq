@@ -1,7 +1,6 @@
 package hostcore
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,12 +41,8 @@ func pendingFlag(t *testing.T) string {
 
 func readReboot(t *testing.T, flag, scheduled string) RebootReading {
 	t.Helper()
-	data, err := ReadReboot(flag, bornAt(written), []byte(scheduled), readNow)
+	reading, err := ReadReboot(flag, bornAt(written), []byte(scheduled), readNow)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var reading RebootReading
-	if err := json.Unmarshal(data, &reading); err != nil {
 		t.Fatal(err)
 	}
 	return reading
@@ -105,25 +100,21 @@ func TestWhatCouldNotBeAskedIsNoReading(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if data, err := ReadReboot(flag, bornAt(written), []byte(answer), readNow); err == nil {
-				t.Errorf("read as %s", data)
+				t.Errorf("read as %+v", data)
 			}
 		})
 	}
 	directory := t.TempDir()
 	if data, err := ReadReboot(directory, bornAt(written), []byte(nothingScheduled), readNow); err == nil {
-		t.Errorf("a directory at the flag reads as %s", data)
+		t.Errorf("a directory at the flag reads as %+v", data)
 	}
 }
 
 func TestABirthNotToldLeavesSinceEmpty(t *testing.T) {
 	unknown := func(string) (time.Time, error) { return time.Time{}, errors.New("no birth time") }
 
-	data, err := ReadReboot(pendingFlag(t), unknown, []byte(nothingScheduled), readNow)
+	reading, err := ReadReboot(pendingFlag(t), unknown, []byte(nothingScheduled), readNow)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var reading RebootReading
-	if err := json.Unmarshal(data, &reading); err != nil {
 		t.Fatal(err)
 	}
 	if !reading.Pending || reading.Since != "" {

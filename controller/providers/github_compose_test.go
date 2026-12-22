@@ -58,37 +58,30 @@ func TestAnOptedInRepositoryReadsItsApps(t *testing.T) {
 	if len(refused) != 0 {
 		t.Fatalf("refused %+v", refused)
 	}
-	encoded, _ := json.Marshal(record)
-	var view map[string]any
-	_ = json.Unmarshal(encoded, &view)
 	for _, test := range []struct {
 		name string
 		got  any
 		want string
 	}{
 		{"each app's Compose files, by the names Compose finds in a directory", record.Compose, `["compose/example/compose.yml","compose/example/docker-compose.override.yml","compose/web/compose.yaml"]`},
-		{"the login the update run opens them as, the App's bot", view["updater"], `"hq-example[bot]"`},
+		{"the login the update run opens them as, the App's bot", record.Updater, `"hq-example[bot]"`},
 		{"each service's image at the head, and whether it builds it, an app that needs the host's variables left out", record.ComposeImages, `[{"path":"compose/example/compose.yml","service":"reader","image":"","build":true},{"path":"compose/example/compose.yml","service":"viewer","image":"example-viewer:local","build":true},{"path":"compose/example/compose.yml","service":"web","image":"example/app:1","build":false},{"path":"compose/example/compose.yml","service":"worker","image":"example/worker:3@sha256:` + strings.Repeat("a", 64) + `","build":false}]`},
 		{"each app built on its host, and the commits from the last that changed its directory to the head", record.Builds, `[{"app":"example","commits":["aaaa000000000000000000000000000000000000","c2","c1"]}]`},
 		{"each service the update's head moves", pulls[0].Apps, `[{"app":"example","read":true,"images":[{"service":"cache","before":"","after":"example/cache:7"},{"service":"web","before":"example/app:1","after":"example/app:2"},{"service":"worker","before":"example/worker:3","after":"example/worker:4"}]},{"app":"large","read":true,"images":[]}]`},
 		{"no images for a pull request that is not an update", pulls[1].Apps, `null`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if encoded, _ := json.Marshal(test.got); string(encoded) != test.want {
-				t.Fatalf("got  %s\nwant %s", encoded, test.want)
-			}
+			sentAs(t, test.got, test.want)
 		})
 	}
 
 	// Handed back the layout it reported at the same head, a read reports it
 	// again and reads none of the files or history that head fixes. HQ holds
 	// a layout only where a read reported Compose files.
-	holds := func(record GitHubRepositoryRecord) []runtime.GitHubRepositoryHeld {
-		laidOut := runtime.GitHubAppsHeld{}
+	holds := func(record runtime.GitHubRepositoryRecord) []runtime.GitHubRepositoryHeld {
+		var laidOut *runtime.GitHubAppsHeld
 		if len(record.Compose) > 0 {
-			laidOut = runtime.GitHubAppsHeld{Head: record.Head.SHA, Compose: record.Compose}
-			laidOut.ComposeImages, _ = recast[[]map[string]any](record.ComposeImages)
-			laidOut.Builds, _ = recast[[]map[string]any](record.Builds)
+			laidOut = &runtime.GitHubAppsHeld{Head: record.Head.Sha, Compose: record.Compose, ComposeImages: record.ComposeImages, Builds: record.Builds}
 		}
 		return []runtime.GitHubRepositoryHeld{{Repository: "example/app", Apps: laidOut}}
 	}
@@ -110,7 +103,7 @@ func TestAnOptedInRepositoryReadsItsApps(t *testing.T) {
 
 	// A read GitHub failed one app's file for, as a 500 does, leaves nothing
 	// held, so a read at the same head asks for that file again.
-	example := "/repos/example/app/contents/compose/example/compose.yml?ref=" + record.Head.SHA
+	example := "/repos/example/app/contents/compose/example/compose.yml?ref=" + record.Head.Sha
 	h.r.Repositories.Held = nil
 	h.refuse(githubFakeAPI, example, http.StatusInternalServerError)
 	cut, _, _, _ := readPass(t, h)
@@ -154,7 +147,8 @@ func TestAnAppThatDoesNotLoadMovesNothing(t *testing.T) {
 	}})
 	record, _, pulls, _ := readPass(t, h)
 	want := `[{"app":"built","read":true,"images":[]},{"app":"example","read":true,"images":[{"service":"web","before":"","after":"example/app:2"}]},{"app":"large","read":false,"images":[]},{"app":"unset","read":false,"images":[]}]`
-	if encoded, _ := json.Marshal(pulls[0].Apps); string(encoded) != want || record.Compose == nil || len(record.Compose) != 0 {
-		t.Fatalf("apps %s, compose %v", encoded, record.Compose)
+	sentAs(t, pulls[0].Apps, want)
+	if record.Compose == nil || len(record.Compose) != 0 {
+		t.Fatalf("compose %v", record.Compose)
 	}
 }

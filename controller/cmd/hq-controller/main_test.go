@@ -247,7 +247,7 @@ func TestOneApplyCycle(t *testing.T) {
 	strict(t, payload(4), &connections)
 	var inventory runtime.Inventory
 	strict(t, payload(5), &inventory)
-	if report, ok := inventory["adguard.rewrite"]; !ok || !report.OK || report.Connected == nil || *report.Connected || len(report.Records) != 0 {
+	if report, ok := inventory["adguard.rewrite"]; !ok || !report.OK || !report.Unconnected || len(report.Records) != 0 {
 		t.Fatalf("adguard.rewrite with no connection should be reported unconnected: %+v", inventory["adguard.rewrite"])
 	}
 	var analytics runtime.AnalyticsReadings

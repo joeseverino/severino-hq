@@ -190,7 +190,7 @@ class DesiredStateOwnershipTests(TestCase):
                 spec={**target.spec, "certificate_directory": "/srv/certs"},
             ),
             consented=consented(cli_principal()),
-            current_key=target.key,
+            current=target,
         )
 
         resource.refresh_from_db()

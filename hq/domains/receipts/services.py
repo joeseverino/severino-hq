@@ -33,11 +33,10 @@ from hq.platform.application.command_fields import (
 )
 from hq.platform.application.describe import listed
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes, RecordId
-from hq.platform.application.records.saves import Created, Held, as_sent, found, held, row, written
+from hq.platform.application.records.saves import Created, held, row, written
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
@@ -49,8 +48,6 @@ UPLOAD = "receipt.upload"
 REPLACE = "receipt.replace"
 # The record capability application.records.commands derives from the domain's declaration.
 UPDATE = "receipt.update"
-
-_RECEIPT = Held("That receipt was not found.", "That receipt changed after it was read.")
 
 
 # The records a receipt is matched to, as its command writes them and its row reads them back.
@@ -110,16 +107,6 @@ class ReceiptUploadCommand(ReceiptMetadataCommand):
         RECEIPT_FILE,
         Describe(f"The receipt: a PDF or image, up to {MAX_RECEIPT_BYTES // (1024 * 1024)} MB."),
     ]
-
-
-def _stored(current_id: int) -> dict[str, Any]:
-    receipt = found(Receipt, _RECEIPT, {"pk": current_id})
-    return as_sent(receipt, ReceiptMetadataCommand, {"related_expense": "id", "related_asset": "slug"})
-
-
-# What changing a receipt keeps; a replacement always sends its file.
-_KEPT = Kept(_stored)
-_REPLACED = Kept(_stored, always_sent=frozenset({"file"}))
 
 
 def serialize_receipt(receipt: Receipt) -> ReceiptRow:
@@ -200,12 +187,12 @@ def _received(file: ReceiptFile) -> tuple[UploadedFile, str]:
 def _save(
     command: ReceiptMetadataCommand,
     *,
-    current_id: int,
+    current: Receipt,
     expected_updated_at: str | None,
     sent: frozenset[str] | None,
     upload: UploadedFile | None = None,
 ) -> Receipt:
-    receipt = held(Receipt, _RECEIPT, {"pk": current_id}, expected_updated_at)
+    receipt = held(current, expected_updated_at)
     values = written(command, sent)
     expense, asset = _relations(command)
     if upload is not None:
@@ -263,33 +250,31 @@ class StoredReceiptFile(TypedDict):
     sha256: Annotated[str, Describe("The file's SHA-256 digest, in hex.")]
 
 
-@keeps(_KEPT)
 @transaction.atomic
 def update_receipt(
     command: ReceiptMetadataCommand,
     *,
     principal: Principal,
-    current_id: int,
+    current: Receipt,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptSaved:
-    receipt = _save(command, current_id=current_id, expected_updated_at=expected_updated_at, sent=sent)
+    receipt = _save(command, current=current, expected_updated_at=expected_updated_at, sent=sent)
     return {"ok": True, "created": False, "receipt": serialize_receipt(receipt), "message": _said(receipt, "updated")}
 
 
-@keeps(_REPLACED)
 @transaction.atomic
 def replace_receipt(
     command: ReceiptUploadCommand,
     *,
-    current_id: int,
+    current: Receipt,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptUploaded:
     """The ``receipt.replace`` capability, which authorizes it."""
 
     upload, sha256 = _received(command.file)
-    receipt = _save(command, current_id=current_id, expected_updated_at=expected_updated_at, sent=sent, upload=upload)
+    receipt = _save(command, current=current, expected_updated_at=expected_updated_at, sent=sent, upload=upload)
     return {
         "ok": True,
         "created": False,

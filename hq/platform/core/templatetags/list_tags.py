@@ -13,15 +13,14 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.labels import Listed, unflattened
-from hq.platform.application.line_breaks import breakable, held
+from hq.platform.application.labels import Listed
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.core.held_values import format_html
+from hq.platform.application.printable import format_html, name_html
 from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import Example, Option, Part, Purpose, enclosed, slotted
 from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
-from hq.platform.core.templatetags.value_tags import entity
+from hq.platform.core.templatetags.value_tags import entity, punctuation
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
@@ -172,6 +171,7 @@ LIST = Part(
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
         '{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}'
         '{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li>'
+        '<li><span>Example IPv6</span> {{ "2001:db8:1001:2002:3003:4004:5005:6006"|readout }}</li>'
         "<li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}",
         context=lambda: {"high": Severity.HIGH},
     ),
@@ -265,7 +265,7 @@ def listed(
     code: Annotated[bool, Describe("Each name drawn as code, as `codes` draws every one.")] = False,
     muted: Annotated[bool, Describe("A `dots` run said quietly.")] = False,
     last: Annotated[Literal["and", "or"], Describe("The word before a sentence's last name.")] = "and",
-    mark: Annotated[str, Describe("The sentence's mark after its last name, held to it.")] = "",
+    mark: Annotated[str, Describe("The sentence's mark after its last name.")] = "",
     counted: Annotated[
         str,
         Describe(
@@ -284,7 +284,7 @@ def listed(
         items = [Phrase(" ".join(map(str, run))) if isinstance(run, Listed) else run for run in runs]
     if isinstance(items, str):
         items = [items]
-    links = [entity_link(of, str(item)) if of else unflattened(item) for item in items or () if item not in (None, "")]
+    links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
     if not links:
         return ""
     code = code or kind == "codes"
@@ -307,14 +307,14 @@ def _own(*, kind: str, muted: bool, last: str, mark: str, counted: str) -> None:
 
 
 def _sentence(context: Context, links: list[Any], *, code: bool, last: str, mark: str, more: str = "") -> str:
-    """Items said as get_text_list says them, each comma held to its name,
+    """Items said as get_text_list says them, each comma after its name,
     with ``more``, drawn already, said as the last."""
 
     count = len(links) + bool(more)
     marks = [","] * (count - 2) + ["", mark] if count > 1 else [mark]
     drawn = [_item(context, link, code=code, mark=stop) for link, stop in zip(links, marks, strict=False)]
     if more:
-        drawn.append(format_html('<span class="whole">{}{}</span>', more, mark))
+        drawn.append(format_html("{}{}", more, punctuation(mark)))
     said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
     sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
     # Links among words read as words of a sentence, underlined wherever the run stands.
@@ -331,7 +331,7 @@ def _rest(context: Context, rest: list[Any], counted: str, *, code: bool) -> str
     panel = "names-" + hashlib.sha1("\x1f".join(map(str, rest)).encode(), usedforsecurity=False).hexdigest()[:10]
     opens = button(
         context,
-        held(ui_counted(len(rest), f"more {one}", f"more {many}")),
+        ui_counted(len(rest), f"more {one}", f"more {many}"),
         css="names-more",
         hit=True,
         popovertarget=panel,
@@ -347,17 +347,15 @@ def _rest(context: Context, rest: list[Any], counted: str, *, code: bool) -> str
 
 def _item(context: Context, link: Any, *, code: bool, mark: str = "") -> str:
     """One item: a thing's link as ``entity`` names it, or a name as
-    ``breakable`` draws it, in its tone where it is a ``Phrase`` that carries
+    a page prints it, in its tone where it is a ``Phrase`` that carries
     one, its case as written since it stands among the run's parts."""
 
     if isinstance(link, (EntityLink, Mapping)):
         return entity(context, link, code=code, mark=mark)
-    drawn = breakable(link, mark)
-    if code:
-        drawn = format_html("<code>{}</code>", drawn)
+    drawn = format_html("<code>{}</code>", name_html(link)) if code else name_html(link)
     if isinstance(link, Phrase) and link.tone:
-        return format_html('<span class="toned {}">{}</span>', tone_class(link.tone), drawn)
-    return drawn
+        drawn = format_html('<span class="toned {}">{}</span>', tone_class(link.tone), drawn)
+    return format_html("{}{}", drawn, punctuation(mark))
 
 
 LISTED = Part(

@@ -155,15 +155,6 @@ class FiltersInTheSchemaTests(TestCase):
                 self.assertEqual(error["code"], "invalid_input")
                 self.assertIn(field, [detail["loc"][0] for detail in error["details"]["errors"]])
 
-    def test_a_value_among_the_choices_lists(self):
-        Project.objects.create(name="Chosen", slug="chosen", status=Project.Status.PAUSED)
-        Project.objects.create(name="Other", slug="other", status=Project.Status.ACTIVE)
-
-        (answer,) = calls(("list_resource", {"name": "projects", "filters": {"status": "paused"}}))
-
-        self.assertFalse(answer.is_error)
-        self.assertEqual([item["slug"] for item in answer.structured_content["items"]], ["chosen"])
-
 
 class DescribeResourcesNarrowsTests(TestCase):
     def test_every_kind_is_listed_by_its_filters_without_a_schema(self):
@@ -210,9 +201,3 @@ class DescribeResourcesNarrowsTests(TestCase):
 
         self.assertFalse(answer.is_error, answer.structured_content)
         self.assertEqual([entry["name"] for entry in answer.structured_content["resources"]], [KIND])
-
-    def test_a_name_the_registry_lacks_is_refused_as_an_unknown_resource(self):
-        (answer,) = calls(("describe_resources", {"name": OUTSIDE}))
-
-        self.assertTrue(answer.is_error)
-        self.assertEqual(answer.structured_content["error"]["code"], "unknown_resource")

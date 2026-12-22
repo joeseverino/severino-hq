@@ -37,9 +37,10 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, connection_use, probed, standing
-lazy from ..entity_links import entity_link, link_url
+lazy from ..entity_links import entity_link
 lazy from ..routes import reverse
 lazy from ..url_query import with_query
+lazy from ..web_addresses import link_url
 lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, stale_readings, unread
 
 # The family the controller observes on HQ's behalf. It leads every inventory

@@ -16,7 +16,7 @@ from hq.platform.core.models import AgentIdentity
 lazy from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
-from .approval_subjects import no_rule_allows, waits
+from .approval_subjects import no_rule_allows
 from .approvals import is_destructive
 from .command_fields import Describe
 from .contracts import Effect
@@ -27,6 +27,7 @@ from .pieces import Partial
 from .security import (
     AGENT_SURFACES,
     NEEDS_A_PERSON,
+    PolicyDenied,
     Principal,
     agent_subject,
     could_hold,
@@ -61,6 +62,23 @@ def default_rule(spec, command, target, *, principal: Principal) -> str:
     return Rule.APPROVE if held_by_default(spec, command, target, principal=principal) else Rule.ALLOW
 
 
+def permit(spec, principal: Principal) -> None:
+    """Refuse a principal who may not run ``spec`` whatever it sends: its
+    authority, or the operator's rule that keeps an agent off it."""
+
+    spec.authorize(principal)
+    if is_agent(principal.interface) and _own_rule(spec, principal) == Rule.DENY:
+        raise PolicyDenied(f"{spec.name} is refused by {principal.actor} policy.")
+
+
+def _own_rule(spec, principal: Principal) -> str | None:
+    return (
+        CapabilityRule.objects.filter(capability=spec.name, subject=agent_subject(principal))
+        .values_list("rule", flat=True)
+        .first()
+    )
+
+
 def decide(spec, principal: Principal, command, target) -> Decision:
     """At most one query. ``command`` is the validated command, which is what runs."""
 
@@ -69,18 +87,14 @@ def decide(spec, principal: Principal, command, target) -> Decision:
         return Decision(Rule.ALLOW, "operator", default)
     if not is_agent(principal.interface):
         return Decision(default, "default", default)
-    wider = waits(spec)
+    wider = spec.waits
     if is_destructive(spec, command) or wider is not None:
         default = Rule.APPROVE
 
     # The agent's own rule beats the default outright: it is how one agent is
     # allowed what the rest still wait for, and how one is kept off what its
     # grant carries. Only a call wider than any standing consent waits past it.
-    rule = (
-        CapabilityRule.objects.filter(capability=spec.name, subject=agent_subject(principal))
-        .values_list("rule", flat=True)
-        .first()
-    )
+    rule = _own_rule(spec, principal)
     if rule == Rule.ALLOW and wider is not None and wider(command):
         return Decision(Rule.APPROVE, "default", default)
     if rule is None:
@@ -378,12 +392,14 @@ def _default(spec) -> tuple[str, tuple[str, ...]]:
     that needs approval asks for that type, counted on its line and listed on
     its open line."""
 
-    if spec.effect is Effect.DESTRUCTIVE or waits(spec) is not None:
+    if spec.effect is Effect.DESTRUCTIVE or spec.waits is not None:
         return Rule.APPROVE.label, ()
     if may_be_held_by_default(spec):
         names = tuple(
             sorted(
-                lower_first(kind_label(kind)) for kind, provider in PROVIDERS.items() if needs_approval(provider, spec)
+                lower_first(kind_label(kind))
+                for kind in spec.writes or PROVIDERS
+                if needs_approval(PROVIDERS[kind], spec)
             )
         )
         if not names:

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,23 +50,43 @@ func TestAUnitRequestIsAnsweredInJSONAsAnyAccount(t *testing.T) {
 	}
 }
 
-// An administrator hands the edge receiver over from their own account, so
-// edge-receiver is parsed before the root check, and takes no arguments.
-func TestEdgeReceiverIsParsedAsAnyAccount(t *testing.T) {
-	var stderr strings.Builder
-	code := run(context.Background(), []string{"edge-receiver", "extra"}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
-	if code != 2 || strings.Contains(stderr.String(), "must run as root") {
-		t.Errorf("exited %d with %q", code, stderr.String())
+// An administrator hands the edge receiver over from their own account, and a
+// deploy's rehearsal dry-runs a signer's unit as the signer's account.
+func TestWhatAnyAccountMayRunIsNotRefusedForRoot(t *testing.T) {
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	for _, command := range []string{"edge-receiver", "dry-run"} {
+		var stderr strings.Builder
+		run(stopped, []string{command}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
+		if strings.Contains(stderr.String(), "must run as root") {
+			t.Errorf("%s: %q", command, stderr.String())
+		}
 	}
 }
 
-// A unit that runs as an account of its own, a signer's, is dry-run as that
-// account by a deploy's rehearsal, so dry-run is read before the root check.
-func TestADryRunIsParsedAsAnyAccount(t *testing.T) {
-	var stderr strings.Builder
-	code := run(context.Background(), []string{"dry-run", "extra"}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
-	if code != 2 || strings.Contains(stderr.String(), "must run as root") {
-		t.Errorf("exited %d with %q", code, stderr.String())
+// docs/Deployment.md's table says what each command does at length, so each
+// form declared is there, in order, and none that is not.
+func TestTheDocumentedCommandsAreTheOnesDeclared(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "Deployment.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(data), "\n### hq-host\n")
+	section, _, _ = strings.Cut(section, "\n###")
+	var documented, declared []string
+	for line := range strings.SplitSeq(section, "\n") {
+		cell, isRow := strings.CutPrefix(line, "| `")
+		if !isRow {
+			continue
+		}
+		cell, _, _ = strings.Cut(cell, "` | ")
+		documented = append(documented, strings.Split(cell, "`, `")...)
+	}
+	for _, form := range forms() {
+		declared = append(declared, form.Words)
+	}
+	if !slices.Equal(documented, declared) {
+		t.Errorf("docs/Deployment.md's hq-host table names\n%q\nand the commands are\n%q", documented, declared)
 	}
 }
 
@@ -99,13 +120,14 @@ func (e ended) Outcome() host.DeployOutcome { return e.outcome }
 // deploy's error exits with the status its outcome declares however it is
 // wrapped, and every other failure exits 1.
 func TestADeployExitsWithItsOutcomesStatus(t *testing.T) {
+	quiet := call{getenv: func(string) string { return "" }, stderr: io.Discard}
 	for _, outcome := range []host.DeployOutcome{host.DeployLiveCheckFailed, host.DeployRollbackFailed} {
 		err := fmt.Errorf("deploy: %w", ended{errors.New("a check failed"), outcome})
-		if got := exitStatus(err); got != outcome.Exit || got == 1 || got == 2 {
+		if got := quiet.ended(err); got != outcome.Exit || got == 1 || got == 2 {
 			t.Errorf("%s exited %d, want a status of its own", outcome.Name, got)
 		}
 	}
-	if got := exitStatus(errors.New("the new image did not become healthy")); got != 1 {
+	if got := quiet.ended(errors.New("the new image did not become healthy")); got != 1 {
 		t.Errorf("a release that did not go live exited %d, want 1", got)
 	}
 }
@@ -127,8 +149,8 @@ func TestAFailedRunTellsSystemdWhy(t *testing.T) {
 	}
 	defer listener.Close()
 	getenv := func(name string) string { return map[string]string{"NOTIFY_SOCKET": path}[name] }
-	if code := run(context.Background(), []string{"release"}, getenv, 0, strings.NewReader(""), io.Discard, io.Discard); code == 0 {
-		t.Fatal("a release without an image succeeded")
+	if code := run(context.Background(), []string{"setup", "example"}, getenv, 0, strings.NewReader(""), io.Discard, io.Discard); code == 0 {
+		t.Fatal("a setup in no pinned runner succeeded")
 	}
 	// The datagram is queued before run returns; the deadline only keeps a run that sent none from hanging.
 	if err := listener.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
@@ -139,7 +161,7 @@ func TestAFailedRunTellsSystemdWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if said := string(buffer[:n]); said != "STATUS="+usage {
+	if said := string(buffer[:n]); said != `STATUS="example" is not a digest-pinned image reference` {
 		t.Errorf("told systemd %q", said)
 	}
 }

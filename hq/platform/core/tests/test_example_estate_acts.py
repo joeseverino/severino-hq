@@ -3,7 +3,7 @@ connections: every action their records offer is drawn enabled, and nothing
 asks for setup a set-up HQ has done. Only a fact of a record's own kind holds
 one back: removing a kind HQ cannot remove at its provider."""
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 
 from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import ManagedResource
@@ -16,6 +16,7 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
 
+@tag("walk")
 class _Acts:
     seed = ""
 

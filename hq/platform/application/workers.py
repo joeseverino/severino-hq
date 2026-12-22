@@ -10,6 +10,7 @@ lazy from hq.domains.control_plane.observations import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
+from .command_target import Target
 from .labels import Listed, dotted, say
 from .moments import when
 from .projection import projected
@@ -35,6 +36,15 @@ def named(name: str) -> WorkerRecord | None:
     """The Worker called ``name``, or None."""
 
     return next((worker for worker in workers() if worker.name == name), None)
+
+
+WORKER = Target(
+    noun="Worker",
+    named_by="script name",
+    find=named,
+    sent_as="slug",
+    names=lambda: (worker.name for worker in workers()),
+)
 
 
 def at(service) -> WorkerRecord | None:

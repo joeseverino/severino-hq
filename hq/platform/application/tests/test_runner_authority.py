@@ -64,9 +64,7 @@ class RefusedAtTheRunnerTests(TestCase):
         before = _written()
         audited = AuditLog.objects.count()
 
-        result = execute_capability(
-            spec.name, {}, principal=caller, target="example-target" if spec.target_kind else None
-        )
+        result = execute_capability(spec.name, {}, principal=caller, target="example-target" if spec.target else None)
 
         self.assertEqual(result["error"]["code"], "forbidden", result)
         self.assertTrue(any(name in result["error"]["message"] for name in named), result)

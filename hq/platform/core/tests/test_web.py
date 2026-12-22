@@ -163,8 +163,8 @@ class AuthGateTests(TestCase):
 
         A style element comes only from a sheet of HQ's own origin, as a
         script comes only from a tag HQ rendered. ``style-src-attr`` admits
-        ``'unsafe-inline'`` only while WebKit reports a violation for every
-        ``<select>`` (playwright#43617); HQ writes no style attribute
+        ``'unsafe-inline'`` only while Safari reports a violation for every
+        ``<select>`` (webkit.org/b/327212); HQ writes no style attribute
         (test_rendered, the template contract).
 
         Asserted rather than merely documented, because the failure mode of a

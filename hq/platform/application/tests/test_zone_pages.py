@@ -9,6 +9,7 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything, operator
 
+from ..infrastructure import managed
 from ..security import cli_principal
 from .zone_records import DNS_CONNECTIONS, RECORD_KIND, ZONE_KIND, record, sweep
 
@@ -195,7 +196,7 @@ class PendingRemovalTests(TestCase):
         request_removal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key="going",
+            current=managed().record("going"),
         )
 
         response = self._page()
@@ -210,7 +211,7 @@ class PendingRemovalTests(TestCase):
         request_removal(
             OperationCommand(),
             consented=consented(cli_principal()),
-            current_key="going",
+            current=managed().record("going"),
         )
 
         node = next(node for node in derive_topology(principal=cli_principal()).nodes if node.id == "resource:going")

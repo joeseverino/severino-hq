@@ -21,8 +21,9 @@ lazy from hq.platform.core.audit import say_on_save
 
 from . import tailnet, tailscaled
 from .command_fields import Describe
+from .command_target import Target, stored
 from .linked_accounts import TAILNET, linked_login, tailnet_agreement_of
-from .record_errors import RecordNotFound
+from .records.saves import held
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
 from .tone import Tone, TonedChoices
@@ -249,8 +250,11 @@ class AgentDeviceBlocked(TypedDict):
     blocked: Annotated[bool, Describe("Whether the agent's calls from this device are refused now.")]
 
 
+DEVICE = Target(noun="agent's device", find=stored(AgentDevice))
+
+
 def set_device_approved(
-    command: AgentDeviceApprovalCommand, *, principal: Principal, current_key: str
+    command: AgentDeviceApprovalCommand, *, principal: Principal, current: AgentDevice
 ) -> AgentDeviceApproved:
     """Approve an agent's device, or withdraw the approval. Set, not toggled.
 
@@ -262,7 +266,7 @@ def set_device_approved(
     user = person(principal)
     approving = command.approved
     with transaction.atomic():
-        row = _locked(current_key)
+        row = held(current, None)
         if row.person_id is not None and row.person_id != user.pk:
             raise AuthorizationError(
                 "This agent acts for another account, so only that account can approve its devices."
@@ -277,14 +281,14 @@ def set_device_approved(
 
 
 def set_device_blocked(
-    command: AgentDeviceBlockCommand, *, principal: Principal, current_key: str
+    command: AgentDeviceBlockCommand, *, principal: Principal, current: AgentDevice
 ) -> AgentDeviceBlocked:
     """Block an agent's device, or let it back in. Set, not toggled. People only."""
 
     user = person(principal)
     blocking = command.blocked
     with transaction.atomic():
-        row = _locked(current_key)
+        row = held(current, None)
         if (row.blocked_at is not None) == blocking:
             return {"ok": True, "device": str(row.pk), "blocked": blocking}
         row.blocked_at = timezone.now() if blocking else None
@@ -305,13 +309,6 @@ def device_blocked(key: str) -> bool:
 def _pk(key: str) -> int:
     text = str(key).strip()
     return int(text) if text.isdigit() else 0
-
-
-def _locked(key: str) -> AgentDevice:
-    row = AgentDevice.objects.select_for_update().select_related("identity").filter(pk=_pk(key)).first()
-    if row is None:
-        raise RecordNotFound("No agent has called HQ from that device.")
-    return row
 
 
 def awaiting(principal: Principal) -> QuerySet[AgentDevice]:

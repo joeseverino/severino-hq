@@ -26,10 +26,10 @@ from hq.platform.application.http_read import UNREACHABLE
 from tools.task import Usage
 lazy from hq.domains.control_plane.credential_reads import credential_permissions
 lazy from hq.domains.control_plane.permissions import Tailscale
-lazy from hq.platform.application.entity_links import https_url
 
 # The secrets the wiring sets, as HQ's posture check names them.
 lazy from hq.platform.application.github_posture import APP_CLIENT_ID, APP_KEY
+lazy from hq.platform.application.web_addresses import https_url
 
 STORED = "Stored in {item} ({vault}); the controller reads it on its next render."
 

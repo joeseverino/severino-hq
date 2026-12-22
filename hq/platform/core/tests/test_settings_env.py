@@ -370,7 +370,7 @@ def drift(read: set[str], listed: set[str]) -> dict[str, set[str]]:
     return {"read but not in the table": read - listed, "in the table but read nowhere": listed - read}
 
 
-@tag("source", "tree")
+@tag("source")
 class ConfigurationTableTests(SimpleTestCase):
     """Every variable HQ reads is in docs/Deployment.md's table, and nothing else is."""
 

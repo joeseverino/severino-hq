@@ -36,11 +36,10 @@ from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, stamp_day, when
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.printable import format_html
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.url_query import with_query
-from hq.platform.core.held_values import format_html
-from hq.platform.core.templatetags.value_tags import breakable
 from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, CommandPress, RecordDeleteMixin
 
 from .models import Receipt
@@ -172,7 +171,7 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
     def get_page_lede(self):
         receipt = self.receipt
         return dotted_html(
-            format_html("<strong>{}</strong>", breakable(receipt.vendor or "(Unknown vendor)")), money(receipt.amount)
+            format_html("<strong>{}</strong>", receipt.vendor or "(Unknown vendor)"), money(receipt.amount)
         )
 
     @override

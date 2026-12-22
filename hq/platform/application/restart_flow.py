@@ -25,7 +25,8 @@ from .moments import moment
 from .projection import projected
 from .quoted import Quoted
 from .references import Kind
-from .sequences import PERSON, UNLESS_STALLED, Example, Holds, Read, SequenceSpec, StepSpec
+from .sequence_steps import PERSON, UNLESS_STALLED
+from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
 from .tone import Tone
 from .ui import counted, ended
 lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
@@ -39,7 +40,7 @@ lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+    from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 
     from .automation_manifest import OperationManifest
     from .security import Principal
@@ -65,6 +66,8 @@ class Restart:
     since: str
     reading: RebootState | None
     asked: ApprovalRequest | None = None
+    # The runs filed in it, newest first.
+    runs: tuple[OperationRequest, ...] = ()
 
     @property
     def key(self) -> str:
@@ -84,11 +87,11 @@ class Restart:
     def scheduled_at(self) -> datetime | None:
         return moment(self.reading.scheduled_at) if self.waiting and self.reading and self.reading.scheduled else None
 
-    @cached_property
-    def runs(self) -> tuple[OperationRequest, ...]:
-        """The runs filed under it, newest first."""
+    @property
+    def replaced(self) -> bool:
+        """Whether a later update wrote the flag again before the machine started, so another restart is waited on."""
 
-        return RESTART.filed().get(self.key, ())
+        return bool(self.reading and self.reading.pending) and not self.waiting and not self.restarted
 
     def _of(self, kind: str) -> tuple[OperationRequest, ...]:
         return tuple(run for run in self.runs if RULE in getattr(manifest_of(run.input), kind, ()))
@@ -181,9 +184,9 @@ def _locks(run: OperationRequest) -> tuple[int, str] | None:
 
 
 def _ready(restart: Restart) -> Read | None:
-    if not restart.waiting or restart.scheduled_at or any(standing(run).state == DONE for run in restart.schedules):
-        return Read(Standing(DONE))
     readiers = {each.id for each in restart.checkers(boot=False)}
+    if not restart.waiting or restart.scheduled_at or any(standing(run).state == DONE for run in restart.schedules):
+        return Read(_by(run for run in restart.checks if getattr(manifest_of(run.input), "id", "") in readiers))
     # The newest check before it decides: one that ran well and counted no locks is no such check.
     for run in (run for run in restart.checks if getattr(manifest_of(run.input), "id", "") in readiers):
         said, locks = standing(run), _locks(run)
@@ -203,15 +206,24 @@ def _ready(restart: Restart) -> Read | None:
     return Read(Standing(IDLE))
 
 
+def _by(runs: Iterable[OperationRequest]) -> Standing:
+    """A step behind the restart: done by the newest of ``runs``, linked to it, where HQ ran one."""
+
+    run = next(iter(runs), None)
+    return Standing(DONE, url=run_url(str(run.pk)), ended=run.completed_at) if run is not None else Standing(DONE)
+
+
 def _readied(restart: Restart) -> bool:
     return bool(restart.checkers(boot=False)) or any(_locks(run) for run in restart.checks)
 
 
 def _schedule(restart: Restart) -> Read | None:
+    if restart.replaced:
+        return Read(Standing(FAILED, "A later update waits on a restart of its own", word="Replaced"))
     if not restart.waiting or restart.scheduled_at:
-        return Read(Standing(DONE))
+        return Read(_by(restart.schedules))
     if restart.asked is not None:
-        return Read(waits_for_person(restart.asked))
+        return Read(waits_for_person(restart.asked), held=str(restart.asked.pk))
     ready = not _readied(restart) or (restart.ready is not None and restart.ready.standing.state == DONE)
     run = restart.schedules[0] if restart.schedules else None
     said = standing(run) if run is not None else Standing(IDLE)
@@ -226,7 +238,7 @@ def _schedule(restart: Restart) -> Read | None:
 
 def _scheduled(restart: Restart) -> Read | None:
     if not restart.waiting:
-        return Read(Standing(DONE))
+        return Read(Standing(DONE, ended=restart.started if restart.restarted else None))
     if (at := restart.scheduled_at) is not None:
         return Read(Standing(RUNNING, since=at, word="Restarting"), until=at)
     return Read(Standing(IDLE))
@@ -236,7 +248,7 @@ def _back(restart: Restart) -> Read | None:
     if restart.waiting:
         return Read(Standing(IDLE))
     if restart.restarted:
-        return Read(Standing(DONE, url=restart.checked))
+        return Read(Standing(DONE, url=restart.checked, ended=restart.started))
     if not restart.checkers(boot=True):
         return Read(Standing(FAILED, f"No check that reads a start reaches {restart.host}", word="Not checked"))
     newest = restart.checks[0] if restart.checks else None
@@ -257,6 +269,7 @@ def _verified(restart: Restart) -> Read | None:
     if not restart.restarted:
         return Read(Standing(IDLE))
     boot = restart.boot or {}
+    read_at = moment(boot.get("read_at"))
     killed = int(boot.get("oom_kills") or 0)
     note = str(
         dotted(
@@ -265,8 +278,9 @@ def _verified(restart: Restart) -> Read | None:
         )
     )
     if boot.get("came_back"):
-        return Read(Standing(DONE, note, word="Came back", url=restart.checked))
-    return Read(Standing(FAILED, note, word=f"systemd says {boot.get('system_state')}", url=restart.checked))
+        return Read(Standing(DONE, note or "Healthy", word="Came back", url=restart.checked, ended=read_at))
+    said = f"systemd says {boot.get('system_state')}"
+    return Read(Standing(FAILED, note, word=said, url=restart.checked, ended=read_at))
 
 
 def _verifies(restart: Restart) -> bool:
@@ -274,26 +288,25 @@ def _verifies(restart: Restart) -> bool:
 
 
 # HQ asks it as the machine's reading first shows the flag (``ask_due``).
-READY = StepSpec("Ready", _ready, HOST, waiting="Once HQ checks", stalls_after=_HOUR, applies=_readied)
+READY = StepSpec("Check", _ready, HOST, waiting="Once HQ checks", stalls_after=_HOUR, retried=True, applies=_readied)
 SCHEDULE = StepSpec("Schedule", _schedule, HOST, asked=PERSON)
-SCHEDULED = StepSpec("Scheduled", _scheduled, HOST, asked=SCHEDULE, stalls_after=_HOUR)
+SCHEDULED = StepSpec("Restart", _scheduled, HOST, asked=SCHEDULE, stalls_after=_HOUR)
 # HQ asks its check each sweep until it reads a start (``ask_due``); a day with none is stalled.
-BACK = StepSpec("Back", _back, HOST, waiting="Once HQ checks", asked=SCHEDULED, stalls_after=timedelta(days=1))
-VERIFIED = StepSpec("Verified", _verified, HOST, asked=BACK, applies=_verifies)
+BACK = StepSpec("Start up", _back, HOST, waiting="Once HQ checks", asked=SCHEDULED, stalls_after=timedelta(days=1))
+VERIFIED = StepSpec("Health check", _verified, HOST, asked=BACK, applies=_verifies)
 
 
 def _subjects(holds: Holds) -> dict[str, Restart]:
-    """Each machine's one restart: the one its reading shows the flag of,
-    else the newest any work was filed under; an older one ended with it."""
+    """Each restart a machine's reading shows the flag of, and each open one."""
 
-    found = {
-        node: Restart(node, state.since, state) for node, state in states().items() if state.pending and state.since
-    }
-    for key in sorted(RESTART.filed_keys()):
-        node, _, since = key.rpartition("@")
-        if node not in found or (not found[node].waiting and since > found[node].since):
-            found[node] = Restart(node, since, states().get(node))
-    return {each.key: replace(each, asked=holds.get(each.key)) for each in found.values()}
+    flagged = {f"{node}@{state.since}": state for node, state in states().items() if state.pending and state.since}
+    rows = RESTART.open()
+    return {key: _restart(key, rows.get(key), holds.get(key)) for key in (*flagged, *(rows.keys() - flagged.keys()))}
+
+
+def _restart(key: str, row: WorkflowInstance | None, held: ApprovalRequest | None) -> Restart:
+    node, _, since = key.rpartition("@")
+    return Restart(node, since, states().get(node), held, row.runs if row is not None else ())
 
 
 def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
@@ -331,8 +344,7 @@ def _row_of(finding: Finding) -> str:
 
 
 def _about(restart: Restart) -> str:
-    verified = restart.restarted and bool((restart.boot or {}).get("came_back"))
-    return f"{restart.host}: {'Restarted and verified' if verified else 'Restart'}"
+    return f"Restart {restart.host}"
 
 
 # The example estate's machine, waiting since the moment its restart sets (``example_estate.automation``).
@@ -343,6 +355,7 @@ RESTART = SequenceSpec(
     (READY, SCHEDULE, SCHEDULED, BACK, VERIFIED),
     about=_about,
     subjects=_subjects,
+    reads=lambda row, held: _restart(row.key, row, held),
     offering=_offering,
     row_of=_row_of,
     # A schedule asked for waits only while its machine waits on a restart none has scheduled.
@@ -371,9 +384,10 @@ _FAILED = Yours(Do("Read what its check said, then run the check again.", label=
 def _speaks(restart: Restart, finding: Finding) -> Finding:
     """``finding`` as ``restart`` stands: the press of the step that is the
     person's, the work moving it while HQ's is under way, and what failed
-    where a step did, in the words its work said."""
+    where a step did, in the words its work said. It opens the restart's page."""
 
     way = RESTART.of(restart, restart.key)
+    finding = replace(finding, primary=RESTART.opens(restart.key))
     if (at := way.at) is None or at.title == SCHEDULED.title:
         return finding
     if at.standing.state == FAILED:
@@ -382,7 +396,7 @@ def _speaks(restart: Restart, finding: Finding) -> Finding:
         return replace(
             finding,
             gist=ended(dotted(at.said, at.detail)),
-            primary=lead or (opens(f"Open {lower_first(at.title)}", at.standing.url) if at.standing.url else None),
+            primary=lead or finding.primary,
             remedy=None if way.yours else _FAILED,
             fixes=finding.fixes if way.yours else again,
         )
@@ -426,7 +440,7 @@ def ask_due(kinds: Iterable[str], *, principal: Principal) -> None:
             continue
         for manifest in checks:
             once = f"{NAME}:{key}:{phase}:{manifest.id}"
-            queue_read(manifest, principal=principal, once=once, hosts=(restart.host,), flows=(RESTART.flow(key),))
+            queue_read(manifest, principal=principal, once=once, hosts=(restart.host,), flow=RESTART.flow(key))
 
 
 def sequences() -> tuple[SequenceSpec[Any], ...]:

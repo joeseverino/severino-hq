@@ -23,13 +23,14 @@ from django.views.decorators.http import require_safe
 
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.routes import reverse, routed
+lazy from hq.platform.application.web_writes import scripted
 
 RULES_TYPE = "application/speculationrules+json"
 
 # Links that are not a page to arrive at: a file, another window, a dialog, a
-# region or a table answered in place.
+# region or a table answered in place, a part of this page the link controls.
 NOT_A_NAVIGATION = (
-    "a[download], a[target], a[data-modal-open], a[data-fragment-target], "
+    "a[download], a[target], a[aria-controls], a[data-modal-open], a[data-fragment-target], "
     "[data-fragment-links] a, a.table-sort-link, .pagination a"
 )
 
@@ -194,7 +195,7 @@ def _point(request: HttpRequest, response: HttpResponse) -> HttpResponse:
         and response.status_code == 200
         and response.headers.get("Content-Type", "").startswith("text/html")
         and signed_in(request) is not None
-        and "X-Requested-With" not in request.headers
+        and not scripted(request)
     ):
         response.headers["Speculation-Rules"] = f'"{reverse("speculation_rules")}"'
     return response

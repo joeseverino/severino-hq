@@ -3,11 +3,11 @@ package providers
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -18,17 +18,13 @@ const (
 	githubNotFound    = `{"message":"Not Found","documentation_url":"https://docs.github.com/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app","status":"404"}`
 )
 
-const exampleGrants = `{"version":1,"grants":[{"name":"example-pull","repositories":["example/notes"],"permissions":{"contents":"read","metadata":"read"}}]}`
+const exampleGrants = `{"records":[{"name":"example-pull","repositories":["example/notes"],"permissions":{"contents":"read","metadata":"read"}}],"refused":""}`
 
 // newGrantHarness is the dependency run's harness, told by root that grants is due.
 func newGrantHarness(t *testing.T, plan runtime.DependencyUpdatesPlan, grants string) (*dependencyRunHarness, string) {
 	t.Helper()
 	out := t.TempDir()
-	path := filepath.Join(t.TempDir(), "grants.json")
-	if err := os.WriteFile(path, []byte(grants), 0o400); err != nil {
-		t.Fatal(err)
-	}
-	return newDependencyRunHarness(t, plan, runtime.Environment{Out: out, Grants: path}), out
+	return newDependencyRunHarness(t, plan, runtime.Environment{Out: out, Held: heldDocument(t, host.HeldGrants, grants)}), out
 }
 
 func (h *dependencyRunHarness) steps(t *testing.T) []runtime.StepFailure {
@@ -118,13 +114,12 @@ func TestAGrantTheAppIsNotInstalledForIsAFinding(t *testing.T) {
 func TestAGrantRootMayNotNameIsRefused(t *testing.T) {
 	valid := `{"name":"example-pull","repositories":["example/notes"],"permissions":{"contents":"read","metadata":"read"}}`
 	for name, grants := range map[string]string{
-		"not json":                    `{`,
-		"another version":             `{"version":2,"grants":[]}`,
-		"an unknown key":              `{"version":1,"grants":[` + strings.Replace(valid, `"name"`, `"path":"/etc/shadow","name"`, 1) + `]}`,
-		"the dependency run's name":   `{"version":1,"grants":[` + strings.Replace(valid, "example-pull", "dependency-updates", 1) + `]}`,
-		"a name that is a path":       `{"version":1,"grants":[` + strings.Replace(valid, "example-pull", "../pull", 1) + `]}`,
-		"two accounts in one token":   `{"version":1,"grants":[` + strings.Replace(valid, `["example/notes"]`, `["example/notes","example-org/notes"]`, 1) + `]}`,
-		"a permission GitHub has not": `{"version":1,"grants":[` + strings.Replace(valid, `"contents"`, `"everything"`, 1) + `]}`,
+		"root's refusal":              `{"records":[],"refused":"root could not"}`,
+		"an unknown key":              `{"records":[` + strings.Replace(valid, `"name"`, `"path":"/etc/shadow","name"`, 1) + `],"refused":""}`,
+		"the dependency run's name":   `{"records":[` + strings.Replace(valid, "example-pull", "dependency-updates", 1) + `],"refused":""}`,
+		"a name that is a path":       `{"records":[` + strings.Replace(valid, "example-pull", "../pull", 1) + `],"refused":""}`,
+		"two accounts in one token":   `{"records":[` + strings.Replace(valid, `["example/notes"]`, `["example/notes","example-org/notes"]`, 1) + `],"refused":""}`,
+		"a permission GitHub has not": `{"records":[` + strings.Replace(valid, `"contents"`, `"everything"`, 1) + `],"refused":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, out := newGrantHarness(t, runtime.DependencyUpdatesPlan{}, grants)

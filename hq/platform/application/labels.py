@@ -1,13 +1,14 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
 
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
+lazy from django.utils.text import get_text_list
 
 from .moments import Fresh, rewords
 from .tone import Phrase
@@ -243,23 +244,18 @@ def human_bytes(value: int | float) -> Sentence:
     return cast("Sentence", "0 B")
 
 
-# The dot between two parts of one line, held to the part before it by a
-# no-break space so no line starts with it or holds it alone. {% dot %} draws
-# it as DOT_MARKUP, which hides the mark and that space from a reader, who
-# hears the parts one space apart; so does `breakable`, drawing text that
-# holds it.
-DOT = "\u00a0· "
+def any_of(nouns: Iterable[Sentence]) -> Sentence:
+    """The nouns one thing may be, mid-sentence: "container or HQ unit"."""
+
+    # Each noun is HQ's own, and so are the words between them.
+    return cast("Sentence", get_text_list([lower_first(noun) for noun in nouns], "or"))
+
+
+# The dot between two parts of one line, as {% dot %} draws it: a reader hears
+# the parts one space apart.
 DOT_MARKUP = '<span aria-hidden="true">&nbsp;·</span> '
-
-
-def unflattened[T](given: T) -> T:
-    """``given`` as a part that draws a run takes it (a fact's detail, a hop's
-    detail): a run is the ``Listed`` ``dotted`` gives, drawn part by part, so
-    its text, which holds ``DOT``, is refused there."""
-
-    if isinstance(given, str) and DOT in given:
-        raise TypeError(f"A run reached a part that draws runs as its text, {given!r}: hand it the run itself.")
-    return given
+# The arrow that ends a link onward, as {% arrow %} draws it, unread.
+ARROW = '<span aria-hidden="true">&nbsp;&rarr;</span>'
 
 
 def _drawn(part: object) -> bool:
@@ -327,7 +323,7 @@ class Listed[T]:
         return any(isinstance(item, Fresh) for item in self)
 
 
-_BETWEEN: dict[Join, str] = {"dots": DOT, "spaced": " "}
+_BETWEEN: dict[Join, str] = {"dots": "\u00a0· ", "spaced": " "}
 
 
 @rewords
@@ -347,102 +343,7 @@ def dotted_html(*parts: object) -> SafeString:
     """``dotted`` for markup: each part escaped unless it is markup already,
     joined by ``{% dot %}``'s mark."""
 
-    drawn = [conditional_escape(part) for part in parts if _drawn(part)]
-    return mark_safe("".join([*map(dot_after, drawn[:-1]), *drawn[-1:]]))  # noqa: S308 - each part escaped here
-
-
-# The tags a drawn part closes on, its link and bold among them: the box the
-# dot after it is drawn in. A box is a place a line may break even before a
-# no-break space (WebKit, as CSS Text says), so a dot written after it could
-# open the next line. A painted box (a pill, a chip) and a link are the
-# exceptions: the dot inside would be drawn on the paint or underlined and
-# pressed with the link, so it goes after it, inside whatever box holds it,
-# the two held together (`.joined`, base.css). A link that ends on a name's
-# box (a token) keeps the dot inside that box: a name as long as its line
-# fills it, and a dot after it would open the next.
-_CLOSES = ("</span>", "</a>", "</strong>")
-_PAINTED = re.compile(r'\bclass="(?:pill|tag)\b')
-_NAME = re.compile(r'\bclass="(?:token|whole)\b')
-_MARK = DOT_MARKUP.rstrip()
-
-
-def _opening(markup: str, tag: str, closing: int) -> int:
-    """Where the ``tag`` element that closes at ``closing`` opens, or -1."""
-
-    depth, at = 0, closing
-    while True:
-        opens = markup.rfind(f"<{tag}", 0, at)
-        while opens >= 0 and markup[opens + len(tag) + 1 : opens + len(tag) + 2] not in " \n>":
-            opens = markup.rfind(f"<{tag}", 0, opens)
-        closes = markup.rfind(f"</{tag}>", 0, at)
-        if opens < 0:
-            return -1
-        if closes > opens:
-            depth, at = depth + 1, closes
-        elif depth:
-            depth, at = depth - 1, opens
-        else:
-            return opens
-
-
-def _dot_at(markup: str, end: int) -> tuple[int, int]:
-    """Where the dot after the part ending at ``end`` goes, inside its last
-    box, and where the painted box or link it follows opens, or -1 where it
-    follows none."""
-
-    closers = []
-    at = end
-    while closing := next((tag for tag in _CLOSES if markup.endswith(tag, 0, at)), None):
-        at -= len(closing)
-        closers.append((at, closing[2:-1]))
-    held, named = -1, False
-    for start, tag in reversed(closers):
-        opens = _opening(markup, tag, start)
-        if opens < 0:
-            return end, -1
-        head = markup[opens : markup.index(">", opens)]
-        kind = "painted" if _PAINTED.search(head) else "name" if _NAME.search(head) else tag
-        named = named or kind == "name"
-        if kind == "painted" or (kind == "a" and not named):
-            at, held, named = start + len(tag) + 3, opens, False
-    return at, held
-
-
-def _placed(markup: str, end: int, mark: str) -> list[tuple[int, int, str]]:
-    """The edits that draw the ``DOT_MARKUP`` written at ``end`` as ``mark``
-    inside the box before it, then the space a line breaks at."""
-
-    at, held = _dot_at(markup, end)
-    edits = [(at, 0, mark), (end, len(DOT_MARKUP), " ")]
-    if held >= 0:
-        # Held to the painted box it follows, so the dot never opens a line.
-        edits = [(held, 0, '<span class="joined">'), (at, 0, f"{mark}</span>"), edits[1]]
-    return edits
-
-
-def _edited(markup: str, edits: list[tuple[int, int, str]]) -> SafeString:
-    pieces, done = [], 0
-    for at, cut, text in sorted(edits, key=lambda edit: edit[0]):
-        pieces += (markup[done:at], text)
-        done = at + cut
-    return mark_safe("".join([*pieces, markup[done:]]))  # noqa: S308 - markup already drawn, and HQ's own literal
-
-
-def dot_after(drawn: str, css: str = "") -> SafeString:
-    """Drawn markup with ``{% dot %}``'s dot inside its last box, then the
-    space a line breaks at. ``css`` is the class the part after the dot shows
-    by, so the dot hides with it."""
-
-    markup = f"{drawn}{DOT_MARKUP}"
-    return _edited(markup, _placed(markup, len(drawn), f'<span class="{css}">{_MARK}</span>' if css else _MARK))
-
-
-def held_dots(markup: SafeString) -> SafeString:
-    """A template's drawing, each ``{% dot %}`` in it drawn as ``dot_after``
-    draws it: the tag draws its dot not knowing the part it follows."""
-
-    found = [found.start() for found in re.finditer(re.escape(DOT_MARKUP), markup)]
-    return _edited(markup, [edit for end in found for edit in _placed(markup, end, _MARK)]) if found else markup
+    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if _drawn(part)))  # noqa: S308 - each part escaped here
 
 
 # Where a browser breaks a line of plain words: any space but a no-break one

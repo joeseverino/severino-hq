@@ -267,6 +267,9 @@ def main() -> int:
 
     if asked.switch("remote"):
         summary.check("every GitHub check on this commit", lambda: github_gates(summary.notes))
+        if release:
+            # CI reads the advisories only where a change moves a lock.
+            summary.command("today's advisories", ["mise", "run", "lint:audit"])
     else:
         summary.command("every gate CI runs", GATES)
     if not release:

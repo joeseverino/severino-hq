@@ -1,6 +1,8 @@
 """The authenticated MCP caller, carried per request in a context variable."""
 
 import contextvars
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from hq.platform.application.request import context as request_context
 from hq.platform.application.security import AuthorizationError, Principal
@@ -9,10 +11,12 @@ from hq.platform.core.network import client_ip
 _current_principal: contextvars.ContextVar[Principal | None] = contextvars.ContextVar("hq_mcp_principal", default=None)
 
 
-def set_principal(principal: Principal | None) -> contextvars.Token[Principal | None]:
-    """Carry ``principal`` as the caller for the length of a ``with`` block."""
+@contextmanager
+def set_principal(principal: Principal | None) -> Iterator[None]:
+    """Carry ``principal`` as the caller for the length of a ``with`` block, and only there."""
 
-    return _current_principal.set(principal)
+    with _current_principal.set(principal):
+        yield
 
 
 def current_principal() -> Principal:

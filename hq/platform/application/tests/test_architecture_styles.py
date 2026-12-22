@@ -54,7 +54,7 @@ def _styles_a_table_part(selector: str, display: str, cell_classes: set[str]) ->
     return bool(set(re.findall(r"\.([A-Za-z0-9_-]+)", subject)) & cell_classes)
 
 
-@tag("source", "tree")
+@tag("source")
 class StyleContractTests(SimpleTestCase):
     """The style bundle is a contract that extensions render against.
 
@@ -186,7 +186,7 @@ def defined_classes() -> set[str]:
     return {name for sheet in sheets for name in re.findall(r"\.([a-z][a-z0-9-]*)", sheet)}
 
 
-@tag("source", "tree")
+@tag("source")
 class TemplateClassStyleTests(SimpleTestCase):
     """Every class a template names is one the stylesheet defines.
 
@@ -232,7 +232,7 @@ class TemplateClassStyleTests(SimpleTestCase):
         )
 
 
-@tag("source", "tree")
+@tag("source")
 class HandRolledClassTests(SimpleTestCase):
     """A class is one part's own, declared on its ``Part``: a template writes
     only the public classes, as an extension does, and a part's partial writes

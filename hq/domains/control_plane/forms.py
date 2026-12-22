@@ -20,9 +20,8 @@ from hq.platform.application.mail_policy import (
     compose_spf,
     parse_spf,
 )
+from hq.platform.application.printable import format_html
 from hq.platform.application.ui import counted
-from hq.platform.core.held_values import format_html
-from hq.platform.core.templatetags.value_tags import breakable
 
 from .names import is_hostname, normalized_hostname
 
@@ -99,9 +98,9 @@ class MailSendersForm(MailPolicyForm):
         self.fields["rule"].help_text = format_html(
             "Usually <code>include:</code> plus a mail service that sends for you. Each one costs a DNS lookup."
             " Receivers ignore SPF past {}. This record uses {} of {}.",
-            breakable(counted(SPF_LOOKUP_LIMIT, "lookup")),
-            breakable(policy.lookups),
-            breakable(SPF_LOOKUP_LIMIT),
+            counted(SPF_LOOKUP_LIMIT, "lookup"),
+            policy.lookups,
+            SPF_LOOKUP_LIMIT,
         )
         # Drawn as it is published, so the form never says what the record does not.
         self.fields["default"].initial = policy.unlisted

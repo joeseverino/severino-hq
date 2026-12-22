@@ -2,7 +2,6 @@
 
 import re
 from datetime import timedelta
-from types import MappingProxyType
 from typing import Any, ClassVar, override
 
 from django import forms
@@ -34,7 +33,6 @@ from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
-from hq.platform.application.line_breaks import code_spans
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
@@ -48,6 +46,7 @@ from hq.platform.application.tables import RowEditor
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import scripted
+from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.held_answer import awaiting_ids
@@ -740,7 +739,7 @@ class AddressLookUpView(CommandPress):
     then back to the page it was asked from."""
 
     submits = LOOK_UP_ADDRESS
-    fixed = MappingProxyType({"refresh": "true"})
+    fixed = frozendict({"refresh": "true"})
     success_url_name = "connection"
 
 

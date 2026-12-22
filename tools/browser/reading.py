@@ -20,9 +20,7 @@ _PROBE_PAGE = """{% load table_tags stylesheet_tags %}<!doctype html><html lang=
 
 
 def probe(markup, **values):
-    """``markup``, in the table tags, as a page. ``values`` are what it
-    prints: a template's literal is already marked safe, so a filter that
-    holds a name (``breakable``) would pass it as it is."""
+    """``markup``, in the table tags, as a page. ``values`` are what it prints."""
 
     return Template(_PROBE_PAGE + markup + "</main></body></html>").render(
         Context({"static": settings.STATIC_URL, "nonce": NONCE, "csp_nonce": NONCE, **values})
@@ -44,9 +42,13 @@ def _in_one_trip(sources):
     move the scroll as the page reflows, and every probe after it would read
     another part of the page."""
 
-    probes = ",\n".join(f"({source})" for source in sources)
+    # axe and contrast run the same large program with different arguments.
+    # Send each program once, still calling and timing every check in order.
+    index = {source: at for at, source in enumerate(dict.fromkeys(sources))}
+    probes = ",\n".join(f"({source})" for source in index)
     return f"""async (args) => {{
-  const probes = [{probes}];
+  const programs = [{probes}];
+  const probes = {[index[source] for source in sources]}.map(at => programs[at]);
   const out = [];
   const [x, y] = [scrollX, scrollY];
   for (let at = 0; at < probes.length; at += 1) {{

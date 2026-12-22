@@ -21,21 +21,21 @@ from hq.domains.calendars.models import INTERVAL_MAXIMUM, INTERVAL_MINIMUM, Entr
 from hq.platform.application.answer_fields import CallMessage, UpdatedAt
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, gather
 from hq.platform.application.command_fields import Checked, Choices, Describe, Reason, Refers, stored_in
+from hq.platform.application.command_target import Target, stored
 from hq.platform.application.derivations import derivation
-from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import clock, in_units, weekday, when_day, when_range
 from hq.platform.application.projection import iso, page_of
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes
-from hq.platform.application.records.saves import Created, Held, as_sent, found, held, row, written
+from hq.platform.application.records.saves import Created, as_sent, held, row, written
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, person
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 lazy from hq.platform.application import calendar
 
-_ENTRY = Held("That calendar event was not found.", "This event changed after it was read.")
+ENTRY = Target(noun="event", find=stored(Entry, "uid"), named_by="UID", resource="calendar")
 
 OWN_SOURCE = "calendar.mine"
 # Occurrences a repeating entry may yield into one window, so a daily entry
@@ -273,27 +273,23 @@ def serialize_entry(entry: Entry) -> EntryRecord:
     )
 
 
-def _stored(uid: str) -> dict[str, Any]:
+def entry_as_sent(entry: Entry) -> dict[str, Any]:
     """An entry as its command sends it: its weekdays as numbers."""
 
-    entry = found(Entry, _ENTRY, {"uid": uid})
-    return {**as_sent(entry, EntryCommand, {}), "weekdays": entry.weekday_numbers}
+    return {**as_sent(entry, EntryCommand), "weekdays": entry.weekday_numbers}
 
 
-@keeps(Kept(_stored))
 @transaction.atomic
 def save_entry(
     command: EntryCommand,
     *,
     principal: Principal,
-    current_key: str | None = None,
+    current: Entry | None = None,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> EntrySaved:
-    if current_key is None:
-        entry, created = Entry(), True
-    else:
-        entry, created = held(Entry, _ENTRY, {"uid": current_key}, expected_updated_at), False
+    created = current is None
+    entry = Entry() if current is None else held(current, expected_updated_at)
     values = written(command, None if created else sent)
     if "title" in values:
         values["title"] = values["title"].strip()
@@ -386,7 +382,7 @@ def list_agenda(
 
 
 def get_entry(uid: str) -> dict[str, Any]:
-    return serialize_entry(found(Entry, _ENTRY, {"uid": uid}))
+    return serialize_entry(ENTRY.record(uid))
 
 
 def upcoming(entry: Entry, *, count: int = 5, today: date | None = None) -> tuple[date, ...]:

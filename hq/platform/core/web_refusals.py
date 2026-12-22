@@ -12,10 +12,9 @@ from hq.platform.application.refusal_status import Refusal, refusal_of
 from hq.platform.application.security import Principal, web_principal
 lazy from hq.platform.application.automation_verdict import held_words
 lazy from hq.platform.application.input_errors import django_refusal
-lazy from hq.platform.application.line_breaks import breakable
+lazy from hq.platform.application.printable import format_html
 lazy from hq.platform.application.refusal_codes import Code
 lazy from hq.platform.application.refusal_status import refuse
-lazy from hq.platform.core.held_values import format_html
 lazy from hq.platform.core.templatetags.action_tags import offer_markup
 
 
@@ -51,7 +50,7 @@ def _said(refusal: Refusal, principal: Principal | None) -> str:
     held = held_words(refusal.details, principal)
     if held is None:
         return refusal.said
-    said = format_html('{} <a href="{}">{}</a>', breakable(refusal.said), held.href, breakable(held.link))
+    said = format_html('{} <a href="{}">{}</a>', refusal.said, held.href, held.link)
     if held.cancel is None:
         return said
     return format_html("{} {}", said, offer_markup(held.cancel, look=f"{held.cancel.look} compact"))

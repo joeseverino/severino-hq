@@ -117,9 +117,23 @@ run = "redocly lint --config=tools/lint/redocly.yaml --format=stylish hq/platfor
 ["lint:sdk-breaking"]
 description = "hq_sdk keeps the shape its base offered extensions, or PLUGIN_API_VERSION moves with the break"
 hide = true
-# CI's lint job names the commit its change lands on in CHECK_BASE.
-usage = 'arg "[base]" env="CHECK_BASE" help="The ref to compare with; default the branch HEAD lands on, then origin/main"'
-run = 'uv run python -m tools.sdk_breaking "${usage_base:-}"'
+# A change to a module hq_sdk exports from selects it too (tools/gate/fast.py, exported).
+tags = ["fast"]
+sources = [
+  "hq_sdk/**/*.py",
+  "tools/sdk_breaking.py",
+  "tools/pipeline/plugin_identity.py",
+  "pyproject.toml",
+  "uv.lock",
+  "mise.toml",
+  "mise.lock",
+  "mise-tasks/*.toml",
+  "tools/pipeline/toolchain.env",
+]
+outputs = []
+# CI's lint job names the commit its change lands on in CHECK_BASE, and fast its own base in HQ_FAST_BASE.
+usage = 'arg "[base]" env="CHECK_BASE" help="The ref to compare with; default the base of the fast run it is part of, then the branch HEAD lands on, then origin/main"'
+run = 'uv run python -m tools.sdk_breaking "${usage_base:-${HQ_FAST_BASE:-}}"'
 
 ["lint:deptry"]
 description = "Host code imports only declared runtime dependencies and imports every one, or pyproject.toml says why not"
@@ -210,7 +224,7 @@ tags = ["fast"]
 sources = [
   ".github/workflows/**",
   ".github/actions/**",
-  ".github/actionlint.yaml",
+  ".github/arbitre.yaml",
   ".github/zizmor.yml",
   "pyproject.toml",
   "uv.lock",
@@ -222,10 +236,10 @@ sources = [
 outputs = []
 # zizmor runs offline, with no token, at its default persona; a deliberate
 # finding is suppressed in .github/zizmor.yml with its reason.
-# Named rather than found: found, jactionlint reads every action.yml under the
+# Named rather than found: found, arbitre reads every action.yml under the
 # checkout, the agents' worktrees in .claude/worktrees included.
 run = [
-  "jactionlint .github/workflows/*.yml .github/actions/*/action.yml",
+  "arbitre .github/workflows/*.yml .github/actions/*/action.yml",
   "zizmor --offline --strict-collection .github",
 ]
 
@@ -504,36 +518,6 @@ usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it f
 vars = { writes = "hq/domains/control_plane/github_permissions.py" }
 # The writer reads the fix flag itself.
 run = "uv run python -m tools.github_permissions"
-
-["lint:drift-secret-words"]
-description = "The automation worker's secret words are the ones HQ declares"
-hide = true
-tags = ["fast", "derived"]
-sources = [
-  "hq/domains/control_plane/secret_words.py",
-  "hq_runner/secret_words.py",
-  "tools/secret_words.py",
-  "tools/__init__.py",
-  "tools/derived.py",
-  "hq/__init__.py",
-  "hq/platform/__init__.py",
-  "hq/platform/core/__init__.py",
-  "hq/platform/core/tests/__init__.py",
-  "tools/task.py",
-  "tests/__init__.py",
-  "tests/mise_tasks.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
-]
-outputs = []
-usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
-vars = { writes = "hq_runner/secret_words.py" }
-# The writer reads the fix flag itself.
-run = "uv run python -m tools.secret_words"
 
 ["lint:drift-gitattributes"]
 description = ".gitattributes marks linguist-generated each file a task declares it writes"

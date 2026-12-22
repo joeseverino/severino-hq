@@ -110,6 +110,24 @@ def map_parts(schema: JsonSchemaValue, visit: Callable[[JsonSchemaValue, str], J
     return result
 
 
+# What pydantic takes ``\s`` to be (Unicode's White_Space). JSON Schema reads a pattern as ECMA-262, whose own
+# ``\s`` is another set: it holds U+FEFF and leaves out U+0085.
+_SPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+_CLASS_OR_ESCAPE = re.compile(r"\[(?:\\.|[^\]\\])*\]|\\.")
+_SPACES = {r"\s": f"[{_SPACE}]", r"\S": f"[^{_SPACE}]"}
+
+
+def spell_spaces(schema: dict[str, Any]) -> None:
+    """Write the spaces ``schema``'s pattern names as the characters HQ takes them to be, which every reader takes
+    alike."""
+
+    if isinstance(pattern := schema.get("pattern"), str):
+        schema["pattern"] = _CLASS_OR_ESCAPE.sub(
+            lambda said: _SPACES.get(said[0]) or (said[0].replace(r"\s", _SPACE) if said[0][0] == "[" else said[0]),
+            pattern,
+        )
+
+
 class PublishedSchema(GenerateJsonSchema):
     """Pydantic's generator, saying only what the declarations say."""
 
@@ -252,6 +270,8 @@ class SentSchema(PublishedSchema):
         # Read once written whole, since an annotation may write its bound
         # after the integer it wraps.
         value = super().generate(schema, mode)
+        for node in schema_nodes(value):
+            spell_spaces(node)
         if unbounded := next(_unbounded(value), None):
             raise TypeError(
                 f"The integer at {unbounded} a caller sends declares no ceiling: give it one, "

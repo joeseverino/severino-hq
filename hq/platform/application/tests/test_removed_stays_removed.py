@@ -28,7 +28,7 @@ def removed(kind: str) -> None:
     and reported done by the controller."""
 
     resource = ManagedResource.objects.get(kind=kind)
-    request_removal(OperationCommand(), consented=consented(cli_principal()), current_key=resource.key)
+    request_removal(OperationCommand(), consented=consented(cli_principal()), current=resource)
     claim = claim_next_operation("test-controller", capabilities=((kind, "delete"),))
     report_operation(
         claim["operation"]["id"],

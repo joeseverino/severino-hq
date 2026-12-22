@@ -204,7 +204,7 @@ def image_loads(by_module: dict[Path, list[Import]]) -> dict[Path, set[str]]:
     return loads
 
 
-@tag("source", "tree")
+@tag("source")
 class GroupImportTests(SimpleTestCase):
     imports: dict[Path, list[Import]]
 
@@ -222,23 +222,25 @@ class GroupImportTests(SimpleTestCase):
         groups = optional_groups()
         self.assertIn("browser", groups)
 
-        for group in groups:
-            with self.subTest(group=group):
-                forbidden = import_names(self.lock.installs([*self.lock.default_groups, group]) - default)
-                exempt = runs.get(group, set())
-                self.assertTrue(forbidden, f"the {group} group installs nothing the default groups do not")
-                packages = GROUP_PACKAGES.get(group, ())
+        brings = {
+            group: import_names(self.lock.installs([*self.lock.default_groups, group]) - default) for group in groups
+        }
+        self.assertEqual(
+            [group for group, names in brings.items() if not names], [], "each installs nothing of its own"
+        )
 
-                offenders = sorted(
-                    f"{path.relative_to(ROOT)}: {', '.join(sorted(found))}"
-                    for path, found_in in self.imports.items()
-                    if path not in exempt
-                    and not any(path.is_relative_to(package) for package in packages)
-                    and (found := imported(found_in) & forbidden)
-                )
-                self.assertEqual(
-                    offenders, [], f"only the {group} group installs these; a module its tasks run may import them"
-                )
+        offenders = []
+        for path, found in self.imports.items():
+            runs_with = [
+                group
+                for group in groups
+                if path in runs.get(group, ())
+                or any(path.is_relative_to(package) for package in GROUP_PACKAGES.get(group, ()))
+            ]
+            optional = set().union(*brings.values()) - set().union(*(brings[group] for group in runs_with))
+            if names := imported(found) & optional:
+                offenders.append(f"{path.relative_to(ROOT)}: {', '.join(sorted(names))}")
+        self.assertEqual(sorted(offenders), [], "only an optional group no task runs the module with installs these")
 
     def test_a_module_the_image_suite_loads_imports_only_the_runtime_as_it_loads(self):
         forbidden = import_names(self.lock.installs(list(self.lock.groups)) - self.lock.installs([]))
@@ -275,7 +277,7 @@ class GroupImportTests(SimpleTestCase):
         )
 
 
-@tag("source", "tree")
+@tag("source")
 class LoadedImportTests(SimpleTestCase):
     def test_an_import_that_waits_or_may_fail_is_not_loaded_with_its_module(self):
         source = (

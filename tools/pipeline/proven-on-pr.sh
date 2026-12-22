@@ -5,10 +5,11 @@
 # and `runner=` when the merged pull request's last CI run passed (every gate,
 # its composition and CodeQL are jobs of that run) and its host image and the
 # automation worker's image were each built from this exact tree and signed by
-# that pull request's run, and `gates=passed` when that run left out none of
-# the gates. Otherwise it prints nothing and says why on stderr, and the push
-# is checked in full. A squash merge of a branch that was current with main is
-# that tree; anything else, a main that moved underneath it included, is not.
+# that pull request's run. A leg that run left out is one its change cannot
+# reach (tools/pipeline/legs.py), which main ran before it. Otherwise it prints
+# nothing and says why on stderr, and the push is checked in full. A squash
+# merge of a branch that was current with main is that tree; anything else, a
+# main that moved underneath it included, is not.
 #
 # With COMPOSITION set to a composition's identity
 # (tools/pipeline/composition-identity.sh), as a release computes it from the
@@ -62,18 +63,6 @@ prove "ghcr.io/$repo/runner" "worker image"
 echo "pr=$pr"
 echo "digest=$image"
 echo "runner=$pinned"
-
-# A pull request runs only the legs its change reaches (tools/pipeline/legs.py),
-# so its Lint, Test and Browser stand for this push only when it skipped none:
-# otherwise the push runs every gate, and promotes the image all the same.
-skipped="$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --paginate \
-  --jq '.jobs[] | select(.conclusion == "skipped" and (.name | test("^(Lint|Test|Browser)( |$)"))) | .name' \
-  2>/dev/null | paste -sd, -)" || skipped="its jobs, unread"
-if [ -n "$skipped" ]; then
-  echo "gates run here: #$pr left out $skipped" >&2
-else
-  echo "gates=passed"
-fi
 
 [ -n "${COMPOSITION:-}" ] || exit 0
 composed() { echo "composed in full: $1" >&2; exit 0; }

@@ -248,9 +248,6 @@
 .month-span[data-reach="5"] { --reach: 5; }
 .month-span[data-reach="6"] { --reach: 6; }
 .month-span[data-reach="7"] { --reach: 7; }
-/* A title cut on its one line: its names are text the cut takes, not boxes,
-   so no part of one draws past the cut, beyond the day's edge. */
-:is(.month-item > span, .month-span) :is(.token, .whole, .part) { display: contents; }
 .month-item::before { content: "" / ""; --mark-size: 6px; transform: translateY(-1px); }
 .month-item time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .month-item:hover > span { color: var(--accent); }
@@ -307,7 +304,7 @@
 .week-plan-notes li { display: flex; align-items: baseline; gap: var(--space-3); font-size: var(--text-sm); }
 
 .calendar-controls { display: flex; align-items: center; gap: var(--space-3); flex: 0 0 auto; }
-.calendar-period { color: var(--ink); font-size: var(--text-md); font-weight: 650; white-space: nowrap; }
+.calendar-period { color: var(--ink); font-size: var(--text-md); font-weight: 650; }
 .calendar-nav { display: flex; gap: var(--space-2); flex: 0 0 auto; }
 /* Scoped to beat `.calendar-nav a`, which fixes the arrows at a 28px square;
    otherwise the label is forced into that box and overlaps the next arrow. */
@@ -318,7 +315,7 @@
   font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: .01em;
-  white-space: nowrap;
+  white-space: nowrap; /* one control */
 }
 .calendar-nav a,
 .calendar-nav span {
@@ -344,7 +341,7 @@
 }
 /* The count of planned days kept is one phrase: it keeps its line, beside the
    legend while both fit and under it once they do not. */
-.calendar-legend > .count { flex: none; white-space: nowrap; }
+.calendar-legend > .count { flex: none; }
 .activity-calendar { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
 .calendar-weekday {
   padding: 0 0 var(--space-1);
@@ -389,7 +386,7 @@
    its full content width, so a long name would drop below its dot; a modest
    basis keeps them together and the name wraps inside itself instead. */
 .list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; }
-.list-rows .row-meta { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; margin-inline-start: auto; }
+.list-rows .row-meta { color: var(--muted); font-size: var(--text-xs); margin-inline-start: auto; }
 /* A row's actions end its line, after the meta or, with none, in its place. */
 .list-rows .row-actions { margin-inline-start: auto; }
 .list-rows .row-meta ~ .row-actions { margin-inline-start: 0; }
@@ -452,7 +449,7 @@
   text-align: center;
 }
 .empty p { margin: 0; }
-.empty .empty-cta { color: var(--accent-2); font-weight: 500; white-space: nowrap; }
+.empty .empty-cta { color: var(--accent-2); font-weight: 500; }
 
 /* ── Facts as a list ────────────────────────────────────────────── */
 
@@ -526,6 +523,7 @@ td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); 
 .address-list { display: grid; grid-template-columns: max-content minmax(0, max-content); gap: var(--space-1) var(--space-3); align-items: baseline; }
 .address-list > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .address-list > li > :first-child { color: var(--muted); }
+.address-list > li > :last-child { justify-self: start; max-inline-size: 100%; }
 /* The kicker, the one voice in capitals: over a heading or a group of facts,
    a timeline's month, a calendar's weekdays, Command Center's group heads.
    Where it stands is its part's rule. */

@@ -349,7 +349,7 @@ func TestAStartMigratesBeforeTheWebAndAFailedMigrationStartsNone(t *testing.T) {
 				t.Fatalf("a release phase that %s started HQ: %v", tc.scenario, err)
 			}
 			calls := h.calls()
-			if strings.Contains(calls, "run --rm --name "+hostcore.Container+" ") {
+			if strings.Contains(calls, "run --pull never --rm --name "+hostcore.Container+" ") {
 				t.Errorf("a web started on a database its release phase did not migrate:\n%s", calls)
 			}
 			stacks := "exec " + hostcore.Container + ReleaseSuffix + " sh -c " + stacksScript
@@ -369,7 +369,7 @@ func TestAStartMigratesBeforeTheWebAndAFailedMigrationStartsNone(t *testing.T) {
 		t.Fatalf("a requested stop is not a failure: %v", err)
 	}
 	calls := h.calls()
-	migrated, served := strings.Index(calls, "run --rm --name "+hostcore.Container+ReleaseSuffix+" "), strings.Index(calls, "run --rm --name "+hostcore.Container+" ")
+	migrated, served := strings.Index(calls, "run --pull never --rm --name "+hostcore.Container+ReleaseSuffix+" "), strings.Index(calls, "run --pull never --rm --name "+hostcore.Container+" ")
 	if migrated < 0 || served < migrated {
 		t.Errorf("the web did not start after its release phase:\n%s", calls)
 	}

@@ -262,6 +262,12 @@ def derivation[**P, T](
             # asks reads what this reads, stands no longer than it does, and
             # is no more current than it is.
             _tell(declared, until, refreshed=refreshed)
+            if page := _page():
+                # However it was answered: one a derivation asked first is held
+                # by the projection now, and may be the page's to read next time.
+                read = _page_read(page)
+                with _PAGE_ASKS_LOCK:
+                    read.asked.add(_slot(declared, variant))
             return value
 
         answer.derivation = declared  # type: ignore[attr-defined]  # a function carries its declaration
@@ -396,7 +402,7 @@ def _answer(
     served while the keeper refreshes it."""
 
     key = None if _UNCACHED.get() else _key(declared, variant)
-    entry = _stored_for_the_page(declared, variant, key)
+    entry = _stored_for_the_page(key)
     found = entry is not None and key is not None and entry.stamp == key.stamp
     value, until = (entry.value, entry.until) if entry is not None and found else (None, None)
     if not found and entry is not None and key is not None and _refreshing(declared, variant, key, entry):
@@ -614,21 +620,27 @@ def _read_ahead(page: str) -> _PageRead:
     return _PageRead(asked, found)
 
 
-def _stored_for_the_page(declared: Derivation, variant: str, key: _Key | None) -> _Entry | None:
+def _page() -> str:
+    """The page asking for itself; "" inside a derivation or ahead of a request."""
+
+    return "" if _UNCACHED.get() or FRAME.get() is not None or _AHEAD.get() else read_once(_PAGE, str)
+
+
+def _page_read(page: str) -> _PageRead:
+    return read_once("derivation.page_read", partial(_read_ahead, page))
+
+
+def _stored_for_the_page(key: _Key | None) -> _Entry | None:
     """What ``_stored`` finds, read with every answer the page asked for
     itself last time when this one is the page's own question."""
 
-    page = read_once(_PAGE, str) if key is not None and FRAME.get() is None and not _AHEAD.get() else ""
     if key is None:
         return None
-    if not page:
+    if not (page := _page()):
         return _stored(key.slot)
-    read = read_once("derivation.page_read", partial(_read_ahead, page))
-    with _PAGE_ASKS_LOCK:
-        read.asked.add(key.slot)
     # What was read ahead answers only while it stands: one outdated may have
     # been stored anew since, by another derivation that asked it.
-    entry = _entry(read.found.get(key.slot))
+    entry = _entry(_page_read(page).found.get(key.slot))
     return entry if entry is not None and entry.stamp == key.stamp else _stored(key.slot)
 
 
