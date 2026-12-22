@@ -34,7 +34,7 @@ from hq.platform.application.labels import plural
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import PolicyError, RecordNotFound
 from hq.platform.application.records.fields import Notes, PublishedAt, RecordId, one_of
-from hq.platform.application.records.saves import Held, Link, linked_saver, row
+from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import RefusalEnvelope, refuse
@@ -412,7 +412,6 @@ def get_documentation(doc_id: str, *, principal: Principal | None = None) -> dic
 save_documentation = linked_saver(
     "documentation",
     serialize_documentation,
-    refusals=Held("That documentation record was not found.", "That documentation record changed after it was read."),
     links={
         "related_projects": Link("slug", "A related project was not found."),
         "related_assets": Link("slug", "A related asset was not found."),
@@ -442,19 +441,14 @@ class DocumentationSynced(DocumentationSync):
     message: CallMessage
 
 
-def sync_documentation(
-    manifest: list[dict[str, Any]],
-    *,
-    principal: Principal,
-    update_existing: bool = True,
-    report_orphans: bool = False,
-    prune_orphans: bool = False,
-    confirm_prune: bool = False,
-) -> DocumentationSynced | RefusalEnvelope:
+def pruning_takes(command: DocumentationSyncCommand) -> tuple[Capability, ...]:
+    return (Capability.PRUNE_DOCUMENTATION,) if command.prune_orphans else ()
+
+
+def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced | RefusalEnvelope:
     """Validate and atomically synchronize vault metadata into HQ."""
 
-    if prune_orphans:
-        principal.require(Capability.PRUNE_DOCUMENTATION)
+    manifest = command.manifest
     if len(manifest) > MAX_MANIFEST_ITEMS:
         raise PolicyError(f"Manifest exceeds the {MAX_MANIFEST_ITEMS}-record safety limit.")
     if any(not isinstance(entry, dict) for entry in manifest):
@@ -462,14 +456,14 @@ def sync_documentation(
     problems = validate_manifest_data(manifest)
     if problems:
         return refuse(Code.INVALID_INPUT, f"{counted(len(problems), 'record')} refused. Nothing was synced.", problems)
-    if prune_orphans and not confirm_prune:
+    if command.prune_orphans and not command.confirm_prune:
         raise PolicyError("confirm_prune must be true when prune_orphans is true")
 
     stats = import_manifest_data(
         manifest,
-        update_existing=update_existing,
-        report_orphans=report_orphans or prune_orphans,
-        prune_orphans=prune_orphans,
+        update_existing=command.update_existing,
+        report_orphans=command.report_orphans or command.prune_orphans,
+        prune_orphans=command.prune_orphans,
     )
     record_event(
         action=AuditLog.Action.IMPORTED,
@@ -479,18 +473,3 @@ def sync_documentation(
     )
     said = f"Manifest imported: {stats['created']} new, {stats['updated']} changed, {stats['skipped']} unchanged."
     return {"ok": True, "stats": stats, "message": said}
-
-
-def execute_documentation_sync(
-    command: DocumentationSyncCommand,
-    *,
-    principal: Principal,
-) -> DocumentationSynced | RefusalEnvelope:
-    return sync_documentation(
-        command.manifest,
-        principal=principal,
-        update_existing=command.update_existing,
-        report_orphans=command.report_orphans,
-        prune_orphans=command.prune_orphans,
-        confirm_prune=command.confirm_prune,
-    )

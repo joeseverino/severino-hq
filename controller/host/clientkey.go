@@ -49,7 +49,7 @@ func ClientKeyOf(config Config, dir string) ClientKey {
 	return ClientKey{mode: ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName), dir: dir}
 }
 
-// lend is the container's arguments: the mode, and where the TPM holds the
+// lend tells a container the mode, and gives it, where the TPM holds the
 // key, the socket's directory read-only and the group that may enter it.
 // The directory is root's and its group is the tmpfiles rule's, which only
 // root can change, so the group it names is the one its socket admits
@@ -57,20 +57,17 @@ func ClientKeyOf(config Config, dir string) ClientKey {
 // A bind's source must exist, so a directory not there yet lends nothing
 // too, and the container says the signer is out of reach rather than keeping
 // a key of its own.
-func (k ClientKey) lend() []string {
-	args := []string{"--env", ClientKeyEnv + "=" + k.mode}
+func (k ClientKey) lend(to *container) {
+	to.tell(ClientKeyEnv, k.mode)
 	if k.dir == "" {
-		return args
+		return
 	}
 	info, err := os.Lstat(k.dir)
 	if err != nil || !info.IsDir() {
-		return args
+		return
 	}
-	group := info.Sys().(*syscall.Stat_t).Gid
-	if group == 0 {
-		return args
+	if group := info.Sys().(*syscall.Stat_t).Gid; group != 0 {
+		to.groups = append(to.groups, strconv.FormatUint(uint64(group), 10))
+		to.lend(readOnly(k.dir, SignSocketTarget))
 	}
-	return append(args,
-		"--group-add", strconv.FormatUint(uint64(group), 10),
-		"--mount", readOnly(k.dir, SignSocketTarget))
 }

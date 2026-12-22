@@ -256,7 +256,7 @@ def _planted(root: Path, files: dict[str, str]) -> None:
         path.write_text(body.lstrip(), encoding="utf-8")
 
 
-@tag("source", "tree")
+@tag("source")
 class ViewWriteTests(SimpleTestCase):
     def test_no_view_writes_outside_the_runner(self):
         modules = routed_modules(ROOT)

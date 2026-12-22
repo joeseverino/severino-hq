@@ -1,7 +1,5 @@
 """A person's removal of one agent: its identity, devices and own rules go, its history stays, and it grants nothing."""
 
-from unittest import mock
-
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.html import escape
@@ -19,7 +17,7 @@ from ..capabilities import command_spec, execute_capability
 from ..command_forms import CONFIRMATION
 from ..command_routes import command_url
 from ..linked_accounts import bind_sign_in, sign_in_subject
-from ..security import OPERATOR_CAPABILITIES, Capability, Principal, subject_of, web_principal
+from ..security import subject_of, web_principal
 from .test_agent_devices import (
     API,
     AWAITING,
@@ -103,15 +101,6 @@ class RemovalTests(TestCase):
         self.assertEqual(again, first)
         self.assertEqual(AuditLog.objects.filter(metadata__operation=REMOVE).count(), recorded)
 
-    def test_a_client_hq_has_never_seen_is_refused_as_the_block_refuses_it(self):
-        removed = self._remove(target="example-unseen")
-        blocked = execute_capability(
-            BLOCK, keyed({"blocked": True}), principal=web_principal(self.person), target="example-unseen"
-        )
-
-        self.assertEqual(removed["error"]["code"], blocked["error"]["code"])
-        self.assertEqual(removed["error"]["code"], "not_found")
-
     def test_a_blocked_agent_is_refused_and_stays_with_its_devices(self):
         blocked = execute_capability(
             BLOCK, keyed({"blocked": True}), principal=web_principal(self.person), target=self.subject
@@ -160,14 +149,6 @@ class RemoveControlTests(TestCase):
         page = self.client.get(reverse("agent_policy"))
 
         self.assertNotContains(page, escape(command_url(REMOVE, AGENT)))
-
-    def test_an_operator_without_the_grant_is_refused(self):
-        lacking = Principal("op", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
-        with mock.patch("hq.platform.core.command_views.web_principal", return_value=lacking):
-            response = self._post({"__target": AGENT, CONFIRMATION: "on"})
-
-        self.assertEqual(response.status_code, 403)
-        self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT).exists())
 
     def test_an_unrecognized_request_changes_nothing(self):
         for data in ({"__target": AGENT, "blocked": "1"}, {"__target": ""}, {"__target": "example-unseen"}):

@@ -36,14 +36,14 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
-from .integration_specs import CapabilitySpec, command_adapter, refused_when
+from .integration_specs import CapabilitySpec, command_adapter
 from .process_caches import kept
 from .quoted import Quoted
 from .record_errors import HostRefusal
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, every_call
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .automation_verdict import (
     adopted_record,
@@ -546,7 +546,9 @@ def _apply_spec() -> CapabilitySpec:
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
-        waits_for_a_person(every_call)(refused_when(apply_refused)(apply_preview)),
+        apply_preview,
+        refused_when=apply_refused,
+        waits=every_call,
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
             "Refuse once the playbook changed after the preview, or you may not run it.",
@@ -696,21 +698,11 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             f"Operation {manifest.id!r} has an id too long to be run: {name!r} is over {longest} characters."
         )
 
-    run = measured_by(
-        partial(run_subject, manifest),
-        shown=partial(run_preview, manifest),
-        said=partial(run_said, manifest),
-        ends=partial(run_ends, manifest),
-    )(refused_when(partial(run_refused, manifest))(partial(request_run, manifest)))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
         "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "
         "run waits or works, and `details.holding` is that run."
     )
-    if manifest.effect.changes:
-        # A procedure that changes a machine is a person's to approve each time
-        # an agent asks; a person's own click is their consent.
-        run = waits_for_a_person(every_call)(run)
     return CapabilitySpec(
         name,
         # Its label and execution notes say what it does.
@@ -718,13 +710,21 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         manifest.effect,
         run_authority(manifest.effect),
         command_type(manifest),
-        run,
+        partial(request_run, manifest),
+        refused_when=partial(run_refused, manifest),
+        # A procedure that changes a machine is a person's to approve each time
+        # an agent asks; a person's own click is their consent.
+        waits=every_call if manifest.effect.changes else None,
+        measured=partial(run_subject, manifest),
+        shown=partial(run_preview, manifest),
+        said=partial(run_said, manifest),
+        ends=partial(run_ends, manifest),
         execution_notes=(
             "Find each machine named, and refuse one the playbook is not written for.",
             "Refuse it before anyone is asked to approve it while the playbook is off or no worker takes it.",
             "Refuse while another run waits or works on this playbook or on one of those machines.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
-            # What ``waits_for_a_person`` above holds, for an agent to read before it asks.
+            # What ``waits`` above holds, for an agent to read before it asks.
             *((WAITS_FOR_APPROVAL,) if manifest.effect.changes else (asked_again,)),
             f"Read how it went from `{RUNS}`, by the `operation.id` this answers.",
             *_reading_notes(manifest),

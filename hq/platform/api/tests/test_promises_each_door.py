@@ -130,6 +130,27 @@ class CancelAndWithdrawTests(TestCase):
                 self.assertEqual(ApprovalRequest.objects.get(pk=held_id).state, ApprovalRequest.State.WITHDRAWN)
 
 
+class AMaskKeepsItsFieldsTests(TestCase):
+    def setUp(self):
+        at_the_door(self)
+
+    def test_a_read_answers_only_the_fields_it_is_asked_for(self):
+        project = Project.objects.create(name="Masked", slug="masked")
+        Asset.objects.create(item_name="Example asset", slug="example-asset").related_projects.add(project)
+        for caller in (READER, OPERATOR):
+            for door in each_door(self, caller, "get_resource", "list_resource"):
+                with door:
+                    asked = ["slug", "relationships.assets"]
+                    one = door("get_resource", name="projects", identifier="masked", fields=asked)
+                    page = door("list_resource", name="projects", fields=["slug"])
+
+                    self.assertEqual(
+                        {**one, "ok": True},
+                        {"ok": True, "slug": "masked", "relationships": {"assets": ["example-asset"]}},
+                    )
+                    self.assertEqual((page["count"], page["items"]), (1, [{"slug": "masked"}]))
+
+
 @override_settings(SEVERINO_SITE_HOST="hq.example.com")
 class ConnectionStandingTests(TestCase):
     def setUp(self):

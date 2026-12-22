@@ -8,7 +8,7 @@ domain's entries share most of theirs.
 
 from typing import Annotated, Any, TypedDict
 
-from hq.platform.application.answer_fields import Pinned, SchemaVersion
+from hq.platform.application.answer_fields import SchemaVersion
 from hq.platform.application.capabilities import (
     CapabilityDescription,
     CapabilitySummary,
@@ -21,7 +21,6 @@ from hq.platform.application.security import Principal
 
 # The shape describe_capabilities answers an agent in, apart from the API's: it moves when this shape does.
 AGENT_CAPABILITIES_SCHEMA_VERSION = 5
-AgentCapabilitiesVersion = Annotated[SchemaVersion, Pinned(AGENT_CAPABILITIES_SCHEMA_VERSION)]
 
 
 class CapabilityIndexEntry(CapabilitySummary):
@@ -35,7 +34,7 @@ class CapabilityIndexEntry(CapabilitySummary):
 class CapabilityIndex(TypedDict):
     """Every capability the caller's interface can run, each named without its schema."""
 
-    schema_version: AgentCapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: list[CapabilityIndexEntry]
 
 
@@ -43,7 +42,7 @@ class CapabilityIndex(TypedDict):
 CapabilityDetail = TypedDict(
     "CapabilityDetail",
     {
-        "schema_version": AgentCapabilitiesVersion,
+        "schema_version": SchemaVersion,
         "capabilities": list[CapabilityDescription],
         "$defs": Annotated[
             dict[str, dict[str, Any]],

@@ -20,7 +20,7 @@ from hq.platform.application.money import money
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes, TotalCost, one_of
-from hq.platform.application.records.saves import Held, Link, linked_saver, row
+from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import shared_doc
@@ -181,7 +181,6 @@ def get_expense(identifier: int, *, principal: Principal | None = None) -> Expen
 save_expense = linked_saver(
     "expenses",
     serialize_expense,
-    refusals=Held("That expense was not found.", "That expense changed after it was read."),
     links={
         "related_project": Link("slug", "A related project was not found."),
         "related_asset": Link("slug", "A related asset was not found."),

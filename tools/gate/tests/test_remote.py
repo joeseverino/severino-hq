@@ -17,9 +17,9 @@ from tools.gate.tree import working_tree
 
 class RunThereTests(SimpleTestCase):
     def test_a_negated_flag_arrives_distinct_from_an_omitted_one(self):
-        spec = {"flags": [{"name": "perf", "long": ["perf"], "negate": "--no-perf"}], "args": []}
-        self.assertEqual(remote.words(spec, {"perf": "false"}), ["--no-perf"])
-        self.assertEqual(remote.words(spec, {"perf": "true"}), ["--perf"])
+        spec = {"flags": [{"name": "example", "long": ["example"], "negate": "--no-example"}], "args": []}
+        self.assertEqual(remote.words(spec, {"example": "false"}), ["--no-example"])
+        self.assertEqual(remote.words(spec, {"example": "true"}), ["--example"])
         self.assertEqual(remote.words(spec, {}), [])
 
     def asked_there(self, task: str, sent: remote.Sent) -> list[str]:
@@ -42,7 +42,7 @@ class RunThereTests(SimpleTestCase):
         return shlex.split(" ".join(command[host + 1 :]))
 
     def test_an_argument_holding_a_space_arrives_whole(self):
-        typed = ["--operation", "POST /api/v2/capabilities/example.write/", "api/docs"]
+        typed = ["--device", "iPhone 17 Pro", "api/docs"]
         sent = remote.Sent("tree", "commit", "head", typed, "example-run", None, "", [])
         self.assertEqual(self.asked_there("dev:look", sent)[-len(typed) :], typed)
 

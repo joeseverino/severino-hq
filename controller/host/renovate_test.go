@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -152,47 +153,52 @@ func (v *renovation) nothingLeft(t *testing.T) {
 	}
 }
 
+// Of the host's, a run is lent the global configuration to read and its own
+// report directory to write, and nothing else.
 func TestTheRenovateContainerReachesNothingOfTheHosts(t *testing.T) {
-	reports := "/run/severino-hq-renovate/run.1/0.report"
-	args := RenovateArgs("severino-hq-renovate-x", exampleImage, "/run/severino-hq-renovate/run.1/0.env", "/usr/local/lib/severino-hq/deploy/renovate/config.json", reports, "Example")
+	r := &Renovator{Machine: &Machine{Lib: Lib}}
 
-	want := []string{
-		"run", "--rm", "--name", "severino-hq-renovate-x",
-		"--user", "12021",
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--read-only",
-		"--network", "severino-hq-renovate",
-		"--dns", "1.1.1.1",
-		"--dns", "8.8.8.8",
-		"--pids-limit", "4096",
-		"--tmpfs", "/tmp:size=4g,exec,nosuid,nodev",
-		"--mount", "type=volume,target=/opt/containerbase",
-		"--mount", "type=volume,target=/home/ubuntu",
-		"--mount", "type=volume,source=severino-hq-renovate-cache-example,target=/runner/cache",
-		"--mount", "type=bind,source=/usr/local/lib/severino-hq/deploy/renovate/config.json,target=/run/renovate/config.json,readonly",
-		"--mount", "type=bind,source=/run/severino-hq-renovate/run.1/0.report,target=/run/renovate/report",
-		"--env-file", "/run/severino-hq-renovate/run.1/0.env",
-		"--env", "RENOVATE_CONFIG_FILE=/run/renovate/config.json",
-		"--env", "RENOVATE_CACHE_DIR=/runner/cache",
-		"--env", "RENOVATE_REPORT_TYPE=file",
-		"--env", "RENOVATE_REPORT_PATH=/run/renovate/report/report.json",
-		exampleImage,
+	box := r.renovate(exampleImage, "/run/example/0.env", "/run/example/0.report", "Example", ownRun{})
+
+	if want := []mount{
+		volume("", "/opt/containerbase"), volume("", "/home/ubuntu"), volume("severino-hq-renovate-cache-example", "/runner/cache"),
+		readOnly(Lib+"/deploy/renovate/config.json", "/run/renovate/config.json"), writable("/run/example/0.report", "/run/renovate/report"),
+	}; !slices.Equal(box.mounts, want) {
+		t.Errorf("mounts %v, want %v", box.mounts, want)
 	}
-	if !slices.Equal(args, want) {
-		t.Errorf("args\n%q\nwant\n%q", args, want)
+	if want := []string{"RENOVATE_CONFIG_FILE=/run/renovate/config.json", "RENOVATE_CACHE_DIR=/runner/cache",
+		"RENOVATE_REPORT_TYPE=file", "RENOVATE_REPORT_PATH=/run/renovate/report/report.json"}; !slices.Equal(box.env, want) || box.envFile != "/run/example/0.env" {
+		t.Errorf("told %q and %s, want %q", box.env, box.envFile, want)
 	}
-	joined := strings.Join(args, " ")
-	for _, absent := range []string{"--network bridge", "--network host", "--network=host", "docker.sock", "--privileged", "--cap-add", BridgeSocket, hostcore.SecretDir, hostcore.RunDir + ","} {
-		if strings.Contains(joined, absent) {
-			t.Errorf("the container is given %q", absent)
+}
+
+// No container fetches an image, so a run fetches the pinned one first where
+// the host does not hold it, and each owner's run is recorded when that fails.
+func TestAnAbsentRenovateImageIsPulledBeforeAnyOwnerRuns(t *testing.T) {
+	v := newRenovation(t)
+	v.spool(t, exampleRun("example"))
+	v.docker = "exit 125"
+	program := v.r.Command
+	v.r.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		command := program(ctx, name, args...)
+		if args[0] == "image" || args[0] == "pull" {
+			return exec.CommandContext(ctx, "false")
 		}
+		return command
 	}
-	// The one host path it may write is the run's own report directory.
-	for i, arg := range args {
-		if arg == "--mount" && strings.Contains(args[i+1], "type=bind") && !strings.HasSuffix(args[i+1], ",readonly") && !strings.Contains(args[i+1], "source="+reports+",") {
-			t.Errorf("a host path is mounted writable: %s", args[i+1])
-		}
+
+	if err := v.r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	pulled := slices.IndexFunc(v.calls, func(call []string) bool {
+		return slices.Equal(call, []string{"docker", "pull", "--quiet", exampleImage})
+	})
+	if ran := slices.IndexFunc(v.calls, runsContainer); pulled < 0 || ran < pulled {
+		t.Errorf("the image is not pulled before an owner runs: %q", v.calls)
+	}
+	if runs := v.outcome(t).Runs; len(runs) != 1 || runs[0].Outcome != "failed" || runs[0].ExitCode != 125 {
+		t.Errorf("the outcome is %+v", runs)
 	}
 }
 
@@ -276,12 +282,13 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 	if v.envs[0] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES=example/app\nRENOVATE_CHECKED_BRANCHES=[\"renovate/postgres-16.x\"]\n" {
 		t.Errorf("environment %q", v.envs[0])
 	}
-	got, _ := json.Marshal(v.outcome(t).Runs[0].Branches)
-	want := `[{"repository":"example/app","branch":"renovate/mixed","result":"needs-approval","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"example/cache","tag":"7","digest":"","update_type":"major"}]},` +
-		`{"repository":"example/app","branch":"renovate/postgres-16.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"16.16","digest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a","update_type":"minor"}]},` +
-		`{"repository":"example/app","branch":"renovate/postgres-19.x","result":"not-scheduled","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"19.0","digest":"sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e","update_type":"major"}]}]`
-	if string(got) != want {
-		t.Errorf("branches\n%s\nwant\n%s", got, want)
+	want := []runtime.Branch{
+		{Repository: "example/app", Branch: "renovate/mixed", Result: "needs-approval", Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "example/cache", Tag: "7", UpdateType: "major"}}},
+		{Repository: "example/app", Branch: "renovate/postgres-16.x", Result: "pr-created", PullRequest: new(52), Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "postgres", Tag: "16.16", Digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", UpdateType: "minor"}}},
+		{Repository: "example/app", Branch: "renovate/postgres-19.x", Result: "not-scheduled", Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "postgres", Tag: "19.0", Digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e", UpdateType: "major"}}},
+	}
+	if got := v.outcome(t).Runs[0].Branches; !reflect.DeepEqual(got, want) {
+		t.Errorf("branches\n%+v\nwant\n%+v", got, want)
 	}
 	// The one upgrade out of shape is left out alone, and the log says which field.
 	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {

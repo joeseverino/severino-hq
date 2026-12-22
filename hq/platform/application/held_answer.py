@@ -135,14 +135,20 @@ def reads_every_hold(principal: Principal) -> bool:
     return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
 
 
+def _asker(principal: Principal) -> dict[str, str]:
+    """Who asked, as a held request keeps ``principal``."""
+
+    return {
+        "requested_actor": principal.actor,
+        "requested_interface": principal.interface,
+        "requested_person_key": principal.person_key,
+    }
+
+
 def asked_as(principal: Principal) -> Q:
     """The held requests ``principal`` itself asked for."""
 
-    return Q(
-        requested_actor=principal.actor,
-        requested_interface=principal.interface,
-        requested_person_key=principal.person_key,
-    )
+    return Q(**_asker(principal))
 
 
 def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalRequest | None:
@@ -160,7 +166,20 @@ def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalReque
 
 def pending(*, principal: Principal, limit: int | None = 50, capability: str = "") -> tuple[ApprovalRequest, ...]:
     """Every request still waiting for a person that ``principal`` may read,
-    oldest first: only those of ``capability``, when one is named.
+    oldest first: only those of ``capability``, when one is named."""
+
+    asker = {} if reads_every_hold(principal) else _asker(principal)
+    found = [
+        held
+        for held in _waiting()
+        if capability in ("", held.capability) and all(getattr(held, name) == value for name, value in asker.items())
+    ]
+    return tuple(found[:limit])
+
+
+@projected
+def _waiting() -> tuple[ApprovalRequest, ...]:
+    """Every request still waiting for a person, whoever asked, read once per projection.
 
     A read: one past its expiry is left out whether or not the sweep has
     marked it lapsed (``approvals.lapse_expired``), so it is never offered for
@@ -168,16 +187,11 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
     """
 
     waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
-    if capability:
-        waiting = waiting.filter(capability=capability)
-    if not reads_every_hold(principal):
-        waiting = waiting.filter(asked_as(principal))
     # The answer changes as the first of them expires.
     live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
     # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
     with projection_scope():
-        found = [held for held in live.prefetch_related("filings") if not ended_under(held)]
-    return tuple(found[:limit])
+        return tuple(held for held in live.prefetch_related("filings") if not ended_under(held))
 
 
 def awaiting_ids() -> tuple[str, ...]:

@@ -89,7 +89,7 @@ type githubRollupContext struct {
 // pullStates fills each pull request's merge state, review decision and
 // checks from one query, or refuses that part for the repository and leaves
 // its checks unsaid; it answers each head's check runs, for pullFailures.
-func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPullRequestRecord) map[int]githubHeadRuns {
+func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord) map[int]githubHeadRuns {
 	heads := map[int]githubHeadRuns{}
 	if len(pulls) == 0 {
 		return heads
@@ -108,7 +108,7 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPul
 			continue
 		}
 		runs, said, workflows := rollupRuns(state.StatusCheckRollup.Contexts.Nodes, pulls[i].Head)
-		pulls[i].CheckRuns = make([]GitHubCheckRun, 0, len(runs))
+		pulls[i].CheckRuns = make([]runtime.CheckRun, 0, len(runs))
 		for _, run := range latestChecks(runs, nil) {
 			pulls[i].CheckRuns = append(pulls[i].CheckRuns, said[run.ID])
 		}
@@ -128,10 +128,10 @@ type githubHeadRuns struct {
 // pullFailures says why each pull request's failing checks failed, read last
 // in a repository's read: what a later round can ask (githubWaitsPast) waits
 // behind everything else the read holds.
-func (g *githubRepository) pullFailures(ctx context.Context, pulls []GitHubOpenPullRequestRecord, heads map[int]githubHeadRuns) error {
+func (g *githubRepository) pullFailures(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, heads map[int]githubHeadRuns) error {
 	for _, i := range slices.Sorted(maps.Keys(heads)) {
 		head := heads[i]
-		failures := map[string]GitHubFailure{}
+		failures := map[string]runtime.JobFailure{}
 		if err := g.failures(ctx, head.runs, nil, head.workflows, failures); err != nil {
 			return err
 		}
@@ -181,18 +181,18 @@ func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPu
 // workflow runs, whose check runs are their jobs. A commit status is pending
 // until it succeeded or failed, an error a failure, and has one moment, when
 // it was set.
-func rollupRuns(contexts []githubRollupContext, head string) ([]githubapi.CheckRun, map[int]GitHubCheckRun, map[int]bool) {
-	runs, said, workflows := []githubapi.CheckRun{}, map[int]GitHubCheckRun{}, map[int]bool{}
+func rollupRuns(contexts []githubRollupContext, head string) ([]githubapi.CheckRun, map[int]runtime.CheckRun, map[int]bool) {
+	runs, said, workflows := []githubapi.CheckRun{}, map[int]runtime.CheckRun{}, map[int]bool{}
 	for i, context := range contexts {
 		run := githubapi.CheckRun{ID: -1 - i}
-		check := GitHubCheckRun{}
+		check := runtime.CheckRun{}
 		switch context.Typename {
 		case "CheckRun":
 			workflow := context.CheckSuite.WorkflowRun
 			if workflow != nil && githubAside(githubapi.WorkflowRun{Event: workflow.Event, DisplayTitle: workflow.DisplayTitle, HeadSha: head}) {
 				continue
 			}
-			check = GitHubCheckRun{
+			check = runtime.CheckRun{
 				Name: context.Name, Status: strings.ToLower(context.Status), Conclusion: strings.ToLower(context.Conclusion),
 				StartedAt: context.StartedAt, CompletedAt: context.CompletedAt, URL: context.URL,
 			}
@@ -202,7 +202,7 @@ func rollupRuns(contexts []githubRollupContext, head string) ([]githubapi.CheckR
 				workflows[run.CheckSuite.ID] = true
 			}
 		case "StatusContext":
-			check = GitHubCheckRun{Name: context.Context, Status: "pending", StartedAt: context.CreatedAt, URL: context.TargetURL}
+			check = runtime.CheckRun{Name: context.Context, Status: "pending", StartedAt: context.CreatedAt, URL: context.TargetURL}
 			switch context.State {
 			case "SUCCESS":
 				check.Status, check.Conclusion = "completed", "success"

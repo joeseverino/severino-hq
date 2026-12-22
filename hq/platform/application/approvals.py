@@ -26,7 +26,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 
 from .answer_clock import reached
-from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
+from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint
 from .command_fields import Describe
 from .contracts import Effect
 from .held_answer import (
@@ -62,7 +62,7 @@ lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instances import file_in, filed_in
-lazy from .integration_specs import capability_fields, kept_by
+lazy from .integration_specs import capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
@@ -175,6 +175,8 @@ def hold_for_approval(
     # operator's own signed-in surfaces are the consent this waits for.
     if is_interactive(principal):
         return None
+    if spec.target is not None:
+        spec.target.record(target)  # a record HQ does not hold is refused as that, never held
     subject = approval_subject(spec, command, target)
     if subject is None:
         raise UnreadableSubject(
@@ -805,8 +807,11 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     # Reads never wait for anybody: an effect added later is held unless it says it changes nothing.
     if not spec.effect.changes:
         return None
-    if (measured := subject_by(spec)) is not None:
-        return measured(command, target)
+    if spec.measured is not None:
+        try:
+            return spec.measured(command, spec.target and spec.target.record(target))
+        except RecordNotFound:
+            return None
     if spec.subject_resource == DECLARATIONS:
         return _declaration_subject(command, target)
     return _record_subject(spec, target)
@@ -891,8 +896,8 @@ def _record_subject(spec, target: Any) -> ApprovalSubject | None:
         read = baseline.get("resource", baseline)
         # A field is as its save keeps it, whole, over what the read tells of it:
         # each reader is told theirs as it is said (``approval_review.preview``).
-        kept = kept_by(spec)
-        held = {**baseline, **(to_jsonable_python(kept.read(target)) if kept else {})}
+        kept = spec.keeps
+        held = {**baseline, **(to_jsonable_python(kept.read(spec.target.record(target))) if kept else {})}
         sent = {key: held[key] for key in capability_fields(spec) if key in held}
         baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
     return ApprovalSubject(kind, str(target), baseline)

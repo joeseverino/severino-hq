@@ -27,7 +27,7 @@ from hq.platform.application.command_routes import command_url
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
 from hq.platform.application.instances import taken_by
-from hq.platform.application.integration_specs import CapabilitySpec, command_schema, kept_by
+from hq.platform.application.integration_specs import CapabilitySpec, command_schema
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import select, text, texts, within
@@ -130,10 +130,10 @@ class EveryCommandPageTests(TestCase):
                 warned.add(spec.name)
                 # It acts on a record, opens without its values, takes a field
                 # it may be sent without, and writes a default for one left out.
-                self.assertTrue(spec.target_kind)
+                self.assertTrue(spec.target)
                 self.assertFalse(spec.target_initial_fields)
                 self.assertTrue(own_fields(schema) - set(schema.get("required", ())))
-                self.assertIsNone(kept_by(spec))
+                self.assertIsNone(spec.keeps)
         # A record's update and a message's review keep a field left blank,
         # so they warn of nothing.
         self.assertNotIn("project.update", warned)
@@ -160,7 +160,7 @@ class EveryHeldRequestTests(TestCase):
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):
         asked = [spec for spec in capability_registry() if spec.effect != "read" and agents_may_hold(spec)]
         for spec in asked:
-            target = ("7" if spec.target_kind == "integer" else "example-target") if spec.target_kind else ""
+            target = ("7" if spec.target.sent_as == "integer" else "example-target") if spec.target else ""
             # Held as an agent's call holds it, so its audit row names the agent.
             with operation_context(interface="mcp", actor="example-agent", operation="example.hold"):
                 held = ApprovalRequest.objects.create(

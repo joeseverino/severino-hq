@@ -13,9 +13,13 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+lazy from django.contrib.auth import get_user_model
+lazy from django.contrib.auth.base_user import AbstractBaseUser
 
 from hq.platform.core.models import LinkedAccount
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
+
+from .projection import projected
 
 GITHUB = "github"
 # The tailnet login a person's provider signs as theirs, where their tailnet
@@ -136,6 +140,19 @@ def sign_in_subject(issuer: str, subject: str) -> str:
     """The key a sign-in binds a user to: this issuer's name for this person."""
 
     return hashlib.sha256(f"{issuer}\0{subject}".encode()).hexdigest()
+
+
+@projected
+def signed_in_as(key: str) -> AbstractBaseUser | None:
+    """The person whose sign-in key is ``key`` with their role, or None for none or nobody HQ knows.
+
+    An answer reads them once: admission, the audit and a role each ask.
+    """
+
+    if not key:
+        return None
+    people = get_user_model()._default_manager.select_related("person_role")
+    return people.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
 
 
 def bind_sign_in(user, key: str) -> None:

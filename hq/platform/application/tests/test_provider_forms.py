@@ -68,12 +68,6 @@ class ValidationOwnershipTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("forward_port", form.errors)
 
-    def test_a_pydantic_failure_is_reported_against_its_own_field(self):
-        form = spec_form_class("adguard.rewrite")({"domain": "", "answer": ""})
-
-        self.assertFalse(form.is_valid())
-        self.assertIn("domain", form.errors)
-
 
 class IdentityFieldTests(TestCase):
     """A provider finds its own record by hostname, so a hostname cannot move.

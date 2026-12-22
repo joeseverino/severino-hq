@@ -369,6 +369,7 @@ func TestHostFirewallReadingIsTyped(t *testing.T) {
 		{"a name given twice", `{"record":"interface-binding","accept_requires_interface":false,"accept_requires_interface":true}`, "decode host firewall reading"},
 		{"a name in another case", `{"record":"interface-binding","Accept_Requires_Interface":true}`, "decode host firewall reading"},
 		{"trailing data", `{"record":"interface-binding"}]`, "decode host firewall reading"},
+		{"more than a reading holds", strings.Repeat(" ", hostFirewallMaxBytes+1), "the host firewall reading is larger than one can be"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -378,8 +379,8 @@ func TestHostFirewallReadingIsTyped(t *testing.T) {
 			}
 			records, err := New(runtime.Environment{HostFirewall: path}, supplied(), &fakeHTTP{}).hostFirewall(t.Context())
 			if c.err == "" {
-				want := HostFirewallRecord{Record: "interface-binding", Interface: "tailscale0", AcceptRequiresInterface: true, ReadAt: "2026-01-01T00:00:00Z"}
-				if err != nil || !reflect.DeepEqual(records, []any{want}) {
+				want := runtime.HostFirewallRecord{Record: "interface-binding", Interface: "tailscale0", AcceptRequiresInterface: true, ReadAt: "2026-01-01T00:00:00Z"}
+				if err != nil || !reflect.DeepEqual(records, []runtime.HostFirewallRecord{want}) {
 					t.Fatalf("%v %v", records, err)
 				}
 				return
@@ -426,7 +427,7 @@ func TestHostPerimeterChecksPublishedPortsAndSSH(t *testing.T) {
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
 			}
-			record := records[0].(HostPerimeterRecord)
+			record := records[0]
 			answered := []int{}
 			if len(c.addresses) > 0 {
 				answered = []int{443}

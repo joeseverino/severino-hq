@@ -13,24 +13,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-type AdGuardPersistentClient struct {
-	ConnectionRef     string   `json:"connection_ref"`
-	Name              string   `json:"name"`
-	Source            string   `json:"source"`
-	IDs               []string `json:"ids"`
-	Addresses         []string `json:"addresses"`
-	UseGlobalSettings *bool    `json:"use_global_settings"`
-	FilteringEnabled  *bool    `json:"filtering_enabled"`
-}
-
-type AdGuardSeenClient struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Name          string   `json:"name"`
-	Source        string   `json:"source"`
-	IDs           []string `json:"ids"`
-	Addresses     []string `json:"addresses"`
-}
-
 func address(value string) string {
 	parsed, err := netip.ParseAddr(strings.TrimSpace(value))
 	if err != nil {
@@ -39,8 +21,8 @@ func address(value string) string {
 	return parsed.String()
 }
 
-func clientRecords(payload adguardapi.Clients, ref string) []any {
-	found := []any{}
+func clientRecords(payload adguardapi.Clients, ref string) []runtime.AdGuardClientRecord {
+	found := []runtime.AdGuardClientRecord{}
 	claimed := map[string]bool{}
 	for _, client := range deref(payload.Clients) {
 		ids := []string{}
@@ -53,7 +35,7 @@ func clientRecords(payload adguardapi.Clients, ref string) []any {
 		for _, ip := range addresses {
 			claimed[ip] = true
 		}
-		found = append(found, AdGuardPersistentClient{ConnectionRef: ref, Name: deref(client.Name), Source: "persistent", IDs: ids, Addresses: addresses, UseGlobalSettings: client.UseGlobalSettings, FilteringEnabled: client.FilteringEnabled})
+		found = append(found, runtime.AdGuardClientRecord{ConnectionRef: ref, Name: deref(client.Name), Source: "persistent", Ids: ids, Addresses: addresses, UseGlobalSettings: client.UseGlobalSettings, FilteringEnabled: client.FilteringEnabled})
 	}
 	for _, client := range deref(payload.AutoClients) {
 		ip := address(deref(client.Ip))
@@ -61,13 +43,13 @@ func clientRecords(payload adguardapi.Clients, ref string) []any {
 			continue
 		}
 		claimed[ip] = true
-		found = append(found, AdGuardSeenClient{ConnectionRef: ref, Name: deref(client.Name), Source: strings.ToLower(deref(client.Source)), IDs: []string{ip}, Addresses: []string{ip}})
+		found = append(found, runtime.AdGuardClientRecord{ConnectionRef: ref, Name: deref(client.Name), Source: strings.ToLower(deref(client.Source)), Ids: []string{ip}, Addresses: []string{ip}})
 	}
 	return found
 }
 
-func (r *Registry) adguardClients(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) adguardClients(ctx context.Context) ([]runtime.AdGuardClientRecord, error) {
+	found := []runtime.AdGuardClientRecord{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
 		client := r.adguard(ref)
 		payload, err := json200(client.ClientsStatusWithResponse(ctx))
@@ -79,15 +61,9 @@ func (r *Registry) adguardClients(ctx context.Context) ([]any, error) {
 	return found, nil
 }
 
-type AdGuardUpstream struct {
-	Host      string   `json:"host"`
-	Transport string   `json:"transport"`
-	Domains   []string `json:"domains"`
-}
-
 // upstream parses one upstream_dns line, or reports false for a comment, a
 // blank line or a scheme AdGuard would not use.
-func upstream(value string) (AdGuardUpstream, bool) {
+func upstream(value string) (runtime.UpstreamRecord, bool) {
 	line := strings.TrimSpace(value)
 	domains := []string{}
 	if strings.HasPrefix(line, "[/") && strings.Contains(line, "/]") {
@@ -100,7 +76,7 @@ func upstream(value string) (AdGuardUpstream, bool) {
 		}
 	}
 	if line == "" || strings.HasPrefix(line, "#") {
-		return AdGuardUpstream{}, false
+		return runtime.UpstreamRecord{}, false
 	}
 	scheme, rest, hasScheme := strings.Cut(line, "://")
 	if !hasScheme {
@@ -109,55 +85,23 @@ func upstream(value string) (AdGuardUpstream, bool) {
 	scheme = strings.ToLower(scheme)
 	transport, ok := map[string]string{"": "dns", "udp": "dns", "tcp": "dns", "tls": "tls", "https": "https", "h3": "https", "quic": "quic", "sdns": "dnscrypt"}[scheme]
 	if !ok {
-		return AdGuardUpstream{}, false
+		return runtime.UpstreamRecord{}, false
 	}
 	host := ""
 	if scheme != "sdns" {
 		parsed, err := url.Parse("dns://" + rest)
 		if err != nil {
-			return AdGuardUpstream{}, false
+			return runtime.UpstreamRecord{}, false
 		}
 		host = parsed.Hostname()
 	}
-	return AdGuardUpstream{Host: host, Transport: transport, Domains: domains}, true
+	return runtime.UpstreamRecord{Host: host, Transport: transport, Domains: domains}, true
 }
 
-// AdGuardUpstreamsPart and the parts after it make an adguard.dns record, each
-// read from its own endpoint. A part whose read is refused is left out of the
-// record, not nulled.
-type AdGuardUpstreamsPart struct {
-	Upstreams     []AdGuardUpstream `json:"upstreams"`
-	UpstreamMode  string            `json:"upstream_mode"`
-	DNSSECEnabled *bool             `json:"dnssec_enabled"`
-}
-type AdGuardFilteringPart struct {
-	FilteringEnabled *bool `json:"filtering_enabled"`
-	FilterLists      int   `json:"filter_lists"`
-	FilterRules      int   `json:"filter_rules"`
-}
-type AdGuardQuerylogPart struct {
-	QuerylogEnabled        *bool    `json:"querylog_enabled"`
-	QuerylogRetentionHours *float64 `json:"querylog_retention_hours"`
-	AnonymizeClientIP      *bool    `json:"anonymize_client_ip"`
-}
-type AdGuardRewritesPart struct {
-	RewritesEnabled *bool `json:"rewrites_enabled"`
-}
-
-type AdGuardDNSRecord struct {
-	ConnectionRef     string   `json:"connection_ref"`
-	Version           string   `json:"version"`
-	Running           *bool    `json:"running"`
-	ProtectionEnabled *bool    `json:"protection_enabled"`
-	DNSAddresses      []string `json:"dns_addresses"`
-	*AdGuardUpstreamsPart
-	*AdGuardFilteringPart
-	*AdGuardQuerylogPart
-	*AdGuardRewritesPart
-}
-
-func (r *Registry) adguardDNS(ctx context.Context) ([]any, error) {
-	found := []any{}
+// adguardDNS reads each server's posture, each part from its own endpoint. A part
+// whose read is refused is left out of the record.
+func (r *Registry) adguardDNS(ctx context.Context) ([]runtime.AdGuardDNSRecord, error) {
+	found := []runtime.AdGuardDNSRecord{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
 		client := r.adguard(ref)
 		status, err := json200(client.StatusWithResponse(ctx))
@@ -169,44 +113,42 @@ func (r *Registry) adguardDNS(ctx context.Context) ([]any, error) {
 		if addresses == nil {
 			addresses = []string{}
 		}
-		record := AdGuardDNSRecord{ConnectionRef: ref, Version: deref(status.Version), Running: status.Running, ProtectionEnabled: status.ProtectionEnabled, DNSAddresses: addresses}
+		record := runtime.AdGuardDNSRecord{ConnectionRef: ref, Version: deref(status.Version), Running: status.Running, ProtectionEnabled: status.ProtectionEnabled, DNSAddresses: addresses}
 		if info, err := json200(client.DnsInfoWithResponse(ctx)); err != nil {
 			refuse(ctx, runtime.PartUpstreams, ref, "", err)
 		} else {
-			upstreams := []AdGuardUpstream{}
+			upstreams := []runtime.UpstreamRecord{}
 			for _, line := range deref(info.UpstreamDns) {
 				if parsed, ok := upstream(line); ok {
 					upstreams = append(upstreams, parsed)
 				}
 			}
-			record.AdGuardUpstreamsPart = &AdGuardUpstreamsPart{Upstreams: upstreams, UpstreamMode: string(deref(info.UpstreamMode)), DNSSECEnabled: info.DnssecEnabled}
+			record.Upstreams, record.UpstreamMode, record.DnssecEnabled = &upstreams, new(string(deref(info.UpstreamMode))), info.DnssecEnabled
 		}
 		if info, err := json200(client.FilteringStatusWithResponse(ctx)); err != nil {
 			refuse(ctx, runtime.PartFiltering, ref, "", err)
 		} else {
-			part := &AdGuardFilteringPart{FilteringEnabled: info.Enabled}
+			lists, rules := 0, 0
 			for _, filter := range deref(info.Filters) {
 				if deref(filter.Enabled) {
-					part.FilterLists++
-					part.FilterRules += int(deref(filter.RulesCount))
+					lists++
+					rules += int(deref(filter.RulesCount))
 				}
 			}
-			record.AdGuardFilteringPart = part
+			record.FilteringEnabled, record.FilterLists, record.FilterRules = info.Enabled, &lists, &rules
 		}
 		if info, err := json200(client.GetQueryLogConfigWithResponse(ctx)); err != nil {
 			refuse(ctx, runtime.PartQueryLog, ref, "", err)
 		} else {
-			part := &AdGuardQuerylogPart{QuerylogEnabled: info.Enabled, AnonymizeClientIP: info.AnonymizeClientIp}
+			record.QuerylogEnabled, record.AnonymizeClientIP = info.Enabled, info.AnonymizeClientIp
 			if info.Interval != nil {
-				hours := roundTo(*info.Interval/float64(time.Hour/time.Millisecond), 2)
-				part.QuerylogRetentionHours = &hours
+				record.QuerylogRetentionHours = new(roundTo(*info.Interval/float64(time.Hour/time.Millisecond), 2))
 			}
-			record.AdGuardQuerylogPart = part
 		}
 		if info, err := json200(client.RewriteSettingsGetWithResponse(ctx)); err != nil {
 			refuse(ctx, runtime.PartRewrites, ref, "", err)
 		} else {
-			record.AdGuardRewritesPart = &AdGuardRewritesPart{RewritesEnabled: info.Enabled}
+			record.RewritesEnabled = info.Enabled
 		}
 		found = append(found, record)
 	}

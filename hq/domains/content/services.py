@@ -13,7 +13,7 @@ from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link, web_url
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, PublishedAt, PublishedUrl, RecordId, one_of
-from hq.platform.application.records.saves import Held, Link, linked_saver, row
+from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
 lazy from hq.platform.application.published_sites import projects_by_hostname
@@ -99,7 +99,6 @@ def get_content(slug: str) -> dict[str, Any]:
 save_content = linked_saver(
     "content",
     serialize_content,
-    refusals=Held("That writeup or page was not found.", "That writeup or page changed after it was read."),
     links={
         "related_projects": Link("slug", "A related project was not found."),
         "related_assets": Link("slug", "A related asset was not found."),

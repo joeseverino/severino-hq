@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, tag
 from .facts import scan
 
 
-@tag("source", "tree")
+@tag("source")
 class ScanPathTests(SimpleTestCase):
     def test_a_path_that_is_not_there_is_refused_rather_than_read_as_empty(self):
         with self.assertRaisesMessage(FileNotFoundError, "example/moved"):

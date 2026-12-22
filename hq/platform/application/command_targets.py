@@ -20,7 +20,7 @@ from .json_schemas import fields
 from .projection import MAX_PAGE_SIZE
 from .record_errors import RecordNotFound
 from .resources import ResourceError, get_resource, list_resource, resource_registry
-from .security import AuthorizationError, Principal
+from .security import AuthorizationError, Capability, Principal
 lazy from . import references
 lazy from .domains import domain_navigation
 
@@ -74,12 +74,15 @@ def capability_target_options(
 ) -> tuple[CommandTargetOption, ...] | None:
     """List local authorized targets, or ``None`` when the spec is not listable."""
 
-    if not spec.target_kind or not spec.subject_resource:
+    if (kind := spec.target) is not None and kind.names is not None:
+        names = kind.names() if principal.permits(kind.reads or Capability.READ) else None
+        return None if names is None else tuple(CommandTargetOption(name, name) for name in sorted(names))
+    if kind is None or not spec.subject_resource:
         return None
     return resource_options(
         spec.subject_resource,
         principal=principal,
-        query=dict(spec.target_query),
+        query=dict(kind.query),
     )
 
 
@@ -206,7 +209,7 @@ def with_requested_target(
 
     if not target or any(option.value == target for option in options):
         return options
-    if not spec.subject_resource:
+    if not spec.target or not spec.subject_resource:
         return options
     try:
         detail = get_resource(spec.subject_resource, target, principal=principal)
@@ -219,7 +222,7 @@ def with_requested_target(
     listing = held.listing
     # A filter the listing declares keeps any of its comma-separated values of its lookup.
     lookups = {each.name: each.lookup for each in listing.filters} if listing else {}
-    for field, value in spec.target_query:
+    for field, value in spec.target.query:
         if field in lookups and item.get(lookups[field]) not in str(value).split(","):
             return options
         if field not in lookups and item.get(field) != value:

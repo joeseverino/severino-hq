@@ -27,7 +27,7 @@ class QueuedBeforeTheSwitchOffTests(TestCase):
         managing_everything()
         bridged("inventory", a_sweep(**{KIND: [A_REWRITE]}))
         resource = ManagedResource.objects.get(kind=KIND)
-        request_reconcile(OperationCommand(), consented=consented(cli_principal()), current_key=resource.key)
+        request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=resource)
         self.resource = resource
 
     def switch_off(self):
@@ -66,7 +66,7 @@ class QueuedBeforeTheSwitchOffTests(TestCase):
         self.assertIsNone(operation.claimed_at)
 
         # A removal is still allowed, including a retry under the same limit.
-        request_removal(OperationCommand(), consented=consented(cli_principal()), current_key=self.resource.key)
+        request_removal(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
         removal = self.resource.operations.get(action="delete")
         claim_next_operation("test-controller", capabilities=((KIND, "delete"),), attempt="second")
         self.rate_limited(removal)

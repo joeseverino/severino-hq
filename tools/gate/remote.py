@@ -60,7 +60,7 @@ CARRIED = (
 LEFT = {
     "a gate sets it for what it runs, there as here": (
         "HQ_TEST_WEIGHED",
-        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_FAST_SOURCE", "HQ_GATE_DETAIL", "HQ_GATE_SAID"),
+        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_GATE_DETAIL", "HQ_GATE_SAID"),
         *("HQ_GATE_RERUN", "HQ_GATE_TREE", "HQ_GATE_VERDICTS", "HQ_LOOK_SHARE", "HQ_LOOK_SHARES", "HQ_MEASURED"),
         *("HQ_MEASURED_PEAK", "HQ_TEST_MARKS", "HQ_TEST_REPORTS", "HQ_TURN_SHARE", "MCP_PROBE_DEFER_BUILD"),
         *("MEMORY_AFTER", "MEMORY_PAGES", "MEMORY_SEED", "MEMORY_SESSION", "MEMORY_TIMED", "PERF_HOST_ALONE_BECAUSE"),
@@ -242,11 +242,9 @@ def sender() -> str:
 
 def composes(task: str, values: dict[str, str]) -> bool:
     """Whether the run may compose the extension set: the composed suite, a composed look, fast, which runs the
-    suite when a change reaches the extensions, perf, and a look that runs perf after it (--perf, or --base
-    unless --no-perf)."""
+    suite when a change reaches the extensions, and perf."""
 
-    measures = values.get("perf") == "true" or (bool(values.get("base")) and values.get("perf") != "false")
-    return task in COMPOSING or values.get("composed") == "true" or (task == "dev:look" and measures)
+    return task in COMPOSING or values.get("composed") == "true"
 
 
 def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:

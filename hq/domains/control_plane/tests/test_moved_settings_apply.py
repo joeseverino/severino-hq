@@ -20,7 +20,7 @@ from hq.platform.application import cadence, outbound_work
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
-from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.report_testing import bridged, report_connections
 from hq.platform.application.resource_operations import REPLACES
@@ -131,7 +131,7 @@ class EveryWriterIsAppliedTests(_Estate):
         store_certificate(
             UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
             principal=cli_principal(),
-            current_key="example-uploaded",
+            current=managed().record("example-uploaded"),
         )
         self.unqueue()
 
@@ -152,7 +152,7 @@ class EveryWriterIsAppliedTests(_Estate):
                 key=target.key, kind=target.kind, spec={**target.spec, "certificate_directory": "/srv/certs"}
             ),
             consented=consented(cli_principal()),
-            current_key=target.key,
+            current=target,
         )
         self.unqueue()
 

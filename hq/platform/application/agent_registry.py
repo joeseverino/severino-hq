@@ -11,7 +11,6 @@ from contextlib import AbstractContextManager
 from datetime import timedelta
 from functools import partial
 
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.dispatch import Signal
@@ -24,7 +23,7 @@ lazy from hq.platform.core.audit import say_on_save
 
 from . import agent_devices, denials
 from .doors import Attribution
-from .linked_accounts import SIGN_IN
+from .linked_accounts import SIGN_IN, signed_in_as
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, Principal, agent_subject, subject_parts
 from .ui import counted
@@ -138,7 +137,7 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
     now = timezone.now()
     granted = sorted(principal.granted)
     signs_in = AgentSignIn.PERSON if principal.person_key else AgentSignIn.MACHINE
-    person = _person(principal.person_key)
+    person = signed_in_as(principal.person_key)
     keyed = {"client_id": principal.actor, "person_key": principal.person_key}
     row = AgentIdentity.objects.filter(**keyed).first()
     if row is None:
@@ -184,19 +183,6 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
         say_on_save(row, "; ".join(said))
         row.save(update_fields=[*changed, "last_seen"])
     return row, person
-
-
-def _person(person_key: str):
-    """The person whose sign-in key a token names, or None for a machine's own token."""
-
-    if not person_key:
-        return None
-    users = get_user_model()
-    return (
-        users._default_manager.select_related("person_role")
-        .filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=person_key)
-        .first()
-    )
 
 
 def _grant_change(actor: str, granted: list[str], held: list[str]) -> str:

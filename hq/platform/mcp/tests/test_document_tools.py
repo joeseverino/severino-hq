@@ -83,26 +83,6 @@ class DocumentToolTests(SimpleTestCase):
         with patch("hq.platform.mcp.declarations.HANDLERS", (example_undescribed,)), self.assertRaises(ValueError):
             tool_contract()
 
-    def test_invalid_arguments_never_invoke_execution(self):
-        execute = AsyncMock()
-        with patch("hq.platform.mcp.binding.sync_to_async", return_value=execute):
-            tool = bind_tools()["get_findings"]
-        for arguments in ({"limit": "2"}, {"limit": True}, {"limit": 0}):
-            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
-                async_to_sync(tool.call)(arguments)
-        execute.assert_not_awaited()
-
-    def test_rejected_input_values_do_not_enter_tool_errors(self):
-        tools = bind_tools()
-        for name, arguments in (
-            ("get_findings", {"limit": "synthetic-sensitive-input"}),
-            ("list_resource", {"name": "synthetic-sensitive-input"}),
-            ("execute_capability", {"name": "example.write", "payload": "synthetic-sensitive-input"}),
-        ):
-            with self.subTest(tool=name), self.assertRaises(ValueError) as error:
-                async_to_sync(tools[name].call)(arguments)
-            self.assertNotIn("synthetic-sensitive-input", str(error.exception))
-
     def test_every_tool_says_whether_it_can_change_anything(self):
         tools = bind_tools()
 

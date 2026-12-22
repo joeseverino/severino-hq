@@ -8,26 +8,37 @@ through its capability, which ends in the model's own ``full_clean``.
 """
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
+from ..command_target import Target, stored
 from ..contracts import Effect
 from ..deletion import DeleteCommand, RecordDeleted, delete_record
 from ..domains import host_records, records_of
 from ..host_sections import load
-from ..integration_specs import TARGET_KINDS, CapabilitySpec
-from ..labels import adding, capfirst, one
+from ..integration_specs import CapabilitySpec, Kept
+from ..labels import adding, one
 from ..security import Principal
-from ..ui import ended
 from .declaration import Records
+from .saves import as_sent
 
-# What a person calls the target, by kind.
-_TARGET_NAMES = {"slug": "slug", "integer": "ID", "doc_id": "ID", "key": "key"}
 # What an update's input schema says of a field its caller leaves out (``records.saves.written``).
 KEPT = "A field left out keeps its value."
 # What opens every record's form, and so what its update is called: "Edit an asset".
 EDIT = "Edit"
 # What opens its deletion's confirmation, and what confirms it.
 DELETE = "Delete"
+
+
+def acts_on(records: Records) -> Target[Any]:
+    """One record of a domain, as every command on it names it."""
+
+    return Target(
+        noun=records.title or records.noun,
+        find=stored(load(records.model), records.lookup),
+        sent_as=records.target,
+        resource=records.resource,
+    )
 
 
 def deleter(resource: str) -> Callable[..., RecordDeleted]:
@@ -43,9 +54,8 @@ def deleter(resource: str) -> Callable[..., RecordDeleted]:
         current: Any,
     ) -> RecordDeleted:
         return delete_record(
-            load(records.model),
-            lookup={records.lookup: current},
-            target=str(current),
+            current,
+            target=str(getattr(current, records.lookup)),
             command=command,
             type_name=records.noun,
             called=records.called,
@@ -54,7 +64,6 @@ def deleter(resource: str) -> Callable[..., RecordDeleted]:
         )
 
     delete.__name__ = f"delete_{resource}"
-    TARGET_KINDS[records.target].binds(delete)
     return delete
 
 
@@ -104,7 +113,7 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
         ),
     )
     wording = {verb: (summary, label) for verb, summary, label in records.wording}
-    target_label = f"{capfirst(title)} {_TARGET_NAMES[records.target]}"
+    target = acts_on(records)
     return tuple(
         CapabilitySpec(
             f"{records.noun}.{verb}",
@@ -114,10 +123,9 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
             permission,
             command_type,
             load(handler) if isinstance(handler, str) else handler,
-            records.target if targeted else None,
+            target if targeted else None,
             records.resource,
-            target_label=target_label if targeted else "",
-            target_help=ended(f"The {title} to {verb}") if targeted else "",
+            Kept(partial(as_sent, command=command)) if verb == "update" else None,
             label=wording.get(verb, ("", ""))[1] or label,
             verb={"update": EDIT, "delete": DELETE}.get(verb, ""),
             variants=tuple((variant, words) for of, variant, words in records.variants if of == verb),

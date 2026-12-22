@@ -39,31 +39,18 @@ var (
 	githubRunOwner      = api.MustPattern("GitHubDependencyRunRecord", "properties", "owner")
 	githubRunRepository = api.MustPattern("GitHubDependencyRunRecord", "properties", "repositories", "items")
 	githubRunOutcome    = api.MustPattern("GitHubDependencyRunRecord", "properties", "outcome")
-	githubRunBranch     = api.MustPattern("GitHubDependencyRunBranch", "properties", "branch")
-	githubRunResult     = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
+	githubRunBranch     = api.MustPattern("Branch", "properties", "branch")
+	githubRunResult     = api.MustPattern("Branch", "properties", "result")
 	githubRunBranches   = api.MustLimit("GitHubDependencyRunRecord", "properties", "branches", "maxItems")
-	githubRunUpgrades   = api.MustLimit("GitHubDependencyRunBranch", "properties", "upgrades", "maxItems")
-	githubRunImageMoved = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "image")
-	githubRunTag        = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag")
-	githubRunDigest     = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest")
-	githubRunUpdateType = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type")
+	githubRunUpgrades   = api.MustLimit("Branch", "properties", "upgrades", "maxItems")
+	githubRunImageMoved = api.MustPattern("Upgrade", "properties", "image")
+	githubRunTag        = api.MustPattern("Upgrade", "properties", "tag")
+	githubRunDigest     = api.MustPattern("Upgrade", "properties", "digest")
+	githubRunUpdateType = api.MustPattern("Upgrade", "properties", "update_type")
 )
 
-// GitHubDependencyRunRecord is one owner's run: handed off, or as root
-// reported it, with each branch and Compose pin its report names. ExitCode
-// is null until the run has finished.
-type GitHubDependencyRunRecord struct {
-	Owner        string              `json:"owner"`
-	Repositories []string            `json:"repositories"`
-	Outcome      string              `json:"outcome"`
-	ExitCode     *int                `json:"exit_code"`
-	StartedAt    string              `json:"started_at"`
-	FinishedAt   string              `json:"finished_at"`
-	Branches     []host.BranchReport `json:"branches"`
-}
-
 func (r *Registry) admitGitHubDependencyRun() {
-	r.reader(runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
+	read(r, runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
 	// What HQ planned and what root reported are the sources, not a read of
 	// GitHub: with neither there is nothing to say.
 	r.readsOnlyHeld(runtime.ResourceKindGitHubDependencyRun, func() bool {
@@ -75,13 +62,13 @@ func (r *Registry) admitGitHubDependencyRun() {
 // latest run HQ holds, and hands off a run when the plan says one is due.
 // With neither, HQ keeps what it holds. A due run is handed off even past a
 // result refused, since only root's next run replaces that result.
-func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
+func (r *Registry) githubDependencyRuns(ctx context.Context) ([]runtime.GitHubDependencyRunRecord, error) {
 	plan := r.Updates
 	if err := checkDependencyPlan(plan); err != nil {
 		return nil, err
 	}
 	due := plan.Due && len(plan.Owners) > 0
-	records := []any{}
+	records := []runtime.GitHubDependencyRunRecord{}
 	result, err := readDependencyRunResult(r.Env.DependencyRun, plan.LastStartedAt)
 	if err != nil && !due {
 		return nil, err
@@ -92,7 +79,7 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 	if result != nil {
 		started, finished := result.StartedAt.UTC().Format(time.RFC3339), result.FinishedAt.UTC().Format(time.RFC3339)
 		for _, run := range result.Runs {
-			records = append(records, GitHubDependencyRunRecord{
+			records = append(records, runtime.GitHubDependencyRunRecord{
 				Owner: run.Owner, Repositories: run.Repositories, Outcome: run.Outcome, ExitCode: &run.ExitCode,
 				StartedAt: started, FinishedAt: finished, Branches: run.Branches,
 			})
@@ -103,9 +90,7 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, record := range handed {
-			records = append(records, record)
-		}
+		records = append(records, handed...)
 	}
 	if len(records) == 0 {
 		return nil, errCarried
@@ -163,7 +148,7 @@ func checkRunRepositories(owner string, repositories []string) error {
 // nowhere to hand to, so nothing is minted. An owner the App is not installed
 // on, or whose token GitHub refuses, is refused alone; when every owner is,
 // the read fails.
-func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.DependencyUpdatesPlan) ([]GitHubDependencyRunRecord, error) {
+func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.DependencyUpdatesPlan) ([]runtime.GitHubDependencyRunRecord, error) {
 	if r.Env.Out == "" {
 		r.Commands.logger().Warn("a dependency update run is due, but this pass was given no HQ_CONTROLLER_OUT to hand it to root through",
 			slog.String("event", "controller.dependency_run.skipped"))
@@ -180,9 +165,9 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 	if err != nil {
 		return nil, err
 	}
-	records := make([]GitHubDependencyRunRecord, len(handed))
+	records := make([]runtime.GitHubDependencyRunRecord, len(handed))
 	for i, owner := range handed {
-		records[i] = GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []host.BranchReport{}}
+		records[i] = runtime.GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []runtime.Branch{}}
 	}
 	return records, nil
 }

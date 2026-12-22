@@ -2,13 +2,13 @@
 
 from dataclasses import asdict, dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union, cast
 
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
-lazy from django.utils.text import slugify
+lazy from django.utils.text import get_text_list, slugify
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
@@ -32,13 +32,15 @@ from hq.platform.application.json_schemas import MESSAGE, Int64
 lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
 
 from .adoption import Live, live_read, require_writable
+from .approval_subjects import DECLARATIONS
 from .command_fields import Checked, Choices, Describe, stored_in
+from .command_target import Target, stored
 from .conditions import DEGRADED, DRIFTED, READY, holding
-from .integration_specs import Kept, command_adapter, keeps
-from .labels import capfirst
+from .integration_specs import command_adapter
+from .labels import capfirst, lower_first
 from .projection import projected
-from .record_errors import PolicyError
-from .records.saves import Held, as_sent, found, held, row, written
+from .record_errors import PolicyError, Sentence
+from .records.saves import as_sent, held, row, written
 from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Principal
 from .tone import Tone, Toned
@@ -444,9 +446,18 @@ def _refuse_withheld(held_kind: str) -> None:
         raise PolicyError("This record is changed from its own page, not here.")
 
 
-# What a write says when the declaration it changes is gone, or changed since
-# it was read.
-MANAGED_RECORD = Held(missing="That record was not found.", stale="That record changed after it was read.")
+def managed(*kinds: str) -> Target[ManagedResource]:
+    """A record HQ manages, one of ``kinds`` where a command takes only those."""
+
+    if not kinds:
+        return Target(noun="record", find=stored(ManagedResource, "key"), resource=DECLARATIONS)
+    return Target(
+        # Each kind's label is written in its adapter.
+        noun=cast("Sentence", get_text_list([lower_first(PROVIDERS[kind].label) for kind in kinds], "or")),
+        find=stored(ManagedResource, "key", kind__in=kinds),
+        resource=DECLARATIONS,
+        query=(("kind", kinds[0]),) if len(kinds) == 1 else (("kinds", ",".join(kinds)),),
+    )
 
 
 def _refuse_authored(
@@ -486,17 +497,12 @@ def _refuse_authored(
     require_writable(command.kind, validated_spec)
 
 
-def _stored(key: str) -> dict[str, Any]:
-    return as_sent(found(ManagedResource, MANAGED_RECORD, {"key": key}), ManagedResourceCommand, {})
-
-
-@keeps(Kept(_stored))
 @transaction.atomic
 def save_managed_resource(
     command: ManagedResourceCommand,
     *,
     consented: Consented,
-    current_key: str | None = None,
+    current: ManagedResource | None = None,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ResourceSaved:
@@ -513,14 +519,16 @@ def save_managed_resource(
         command,
         principal=consent(consented).principal,
         consented=consented,
-        current_key=current_key,
+        current=current,
         expected_updated_at=expected_updated_at,
         sent=sent,
     )
 
 
 @transaction.atomic
-def save_carried(command: ManagedResourceCommand, *, principal: Principal, current_key: str | None = None) -> None:
+def save_carried(
+    command: ManagedResourceCommand, *, principal: Principal, current: ManagedResource | None = None
+) -> None:
     """Write a declaration the work a principal asked carries as its next
     step, as that work's requester and approver
     (``resource_operations.acting_for``), held to the consent and the
@@ -529,12 +537,12 @@ def save_carried(command: ManagedResourceCommand, *, principal: Principal, curre
 
     Consent(principal).require(command.kind)
     require_writable(command.kind, command.spec)
-    _save(command, principal=principal, consented=None, current_key=current_key)
+    _save(command, principal=principal, consented=None, current=current)
 
 
 @transaction.atomic
 def save_adopted(
-    live: Live, *, key: str, principal: Principal, enabled: bool = True, current_key: str | None = None
+    live: Live, *, key: str, principal: Principal, enabled: bool = True, current: ManagedResource | None = None
 ) -> ResourceSaved:
     """Write down, under ``key``, a declaration of what HQ's last read found live.
 
@@ -545,16 +553,13 @@ def save_adopted(
 
     read = live_read(live)
     command = ManagedResourceCommand(key=key, kind=read.kind, spec=read.spec, enabled=enabled)
-    saved = _save(command, principal=principal, consented=None, current_key=current_key)
-    resource = ManagedResource.objects.get(key=key)
-    observe_last_read(resource)
-    return {**saved, "resource": serialize_resource(resource)}
+    return _save(command, principal=principal, consented=None, current=current)
 
 
 def save_sourced(
-    command: ManagedResourceCommand, *, principal: Principal, current_key: str | None = None
+    command: ManagedResourceCommand, *, principal: Principal, current: ManagedResource | None = None
 ) -> ResourceSaved:
-    """Write down a record HQ derives from its source, new or over ``current_key``.
+    """Write down a record HQ derives from its source, new or over ``current``.
 
     Asks no consent: only a record its kind's ``sourced`` claims is written,
     one no person edits by hand. Nothing is applied here: a kind that
@@ -565,7 +570,7 @@ def save_sourced(
     drawn = ManagedResource(key=command.key, kind=command.kind, spec=command.spec)
     if provider.sourced is None or not provider.sourced(drawn):
         raise PolicyError("HQ writes only a record its source names.")
-    return _save(command, principal=principal, consented=None, current_key=current_key)
+    return _save(command, principal=principal, consented=None, current=current)
 
 
 def _save(
@@ -573,25 +578,21 @@ def _save(
     *,
     principal: Principal,
     consented: Consented | None,
-    current_key: str | None = None,
+    current: ManagedResource | None = None,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ResourceSaved:
     """One declaration written, authored under ``consented`` or adopted with none."""
 
-    created = current_key is None
-    resource = (
-        ManagedResource()
-        if created
-        else held(ManagedResource, MANAGED_RECORD, {"key": current_key}, expected_updated_at)
-    )
+    created = current is None
+    resource = ManagedResource() if current is None else held(current, expected_updated_at)
     # HQ's copy as the change found it, which an apply by hand may only replace.
     replaced = {} if created else dict(resource.spec)
     _refuse_withheld(resource.kind)
     # The declaration as it will be written, validated whole by its type: a
     # caller's fields over the record as locked, or a command built in HQ.
     command = command_adapter(ManagedResourceCommand).validate_python(
-        asdict(command) if created else {**as_sent(resource, ManagedResourceCommand, {}), **written(command, sent)}
+        asdict(command) if created else {**as_sent(resource, ManagedResourceCommand), **written(command, sent)}
     )
     validated_spec = command.spec
     if consented is not None:
@@ -622,6 +623,9 @@ def _save(
         resource.generation += 1
     resource.full_clean()
     resource.save()
+    # The sweeps before this write judged the declaration it replaced, or, new
+    # or switched off, none at all.
+    observe_last_read(resource)
     if not created and not resource.enabled:
         _call_off_waiting(resource)
     # A target says how a place takes a certificate. Editing one changes

@@ -35,16 +35,16 @@ from hq.platform.application.access import (
 )
 from hq.platform.application.agent_access import AgentRefusal
 from hq.platform.application.agent_limits import Limited
-from hq.platform.application.answer_fields import Outcome, Pinned
+from hq.platform.application.answer_fields import Outcome, Pinned, SchemaVersion
 from hq.platform.application.approvals import is_held
 from hq.platform.application.call_envelope import ENVELOPE_SCHEMA, read_body
 from hq.platform.application.capabilities import (
-    CapabilitiesVersion,
     CapabilityDescription,
     describe_capabilities,
     key_required,
     run_capability,
 )
+from hq.platform.application.command_target import TARGET_KINDS
 from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
@@ -55,7 +55,6 @@ from hq.platform.application.integration_specs import (
     IDEMPOTENCY_FIELD,
     IDEMPOTENCY_HEADER,
     RESERVED_QUERY_FIELD,
-    TARGET_KINDS,
     CapabilitySpec,
     answer_type,
 )
@@ -144,7 +143,9 @@ def root_links() -> Any:
     links = cast(Any, TypedDict)(
         "RootLinks",
         {
-            name: Annotated[str, Field(description=first_line(pattern.callback.__doc__))]
+            name: Annotated[
+                str, Field(description=first_line(pattern.callback.__doc__)), Pinned(value=reverse(f"hq_api:{name}"))
+            ]
             for name, pattern in _linked().items()
         },
     )
@@ -181,7 +182,7 @@ class CapabilityEntry(CapabilityDescription):
 class CapabilityRequestCatalog(TypedDict):
     """The capability catalog as the machine API answers it: each entry with the body it is called by."""
 
-    schema_version: CapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: Annotated[list[CapabilityEntry], Describe("Each capability asked for that you can run from here.")]
 
 
@@ -274,7 +275,7 @@ def _target(kind: str, words: str) -> dict[str, Any]:
     )
     return {
         **schema,
-        "description": f"{words.rstrip('.')}: its {'id' if kind == 'integer' else kind.replace('_', ' ')}.",
+        "description": words,
     }
 
 

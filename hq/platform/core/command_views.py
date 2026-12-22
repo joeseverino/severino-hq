@@ -32,7 +32,6 @@ from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
     answer_type,
     capability_schema,
-    kept_by,
     requested,
 )
 from hq.platform.application.integrations import held_graph
@@ -344,7 +343,7 @@ class CommandView(View):
         command whose every field is asked for, blanks nothing.
         """
 
-        if not self.spec.target_kind or self.spec.target_initial_fields or kept_by(self.spec):
+        if not self.spec.target or self.spec.target_initial_fields or self.spec.keeps:
             return False
         return bool(own_fields(schema) - set(schema.get("required", ())))
 
@@ -363,7 +362,7 @@ class CommandView(View):
         # from the command's own declaration of where it stands.
         held = form.initial.get(field)
         if held is None and self.spec.state is not None:
-            if not self.spec.target_kind:
+            if not self.spec.target:
                 held = self.spec.state()
             elif target := form["__target"].value():
                 held = self.spec.state(str(target))
@@ -388,7 +387,7 @@ class CommandView(View):
         so a link cannot name one the reader could not have picked.
         """
 
-        asked = self.request.GET.get("target", "") if self.spec.target_kind else ""
+        asked = self.request.GET.get("target", "") if self.spec.target else ""
         chosen = next((option for option in self.target_options or () if option.value == asked), None)
         if chosen is None or form["__target"].value() != asked:
             return None
@@ -404,7 +403,7 @@ class CommandView(View):
 
     def get(self, request, name: str):
         initial = {"next": safe_next(request)}
-        target = request.GET.get("target", "") if self.spec.target_kind else ""
+        target = request.GET.get("target", "") if self.spec.target else ""
         known_targets = {option.value for option in self.target_options or ()}
         if target and (self.target_options is None or target in known_targets):
             initial["__target"] = target

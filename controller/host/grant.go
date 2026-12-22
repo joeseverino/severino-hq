@@ -190,7 +190,7 @@ type GrantRequests struct {
 }
 
 // dueGrants gives the pass the placed grants due now, and nothing when none is.
-func (c *Controller) dueGrants(run string) ([]string, error) {
+func (c *Controller) dueGrants(run string, to *container) error {
 	requests := GrantRequests{Version: handoffV1, Grants: []GrantRequest{}}
 	for _, grant := range c.Grants {
 		if grant.Due(c.Now()) {
@@ -198,17 +198,14 @@ func (c *Controller) dueGrants(run string) ([]string, error) {
 		}
 	}
 	if len(requests.Grants) == 0 {
-		return nil, nil
+		return nil
 	}
 	data, err := json.Marshal(requests)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	mount, err := c.give(run, "grants.json", data, grantsTarget)
-	if err != nil {
-		return nil, err
-	}
-	return append(mount, "--env", grantsEnv+"="+grantsTarget), nil
+	to.tell(grantsEnv, grantsTarget)
+	return c.give(to, run, "grants.json", data, grantsTarget)
 }
 
 // Grants is every grant this host declares: HQ's own, then those its

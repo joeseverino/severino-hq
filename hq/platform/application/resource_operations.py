@@ -33,7 +33,7 @@ from .adoption import (
 )
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
-from .approval_subjects import COMPARED, ApprovalSubject, measured_by
+from .approval_subjects import COMPARED, ApprovalSubject
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
@@ -42,12 +42,13 @@ from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
     delivery_targets,
+    managed,
     save_adopted,
     save_managed_resource,
     suggest_key,
 )
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
-from .records.saves import Created
+from .records.saves import Created, held
 from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
@@ -240,13 +241,6 @@ def refuse_while_drifted(resource: ManagedResource) -> None:
 
     if holding(resource.conditions, DRIFTED):
         raise PolicyError("This record differs from what is live. Keep the live version or restore HQ's first.")
-
-
-def _resource_for_operation(key: str) -> ManagedResource:
-    try:
-        return ManagedResource.objects.select_for_update().get(key=key)
-    except ManagedResource.DoesNotExist as exc:
-        raise RecordNotFound("That record was not found.") from exc
 
 
 # The key of a reconcile's input holding the copy of a declaration an apply by
@@ -547,9 +541,9 @@ def request_reconcile(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
 
     if PROVIDERS[resource.kind].public_effect and not public_dns_enabled():
         raise PolicyError("Public DNS changes are off on this server.")
@@ -583,10 +577,10 @@ def declare_applied(
     saved = save_managed_resource(
         ManagedResourceCommand(key=key, kind=kind, spec=spec),
         consented=consented,
-        current_key=key if current else None,
+        current=current,
     )
     if saved["applying"] is None:
-        return request_reconcile(command, consented=consented, current_key=key)
+        return request_reconcile(command, consented=consented, current=managed().record(key))
     return saved
 
 
@@ -657,7 +651,7 @@ def request_lifecycle(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
     action: str,
 ) -> OperationAsked:
     """Ask the controller for one of a declaration's lifecycle verbs.
@@ -667,7 +661,7 @@ def request_lifecycle(
     on one.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     gap = unit_gap(resource)
     if gap:
         raise PolicyError(gap)
@@ -746,12 +740,25 @@ FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE,
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
 
+def read_since_change(resource: ManagedResource) -> bool:
+    """Whether the kind's last read answered after HQ's own last change of the
+    record: one taken before it lists what that change replaced."""
+
+    changed = (
+        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
+        .order_by("-completed_at")
+        .values_list("completed_at", flat=True)
+        .first()
+    )
+    return changed is None or read_after(resource.kind, changed)
+
+
 @transaction.atomic
 def accept_observed(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> ObservedAccepted:
     """Make the declaration say what the provider holds.
 
@@ -762,22 +769,15 @@ def accept_observed(
     person is accepted only under one's consent.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     consent(consented).require(resource.kind)
     # Copied from the live record, the same way adopting does, so the next
     # sweep finds the two agreeing.
     found = found_live(resource.kind, resource.spec)
     if found is None:
         raise RecordNotFound("No live record was last seen for this one, so there is nothing to accept.")
-    # A read taken before HQ's own change to the record lists what that change
-    # replaced, and keeping it would declare the value HQ just undid.
-    changed = (
-        resource.operations.filter(action__in=FOLLOWED, state=OperationRequest.State.SUCCEEDED)
-        .order_by("-completed_at")
-        .values_list("completed_at", flat=True)
-        .first()
-    )
-    if changed is not None and not read_after(resource.kind, changed):
+    # Keeping an earlier read would declare the value HQ just undid.
+    if not read_since_change(resource):
         raise RecordNotFound("HQ changed this record after its last read. Keep it once the next read lists it.")
     # A field no sweep can observe (hidden, on demand) stays as it was declared.
     result = save_adopted(
@@ -785,7 +785,7 @@ def accept_observed(
         key=resource.key,
         enabled=resource.enabled,
         principal=consent(consented).principal,
-        current_key=resource.key,
+        current=resource,
     )
     return {**result, "reason": command.reason}
 
@@ -799,13 +799,10 @@ def _let_through(resource: ManagedResource) -> dict[str, Any]:
     return {field: uploads.proxy_body_mib()}
 
 
-def _uploads_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
+def uploads_measured(_command: OperationCommand, resource: ManagedResource) -> ApprovalSubject:
     """What a held change of the limit is measured against: the proxy's
     declaration, and the limit it holds beside the one it is given."""
 
-    resource = ManagedResource.objects.filter(key=str(target)).first()
-    if resource is None:
-        return None
     baseline = baseline_of(resource)
     try:
         after = _let_through(resource)
@@ -816,12 +813,11 @@ def _uploads_measured(_command: OperationCommand, target: object = None) -> Appr
     return ApprovalSubject(resource.kind, resource.key, {**baseline, COMPARED: limit})
 
 
-@measured_by(_uploads_measured)
 def allow_uploads(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> UploadsAllowed:
     """Set a proxy's body limit to the largest request HQ takes, and apply it.
 
@@ -829,12 +825,12 @@ def allow_uploads(
     an upload HQ accepts is never refused by the proxy in front of it.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     spec = {**resource.spec, **_let_through(resource)}
     saved = save_managed_resource(
         ManagedResourceCommand(key=resource.key, kind=resource.kind, spec=spec, enabled=resource.enabled),
         consented=consented,
-        current_key=resource.key,
+        current=resource,
         sent=frozenset({"spec"}),
     )
     return {**saved, "reason": command.reason}
@@ -844,7 +840,7 @@ def request_removal(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked | DeclarationForgotten:
     """Queue removal of the thing this declaration describes.
 
@@ -853,7 +849,7 @@ def request_removal(
     controller reports the provider is clear.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     # HQ deletes at the provider only through a connection that manages.
     if PROVIDERS[resource.kind].declaration_only or observes_only(resource.kind, resource.spec):
         return _forget_declaration(resource, command, principal=consent(consented).principal)
@@ -879,7 +875,7 @@ def request_route_approval(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
     """Approve the routes a tailnet device is already advertising.
 
@@ -890,7 +886,7 @@ def request_route_approval(
     to trust that machine with traffic for those addresses.
     """
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     return _queue_operation(
         resource,
         command,
@@ -903,13 +899,13 @@ def request_proposal(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
     carries: dict[str, Any],
     flows: Iterable[Flow],
 ) -> OperationAsked:
     """Open the pull request a ``github.proposal`` record names, carrying what follows it, a step of ``flows``."""
 
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     return _queue_operation(
         resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries, flows=flows
     )
@@ -934,9 +930,9 @@ def request_certificate_renewal(
     command: OperationCommand,
     *,
     consented: Consented,
-    current_key: str,
+    current: ManagedResource,
 ) -> OperationAsked:
-    resource = _resource_for_operation(current_key)
+    resource = held(current, None)
     allowed, explanation = certificate_renewal_allowed(resource)
     if not allowed:
         raise PolicyError(explanation)

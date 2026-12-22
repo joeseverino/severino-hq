@@ -1,9 +1,13 @@
 """Upkeep the database asks of the application that holds it."""
 
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from itertools import batched
+from typing import Any
 
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
+lazy from django.db.models import QuerySet
 
 from .sqlite import base as sqlite
 
@@ -14,6 +18,11 @@ from .sqlite import base as sqlite
 # ANALYZE with a temporary analysis limit (sqlite.org/pragma.html#pragma_optimize),
 # so a boot's run never reads a table whole.
 OPTIMIZE = "PRAGMA optimize=0x10012"
+
+# Rows a job changes in one transaction, since a person's write waits for the
+# one in progress. Small because the statement itself is the cost: SQLite
+# scrubs a searched row's old words from every full-text segment holding them.
+ROWS = 25
 
 
 def optimize(using: str = DEFAULT_DB_ALIAS) -> None:
@@ -40,6 +49,9 @@ def serialized[T](work: Callable[[], T], using: str = DEFAULT_DB_ALIAS) -> T:
     committed after its snapshot, or holds the lock, at its first write
     (``sqlite.Stale``), what it decided may be stale, so it runs again holding
     the lock from the start, whether or not the code it ran caught the error.
+    That second run holds every writer back for all of ``work``, so work
+    nobody waits on changes at most ``ROWS`` rows and is handed what is slow
+    to derive, never derives it.
     Inside a transaction already open it is part of that one.
     """
 
@@ -55,6 +67,15 @@ def serialized[T](work: Callable[[], T], using: str = DEFAULT_DB_ALIAS) -> T:
             return answer
     with transaction.atomic(using=using):
         return work()
+
+
+def delete_by_rows(rows: QuerySet[Any]) -> Counter[str]:
+    """Delete ``rows``, ``ROWS`` to a transaction; how many of each model went, by its label."""
+
+    gone: Counter[str] = Counter()
+    for chunk in batched(list(rows.values_list("pk", flat=True)), ROWS, strict=False):
+        gone.update(rows.model._default_manager.filter(pk__in=chunk).delete()[1])
+    return gone
 
 
 def read_version(using: str = DEFAULT_DB_ALIAS) -> tuple[object, int] | None:

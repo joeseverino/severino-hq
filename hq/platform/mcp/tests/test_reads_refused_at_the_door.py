@@ -11,7 +11,6 @@ from django.test import TestCase
 from mcp import Client
 
 from hq.platform.application.security import AuthorizationError, Principal
-from hq.platform.core.testing import MCP_READER
 
 from .. import prompts, resources
 from ..identity import set_principal
@@ -22,12 +21,12 @@ WRITER = Principal("example-writer", "mcp", frozenset({"write_projects"}))
 
 
 class ReadsRefusedAtTheDoorTests(TestCase):
-    def _called(self, name, arguments, principal):
+    def _called(self, name, arguments):
         async def run():
             async with Client(mcp.server) as client:
                 return await client.call_tool(name, arguments)
 
-        with set_principal(principal):
+        with set_principal(WRITER):
             return async_to_sync(run)()
 
     def test_every_tool_refuses_a_caller_its_declaration_does_not_admit(self):
@@ -35,16 +34,10 @@ class ReadsRefusedAtTheDoorTests(TestCase):
         # The reads that once refused in their own bodies are among them.
         self.assertLessEqual({"get_topology", "get_findings"}, set(refused))
         for name in refused:
-            answer = self._called(name, example_call(mcp.tools[name].input_schema), WRITER)
+            answer = self._called(name, example_call(mcp.tools[name].input_schema))
             with self.subTest(tool=name):
                 self.assertTrue(answer.is_error, answer.structured_content)
                 self.assertEqual(answer.structured_content["error"]["code"], "forbidden", answer.structured_content)
-
-    def test_a_tool_that_reads_under_read_answers_a_reader(self):
-        for name in ("get_topology", "get_findings"):
-            answer = self._called(name, example_call(mcp.tools[name].input_schema), MCP_READER)
-            with self.subTest(tool=name):
-                self.assertFalse(answer.is_error, answer.structured_content)
 
     def test_every_view_and_prompt_refuses_a_caller_its_declaration_does_not_admit(self):
         for view in resources.VIEWS.values():

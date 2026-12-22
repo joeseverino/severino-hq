@@ -8,8 +8,9 @@ from unittest import mock
 from django.test import SimpleTestCase
 
 from ..capabilities import capability_registry
+from ..command_target import Target
 from ..domains import host_records
-from ..integration_specs import SENT_KEYWORD, CapabilitySpec, capability_schema, command_schema, kept_by
+from ..integration_specs import SENT_KEYWORD, CapabilitySpec, capability_schema, command_schema
 from ..records.commands import KEPT
 
 
@@ -23,13 +24,13 @@ def _keeping_specs():
     creating = {
         spec.command_type
         for spec in registry
-        if not spec.target_kind and command_schema(spec.command_type).get("properties")
+        if not spec.target and command_schema(spec.command_type).get("properties")
     }
     names = {f"{records.noun}.update" for records in host_records()}
     return [
         spec
         for spec in registry
-        if spec.name in names or (spec.target_kind and spec.command_type in creating and spec.effect.changes)
+        if spec.name in names or (spec.target and spec.command_type in creating and spec.effect.changes)
     ]
 
 
@@ -43,17 +44,20 @@ class _Named:
     name: str = ""
 
 
-def _spec(name: str, command_type: type, target_kind: str | None) -> CapabilitySpec:
-    return CapabilitySpec(name, name, "remote_write", "example.write", command_type, lambda _command: {}, target_kind)
+THING = Target(noun="thing", find=str)
+
+
+def _spec(name: str, command_type: type, target: Target | None) -> CapabilitySpec:
+    return CapabilitySpec(name, name, "remote_write", "example.write", command_type, lambda _command: {}, target)
 
 
 class KeepingSelectionTests(SimpleTestCase):
     def test_a_targeted_command_is_held_only_when_it_shares_fields_a_create_takes(self):
         registry = (
             _spec("example.thing.start", _Nothing, None),
-            _spec("example.thing.stop", _Nothing, "key"),
+            _spec("example.thing.stop", _Nothing, THING),
             _spec("example.thing.add", _Named, None),
-            _spec("example.thing.rename", _Named, "key"),
+            _spec("example.thing.rename", _Named, THING),
         )
         with mock.patch(f"{__name__}.capability_registry", return_value=registry):
             held = {spec.name for spec in _keeping_specs()}
@@ -71,18 +75,18 @@ class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):
 
     def test_every_targeted_write_told_what_was_sent_says_what_it_keeps_and_no_other(self):
         for spec in capability_registry():
-            if not spec.target_kind:
+            if not spec.target:
                 continue
             with self.subTest(spec.name):
                 self.assertEqual(
-                    kept_by(spec) is not None,
+                    spec.keeps is not None,
                     SENT_KEYWORD in spec.takes,
                     f"{spec.name} needs a field it could keep, or writes back what it was not sent",
                 )
 
     def test_an_update_says_a_field_left_out_keeps_its_value_requires_none_it_keeps_and_shows_no_default(self):
         for spec in capability_registry():
-            if (kept := kept_by(spec)) is None:
+            if (kept := spec.keeps) is None:
                 continue
             with self.subTest(spec.name):
                 schema = capability_schema(spec)

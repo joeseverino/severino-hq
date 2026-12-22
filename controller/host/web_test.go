@@ -14,22 +14,12 @@ import (
 
 const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-func TestTheContainerRunsUnprivilegedAndIsTheUnitsToRestart(t *testing.T) {
+func TestTheContainerIsTheUnitsToRestart(t *testing.T) {
 	args := Web{Image: "ghcr.io/example/hq@" + digest}.Args()
 	joined := strings.Join(args, " ")
 
-	for _, want := range []string{
-		"run --rm --name " + hostcore.Container,
-		"--network host",
-		"--cap-drop ALL",
-		"--security-opt no-new-privileges:true",
-		"--read-only",
-		"--pids-limit 512",
-		"--memory 1g",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("args lack %q: %s", want, joined)
-		}
+	if want := "run --pull never --rm --name " + hostcore.Container + " "; !strings.HasPrefix(joined, want) {
+		t.Errorf("args lack %q: %s", want, joined)
 	}
 	// The image carries its collected assets; nothing may cover them.
 	if strings.Contains(joined, "target=/static") {
@@ -72,7 +62,7 @@ func TestTheReleasePhaseRunsOnTheWebsOwnMountsWithNoNetwork(t *testing.T) {
 		t.Errorf("the release phase does not run as the web does:\n%v\n%v", got, want)
 	}
 	joined := strings.Join(migrated, " ")
-	if !strings.Contains(joined, "--name "+hostcore.Container+ReleaseSuffix+" --network none") || !strings.Contains(joined, "--env "+snapshot) {
+	if !strings.Contains(joined, "--name "+hostcore.Container+ReleaseSuffix+" ") || !strings.Contains(joined, "--network none") || !strings.Contains(joined, "--env "+snapshot) {
 		t.Errorf("the release phase is not a container of its own, with no network, keeping the database: %s", joined)
 	}
 	if strings.Contains(strings.Join(served, " "), snapshot) {

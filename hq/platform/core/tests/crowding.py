@@ -306,6 +306,7 @@ def _containers():
             {
                 "name": _container(index),
                 "host": MACHINE,
+                "connection_ref": PORTAINER,
                 "image": f"registry.example.com/example/a-worker-image-with-a-long-name-{index:02d}:1.2.3",
                 "state": "running" if index % 4 else "exited",
                 "ports": [9000 + index],
@@ -645,8 +646,7 @@ def _held():
                     {**runbook(f"rb-an-example-runbook-with-a-long-name-{index}"), "title": "An example runbook"}
                     for index in range(12)
                 ],
-                "prune_orphans": True,
-                "confirm_prune": True,
+                "report_orphans": True,
             }
         ),
         principal=agent,

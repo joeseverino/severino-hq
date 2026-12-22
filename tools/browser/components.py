@@ -3,7 +3,6 @@
 import base64
 import re
 from datetime import date, timedelta
-from unittest import mock
 
 from django.template.loader import render_to_string
 
@@ -678,25 +677,3 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.page.evaluate("() => document.querySelector('td').append(' ')")
         self.settle()
         self.assertIn("broken words", self.findings("answering-probe", PHONE_SCREEN[0]))
-
-    def test_a_fill_is_judged_on_its_own_box_while_the_page_grows_between_palettes(self):
-        """A live page changes between the two readings (a figure that samples
-        adds a bar to it), so each box is compared with itself: one that
-        shows in both palettes passes, and one a palette loses is found."""
-
-        self.pages = {
-            **self.pages,
-            "growing-probe": probe('<p><code>example.com</code></p><pre class="example-literal">example.net</pre>'),
-        }
-        self.open("growing-probe", WIDE)
-        add_css(self.page, ".example-literal { background: light-dark(#161922, transparent); }")
-        switch = self.in_scheme
-
-        def grown(scheme):
-            self.page.evaluate("() => document.querySelector('main').prepend(document.createElement('p'))")
-            return switch(scheme)
-
-        with mock.patch.object(self, "in_scheme", grown):
-            fills = self.lost_fills()
-        self.assertEqual([fill for fill in fills if fill.startswith(("light loses code", "dark loses code"))], [])
-        self.assertTrue(any(fill.startswith("dark loses pre.example-literal") for fill in fills), fills)

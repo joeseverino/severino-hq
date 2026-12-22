@@ -125,8 +125,8 @@ now, in the present tense; how it came to be is the commit message's.
 **No page writes a style.** A page's look comes only from HQ's own sheets.
 The policy's `style-src-elem 'self'` refuses a `<style>` element, and HQ
 writes no `style` attribute either: one would be refused once
-`style-src-attr` is `'self'` too, which waits only on a WebKit defect
-([playwright#43617](https://github.com/microsoft/playwright/issues/43617)). A value drawn to scale is
+`style-src-attr` is `'self'` too, which waits only on Safari shipping a WebKit fix
+([327212](https://webkit.org/b/327212)). A value drawn to scale is
 an element that carries it (`<meter>`, `<progress>`, an SVG mark placed in
 percent, `partials/_allocation.html`); a script that places a part writes
 through the CSSOM (`style.setProperty`), which the policy does not govern. A
@@ -428,8 +428,8 @@ and read from there, so a page and the button it describes cannot disagree.
 
 - A link that runs a command is `action_links.command_action`, which takes a
   `variant` of the declared words and no label.
-- Whether a press would succeed is its command's to say, declared once on its
-  handler (`integration_specs.refused_when`). Every press is drawn through
+- Whether a press would succeed is its command's to say, declared once on it
+  (`CapabilitySpec.refused_when`). Every press is drawn through
   `capabilities.refusal`, which asks it without effect of what the press
   names, so one the command would refuse is drawn unusable with that sentence,
   and the runner asks it again before the handler, so a call made anyway is

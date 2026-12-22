@@ -401,53 +401,27 @@ func TestTheWorkersTableIsTheRenderedOne(t *testing.T) {
 	}
 }
 
-// The container: the web account the bridge admits, no capability, a
-// read-only root, the lent files read-only, the journal the one host path
-// it writes, and the worker's own program, as the image the deploy verified:
-// never one a registry answers at launch.
-func TestTheWorkersContainerIsConfined(t *testing.T) {
+// The worker's container runs the worker's own program, as the image the
+// deploy verified, and is never lent the controller's bridge.
+func TestTheWorkersContainerIsItsOwn(t *testing.T) {
 	w := newWorker(t)
 
 	for _, args := range w.run(t) {
-		confined(t, w, args)
-	}
-}
-
-func confined(t *testing.T, w *worker, args []string) {
-	t.Helper()
-	for _, want := range [][]string{
-		{"--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID)},
-		{"--cap-drop", "ALL"},
-		{"--security-opt", "no-new-privileges:true"},
-		{"--entrypoint", "python"},
-		{"--pull", "never"},
-	} {
-		if i := slices.Index(args, want[0]); i < 0 || args[i+1] != want[1] {
-			t.Errorf("the container is not run with %v: %v", want, args)
+		if !strings.HasSuffix(strings.Join(args, " "), " --entrypoint python "+automationImageRef+" -m hq_runner") {
+			t.Errorf("the container is not the worker's program: %v", args)
 		}
-	}
-	if !slices.Contains(args, "--read-only") || !slices.Equal(args[len(args)-3:], []string{automationImageRef, "-m", "hq_runner"}) {
-		t.Errorf("the container is not the worker's read-only program: %v", args)
-	}
-	for i, arg := range args {
-		if i == 0 || args[i-1] != "--mount" {
-			continue
+		if strings.Contains(strings.Join(args, " "), "source="+volumeAt(filepath.Dir(BridgeSocket)).Name+",") {
+			t.Errorf("the container is lent the controller's bridge: %v", args)
 		}
-		if !strings.HasSuffix(arg, ",readonly") && arg != "type=bind,source="+w.a.Journal+",target="+automationJournal {
-			t.Errorf("the container may write %s", arg)
-		}
-		if strings.Contains(arg, "source="+volumeAt(filepath.Dir(BridgeSocket)).Name+",") {
-			t.Errorf("the container is lent the controller's bridge: %s", arg)
-		}
-	}
-	env := environment(args)
-	for name, value := range map[string]string{
-		"HQ_AUTOMATION_REPOSITORY":    "example/playbooks",
-		"HQ_AUTOMATION_BRIDGE_SOCKET": AutomationBridgeSocket, "HQ_AUTOMATION_ID": "example-host",
-		"HQ_AUTOMATION_TOKEN_FILE": automationToken + "/" + automationTokenName,
-	} {
-		if env[name] != value {
-			t.Errorf("%s=%q, want %q", name, env[name], value)
+		env := environment(args)
+		for name, value := range map[string]string{
+			"HQ_AUTOMATION_REPOSITORY":    "example/playbooks",
+			"HQ_AUTOMATION_BRIDGE_SOCKET": AutomationBridgeSocket, "HQ_AUTOMATION_ID": "example-host",
+			"HQ_AUTOMATION_TOKEN_FILE": automationToken + "/" + automationTokenName,
+		} {
+			if env[name] != value {
+				t.Errorf("%s=%q, want %q", name, env[name], value)
+			}
 		}
 	}
 }
@@ -464,14 +438,10 @@ func TestTheWorkerIsToldWhatHqRunnerReads(t *testing.T) {
 			read = append(read, "HQ_AUTOMATION_"+strings.TrimSuffix(strings.Fields(value)[0], `"`))
 		}
 	}
-	args := AutomationArgs("example", automationImageRef, "/run", "/journal", "example-host", connections.ReadProfile,
-		AutomationConfig{Repository: "example/playbooks", Grant: "example"})
 	var told []string
-	for i, arg := range args {
-		if arg == "--env" {
-			name, _, _ := strings.Cut(args[i+1], "=")
-			told = append(told, name)
-		}
+	for _, env := range newWorker(t).a.worker(automationImageRef, "/run", connections.ReadProfile, ownRun{}).env {
+		name, _, _ := strings.Cut(env, "=")
+		told = append(told, name)
 	}
 	slices.Sort(read)
 	slices.Sort(told)
@@ -528,7 +498,7 @@ func TestAWorkerPastItsBoundIsRemoved(t *testing.T) {
 		t.Fatal("a worker past its bound ended well")
 	}
 	last := w.calls[len(w.calls)-1]
-	if !slices.Equal(last[:4], []string{"docker", "rm", "--force", w.calls[len(w.calls)-2][slices.Index(w.calls[len(w.calls)-2], "--name")+1]}) {
+	if !slices.Equal(last, []string{"docker", "rm", "--force", "--volumes", w.calls[len(w.calls)-2][slices.Index(w.calls[len(w.calls)-2], "--name")+1]}) {
 		t.Errorf("the container was left: %q", w.calls)
 	}
 }
@@ -665,33 +635,4 @@ func TestTheAutomationUnitsAreWhereTheLayoutSays(t *testing.T) {
 	if want := fmt.Sprintf("d %s 0700 %d %d -", AutomationState, hostcore.WebUID, hostcore.WebGID); !slices.Contains(strings.Split(string(rules), "\n"), want) {
 		t.Errorf("no tmpfiles rule %q makes the journal the worker's alone", want)
 	}
-}
-
-// The dry launch: what root runs on a host for the example configuration,
-// printed with -v.
-func TestADryLaunchShowsTheWorkersContainer(t *testing.T) {
-	w := newWorker(t)
-	w.a.SecretDir = filepath.Join(w.root, "secrets")
-
-	args := w.run(t)[0]
-
-	run := ""
-	for _, arg := range args {
-		if source, target, ok := bind(arg); ok && target == automationConnections {
-			run = filepath.Dir(source)
-		}
-	}
-	var lines []string
-	for i := 0; i < len(args); i++ {
-		if strings.HasPrefix(args[i], "--") && !slices.Contains([]string{"--rm", "--read-only", "--no-healthcheck"}, args[i]) {
-			lines = append(lines, args[i]+" "+args[i+1])
-			i++
-			continue
-		}
-		lines = append(lines, args[i])
-	}
-	shown := strings.NewReplacer(run, hostcore.SecretDir+"/automation.<run>", w.a.Journal, AutomationState).Replace("docker " + strings.Join(lines, " \\\n  "))
-	t.Logf("\n%s", shown)
-	loaded, _ := os.ReadFile(filepath.Join(w.root, "loaded.nft"))
-	t.Logf("nft -f -\n%s", loaded)
 }

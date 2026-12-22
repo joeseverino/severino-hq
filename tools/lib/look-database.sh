@@ -16,7 +16,13 @@ mkdir -p "${kept}"
 find "${kept}" -maxdepth 1 -name 'run.*' -mmin +120 -exec rm -rf {} +
 own="$(mktemp -d "${kept}/run.XXXXXX")"
 trap 'rm -rf "${own}"' EXIT
-[ ! -f "${kept}/test.sqlite3" ] || cp "${kept}/test.sqlite3" "${own}/test.sqlite3"
+# Each migration as it is now, and as the kept database ran it. Django records
+# a migration by its name alone, so one edited or renumbered since then starts
+# the database afresh.
+git ls-files -z -c -o --exclude-standard -- '*/migrations/*.py' | xargs -0 cksum 2>/dev/null | LC_ALL=C sort >"${own}/migrations"
+if [ -f "${kept}/test.sqlite3" ] && [ -f "${kept}/migrations" ] && [ -z "$(LC_ALL=C comm -23 "${kept}/migrations" "${own}/migrations")" ]; then
+    cp "${kept}/test.sqlite3" "${own}/test.sqlite3"
+fi
 SEVERINO_TEST_DATABASE_PATH="${own}/test.sqlite3"
 export SEVERINO_TEST_DATABASE_PATH
 # shellcheck disable=SC2034 # read by the task that sources this
@@ -27,5 +33,6 @@ keep=--keepdb
 hand_back_look_database() {
     if [ "$1" -lt 128 ] && [ -f "${own}/test.sqlite3" ] && [ ! -e "${own}/test.sqlite3-wal" ]; then
         mv -f "${own}/test.sqlite3" "${kept}/test.sqlite3"
+        mv -f "${own}/migrations" "${kept}/migrations"
     fi
 }

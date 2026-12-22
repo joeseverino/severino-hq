@@ -33,8 +33,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             # needs no control-plane authority.
             Capability.SYNC_DOCUMENTATION,
             documentation.DocumentationSyncCommand,
-            documentation.execute_documentation_sync,
+            documentation.sync_documentation,
             subject_resource="documentation",
+            also_takes=documentation.pruning_takes,
             label="Update docs from an export",
             verb="Update docs",
         ),
@@ -93,7 +94,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 totals=documentation.list_totals,
             ),
-            detail=DetailRead(documentation.get_documentation, DocumentationItem),
+            detail=DetailRead(documentation.get_documentation, DocumentationItem, example="rb-upgrade-containers"),
             identifier="doc_id",
             pass_principal=True,
             search=DocumentationSearch.of(

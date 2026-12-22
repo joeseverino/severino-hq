@@ -136,7 +136,7 @@ class StorageTests(TestCase):
                 private_key=self.private_key,
             ),
             principal=cli_principal(),
-            current_key=self.resource.key,
+            current=self.resource,
         )
 
     def test_the_key_is_sealed_to_the_controller_at_rest(self):
@@ -240,7 +240,7 @@ class StorageTests(TestCase):
                     private_key=other_key,
                 ),
                 principal=cli_principal(),
-                current_key=self.resource.key,
+                current=self.resource,
             )
 
         self.assertFalse(CertificateMaterial.objects.exists())
@@ -265,7 +265,7 @@ class FailClosedTests(TestCase):
                 store_certificate(
                     UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
                     principal=cli_principal(),
-                    current_key=resource.key,
+                    current=resource,
                 )
 
         self.assertFalse(CertificateMaterial.objects.exists())
@@ -297,7 +297,7 @@ class CoverageTests(TestCase):
         store_certificate(
             UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
             principal=cli_principal(),
-            current_key=self.resource.key,
+            current=self.resource,
         )
         self.resource.refresh_from_db()
 
@@ -467,7 +467,7 @@ class UploadCapabilityTests(TestCase):
         elsewhere = self.upload(cli_principal(), target="app-dns")
 
         self.assertEqual(missing["error"]["code"], "not_found")
-        self.assertEqual(elsewhere["error"]["code"], "precondition")
+        self.assertEqual(elsewhere["error"]["code"], "not_found")
         self.assertFalse(CertificateMaterial.objects.exists())
 
     @override_settings(SEVERINO_SEAL_PUBLIC_KEY="")

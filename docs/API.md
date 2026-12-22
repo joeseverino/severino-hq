@@ -364,8 +364,8 @@ place a write reads them.
 The optional `resource` field names the `ResourceSpec` the operation acts on,
 giving clients a stable way to connect discovery, reads, and available writes.
 
-Targeted capabilities may also publish `target_label`, `target_help`,
-`target_query`, `execution_notes` and `target_initial_fields`
+Targeted capabilities also publish `target_label` and `target_help`, and may
+publish `target_query`, `execution_notes` and `target_initial_fields`
 ([Extensions](Plugins.md#the-integration)). They are presentation metadata;
 `target` remains the machine identifier contract.
 
@@ -501,7 +501,7 @@ its pages say whether more follow with `total` null.
 A list that declares its sorts (`ListRead.sorts`) takes `sort`, one of their
 names, which its schema lists; absent, it reads in the first. Each filter it
 declares (`ListRead.filters`) takes several values, comma-separated
-(`?status=active,idea`), each one its schema's pattern allows, and each
+(`?status=active,idea`), which its schema lists where it offers a choice, and each
 toggle (`ListRead.toggles`) is a flag. A list that declares a span of time
 (`ListRead.span`, a `ListSpan` over one moment of its records) takes `since`
 and `before`, each an ISO 8601 date-time, one with no offset in HQ's time
@@ -630,7 +630,7 @@ arguments}`, built from what the finding holds and never read out of a URL.
 
 | Action | Call |
 |---|---|
-| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect` |
+| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it |
 | an offer of its subject's own page | `get_resource` of `relationships`, the subject's node id as `identifier` |
 | an investigation | `get_topology` with the subject as `focus`, and the trace `action_links.INVESTIGATIONS` declares |
 | its `check` | the read it asks for, through `execute_capability` with its `payload`, then `get_findings` with the finding's `rule` |

@@ -26,7 +26,7 @@ from ..adoption import AdoptCommand, adopt
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
-from ..infrastructure import ManagedResourceCommand, save_managed_resource
+from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..inventory import record_identity
 from ..record_errors import PolicyError, RecordNotFound
 from ..report_testing import bridged
@@ -128,14 +128,16 @@ if HYPOTHESIS:
         @rule(key=declarations)
         def apply(self, key):
             if ManagedResource.objects.get(key=key).enabled:
-                request_reconcile(OperationCommand(), consented=consented(self.principal), current_key=key)
+                request_reconcile(
+                    OperationCommand(), consented=consented(self.principal), current=managed().record(key)
+                )
             self._controller("reconcile")
 
         @rule(key=declarations)
         def keep_what_is_live(self, key):
             # Refused when no sweep has listed it: there is nothing live to keep.
             try:
-                accept_observed(OperationCommand(), consented=consented(self.principal), current_key=key)
+                accept_observed(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
             except RecordNotFound:
                 return
             # What it kept is what HQ read, so unless AdGuard changed since,
@@ -155,7 +157,7 @@ if HYPOTHESIS:
 
         @rule(key=consumes(declarations))
         def remove(self, key):
-            request_removal(OperationCommand(), consented=consented(self.principal), current_key=key)
+            request_removal(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
             self._controller("delete")
             assert not ManagedResource.objects.filter(key=key).exists(), "a confirmed removal kept its declaration"
 
@@ -300,7 +302,7 @@ if HYPOTHESIS:
             save_managed_resource(
                 ManagedResourceCommand(key=key, kind=KIND, spec=resource.spec, enabled=enabled),
                 consented=consented(self.principal),
-                current_key=key,
+                current=managed().record(key),
                 sent=frozenset({"enabled"}),
             )
 
@@ -385,6 +387,24 @@ class RecordLifeTests(TestCase):
             machine.look_at_findings()
         finally:
             machine.teardown()
+
+    def test_a_record_switched_on_again_is_judged_by_the_last_read(self):
+        """The order CI's run found: the sweeps while it was off never moved when it was seen."""
+
+        for answer in ANSWERS:
+            with self.subTest(live=answer):
+                machine = RecordLife()
+                try:
+                    key = machine.create("app.example.com", "192.0.2.10")
+                    machine.apply(key)
+                    machine.switch_off(key)
+                    machine.changed_at_adguard("app.example.com", answer)
+                    for _ in range(4):
+                        machine.sweep()
+                    machine.switch_on(key)
+                    machine.look_at_findings()
+                finally:
+                    machine.teardown()
 
     def test_a_read_its_removal_overtook_takes_nothing_back(self):
         """The order the machine found: the controller carries a read an act overtook."""

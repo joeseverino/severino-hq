@@ -70,16 +70,16 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
 from .app_update_approval import App, Holder
+from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused, refused_when
+from .integration_specs import CapabilitySpec, Named, Refused
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
 lazy from .app_update_approval import applies_on, held_back, merge_fix, updates_of
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
-lazy from .approval_subjects import every_call, waits_for_a_person
-lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
+lazy from .approval_subjects import every_call
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
 lazy from .containers.running import containers
@@ -252,7 +252,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> Operatio
     save_managed_resource(
         ManagedResourceCommand(key=key, kind=PROPOSAL_KIND, spec=spec),
         consented=consented,
-        current_key=key if current else None,
+        current=current,
     )
     repository, branch, targets = spec["repository"], spec["branch"], [[managed_by(item).app, ""]]
     then = {THEN: SEQUENCE.then(repository=repository, branch=branch, path=spec["path"], targets=targets, **applies)}
@@ -261,7 +261,9 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> Operatio
     flows = [updates_of(repository, targets, branch)]
     if rule := next(each.raised_by for each in STANDARD if each.id == command.check):
         flows.append(FINDING_RUN.flow(matter_key(rule, machine_nodes()(item.machine.name), item.running.name)))
-    return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then, flows=flows)
+    return request_proposal(
+        OperationCommand(), consented=consented, current=ManagedResource.objects.get(key=key), carries=then, flows=flows
+    )
 
 
 def proposed(operation: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
@@ -362,7 +364,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
-            refused_when(_fix_refused)(waits_for_a_person(every_call)(propose_fix)),
+            propose_fix,
+            refused_when=_fix_refused,
+            waits=every_call,
             execution_notes=(
                 "Refuse a met check, one HQ writes no change for, or a Compose file no repository holds.",
                 (

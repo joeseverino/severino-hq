@@ -37,7 +37,7 @@ def _part(name):
     return f"scripts/{name}.html"
 
 
-@tag("source", "tree")
+@tag("source")
 class ScriptFrameTests(SimpleTestCase):
     def test_every_frame_a_script_clones_is_drawn_by_the_server(self):
         """A script adds markup only by cloning a <template> the server drew,

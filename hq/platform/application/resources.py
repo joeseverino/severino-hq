@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic_core import to_json
 
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
+from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .contracts import Closed
 from .describe import Describe
 from .field_masks import FieldMaskRefusal, Fields, field_paths, kept_fields, selected
@@ -144,10 +144,12 @@ def several_like(character: str, longest: int) -> str:
 def several_of(values: Iterable[str]) -> str:
     """The pattern of a comma-separated text whose every part is one of
     ``values``: a query field held to it lists them in its schema and refuses
-    any other part, as ``one_of`` does for one."""
+    any other part, as ``one_of`` does for one. It takes as many parts as
+    there are values, enough to ask for every one."""
 
-    either = "|".join(re.escape(value) for value in dict.fromkeys(values))
-    return rf"^(?:{either})(?:,(?:{either}))*$"
+    chosen = tuple(dict.fromkeys(values))
+    either = "|".join(re.escape(value) for value in chosen)
+    return rf"^(?:{either})(?:,(?:{either})){{0,{len(chosen) - 1}}}$"
 
 
 class EmptyQuery(ResourceQuery):
@@ -297,7 +299,7 @@ RESOURCES_SCHEMA_VERSION = 6
 class ResourceCatalog(TypedDict):
     """What ``describe_resources`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(RESOURCES_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     resources: Annotated[list[ResourceDescription], Describe("Each resource asked for: every one, or the one named.")]
 
 

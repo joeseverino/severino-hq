@@ -68,7 +68,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 	identities := deref(found.Credentials.FederatedIdentities)
 	// Pocket ID spends an assertion's jti only where its credential has
 	// Replay protection on (backend/internal/oidc/federated_client_auth.go at
-	// v3.0.0), so every credential must have it.
+	// v3.3.0), so every credential must have it.
 	read.Replay = len(identities) > 0
 	for _, identity := range identities {
 		for _, key := range deref(identity.PublicKeys) {
@@ -96,7 +96,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 
 // pocketIDMissing is the role claims a policy keeps out of an agent's access
 // token: each needs a mapping of the person's own field of that name
-// (claimmappingpolicy/models.go, UserField, at v3.0.0) into access tokens,
+// (claimmappingpolicy/models.go, UserField, at v3.3.0) into access tokens,
 // under a scope an agent's sign-in asks for (oidc/claims_service.go,
 // isScopeMatching).
 func pocketIDMissing(policy pocketidapi.ClaimMappingPolicyDto, reads runtime.PocketIDAPISpecPocketIDReads) []string {
@@ -160,19 +160,20 @@ func pocketIDSettings(settings []pocketidapi.AppConfigVariableDto, reads runtime
 	return shown
 }
 
-// pocketIDRead reads Pocket ID's own settings beside HQ's API: HQ's two
-// clients, each client granted on the API or holding own_device there, the
-// default policy and each agent's own, and the settings shown. It costs a
-// read per page of clients, one of the policy list, one of the default
-// policy, and one of each other policy an agent holds.
-func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec PocketIDAPISpec, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last PocketIDAPIStatus) (pocketIDReading, error) {
-	listed, err := pocketIDByID("clients", func(each pocketidapi.ClientWithAllowedGroupsDto) string { return each.ID }, func(page, limit *int) ([]pocketidapi.ClientWithAllowedGroupsDto, int, error) {
+// pocketIDClients is every client's own record, by its id, one read per page.
+func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponses) (map[string]pocketidapi.ClientWithAllowedGroupsDto, error) {
+	return pocketIDByID("clients", func(each pocketidapi.ClientWithAllowedGroupsDto) string { return each.ID }, func(page, limit *int) ([]pocketidapi.ClientWithAllowedGroupsDto, int, error) {
 		found, err := json200(client.GETApiAdminClientsWithResponse(ctx, &pocketidapi.GETApiAdminClientsParams{PaginationPage: page, PaginationLimit: limit}))
 		return deref(found.Data), found.Pagination.TotalPages, err
 	})
-	if err != nil {
-		return pocketIDReading{}, err
-	}
+}
+
+// pocketIDRead reads Pocket ID's own settings beside HQ's API: HQ's two
+// clients, each client granted on the API or holding own_device there, the
+// default policy and each agent's own, and the settings shown. It costs a
+// read of the policy list, one of the default policy, and one of each other
+// policy an agent holds.
+func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec PocketIDAPISpec, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last PocketIDAPIStatus) (pocketIDReading, error) {
 	defaultID, err := pocketIDDefault(ctx, client)
 	if err != nil {
 		return pocketIDReading{}, err

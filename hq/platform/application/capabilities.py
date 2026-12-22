@@ -14,10 +14,11 @@ from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
+from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide
+from .command_target import CURRENT, TARGET_KINDS
 from .contracts import DOTTED_NAME, Effect
 from .default_hold import kind_waits
 from .describe import Describe, listed
@@ -28,19 +29,16 @@ from .integration_specs import (
     IDEMPOTENCY_HEADER,
     SENT_KEYWORD,
     STALE_WRITE_KEYWORD,
-    TARGET_KINDS,
     CapabilitySpec,
     Named,
     Refused,
     capability_schema,
     command_adapter,
-    kept_by,
-    refusal_declared,
 )
 from .integrations import held_graph
 from .labels import human_label
 from .projection import QueryRefusal, read_once, serialized_reads, shared_until_written
-from .record_errors import HostRefusal, PolicyError
+from .record_errors import HostRefusal, PolicyError, StaleRecord
 from .refusal_codes import Code
 from .refusal_status import Refusal, RefusalEnvelope, next_call, refusal_of, refuse, refused
 from .sealing import Sealed, sealer
@@ -104,13 +102,13 @@ def refusal(
     rows draw it."""
 
     spec = capability_spec(name)
-    if spec is None or (refusal_declared(spec) is None and taken_by(name) is None):
+    if spec is None or (spec.refused_when is None and taken_by(name) is None):
         return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
     named: Named = (
         str(target)
-        if spec.target_kind and not isinstance(target, Mapping)
+        if spec.target and not isinstance(target, Mapping)
         else dict(_spelled({**(target if isinstance(target, Mapping) else {}), **(query or {})}))
     )
     key = sorted(named.items()) if isinstance(named, Mapping) else named
@@ -136,9 +134,8 @@ def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tu
     the command's own, else its workflow's, where a step takes it and no
     instance offers it now (``instances.unoffered``)."""
 
-    why = refusal_declared(spec)
     try:
-        refused = why(named, asker) if why is not None else None
+        refused = spec.refused_when(named, asker) if spec.refused_when is not None else None
     except HostRefusal as exc:
         # The handler's own refusal of what it is named (a record not there), which nothing settles.
         return Refusal(exc.code, exc.reason, exc.details), False
@@ -154,7 +151,7 @@ def named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Na
     command's fields, each spelled as a press's address spells it, a field of
     a nested one by its dotted name (``parameters.mount``)."""
 
-    if spec.target_kind:
+    if spec.target:
         return "" if target is None else str(target)
     return dict(_spelled(_fields_of(command) or {}))
 
@@ -254,14 +251,12 @@ def _reachable(principal: Principal, *, name: str | None = None, resource: str |
 
 # The shape describe_capabilities answers in; it moves when that shape does.
 CAPABILITIES_SCHEMA_VERSION = 2
-# That version as every door declares it: the one number the catalog carries.
-CapabilitiesVersion = Annotated[SchemaVersion, Pinned(CAPABILITIES_SCHEMA_VERSION)]
 
 
 class CapabilityCatalog(TypedDict):
     """What ``describe_capabilities`` answers."""
 
-    schema_version: CapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: Annotated[list[CapabilityDescription], Describe("Each command asked for that you can run from here.")]
 
 
@@ -298,10 +293,10 @@ def describe_capabilities(
                 capability.value if isinstance(capability, Capability) else capability
                 for capability in spec.required_capabilities
             ],
-            "target": spec.target_kind,
-            "target_label": spec.target_label,
-            "target_help": spec.target_help,
-            "target_query": dict(spec.target_query),
+            "target": spec.target.sent_as if spec.target else None,
+            "target_label": spec.target.label if spec.target else "",
+            "target_help": spec.target.help if spec.target else "",
+            "target_query": dict(spec.target.query) if spec.target else {},
             "execution_notes": list(spec.execution_notes),
             "target_initial_fields": list(spec.target_initial_fields),
             "input_schema": capability_schema(spec),
@@ -312,14 +307,10 @@ def describe_capabilities(
     return {"schema_version": CAPABILITIES_SCHEMA_VERSION, "capabilities": described}
 
 
-def _target_keyword(spec: CapabilitySpec, target: str | int | None) -> dict[str, Any]:
-    """Bind the target to the keyword its capability declared it under."""
+def _acted_on(spec: CapabilitySpec, target: str | int | None) -> dict[str, Any]:
+    """The record a call names, as its handler takes it, refused as not found where HQ holds none."""
 
-    if not spec.target_kind:
-        return {}
-    # ``read_call`` has held the target to its kind, so it coerces.
-    kind = TARGET_KINDS[spec.target_kind]
-    return {kind.keyword: kind.coerce(target)}
+    return {} if spec.target is None or target is None else {CURRENT: spec.target.record(target)}
 
 
 def execute_capability(
@@ -481,6 +472,8 @@ def _authorized_run(
             )
         )
     command = validate_command(spec, payload, target)
+    if spec.also_takes is not None:
+        principal.require(*spec.also_takes(command))
     # A held request has acted on nothing, so it is answered afresh each
     # time: the same key runs the command once a person has agreed.
     # A retry of a call that ran is answered as it was (``_once``), whatever
@@ -608,13 +601,13 @@ def _target_refusal(
     rather than of the envelope, whose schema every capability shares.
     """
 
-    if spec.target_kind and target is None:
+    if spec.target and target is None:
         return refuse(
             Code.TARGET_REQUIRED,
             f"{spec.name} requires a target: send the record it acts on as target.",
             {"field": "target"},
         )
-    if not spec.target_kind and target is not None:
+    if not spec.target and target is not None:
         return refuse(
             Code.TARGET_NOT_ALLOWED,
             f"{spec.name} does not accept a target: send the call without one.",
@@ -634,9 +627,9 @@ def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str 
     fields reads them as the record will hold them.
     """
 
-    kept = kept_by(spec)
-    if kept is not None and (target is not None or not spec.target_kind):
-        payload = {**kept.read(*_target_keyword(spec, target).values()), **payload}
+    kept = spec.keeps
+    if kept is not None and (target is not None or not spec.target):
+        payload = {**kept.read(*_acted_on(spec, target).values()), **payload}
     # Read as JSON in strict mode, the form every door's payload holds: the
     # published schema's types are the only ones taken, so ``0`` is never
     # false nor ``"3"`` a number, and a day or a UUID is its text.
@@ -774,15 +767,20 @@ def _run(
         STALE_WRITE_KEYWORD: expected_updated_at,
         SENT_KEYWORD: sent,
     }
-    arguments = _target_keyword(spec, target) | {keyword: given[keyword] for keyword in spec.takes}
+    arguments = _acted_on(spec, target) | {keyword: given[keyword] for keyword in spec.takes}
     with (
         bindings.audit_operation(operation=spec.name, principal=principal),
         audit_connection(getattr(command, "connection_ref", "") or ""),
         tallied() as written,
         ringing() as asked,
     ):
-        # ast-grep-ignore: capability-handler-run-by-the-runner
-        result = spec.handler(command, **arguments)
+        try:
+            # ast-grep-ignore: capability-handler-run-by-the-runner
+            result = spec.handler(command, **arguments)
+        except StaleRecord as exc:
+            if spec.target is None:
+                raise
+            raise StaleRecord(f"That {spec.target.noun} changed after it was read.") from exc
         if spec.effect.changes and not written:
             # A write whose handler recorded no row still leaves its act: what
             # ran, under the row's operation, and how it ended. An ask for a
