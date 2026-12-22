@@ -250,8 +250,9 @@ class SingleStatementSearchTests(TestCase):
         self.assertEqual(len(queries), 1 + len(hit))
         statements = [query["sql"] for query in queries]
         self.assertEqual(len([sql for sql in statements if "search_index_fts" in sql]), 1)
-        self.assertEqual(len([sql for sql in statements if "projects_project" in sql]), 1)
-        self.assertEqual(len([sql for sql in statements if "core_auditlog" in sql]), 1)
+        fetches = [sql for sql in statements if "search_index_fts" not in sql]
+        self.assertEqual(len([sql for sql in fetches if "projects_project" in sql]), 1)
+        self.assertEqual(len([sql for sql in fetches if "core_auditlog" in sql]), 1)
 
     def test_a_scope_without_a_hit_is_not_fetched(self):
         with CaptureQueriesContext(connection) as queries:

@@ -46,7 +46,10 @@ def apply_search(queryset: QuerySet, *, scope: str, query: str, principal: Princ
     statement carries the same few parameters however many rows match.
     """
     _authorize(scope, principal)
-    identifier_field = by_scope()[scope].identifier_field
+    definition = by_scope()[scope]
+    identifier_field = definition.identifier_field
+    if (untold := definition.untold(principal)) is not None:
+        queryset = queryset.exclude(pk__in=untold.values("pk"))
     position = search_backend.position(
         scope=scope,
         query=query,
@@ -86,12 +89,23 @@ def _may_search(scope: str, principal: Principal) -> bool:
     return principal.permits(*_required(scope))
 
 
+def _identifiers(records: QuerySet, definition: SearchDefinition) -> QuerySet:
+    """What the index files each of ``records`` under, as the text it holds."""
+
+    return records.order_by().values_list(Cast(F(definition.identifier_field), CharField()))
+
+
 def _global_search(query: str, *, principal: Principal, limit_per_scope: int, found: frozenset[str]) -> dict:
     # Authorization decides which scopes the index is asked about, so a scope
     # the principal may not search is never read, not read and then dropped.
     definitions = by_scope()
     permitted = [scope for scope in definitions if _may_search(scope, principal)]
-    hits_by_scope = search_backend.search_scopes(scopes=permitted, query=query, limit=limit_per_scope)
+    untold = {
+        scope: _identifiers(hidden, definitions[scope])
+        for scope in permitted
+        if (hidden := definitions[scope].untold(principal)) is not None
+    }
+    hits_by_scope = search_backend.search_scopes(scopes=permitted, query=query, limit=limit_per_scope, untold=untold)
     groups = []
     for scope in permitted:
         definition = definitions[scope]

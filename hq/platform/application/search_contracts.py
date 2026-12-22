@@ -11,7 +11,9 @@ lazy from django.core.exceptions import ValidationError
 from .labels import field_label
 
 if TYPE_CHECKING:
-    from django.db.models import Model
+    from django.db.models import Model, QuerySet
+
+    from .security import Principal
 
 
 def search_lines(value: Any, labels: Mapping[str, str] = MappingProxyType({})) -> Iterator[str]:
@@ -131,6 +133,13 @@ class SearchDefinition:
         history is none."""
 
         return True
+
+    def untold(self, principal: Principal) -> QuerySet | None:
+        """The records ``principal`` may not be told of, left out of the match
+        itself, so no count or place in the results says one was found; None
+        for a kind that tells every reader the same."""
+
+        return None
 
     def url(self, instance: Model) -> str:
         # Django leaves get_absolute_url for a model to define or not.

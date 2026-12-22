@@ -255,7 +255,16 @@ is refused the audit log (`read_audit_log`) and the calendar
   failed login, logout, upload, export, and import events, and refusals. An
   authenticated caller's refusal gets its own row; rejected credentials are
   counted per surface, source and reason per minute. Credentials are never
-  recorded.
+  recorded, nor is what moved in a field HQ derives for its own use (declared
+  `editable=False`: a digest, a generation, a lease).
+- Every machine read of the audit log (the `audit` resource, search, the
+  dashboard's recent activity) keeps each row about a doc its reader may not
+  read, and withholds its words: the doc's ID, title, record id and message
+  (`audit_specs.told`). Text search never finds such a row, and no sort places
+  it by what it says. The reader still learns that some doc changed, when, how
+  and by whom. A doc since removed is withheld, since nothing says it was
+  safe. A sentence another record's row stores is told as written, so one that
+  quotes a doc's title says it, as that record itself does.
 - Routine machine events (a connection probed by a sweep) are deleted after
   30 days (`SEVERINO_AUDIT_ROUTINE_DAYS`) by the daily `audit.prune`
   job. Only the types listed in `hq.platform.core.audit.ROUTINE_EVENTS` are eligible, and

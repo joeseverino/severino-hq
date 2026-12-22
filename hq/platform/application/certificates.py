@@ -23,6 +23,7 @@ from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import secrets
+from hq.platform.core.audit import say_on_save
 from hq.platform.core.secrets import NO_SEAL_KEY
 
 from .answer_fields import CallMessage
@@ -169,6 +170,8 @@ def store_certificate(
         targets=delivery_targets(),
         resource_key=resource.key,
     )
+    # A renewal at the same names moves no field anyone set, so its row says it.
+    say_on_save(resource, f"Certificate uploaded for {', '.join(details['domains'])}")
     resource.save(update_fields=("spec", "generation", "desired_fingerprint", "updated_at"))
     return {
         "ok": True,

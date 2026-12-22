@@ -47,6 +47,29 @@ class AuditDetailPageTests(SignedInTestCase):
                 self.assertEqual(page.status_code, 200)
                 self.assertNotIn("about", page.context)
 
+    def test_a_row_stored_with_hq_s_own_fields_reads_as_one_stored_without(self):
+        own = {"desired_fingerprint": ["a" * 64, "b" * 64], "generation": [1, 2]}
+        listed = f"Desired fingerprint from {'a' * 39}… to {'b' * 39}…"
+        answer = "Spec › Answer from 192.0.2.10 to 192.0.2.11"
+        for changes, message, reads in (
+            ({"spec": {"Answer": ["192.0.2.10", "192.0.2.11"]}, **own}, f"{answer}; {listed}", answer),
+            (own, listed, ""),
+            # What its save said it meant is no list of changes.
+            (own, "Certificate uploaded", "Certificate uploaded"),
+        ):
+            row = AuditLog.objects.create(
+                action=AuditLog.Action.UPDATED,
+                object_type=audited_labels()[ManagedResource],
+                message=message,
+                metadata={"changes": changes},
+            )
+            for page in (reverse("core:audit_list"), reverse("core:audit_detail", args=[row.pk])):
+                with self.subTest(message=message, page=page):
+                    shown = self.client.get(page).content.decode().replace("\N{NO-BREAK SPACE}", " ")
+                    self.assertIn(reads, shown)
+                    self.assertNotIn("a" * 20, shown)
+                    self.assertNotIn("Generation", shown)
+
     def test_a_metadata_value_naming_a_thing_reads_as_that_thing(self):
         """A refusal's code reads as the words it declares, and a command by its
         title opening its page, never as the codes the row stores."""

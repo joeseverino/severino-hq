@@ -1,16 +1,20 @@
 """Swappable indexed-search backend used by the table query engine."""
 
 import shlex
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Protocol, override
 
 from django.db import connection
-from django.db.models import Func, IntegerField
+from django.db.models import Func, IntegerField, QuerySet
 from django.db.models.expressions import Expression
 
 from hq.platform.application.labels import DOT
 
 SnippetParts = list[tuple[str, bool]]
+# The object ids each scope leaves out of a match, for a reader not told of every record.
+type Untold = Mapping[str, QuerySet]
+NONE_UNTOLD: Untold = MappingProxyType({})
 
 
 class SearchBackend(Protocol):
@@ -23,11 +27,12 @@ class SearchBackend(Protocol):
     """
 
     def search_scopes(
-        self, *, scopes: Sequence[str], query: str, limit: int
+        self, *, scopes: Sequence[str], query: str, limit: int, untold: Untold = NONE_UNTOLD
     ) -> dict[str, list[tuple[str, SnippetParts]]]:
         """Return each scope's first ``limit`` hits as (object id, snippet parts).
 
-        Only the named scopes are read. A scope with no hit has no key.
+        Only the named scopes are read, without the object ids ``untold``
+        names in one. A scope with no hit has no key.
         """
 
     def position(self, *, scope: str, query: str, limit: int, identifier: Expression) -> Expression | None:
@@ -65,7 +70,7 @@ _RANKED_SQL = """
     FROM search_index_fts AS search
     JOIN search_index_searchdocument AS document
       ON document.id = search.rowid
-    WHERE search_index_fts MATCH %s AND document.scope IN ({scopes})
+    WHERE search_index_fts MATCH %s AND document.scope IN ({scopes}){untold}
 """
 
 # A hit's passage, cut from its body (column 2, after its title and its
@@ -98,9 +103,20 @@ _POSITION_SQL = """(
 )"""
 
 
-def _ranked_sql(scopes: Sequence[str]) -> str:
+def _ranked_sql(scopes: Sequence[str], untold: str = "") -> str:
     """The ranking statement for this many scopes; only placeholders vary."""
-    return _RANKED_SQL.format(scopes=", ".join(["%s"] * len(scopes)))
+    return _RANKED_SQL.format(scopes=", ".join(["%s"] * len(scopes)), untold=untold)
+
+
+def _untold_sql(untold: Untold) -> tuple[str, list[object]]:
+    """The condition that leaves ``untold`` out before a hit is ranked or counted, and its parameters."""
+
+    said, params = "", []
+    for scope, ids in untold.items():
+        sql, held = ids.query.sql_with_params()
+        said += f" AND NOT (document.scope = %s AND document.object_id IN ({sql}))"
+        params += [scope, *held]
+    return said, params
 
 
 class IndexPosition(Func):
@@ -152,15 +168,16 @@ def snippet_parts(raw: str) -> SnippetParts:
 
 class SQLiteFTS5Backend:
     def search_scopes(
-        self, *, scopes: Sequence[str], query: str, limit: int
+        self, *, scopes: Sequence[str], query: str, limit: int, untold: Untold = NONE_UNTOLD
     ) -> dict[str, list[tuple[str, SnippetParts]]]:
         expression = _fts_query(query)
         if not expression or not scopes:
             return {}
-        sql = _SNIPPETS_SQL.format(snippet=SNIPPET, ranked=_ranked_sql(scopes))
+        without, held = _untold_sql(untold)
+        sql = _SNIPPETS_SQL.format(snippet=SNIPPET, ranked=_ranked_sql(scopes, without))
         hits: dict[str, list[tuple[str, SnippetParts]]] = {}
         with connection.cursor() as cursor:
-            cursor.execute(sql, [expression, *scopes, limit, expression])
+            cursor.execute(sql, [expression, *scopes, *held, limit, expression])
             for scope, object_id, raw in cursor.fetchall():
                 hits.setdefault(scope, []).append((object_id, snippet_parts(raw)))
         return hits

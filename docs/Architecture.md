@@ -1024,7 +1024,8 @@ MCP results omit sensitive and restricted documentation identifiers throughout.
 A person reads them whole, on the doc's page and where another record's page
 links one, through `read_sensitive_documentation`, which `HELD_ONLY_AT` keeps
 from every agent door; `application.sensitivity` is the one place either rule
-is applied.
+is stated. A kind whose text not every reader may be told says which records in
+its search's `SearchDefinition.untold`, which leaves them out of the match.
 
 **Documentation sync.** `documentation.sync` is the one external sync. The
 local vault MCP emits the manifest and `hq sync` sends it as one

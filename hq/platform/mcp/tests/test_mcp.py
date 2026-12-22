@@ -5,14 +5,24 @@ from unittest import mock
 
 from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from hq.domains.assets.models import Asset
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
+from hq.platform.application.history import near
 from hq.platform.application.plugin_testing import offering
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.security import AuthorizationError, Capability, Principal, is_interactive
+from hq.platform.application.resources import get_resource, list_resource
+from hq.platform.application.security import (
+    AuthorizationError,
+    Capability,
+    Principal,
+    is_interactive,
+    mcp_principal,
+    operator_capabilities,
+)
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.sentinel import (
     CONNECTION as SENTINEL_CONNECTION,
@@ -86,8 +96,6 @@ class ServiceTests(SentinelMixin, TestCase):
     """
 
     def setUp(self):
-        from hq.platform.application.security import mcp_principal
-
         from ..identity import set_principal
 
         self.enterContext(set_principal(mcp_principal()))
@@ -123,6 +131,50 @@ class ServiceTests(SentinelMixin, TestCase):
         self.assertEqual(result["technologies"], ["Django", "MCP"])
         self.assertEqual(result["relationships"]["assets"], [asset.slug])
         self.assertEqual(result["relationships"]["documentation"], ["rb-hq-mcp"])
+
+    def test_no_read_of_the_audit_log_names_a_doc_its_reader_may_not(self):
+        levels = DocumentationRecord.Sensitivity
+        for level in levels.values:
+            doc = DocumentationRecord.objects.create(
+                doc_id=f"rb-{level}", title=f"Quillwort {level}", sensitivity=level
+            )
+            doc.title = f"Bracken {level}"
+            doc.save()
+        gone = DocumentationRecord.objects.create(
+            doc_id="rb-gone", title="Quillwort gone", sensitivity=levels.RESTRICTED
+        )
+        gone.delete()
+        agent = mcp_principal()
+        person = Principal("example-person", "web", operator_capabilities())
+
+        def told(principal):
+            rows = list_resource("audit", {"limit": 100}, principal=principal)["items"]
+            return {
+                "rows": rows,
+                "each": [get_resource("audit", row["id"], principal=principal) for row in rows],
+                "operations": list_resource("audit", {"events": True}, principal=principal)["items"],
+                "by message": list_resource("audit", {"sort": "message"}, principal=principal)["items"],
+                **{
+                    f"{name} found by {text}": list_resource(name, {"query": text}, principal=principal)["items"]
+                    for name in ("audit", "search")
+                    for text in ("Quillwort", "Bracken", "rb")
+                },
+                "near a finding": [str(moment.title) for moment in near(timezone.now(), limit=50)],
+            }
+
+        withheld = (levels.SENSITIVE, levels.RESTRICTED, "gone")
+        for read, answer in told(agent).items():
+            for level in withheld:
+                with self.subTest(read=read, level=level):
+                    self.assertNotIn(f"rb-{level}", str(answer))
+                    self.assertNotIn(f"Quillwort {level}", str(answer))
+                    self.assertNotIn(f"Bracken {level}", str(answer))
+        # The log has no gap: every row is there, and one about a safe doc is named.
+        self.assertEqual([row["id"] for row in told(agent)["rows"]], [row["id"] for row in told(person)["rows"]])
+        self.assertIn("rb-internal", str(told(agent)["rows"]))
+        self.assertIn("rb-restricted", str(told(person)["rows"]))
+        # Nothing a withheld row says decides where an order puts it.
+        self.assertFalse(any(row["message"] for row in told(agent)["by message"][: len(withheld)]))
 
     def test_the_documentation_list_and_its_totals_leave_out_sensitive_and_restricted_records(self):
         DocumentationRecord.objects.create(

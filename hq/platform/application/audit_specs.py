@@ -1,12 +1,15 @@
 """The audit log, as a searchable resource read a page at a time."""
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, TypedDict, override
 
-from django.db.models import Q, QuerySet
+from django.db.models import Case, CharField, F, Q, QuerySet, TextField, Value, When
+from django.db.models.functions import Cast
 from pydantic import Field
 
 from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, who
+lazy from hq.domains.docs_index.models import DocumentationRecord
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, who
+lazy from hq.platform.core.audit_words import called, message_of, titled, withheld
 
 from . import history
 from .answer_fields import PageUrl
@@ -18,8 +21,9 @@ from .record_errors import RecordNotFound
 from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
 from .routes import reverse
-from .search_contracts import SearchDefinition
-from .security import Capability
+from .search_contracts import SearchDefinition, search_lines
+from .security import Capability, Principal
+from .sensitivity import reads_whole, safe_records
 from .ui import ended
 lazy from .approvals import AUDIT_LABEL
 lazy from .held_answer import awaiting_ids
@@ -47,9 +51,17 @@ class AuditChange(TypedDict):
     action: Annotated[str, Describe(ended(f"What was done: {listed(AuditLog.Action.values)}"))]
     action_label: Annotated[str, Describe("What was done, in the words the log says it in.")]
     object_type: Annotated[str, Describe("The kind of record it was done to; empty for none.")]
-    object_id: Annotated[str, Describe("That record's id; empty for none.")]
-    object_repr: Annotated[str, Describe("What that record was called when it was done.")]
-    message: Annotated[str, Describe("What it says happened; empty when it says nothing more.")]
+    object_id: Annotated[str, Describe("That record's id; empty for none, or for a doc this reader may not read.")]
+    object_repr: Annotated[
+        str,
+        Describe(
+            "What that record was called when it was done; for a doc this reader may not read, only that it is one."
+        ),
+    ]
+    message: Annotated[
+        str,
+        Describe("What it says happened; empty when it says nothing more, or is about a doc this reader may not read."),
+    ]
     actor: Annotated[str, Describe("Who or what acted; empty for nobody recorded.")]
 
 
@@ -80,9 +92,9 @@ def _change(event: AuditLog) -> AuditChange:
         "action": event.action,
         "action_label": event.get_action_display(),
         "object_type": event.object_type,
-        "object_id": event.object_id,
-        "object_repr": event.object_repr,
-        "message": event.message,
+        "object_id": "" if withheld(event) else event.object_id,
+        "object_repr": called(event),
+        "message": message_of(event),
         "actor": who(event).actor,
     }
 
@@ -114,11 +126,34 @@ def _item(event: AuditLog, line: history.HistoryLine | None = None) -> dict[str,
     }
 
 
-def audit_rows(*, about: str | None = None, awaiting: bool = False) -> QuerySet[AuditLog]:
-    """The rows of the log one record or the approval queue narrows it to,
-    each with where it was recorded."""
+def _of_untold_doc() -> Q:
+    """The audit rows about a doc that is not safe now, whatever it was when
+    the row was written, one since removed among them: nothing says it was."""
 
-    rows = record_timeline(about) if about else AuditLog.objects.all()
+    safe = safe_records().annotate(key=Cast("pk", CharField())).values("key")
+    return Q(object_type=audited_labels()[DocumentationRecord]) & ~Q(object_id="") & ~Q(object_id__in=safe)
+
+
+def told(rows: QuerySet[AuditLog], principal: Principal) -> QuerySet[AuditLog]:
+    """``rows`` of the audit log as ``principal`` may be told them, none left
+    out: each about a doc it may not read is marked ``withheld``, which every
+    reader of a row's words asks (``core.audit_words``). ``told_message`` is
+    the message to order by, so an order tells no withheld one."""
+
+    if reads_whole(principal):
+        return rows.annotate(told_message=F("message"))
+    untold = _of_untold_doc()
+    return rows.annotate(
+        withheld=Case(When(untold, then=Value(True)), default=Value(False)),
+        told_message=Case(When(untold, then=Value("", output_field=TextField())), default=F("message")),
+    )
+
+
+def audit_rows(principal: Principal, *, about: str | None = None, awaiting: bool = False) -> QuerySet[AuditLog]:
+    """The rows of the log one record or the approval queue narrows it to, as
+    ``principal`` may be told them, each with where it was recorded."""
+
+    rows = told(record_timeline(about) if about else AuditLog.objects.all(), principal)
     rows = rows.select_related("user").annotate(source=history.source_of_event())
     if awaiting:
         rows = rows.filter(action=AuditLog.Action.CREATED, object_type=AUDIT_LABEL, object_id__in=awaiting_ids())
@@ -126,12 +161,12 @@ def audit_rows(*, about: str | None = None, awaiting: bool = False) -> QuerySet[
 
 
 def list_audit(
-    *, about: str | None = None, awaiting: bool = False, events: bool = False, limit: int = 50
+    *, principal: Principal, about: str | None = None, awaiting: bool = False, events: bool = False, limit: int = 50
 ) -> dict[str, Any]:
     """The log a page at a time, newest first, never counted; with
     ``events``, each operation once, as its line."""
 
-    rows = guarded(audit_rows(about=about, awaiting=awaiting))
+    rows = guarded(audit_rows(principal, about=about, awaiting=awaiting))
     if not events:
         return page_of(rows, limit, each=_item)
     # Each line reads its operation's other rows from those the filters kept.
@@ -150,10 +185,10 @@ def list_audit(
     return {**page, "items": [_item(event, line_of.get(event.pk)) for event in page["items"]]}
 
 
-def get_event(event_id: int) -> dict[str, Any]:
+def get_event(event_id: int, *, principal: Principal) -> dict[str, Any]:
     """One row of the log by its id."""
 
-    event = audit_rows().filter(pk=event_id).first()
+    event = audit_rows(principal).filter(pk=event_id).first()
     if event is None:
         raise RecordNotFound("No audit row has that id.")
     return _item(event)
@@ -168,6 +203,23 @@ def _recorded(object_type: str, action: str = AuditLog.Action.UPDATED) -> tuple[
 def _routine() -> tuple[tuple[int], tuple[()]]:
     action, object_type = next(iter(ROUTINE_EVENTS))
     return _recorded(object_type, action)
+
+
+class AuditSearch(SearchDefinition):
+    """The log found by its rows' words as every reader says them, and never
+    by words its reader is not told."""
+
+    @override
+    def body(self, instance: Any) -> str:
+        return "\n".join(search_lines(message_of(instance)))
+
+    @override
+    def title(self, instance: Any) -> str:
+        return titled(instance)
+
+    @override
+    def untold(self, principal: Principal) -> QuerySet[AuditLog] | None:
+        return None if reads_whole(principal) else AuditLog.objects.filter(_of_untold_doc())
 
 
 def resources() -> tuple[ResourceSpec, ...]:
@@ -186,7 +238,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                     *ListSort.both("object_type", "Type"),
                     *ListSort.both("user__username", "User"),
                     *ListSort.both("action", "Action"),
-                    *ListSort.both("message", "Message"),
+                    ListSort("message", "Message A–Z", ("told_message",)),
+                    ListSort("-message", "Message Z–A", ("-told_message",)),
                 ),
                 filters=(
                     ListFilter("source", "Where", history.SOURCES),
@@ -219,12 +272,12 @@ def resources() -> tuple[ResourceSpec, ...]:
             detail=DetailRead(get_event, AuditItem),
             identifier="id",
             identifier_type=RecordId,
-            search=SearchDefinition.of(
+            pass_principal=True,
+            search=AuditSearch.of(
                 AuditLog,
                 "pk",
                 ("message",),
                 identifiers=("action", "object_type", "object_id", "operation_id"),
-                title_field="search_title",
                 badge_field="type_label",
                 timestamp_field="created_at",
             ),

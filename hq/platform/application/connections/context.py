@@ -16,6 +16,7 @@ from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.audit import last_activity
+from hq.platform.core.audit_words import summary_of
 from hq.platform.core.models import AuditLog
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
@@ -235,7 +236,11 @@ class ConnectionRow:
             sight=Later(lambda: _sight(sight) if sight is not None else None),
             would_also_see=self.more_scope,
             credential_fix=self.fix,
-            last_activity=record_saves.row(event, LastActivityPart, audit_id=event.pk) if event is not None else None,
+            last_activity=(
+                record_saves.row(event, LastActivityPart, summary=summary_of(event), audit_id=event.pk)
+                if event is not None
+                else None
+            ),
             read_now=self.read_now,
             read_requested_at=self.read_requested_at,
         )

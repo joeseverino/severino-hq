@@ -212,22 +212,6 @@ class AuditLog(models.Model):
             return str(dotted("unauthenticated", source))
         return "system"
 
-    @property
-    def summary(self) -> str:
-        """What happened, in a few words: the message, else action and object."""
-
-        first = (self.message or "").strip().splitlines()
-        if first:
-            return first[0][:120]
-        return f"{self.get_action_display()} {self.object_repr or self.type_label}".strip()
-
-    @property
-    def search_title(self) -> str:
-        """The change and the object's label, never its raw identifier."""
-
-        subject = self.object_repr or self.type_label
-        return f"{self.get_action_display()} {subject}".strip() if subject else self.summary
-
 
 class Pin(models.Model):
     """Something an operator wants to see first.
@@ -656,7 +640,7 @@ class Avatar(models.Model):
     image = models.BinaryField()
     # What a page puts in the image's address, so a new picture is a new address
     # and the old one can be cached for as long as a browser likes.
-    digest = models.CharField(max_length=64)
+    digest = models.CharField(max_length=64, editable=False)
     source = models.CharField(max_length=500)
     fetched_at = models.DateTimeField(default=timezone.now)
 

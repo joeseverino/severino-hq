@@ -30,7 +30,7 @@ lazy from hq.platform.application.automation_sources import adopted_revision, de
 lazy from hq.platform.application.held_answer import awaiting_ids
 
 from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
-from .audit_words import change_rows, words_of
+from .audit_words import change_rows, message_of, operation_title
 from .models import AuditLog
 
 # ``?about=<key>``: the log narrowed to every row about one record.
@@ -121,7 +121,8 @@ class AuditLogListView(ListPageMixin, TemplateView):
         if not asked.get("events"):
             return tuple(history.entries(page))
         # What each operation changed is read from the rows its filters keep.
-        within = audit_rows(about=self._about()).filter(self.listing.keeps(asked, searched=False))
+        rows = audit_rows(web_principal(self.request.user), about=self._about())
+        within = rows.filter(self.listing.keeps(asked, searched=False))
         with projection_scope():
             moments = history.external(self._external_sources(asked), **self._span(page, within, asked))
         return tuple(history.entries(page, moments, within=within))
@@ -236,7 +237,7 @@ def operation_words(event: AuditLog) -> str:
 
     if not (event.metadata or {}).get("operation"):
         return ""
-    return words_of(event).title or f"A request {door_words(event.interface)}"
+    return operation_title(event) or f"A request {door_words(event.interface)}"
 
 
 def _subject(event: AuditLog) -> str:
@@ -325,8 +326,9 @@ class AuditLogDetailView(PageMixin, DetailView):
         metadata = event.metadata or {}
         context["who"] = attributed = who(event)
         context["changes"] = approval_review.ChangePreview(
-            label="Changes", rows=change_rows(metadata.get("changes")), lines=(), made=True
+            label="Changes", rows=change_rows(event.object_type, metadata.get("changes")), lines=(), made=True
         )
+        context["message"] = message_of(event)
         # The operation's name and id are one fact, stated in its own row.
         context["operation"] = operation_words(event)
         # A row about the operation itself has its id as its object's, already said there.

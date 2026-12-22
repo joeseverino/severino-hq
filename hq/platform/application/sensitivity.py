@@ -15,7 +15,14 @@ from hq.domains.docs_index.models import AI_SAFE, DocumentationRecord
 
 from .security import Capability, Principal
 
-__all__ = ["readable_records", "reads_whole", "safe_doc_ids", "safe_records", "shared_doc"]
+__all__ = [
+    "readable_records",
+    "reads_whole",
+    "safe_doc_ids",
+    "safe_records",
+    "shared_doc",
+    "untold_docs",
+]
 
 
 def safe_doc_ids(documentation: QuerySet[DocumentationRecord]) -> list[str]:
@@ -48,3 +55,9 @@ def shared_doc(record: DocumentationRecord | None, principal: Principal | None) 
     if record is None or not (record.is_safe_for_ai_export or reads_whole(principal)):
         return None
     return record
+
+
+def untold_docs(principal: Principal) -> QuerySet[DocumentationRecord] | None:
+    """The docs ``principal`` may not be told of; None where it reads every doc."""
+
+    return None if reads_whole(principal) else DocumentationRecord.objects.exclude(AI_SAFE)

@@ -1,13 +1,13 @@
-"""What an audit row says in words: its message from the fields it changed,
-and its title from the operation it was written in.
+"""What an audit row says in words: what it is about, its message from the
+fields it changed, and its title from the operation it was written in.
 
 A row stores what moved as data (``metadata.changes``) and its operation by
 name (``metadata.operation``). The same words are derived from those when the
-row is written and when an older row is read, so a row written before rows
-said anything reads the same way.
+row is written and when an older row is read, so every row reads the same way.
+A reader that shows a row reads its words here, never its stored text, so a
+row whose words its reader may not be told (``audit_specs.told``) tells none.
 """
 
-from dataclasses import dataclass
 from typing import Any
 
 from django.utils.text import Truncator
@@ -24,6 +24,7 @@ lazy from hq.platform.application.outbound_work import START, job_names
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
 
+lazy from .audit import derived_fields
 lazy from .models import AuditLog
 
 # What a value whose words never reach the log is stored as.
@@ -31,10 +32,13 @@ REDACTED = "«redacted»"
 # A message is one short line: past this many fields it counts the rest.
 FIELDS_SAID = 3
 MESSAGE_CHARS = 160
+# What a row about a doc calls it to a reader who may not name it.
+NAME_WITHHELD = "Doc, name withheld"
 
 
-def change_rows(changes: Any) -> tuple[ChangeRow, ...]:
-    """Each field a row changed, named and valued in words.
+def change_rows(object_type: str, changes: Any) -> tuple[ChangeRow, ...]:
+    """Each field a row about an ``object_type`` changed, named and valued in
+    words, HQ's own fields left out (``audit.derived_fields``).
 
     A plain field is stored as its pair of values; a record or list as the
     values in it that moved, each already in words, by where it is. A field
@@ -44,6 +48,11 @@ def change_rows(changes: Any) -> tuple[ChangeRow, ...]:
 
     if not isinstance(changes, dict):
         return ()
+    derived = derived_fields(object_type)
+    return _rows({field: change for field, change in changes.items() if field not in derived})
+
+
+def _rows(changes: dict[str, Any]) -> tuple[ChangeRow, ...]:
     rows: list[ChangeRow] = []
     for field, change in changes.items():
         named = path_words((str(field),))
@@ -66,10 +75,10 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
     return ChangeRow(label=field, before=before, after=after, change=change)
 
 
-def changes_said(changes: Any) -> str:
+def changes_said(object_type: str, changes: Any) -> str:
     """What a row's ``changes`` moved, in one short line: "State from queued to claimed"."""
 
-    rows = change_rows(changes)
+    rows = change_rows(object_type, changes)
     said = [row.said for row in rows[:FIELDS_SAID]]
     if len(rows) > FIELDS_SAID:
         said.append(counted(len(rows) - FIELDS_SAID, "more field", "more fields"))
@@ -120,27 +129,59 @@ def title_of(operation: str) -> str | None:
     return None
 
 
-@dataclass(frozen=True, slots=True)
-class RowWords:
-    """What one stored row says: the title of its operation, blank when
-    nothing declared one, and its message."""
-
-    title: str
-    message: str
-
-
-def words_of(row: AuditLog) -> RowWords:
-    """A stored row in words, whenever it was written.
-
-    The title is read from the operation the row names, never from its stored
-    text, which on older rows is a code or a state. The message is the one the
-    row stored, else what its stored changes moved, so a row written before
-    updates said anything reads as a new one does.
-    """
+def operation_title(row: AuditLog) -> str:
+    """The title of the operation a stored row names (``title_of``), never its
+    stored text, which on older rows is a code or a state; "" for none."""
 
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     operation = metadata.get("operation")
-    return RowWords(
-        title=title_of(operation if isinstance(operation, str) else "") or "",
-        message=row.message or changes_said(metadata.get("changes")),
-    )
+    return title_of(operation if isinstance(operation, str) else "") or ""
+
+
+def withheld(row: AuditLog) -> bool:
+    """Whether ``row``'s words name a doc its reader may not, as the read that
+    fetched it for that reader marked it (``audit_specs.told``)."""
+
+    return bool(vars(row).get("withheld"))
+
+
+def called(row: AuditLog) -> str:
+    """What a person called the thing ``row`` is about, or that it is a doc
+    this reader is not told the name of."""
+
+    return NAME_WITHHELD if withheld(row) else row.object_repr
+
+
+def titled(row: AuditLog) -> str:
+    """What was done and what it was done to, never by its raw identifier:
+    "Updated Example Hosting"; for a row about nothing, what it says."""
+
+    done, subject = row.get_action_display(), called(row) or row.type_label
+    return f"{done} {subject}" if subject else _first_line(row) or done
+
+
+def summary_of(row: AuditLog) -> str:
+    """What happened, in a line: the message, else what was done to what."""
+
+    return _first_line(row) or titled(row)
+
+
+def _first_line(row: AuditLog) -> str:
+    return next(iter(message_of(row).strip().splitlines()), "")[:120]
+
+
+def message_of(row: AuditLog) -> str:
+    """What a stored row says happened, whenever it was written: the message it
+    stored, else what its changes moved, said again without HQ's own fields
+    where the stored message is a list of changes that holds some."""
+
+    if withheld(row):
+        return ""
+    changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
+    if not isinstance(changes, dict):
+        return row.message
+    said = row.message
+    if said and derived_fields(row.object_type) & changes.keys():
+        # A list of changes opens with the first one's name.
+        said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said
+    return said or changes_said(row.object_type, changes)

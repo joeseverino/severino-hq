@@ -37,8 +37,9 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
+lazy from hq.domains.docs_index.models import DocumentationRecord
 lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural, subject_reference, who
-lazy from hq.platform.core.audit_words import words_of
+lazy from hq.platform.core.audit_words import called, message_of, operation_title, titled
 lazy from hq.platform.core.models import AuditLog, object_type_label
 
 from .derivations import written_with
@@ -357,15 +358,15 @@ class HistoryLine:
             return f"{counted(self.total, noun, nouns)} {happened}", ""
         head = self.head
         if head is not None and head.object_repr:
-            return head.object_repr, ""
+            return called(head), ""
         newest = head or self.events[0]
-        named = words_of(newest).title
+        named = operation_title(newest)
         if named:
             return named, ""
         if head is not None:
             return head.type_label, ""
         # Nothing declared its words, so the event is named by what it changed.
-        return newest.object_repr or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
+        return called(newest) or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
 
     @property
     def type_label(self) -> str:
@@ -403,7 +404,7 @@ class HistoryLine:
 
         head = self.head
         if head is not None:
-            return head.message
+            return message_of(head)
         return ", ".join(
             counted(count, lower_first(object_type_label(kind)), lower_first(object_type_plural(kind)))
             if kind
@@ -897,14 +898,17 @@ def changes(since: datetime, until: datetime):
 
 
 def _recorded(since: datetime, until: datetime) -> list[Moment]:
-    events = changes(since, until).select_related("user").order_by("-created_at")[:500]
+    # Told to every reader of a finding alike, an agent among them, so it names
+    # no doc: a doc's own edit moves nothing HQ manages.
+    docs = Q(object_type=audited_labels()[DocumentationRecord])
+    events = changes(since, until).exclude(docs).select_related("user").order_by("-created_at")[:500]
     return [
-        Moment(event.created_at, "Reading", event.message)
+        Moment(event.created_at, "Reading", message_of(event))
         if event.source == OUTSIDE_HQ
         else Moment(
             event.created_at,
             "HQ",
-            event.search_title,
+            titled(event),
             detail=who(event).words,
         )
         for event in events

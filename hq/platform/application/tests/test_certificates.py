@@ -177,6 +177,17 @@ class StorageTests(TestCase):
             self.assertNotIn("PRIVATE KEY", recorded)
             self.assertNotIn(sealed, recorded)
 
+    def test_a_renewal_at_the_same_names_is_recorded_on_the_certificate(self):
+        self._store()
+        uploads = AuditLog.objects.filter(
+            object_type=audited_labels()[type(self.resource)], action=AuditLog.Action.UPDATED
+        )
+        first = uploads.count()
+        self._store()
+
+        self.assertEqual(uploads.count(), first + 1)
+        self.assertIn("newhost.example.test", uploads.latest("pk").message)
+
     def test_what_the_certificate_covers_is_recorded_for_reading(self):
         """Expiry and names are printed, not protected.
 

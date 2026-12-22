@@ -80,9 +80,9 @@ class ManagedResource(TimestampedModel):
     # Read through its kind's provider, as every write holds it.
     spec = StoredJSONField(default=dict, load="hq.domains.control_plane.providers.stored_spec")
     enabled = models.BooleanField(default=True)
-    desired_fingerprint = models.CharField(max_length=64, blank=True, default="")
-    generation = models.PositiveIntegerField(default=1)
-    observed_generation = models.PositiveIntegerField(default=0)
+    desired_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
+    generation = models.PositiveIntegerField(default=1, editable=False)
+    observed_generation = models.PositiveIntegerField(default=0, editable=False)
     # What its kind's one observer last saw (``observed_by_sweep``): for a
     # swept kind, what its sweep keeps of the live record
     # (``providers.observation``); for any other, its reconcile's report.
@@ -632,17 +632,17 @@ class OperationRequest(TimestampedModel):
     # person holds it; blank for a machine's token.
     requested_person_key = models.CharField(max_length=100, blank=True)
     reason = models.CharField(max_length=300, blank=True)
-    idempotency_key = models.CharField(max_length=200, unique=True)
+    idempotency_key = models.CharField(max_length=200, unique=True, editable=False)
     input = models.JSONField(default=dict, blank=True)
     result = models.JSONField(default=dict, blank=True)
     claimed_by = models.CharField(max_length=160, blank=True)
     claimed_at = models.DateTimeField(null=True, blank=True)
-    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    lease_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
     # The claimant's name for the claim that leased it, so a claim retried
     # with the same name is answered this operation again
     # (``controller.claim_next_operation``).
-    claim_attempt = models.CharField(max_length=64, blank=True, default="")
-    attempt_count = models.PositiveIntegerField(default=0)
+    claim_attempt = models.CharField(max_length=64, blank=True, default="", editable=False)
+    attempt_count = models.PositiveIntegerField(default=0, editable=False)
     completed_at = models.DateTimeField(null=True, blank=True)
     # The chain it was queued in, as a W3C ``traceparent``, taken from the
     # binding wherever it is made: what its claim and report continue
@@ -813,7 +813,7 @@ class ApprovalRequest(TimestampedModel):
     baseline = models.JSONField(default=dict, blank=True)
     # Covers the requested call and the baseline, so a declaration that moves
     # before the decision invalidates the approval instead of widening it.
-    content_fingerprint = models.CharField(max_length=64)
+    content_fingerprint = models.CharField(max_length=64, editable=False)
     requested_actor = models.CharField(max_length=160)
     requested_interface = models.CharField(max_length=32)
     # The tailnet device the asker called from (``Principal.device``), so a

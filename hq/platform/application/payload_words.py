@@ -222,8 +222,9 @@ class ChangeRow:
         return f"{moved} ({lower_first(self.note)})" if self.note else moved
 
 
-# How much of a value a phrase says; the whole of it is the table's.
-_INLINE = 60
+# How much of a value a phrase says, no wider than a table's cell of words, so
+# a value with no space to break at stays on one line; the whole of it is the table's.
+_INLINE = 40
 
 
 def _inline(words: str) -> str:

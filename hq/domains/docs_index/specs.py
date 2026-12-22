@@ -1,6 +1,8 @@
 """The documentation's commands and resource, declared on its domain in application/domains.py."""
 
-from django.db.models import Q
+from typing import override
+
+from django.db.models import Q, QuerySet
 
 from hq.domains.docs_index import services as documentation
 from hq.domains.docs_index.services import DocumentationItem, DocumentationRow
@@ -15,7 +17,8 @@ from hq.platform.application.integration_specs import (
 )
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
-from hq.platform.application.security import Capability
+from hq.platform.application.security import Capability, Principal
+from hq.platform.application.sensitivity import untold_docs
 
 from .models import DocumentationRecord
 
@@ -36,6 +39,14 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Update docs",
         ),
     )
+
+
+class DocumentationSearch(SearchDefinition):
+    """The docs, found only by a reader who may read them."""
+
+    @override
+    def untold(self, principal: Principal) -> QuerySet[DocumentationRecord] | None:
+        return untold_docs(principal)
 
 
 class DocumentationQuery(BoundedQuery):
@@ -85,7 +96,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             detail=DetailRead(documentation.get_documentation, DocumentationItem),
             identifier="doc_id",
             pass_principal=True,
-            search=SearchDefinition.of(
+            search=DocumentationSearch.of(
                 DocumentationRecord,
                 "doc_id",
                 ("system_service", "notes"),
