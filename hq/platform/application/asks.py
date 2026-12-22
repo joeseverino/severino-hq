@@ -213,6 +213,12 @@ def waits_for_person(held: ApprovalRequest) -> Standing:
     return Standing(since=held.created_at, word=Held.NEEDS_APPROVAL, url=page)
 
 
+def approval_of(held: ApprovalRequest) -> Standing:
+    """How a held request stands: waiting for a person, or as it was decided."""
+
+    return waits_for_person(held) if held.state == held.State.PENDING else decided(held)
+
+
 def decided(held: ApprovalRequest) -> Standing:
     """How a held request stands once it was decided, or lapsed: done where it was approved."""
 

@@ -18,6 +18,7 @@ from hq.platform.application.agent_access import AgentAccessCommand, set_agents_
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.derived_reads import list_action_items
 from hq.platform.application.instances import workflow_of
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
@@ -124,11 +125,14 @@ class DecisionOfferTests(TestCase):
                     target=POLICY_KEY,
                 )
                 held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
+                # Its page is there at once, though a reading that may still end other work is unread.
+                store("adguard.rewrite", reachable=False)
                 page = reverse("approvals:request", kwargs={"approval_id": held.pk})
                 posted = form_keyed({"next": pressed_on.format(page=page)})
                 lands = self.client.post(_decide_urls(held)["reject"], posted)["Location"]
                 on_its_page = "{page}" in pressed_on
                 self.assertEqual(lands, workflow_of(held).url if on_its_page else pressed_on)
+                self.assertEqual(self.client.get(lands).status_code, 200)
 
 
 @tag("source")

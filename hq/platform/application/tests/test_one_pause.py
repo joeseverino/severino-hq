@@ -18,12 +18,11 @@ from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import AGENT
 
-from ..approvals import ApproveCommand
+from ..approvals import APPROVE
 from ..capabilities import execute_capability
 from ..controller import claim_next_operation
-from ..record_errors import PolicyError
 from ..security import AGENT_SURFACES
-from .decisions import approve
+from .consent import pressed
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, declare_policy, reconcile_payload
 
 HELPER = "hq.platform.application.agent_access.paused_interfaces"
@@ -72,9 +71,9 @@ class OnePauseTests(TestCase):
         with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertFalse(_mcp_allowed())
             self.assertEqual(self._api_status(), (403, "agents_paused"))
-            with self.assertRaises(PolicyError):
-                approve(ApproveCommand(str(held.id)), principal=self.operator)
-        approve(ApproveCommand(str(held.id)), principal=self.operator)
+            refused = pressed(APPROVE, approval_id=str(held.id), principal=self.operator)
+            self.assertEqual(refused["error"]["code"], "precondition")
+        pressed(APPROVE, approval_id=str(held.id), principal=self.operator)
         with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertIsNone(self._claim())
         self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.QUEUED)
@@ -87,7 +86,7 @@ class OnePauseTests(TestCase):
         with patch(HELPER, return_value=RUNNING):
             self.assertTrue(_mcp_allowed())
             self.assertEqual(self._api_status()[0], 200)
-            approve(ApproveCommand(str(held.id)), principal=self.operator)
+            pressed(APPROVE, approval_id=str(held.id), principal=self.operator)
             self.assertIsNotNone(self._claim())
 
     def test_an_agent_s_queued_run_waits_out_the_pause(self):

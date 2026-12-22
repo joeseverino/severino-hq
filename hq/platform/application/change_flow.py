@@ -8,7 +8,7 @@ from typing import Any
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .asks import FAILED, IDLE, RUNNING, decided, waits_for_person
+from .asks import FAILED, IDLE, RUNNING, approval_of
 from .sequence_steps import PERSON
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
@@ -25,10 +25,8 @@ def _asked(filed: Filed) -> ApprovalRequest | None:
 
 
 def _approval(filed: Filed) -> Read | None:
-    if (held := _asked(filed)) is None:
-        return None
-    pending = held.state == ApprovalRequest.State.PENDING
-    return Read(waits_for_person(held) if pending else decided(held), held=str(held.pk))
+    held = _asked(filed)
+    return Read(approval_of(held), held=str(held.pk)) if held is not None else None
 
 
 def _run(filed: Filed) -> Read | None:

@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -39,9 +39,6 @@ from .resource_refusals import (
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal
 lazy from .search import apply_search
-
-if TYPE_CHECKING:
-    from .record_errors import Sentence
 
 
 class ResourceQuery(Closed):
@@ -170,8 +167,7 @@ class InvalidResourceInput(ResourceError):
         details: dict[str, Any] = {"errors": refusal.details, "next": next_call("describe_resources", name=name)}
         if spec is not None and spec.listing:
             details["filters"] = list(list_filters(spec.listing.query))
-        # HQ's words, quoting the name asked for.
-        super().__init__(cast("Sentence", refusal.message))
+        super().__init__(refusal.message)
         self.details = details
 
 

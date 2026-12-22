@@ -203,16 +203,16 @@ class TransportTests(SentinelMixin, TestCase):
 
         from hq.domains.control_plane.models import CapabilityRule
         from hq.domains.projects.models import Project
-        from hq.platform.application.approvals import ApproveCommand
+        from hq.platform.application.approvals import APPROVE
         from hq.platform.application.security import web_principal
-        from hq.platform.application.tests.decisions import approve
+        from hq.platform.application.tests.consent import pressed
 
         body = {"payload": {"name": "Approved", "slug": "approved", "status": "active"}}
         operator = web_principal(get_user_model().objects.create_user("example-operator", password="x" * 20))
         self._rule(CapabilityRule.Rule.APPROVE)
         with _serving():
             held = self._post("project.create", body, token=_token(scope="write_projects"), idempotency_key="k3")
-            approve(ApproveCommand(held.json()["data"]["approval"]["id"]), principal=operator)
+            pressed(APPROVE, approval_id=held.json()["data"]["approval"]["id"], principal=operator)
             again = self._post("project.create", body, token=_token(scope="write_projects"), idempotency_key="k3")
         self.assertIn("Idempotency-Replayed", again)
         self.assertEqual(again.json()["data"]["project"]["slug"], "approved")

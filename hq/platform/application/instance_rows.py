@@ -298,7 +298,7 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
         sequence = spec.live(row, reader)
     else:
         sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)))
-    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps)) if sequence else None
+    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps))
 
 
 def _told(step: Step, reader: Principal | None) -> Step:
@@ -369,28 +369,18 @@ def _end(closing: Iterable[tuple[WorkflowInstance, tuple[Step, ...]]]) -> None:
 def _last_said(row: WorkflowInstance) -> tuple[Step, ...] | None:
     """The steps ``row`` ends with, None while it has not ended: while its
     work or a request in it waits, a step is left, or it stands failed only
-    by a reading that may be unread (``unread_since``)."""
+    by a reading that may be unread (``unread_since``). One whose only request
+    was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
     spec = named(row.workflow)
     if spec is None or under_way(row) or any(held.state == held.State.PENDING for held in row.requests):
         return None
-    steps, at = _ending(spec, row)
-    if steps is None or (at is not None and unread_since(row.opened_at, f"{row.key} {row.carries}")):
-        return None
-    return steps
-
-
-def _ending(spec: SequenceSpec[Any], row: WorkflowInstance) -> tuple[tuple[Step, ...] | None, Step | None]:
-    """The steps ``row`` ends with and the one it ends at, None once all are
-    done; no steps while it has not ended. One whose only request was
-    refused, or taken back, ends at the step that asked it."""
-
     sequence = spec.live(row)
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
-        steps = sequence.steps if sequence is not None else ()
-        at = next((step for step in steps if not step.done), None)
-        asked = Step(at.title if at else spec.steps[0].title, decided(held), held=str(held.pk))
-        return tuple(asked if step is at else step for step in steps) or (asked,), asked
-    if sequence is None:
-        return (), None
-    return (sequence.steps, sequence.at) if over(sequence) else (None, None)
+        at = next((step for step in sequence.steps if not step.done), None)
+        return tuple(
+            Step(step.title, decided(held), held=str(held.pk)) if step is at else step for step in sequence.steps
+        )
+    if not over(sequence) or (sequence.at and unread_since(row.opened_at, f"{row.key} {row.carries}")):
+        return None
+    return sequence.steps

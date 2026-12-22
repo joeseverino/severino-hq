@@ -16,13 +16,13 @@ from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Man
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
-from ..approvals import ApproveCommand, Settled
+from ..approvals import APPROVE as APPROVE_HELD, MOVED
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..resource_operations import serialize_operation
-from ..security import Capability, PolicyDenied, Principal
-from .decisions import approve
+from ..security import Capability, Principal
+from .consent import pressed
 from .procedures import APPROVER, Supply, manifest
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store
@@ -284,7 +284,7 @@ class ApproveUpdateTests(TestCase):
         held = ApprovalRequest.objects.get()
         # Filed under its update as it is asked, before anyone decides it.
         asked_under = held.instance
-        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
+        pressed(APPROVE_HELD, approval_id=str(held.pk), principal=web_principal(approver))
 
         self.settle()
         steps = (self.merge(), self.applies().get())
@@ -305,8 +305,10 @@ class ApproveUpdateTests(TestCase):
         store(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
 
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        with self.assertRaises(Settled):
-            approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        answer = pressed(
+            APPROVE_HELD, approval_id=str(ApprovalRequest.objects.get().pk), principal=web_principal(approver)
+        )
+        self.assertEqual((answer["error"]["code"], answer["error"]["message"]), ("precondition", MOVED))
         self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_press_at_a_head_since_moved_is_refused(self):
@@ -406,8 +408,10 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT)
 
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        with self.assertRaises(PolicyDenied):
-            approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        answer = pressed(
+            APPROVE_HELD, approval_id=str(ApprovalRequest.objects.get().pk), principal=web_principal(approver)
+        )
+        self.assertEqual(answer["error"]["code"], "denied_by_policy")
         self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_merge_queues_one_run_of_its_commit_as_the_person_who_approved(self):

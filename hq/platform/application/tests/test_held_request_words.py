@@ -24,7 +24,7 @@ from hq.platform.mcp.tasks import _held
 from ..adoption import unmanaged
 from ..approval_review import _CONTROL_FIELDS, asked, preview
 from ..approval_subjects import DECLARATIONS
-from ..approvals import ApproveCommand
+from ..approvals import APPROVE
 from ..capabilities import capability_registry, command_spec, execute_capability
 from ..infrastructure import ManagedResourceCommand, saved
 from ..integration_specs import capability_fields
@@ -33,7 +33,7 @@ from ..payload_words import field_words
 from ..resource_operations import kept_live
 from ..resources import list_resource
 from ..security import mcp_principal, web_principal
-from .decisions import approve
+from .consent import pressed
 from .inventory_records import A_PROXY
 from .writers import keyed
 
@@ -129,7 +129,7 @@ class HeldChangeTests(TestCase):
         person = operator(client)
 
         page = client.get(reverse("approvals:request", args=[held.pk]))
-        approve(ApproveCommand(str(held.pk)), principal=web_principal(person))
+        pressed(APPROVE, approval_id=str(held.pk), principal=web_principal(person))
 
         asset.refresh_from_db()
         self.assertEqual((asset.notes, asset.business_use_percentage), ("", 0))

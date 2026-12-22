@@ -10,10 +10,10 @@ from mcp import Client, types
 from mcp.shared.exceptions import MCPError
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.platform.application.approvals import ApproveCommand
+from hq.platform.application.approvals import APPROVE
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.security import Principal, web_principal
-from hq.platform.application.tests.decisions import approve
+from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.procedures import APP, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core.testing import AGENT, operator, run_ended
 
@@ -161,7 +161,7 @@ class AutomationLoopTests(TestCase):
         self.assertEqual((created.task_id, created.status), (str(held.pk), "working"))
         self.assertFalse(OperationRequest.objects.exists())
 
-        approve(ApproveCommand(created.task_id), principal=web_principal(operator()))
+        pressed(APPROVE, approval_id=created.task_id, principal=web_principal(operator()))
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         operation = OperationRequest.objects.get(pk=claimed["operation"]["id"])
         run_ended(str(operation.pk), WORKER, events=[TASK], message="Restarted.")
@@ -190,7 +190,7 @@ class AutomationLoopTests(TestCase):
             )
 
         created = self._session(ask)
-        approve(ApproveCommand(created.task_id), principal=web_principal(operator()))
+        pressed(APPROVE, approval_id=created.task_id, principal=web_principal(operator()))
 
         async def cancel(client):
             await _task(client, "tasks/cancel", created.task_id)

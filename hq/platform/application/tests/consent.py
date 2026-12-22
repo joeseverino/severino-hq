@@ -29,11 +29,16 @@ def consented(principal: Principal) -> Consented:
     return _seal(Consent(principal, approved=True))
 
 
-def pressed(name: str, target: str | int | None = None, /, **payload: Any) -> dict[str, Any]:
-    """What the command ``name`` answers an operator who presses it in the browser."""
+# A person signed in to the browser, who may do everything.
+_OPERATOR = Principal("example-operator", "web", frozenset(Capability))
 
-    person = Principal("example-operator", "web", frozenset(Capability))
-    return execute_capability(name, keyed(payload), principal=person, target=target)
+
+def pressed(
+    name: str, target: str | int | None = None, /, *, principal: Principal = _OPERATOR, **payload: Any
+) -> dict[str, Any]:
+    """What the command ``name`` answers ``principal``, who presses it."""
+
+    return execute_capability(name, keyed(payload), principal=principal, target=target)
 
 
 # The name of the command ``another_command_writing`` registers.

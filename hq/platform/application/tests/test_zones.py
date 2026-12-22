@@ -200,24 +200,25 @@ class PublicDNSPolicyTests(TestCase):
         from hq.platform.core.testing import managing_everything
 
         managing_everything()
-        self.principal = cli_principal()
-
-    def _save(self, kind, spec, key):
-        from ..infrastructure import ManagedResourceCommand
-
-        return save_managed_resource(
-            ManagedResourceCommand(key=key, kind=kind, spec=spec, enabled=True),
-            consented=consented(self.principal),
-        )
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
-    def test_a_domain_can_be_declared_while_changing_dns_is_switched_off(self):
-        # A domain declaration records what HQ is responsible for. Its
-        # reconcile is locked, so there is nothing for the switch to protect
-        # against, and refusing it would stop an operator saying what HQ owns
-        # while preventing no change to anything.
-        self._save(ZONE_KIND, {"zone": "example.com"}, "d")
-        self.assertTrue(ManagedResource.objects.filter(key="d").exists())
+    def test_what_changes_no_public_dns_can_be_declared_while_changing_it_is_switched_off(self):
+        from ..infrastructure import ManagedResourceCommand
+
+        address = {"zone": "example.com", "name": "hq.example.com", "record_type": "A", "content": "192.0.2.1"}
+        for key, kind, spec, enabled in (
+            # A domain declaration records what HQ is responsible for. Its
+            # reconcile is locked, so there is nothing for the switch to protect
+            # against, and refusing it would stop an operator saying what HQ owns
+            # while preventing no change to anything.
+            ("d", ZONE_KIND, {"zone": "example.com"}, True),
+            # Nothing acts on a record declared switched off.
+            ("r", RECORD_KIND, address, False),
+        ):
+            with self.subTest(kind):
+                command = ManagedResourceCommand(key=key, kind=kind, spec=spec, enabled=enabled)
+                save_managed_resource(command, consented=consented(cli_principal()))
+                self.assertTrue(ManagedResource.objects.filter(key=key).exists())
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)

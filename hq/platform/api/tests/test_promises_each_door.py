@@ -17,11 +17,11 @@ from pydantic import ValidationError
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.projects.models import Project
-from hq.platform.application.approvals import ApproveCommand
+from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.security import web_principal
-from hq.platform.application.tests.decisions import approve
+from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.application.tests.test_page_projections import page_lists, populate, served_lists
 from hq.platform.core import database
@@ -104,7 +104,8 @@ class CancelAndWithdrawTests(TestCase):
     def test_an_asker_cancels_its_approved_run_and_no_other_caller_can(self):
         for door in each_door(self, ASKER):
             with door:
-                run_id = approve(ApproveCommand(self.held(door)), principal=self.person)["result"]["operation"]["id"]
+                approved = pressed(APPROVE, approval_id=self.held(door), principal=self.person)
+                run_id = approved["result"]["operation"]["id"]
                 cancel = {"operation_id": run_id}
 
                 other = door.as_(OTHER).capability("automation.run.cancel", cancel | {"idempotency_key": "c1"})
@@ -320,7 +321,7 @@ class AutomationLoopTests(TestCase):
                 holds, held_id = _named(held["message"], resources), held["approval"]["id"]
                 waiting = door("get_resource", name=holds, identifier=held_id)
                 self.assertEqual((waiting["state"], waiting.get("done", False)), ("pending", False))
-                approve(ApproveCommand(held_id), principal=self.person)
+                pressed(APPROVE, approval_id=held_id, principal=self.person)
                 _work(TASK)
 
                 settled = door("get_resource", name=holds, identifier=held_id)
@@ -377,7 +378,7 @@ class AutomationLoopTests(TestCase):
         for door in each_door(self, ASKER, "get_resource", doors=UNDOCUMENTED):
             with door:
                 held_id = door.capability(RESTART_RUN, run_payload() | {"idempotency_key": "k"})["approval"]["id"]
-                approve(ApproveCommand(held_id), principal=self.person)
+                pressed(APPROVE, approval_id=held_id, principal=self.person)
                 run_id = _work(TASK)
 
                 for kind, identifier in (("runs", run_id), ("approvals", held_id)):

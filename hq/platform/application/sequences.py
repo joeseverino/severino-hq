@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND
 
 from .action_links import Press
 from .answer_clock import reached
-from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing
+from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
@@ -450,16 +450,18 @@ class SequenceSpec[Subject]:
         found = self._one(Filed(row.key, row, held))
         return found[1] if found is not None else None
 
-    def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence | None:
+    def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence:
         """The way of the open instance ``row`` as ``reader`` may read it,
-        under the title it was opened with: said by its work alone once
-        nothing HQ reads says it (its record is gone), None where it has none."""
+        under the title it was opened with: said by its work alone, or by the
+        request it was opened for, once nothing HQ reads says it (its record
+        is gone), so its page always has one."""
 
         subject = self.being(row, self._holds(reader).get(row.key))
         if subject is not None and (sequence := self.of(subject, row.key)).steps:
             return replace(sequence, about=row.title or sequence.about)
-        steps = tuple(Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
-        return Sequence(row.name, row.title, steps) if steps else None
+        work = (Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
+        asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
+        return Sequence(row.name, row.title, tuple(work) or tuple(asked))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""

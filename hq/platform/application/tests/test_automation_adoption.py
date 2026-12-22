@@ -19,13 +19,13 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.core.models import AuditLog
 
-from ..approvals import ApprovalError, ApproveCommand
+from ..approvals import APPROVE, ApprovalError
 from ..automation_adoption import REJECT
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, run_capability
 from ..machines import Machine
 from ..security import Capability, Principal, internal_principal, mcp_principal
-from .decisions import approve
+from .consent import pressed
 from .test_approvals import an_operator
 from .test_automation_sources import DOORBELL, SOURCE, ScanTestCase
 
@@ -108,7 +108,7 @@ def decided(held: ApprovalRequest) -> None:
     """A person's approval of ``held``, which may find it stale."""
 
     with suppress(ApprovalError):
-        approve(ApproveCommand(str(held.id)), principal=an_operator())
+        pressed(APPROVE, approval_id=str(held.id), principal=an_operator())
 
 
 class AdoptionTestCase(ScanTestCase):
