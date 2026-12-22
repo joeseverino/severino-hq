@@ -622,7 +622,7 @@ func TestCloudflareAccountModelsAndDetailCalls(t *testing.T) {
 			}
 		})
 	}
-	sites, err := r.cloudflareAccountSites(ctx, "acct", "example-api")
+	sites, err := cloudflareAccountSites(ctx, cloudflareAt{account: "acct", client: r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "example-api")})
 	if err != nil || len(sites) != 1 || sites[0].Host != "example.com" {
 		t.Fatalf("sites %v: %v", sites, err)
 	}

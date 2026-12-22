@@ -415,6 +415,30 @@ func eachConnection[T any](ctx context.Context, refs []string, read func(ref str
 	}, func(ref string, err error) { refuse(ctx, runtime.PartWhole, ref, "", err) })
 }
 
+// eachItem reads one part, a connection or a piece of one, as what it lists: a
+// record of each item.
+func eachItem[P, I, T any](ctx context.Context, list func(context.Context, P) ([]I, error), record func(P, I) T) func(P) ([]T, error) {
+	return func(part P) ([]T, error) {
+		items, err := list(ctx, part)
+		found := make([]T, len(items))
+		for i, item := range items {
+			found[i] = record(part, item)
+		}
+		return found, err
+	}
+}
+
+// oneRecord reads one part as the single record it is.
+func oneRecord[P, T any](ctx context.Context, read func(context.Context, P) (T, error)) func(P) ([]T, error) {
+	return func(part P) ([]T, error) {
+		record, err := read(ctx, part)
+		if err != nil {
+			return nil, err
+		}
+		return []T{record}, nil
+	}
+}
+
 type refusalKey struct{}
 
 // refusals is one kind's ledger of refused parts. A reader may refuse from

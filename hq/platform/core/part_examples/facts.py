@@ -144,8 +144,7 @@ def _standing() -> dict[str, list[Kpi]]:
 # phone's card, a narrow window's, a Mac window's and the page's width: six
 # headline figures, two of them runs of a dot for each machine and service,
 # and detail lines as long as a domain's renewal says;
-# beside it a lead of four with a six-figure amount. Each card's values are
-# its own, so no value repeats down the page. Under them a lead of three, as
+# beside it a lead of four with a six-figure amount. Under them a lead of three, as
 # a domain whose overview leads with a moving figure and two beside it, which
 # the page's card gives the room to stand on one line.
 @dataclass(frozen=True, slots=True)
@@ -168,11 +167,11 @@ class _Service:
 
 
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
-    def estate(at: int, machines: int, services: int) -> tuple[Kpi, ...]:
+    def estate(machines: int, services: int, *, lapsed: bool) -> tuple[Kpi, ...]:
         # Every machine but each fifth online, that one away (no reader needed); every service healthy but
         # each fifth, down, and each seventh, a DNS record only, whose health nothing reads.
         now = timezone.now()
-        ran_out = Expiry(f"example{at}.org", "Edge", now + timedelta(days=-(3 + at) if at % 2 == 0 else 20 + at))
+        ran_out = Expiry("example.org", "Edge", now + timedelta(days=-3 if lapsed else 20))
         return figures(
             Estate(
                 machines=tuple(
@@ -193,38 +192,38 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                     )
                     for index in range(1, services + 1)
                 ),
-                domains=tuple(f"example{index}.com" for index in range(3 + at)),
-                registrations=(Expiry(f"example{at}.net", "Registration", now + timedelta(days=30 * (6 + at) + 15)),),
+                domains=tuple(f"example{index}.com" for index in range(3)),
+                registrations=(Expiry("example.net", "Registration", now + timedelta(days=195)),),
                 missed=(ran_out,),
             ),
-            ConnectionTotal(total=19 + at, built_in=4),
+            ConnectionTotal(total=19, built_in=4),
         )
 
-    def card(at: int, title: str, width: str, machines: int, services: int) -> dict[str, Any]:
+    def card(title: str, width: str, machines: int, services: int, *, lapsed: bool) -> dict[str, Any]:
         return {
             "title": title,
             "width": width,
-            "estate": estate(at, machines, services),
+            "estate": estate(machines, services, lapsed=lapsed),
             "finance": [
                 Kpi(
                     "Net worth",
-                    f"${113 + at},971",
+                    "$113,971",
                     "Across every example account",
-                    drawing=Trend((98.0, 104.0, 101.0, 114.0 + at)),
+                    drawing=Trend((98.0, 104.0, 101.0, 114.0)),
                 ),
-                Kpi("Income", f"$8,4{at}0"),
-                Kpi("Spending", f"$5,3{at}6"),
-                Kpi("Saved", f"3{at}%"),
+                Kpi("Income", "$8,400"),
+                Kpi("Spending", "$5,306"),
+                Kpi("Saved", "37%"),
             ],
             "moving": [
                 Kpi(
                     "Distance",
-                    f"{1284 + at:,} mi",
-                    f"Across {52 + at} example runs",
-                    drawing=Trend((31.0, 36.0, 29.0, 40.0 + at)),
+                    "1,284 mi",
+                    "Across 52 example runs",
+                    drawing=Trend((31.0, 36.0, 29.0, 40.0)),
                 ),
-                Kpi("Runs", str(12 + at)),
-                Kpi("Pace", f"8:{12 + at} /mi"),
+                Kpi("Runs", "12"),
+                Kpi("Pace", "8:12 /mi"),
             ],
         }
 
@@ -242,7 +241,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     )
     return {
         "cards": tuple(
-            card(at, f"Example estate in {where} card", width, machines, services)
+            card(f"Example estate in {where} card", width, machines, services, lapsed=at % 2 == 0)
             for at, (where, width, machines, services) in enumerate(widths)
         )
     }

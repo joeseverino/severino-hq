@@ -212,12 +212,11 @@ func (r *Registry) cloudflareRedirects(ctx context.Context) ([]runtime.Cloudflar
 		for _, zone := range namedZones(zones) {
 			sources = append(sources, source{runtime.PartRules, r.cloudflareRedirectRules, zone}, source{runtime.PartPageRules, r.cloudflarePageRedirects, zone})
 		}
-		return gather(sources, "every zone refused its redirects", func(from source) ([]runtime.CloudflareRedirectRecord, error) {
-			records, err := from.read(ctx, from.zone.ID, hostname(from.zone.Name), ref)
-			for i := range records {
-				records[i].ConnectionRef, records[i].AccountID = ref, from.zone.Account.ID
-			}
-			return records, err
-		}, func(from source, err error) { refuse(ctx, from.part, ref, hostname(from.zone.Name), err) })
+		return gather(sources, "every zone refused its redirects", eachItem(ctx, func(ctx context.Context, from source) ([]runtime.CloudflareRedirectRecord, error) {
+			return from.read(ctx, from.zone.ID, hostname(from.zone.Name), ref)
+		}, func(from source, record runtime.CloudflareRedirectRecord) runtime.CloudflareRedirectRecord {
+			record.ConnectionRef, record.AccountID = ref, from.zone.Account.ID
+			return record
+		}), func(from source, err error) { refuse(ctx, from.part, ref, hostname(from.zone.Name), err) })
 	})
 }

@@ -235,7 +235,6 @@ ROW_ACTIONS = Part(
     row's value, so a column holding one never leaves, and in a cell it fills its cell and gives way
     with its column. The reader's way to set a row aside (`Row(put_away=)`, the queue's Dismiss) is the
     last of its buttons, drawn quiet; alone on a row's line its words start at the name's edge.
-    *Gate:* the survey's `row actions beside squeezed words`.
 
     A row's own arrangement (a favorite's star, the pair that moves it) is no part of the cell that
     names the row: `Row(mark=)` and `Row(order=)` draw it first in the row's controls column, the star last of
@@ -282,8 +281,6 @@ DATA_TABLE = Part(
     headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
     the region's width and a `wide-only` one in a narrow box, so together they never start wider than
     the region, and a value wraps, or a chip is cut, only where the table has no room for it.
-    *Gate:* the survey's `room unshared`, which fails a cell or a heading squeezed below what it
-    needs while another column holds the room it lacks.
 
     A run of short parts in a cell (a project's technologies, what a connection reads) is
     `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
@@ -344,7 +341,6 @@ DATA_TABLE = Part(
     row whose open line follows it draw no rule, since the card's edge or the open line ends them. A
     row's open line holds what left the row: its list of columns (`.row-columns`) is drawn only while
     one of its entries is, so a row with nothing gone opens to its controls alone and no empty box.
-    *Gates:* the survey's `rows unruled` and `empty panels`.
 
     **A narrow box keeps its rows under their headings.** Below 36rem of its region (the
     `table-region` container query in tables.css) every column a row can spare has left for the row's
@@ -373,9 +369,8 @@ DATA_TABLE = Part(
     a line of their own from where its name starts, in every row alike, the row's pad under them,
     wrapping only between whole controls. A row of icon controls (a star, the order arrows) keeps them
     at its end on its first line. *Gates:* the survey's `tables` (each cell a row shows stands under
-    its column's heading, and no row draws a column's label), `rows unruled` (a row's bottom edge is
-    ruled, whichever cell draws it), `overlaps` (what two boxes draw never crosses) and `row state
-    kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
+    its column's heading, and no row draws a column's label), `overlaps` (what two boxes draw never
+    crosses) and `row state kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
 
     **Opening a row moves no column.** An open row keeps its cells as they were, but for a clamp,
     which it releases in place, and, in a narrow box, its `narrow-more` parts, which it shows in
@@ -482,8 +477,8 @@ DATA_TABLE = Part(
     (`vertical-align: top`).
 
     A pill is as wide as its words wherever it stands, in a cell alone or beside words, and is one
-    box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:* the
-    survey's `pills in pieces`, `a_table_fits_its_box_at_every_width`,
+    box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:*
+    `a_table_fits_its_box_at_every_width`,
     `test_a_blank_column_is_not_drawn_and_a_short_word_is_not_split`, the survey's `sideways`, and the
     page crawl, which fails any `.data-table` outside `.table-scroll`.
 

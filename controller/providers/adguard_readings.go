@@ -95,59 +95,59 @@ func upstream(value string) (runtime.UpstreamRecord, bool) {
 	return runtime.UpstreamRecord{Host: host, Transport: transport, Domains: domains}, true
 }
 
-// adguardDNS reads each server's posture, each part from its own endpoint. A part
-// whose read is refused is left out of the record.
 func (r *Registry) adguardDNS(ctx context.Context) ([]runtime.AdGuardDNSRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardDNSRecord, error) {
-		found := []runtime.AdGuardDNSRecord{}
-		client := r.adguard(ref)
-		status, err := json200(client.StatusWithResponse(ctx))
-		if err != nil {
-			return nil, fmt.Errorf("adguard status: %w", err)
-		}
-		// Null, absent and [] all mean AdGuard listens on no address.
-		addresses := deref(status.DnsAddresses)
-		if addresses == nil {
-			addresses = []string{}
-		}
-		record := runtime.AdGuardDNSRecord{ConnectionRef: ref, Version: deref(status.Version), Running: status.Running, ProtectionEnabled: status.ProtectionEnabled, DNSAddresses: addresses}
-		if info, err := json200(client.DnsInfoWithResponse(ctx)); err != nil {
-			refuse(ctx, runtime.PartUpstreams, ref, "", err)
-		} else {
-			upstreams := []runtime.UpstreamRecord{}
-			for _, line := range deref(info.UpstreamDns) {
-				if parsed, ok := upstream(line); ok {
-					upstreams = append(upstreams, parsed)
-				}
-			}
-			record.Upstreams, record.UpstreamMode, record.DnssecEnabled = &upstreams, new(string(deref(info.UpstreamMode))), info.DnssecEnabled
-		}
-		if info, err := json200(client.FilteringStatusWithResponse(ctx)); err != nil {
-			refuse(ctx, runtime.PartFiltering, ref, "", err)
-		} else {
-			lists, rules := 0, 0
-			for _, filter := range deref(info.Filters) {
-				if deref(filter.Enabled) {
-					lists++
-					rules += int(deref(filter.RulesCount))
-				}
-			}
-			record.FilteringEnabled, record.FilterLists, record.FilterRules = info.Enabled, &lists, &rules
-		}
-		if info, err := json200(client.GetQueryLogConfigWithResponse(ctx)); err != nil {
-			refuse(ctx, runtime.PartQueryLog, ref, "", err)
-		} else {
-			record.QuerylogEnabled, record.AnonymizeClientIP = info.Enabled, info.AnonymizeClientIp
-			if info.Interval != nil {
-				record.QuerylogRetentionHours = new(roundTo(*info.Interval/float64(time.Hour/time.Millisecond), 2))
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), oneRecord(ctx, r.adguardPosture))
+}
+
+// adguardPosture is one server's DNS settings, each part from its own endpoint.
+// A part whose read is refused is left out of the record.
+func (r *Registry) adguardPosture(ctx context.Context, ref string) (runtime.AdGuardDNSRecord, error) {
+	client := r.adguard(ref)
+	status, err := json200(client.StatusWithResponse(ctx))
+	if err != nil {
+		return runtime.AdGuardDNSRecord{}, fmt.Errorf("adguard status: %w", err)
+	}
+	// Null, absent and [] all mean AdGuard listens on no address.
+	addresses := deref(status.DnsAddresses)
+	if addresses == nil {
+		addresses = []string{}
+	}
+	record := runtime.AdGuardDNSRecord{ConnectionRef: ref, Version: deref(status.Version), Running: status.Running, ProtectionEnabled: status.ProtectionEnabled, DNSAddresses: addresses}
+	if info, err := json200(client.DnsInfoWithResponse(ctx)); err != nil {
+		refuse(ctx, runtime.PartUpstreams, ref, "", err)
+	} else {
+		upstreams := []runtime.UpstreamRecord{}
+		for _, line := range deref(info.UpstreamDns) {
+			if parsed, ok := upstream(line); ok {
+				upstreams = append(upstreams, parsed)
 			}
 		}
-		if info, err := json200(client.RewriteSettingsGetWithResponse(ctx)); err != nil {
-			refuse(ctx, runtime.PartRewrites, ref, "", err)
-		} else {
-			record.RewritesEnabled = info.Enabled
+		record.Upstreams, record.UpstreamMode, record.DnssecEnabled = &upstreams, new(string(deref(info.UpstreamMode))), info.DnssecEnabled
+	}
+	if info, err := json200(client.FilteringStatusWithResponse(ctx)); err != nil {
+		refuse(ctx, runtime.PartFiltering, ref, "", err)
+	} else {
+		lists, rules := 0, 0
+		for _, filter := range deref(info.Filters) {
+			if deref(filter.Enabled) {
+				lists++
+				rules += int(deref(filter.RulesCount))
+			}
 		}
-		found = append(found, record)
-		return found, nil
-	})
+		record.FilteringEnabled, record.FilterLists, record.FilterRules = info.Enabled, &lists, &rules
+	}
+	if info, err := json200(client.GetQueryLogConfigWithResponse(ctx)); err != nil {
+		refuse(ctx, runtime.PartQueryLog, ref, "", err)
+	} else {
+		record.QuerylogEnabled, record.AnonymizeClientIP = info.Enabled, info.AnonymizeClientIp
+		if info.Interval != nil {
+			record.QuerylogRetentionHours = new(roundTo(*info.Interval/float64(time.Hour/time.Millisecond), 2))
+		}
+	}
+	if info, err := json200(client.RewriteSettingsGetWithResponse(ctx)); err != nil {
+		refuse(ctx, runtime.PartRewrites, ref, "", err)
+	} else {
+		record.RewritesEnabled = info.Enabled
+	}
+	return record, nil
 }

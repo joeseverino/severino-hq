@@ -41,13 +41,10 @@ func (r *Registry) admitNPM() {
 // each record with the connection it came from.
 func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, string)) func(context.Context) ([]T, error) {
 	return func(ctx context.Context) ([]T, error) {
-		return eachConnection(ctx, r.refs(runtime.ConnectionProviderNPM), func(ref string) ([]T, error) {
-			records, err := read(ctx, ref)
-			for i := range records {
-				stamp(&records[i], ref)
-			}
-			return records, err
-		})
+		return eachConnection(ctx, r.refs(runtime.ConnectionProviderNPM), eachItem(ctx, read, func(ref string, record T) T {
+			stamp(&record, ref)
+			return record
+		}))
 	}
 }
 

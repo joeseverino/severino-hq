@@ -150,14 +150,6 @@ _S = Selector
 
 # Every class, id and attribute a check queries, CSS only (no `xpath=`).
 _DECLARED = {
-    # A row's actions cell (partials/_row_actions.html), the controls that end a
-    # row's line in its place, and any cell of a column of controls, whose controls
-    # sit on the row's first line.
-    "row_actions_cell": _S(
-        'main :is(td, .row-rest > span).row-actions, main td[data-kind="control"]',
-        "partials/_row_actions.html",
-        optional=True,
-    ),
     # A device on the Agents page waiting for the reader's approval.
     "device_prompt": _S("[data-prompt]"),
     # An agent's update streams: a full set warned of in its row's cell, and
@@ -195,8 +187,6 @@ _DECLARED = {
     # A fold of rows' toggle, and a row's own, as a reader presses them.
     "row_fold": _S("main [data-fold-toggle]", optional=True),
     "row_opener": _S("main [data-row-toggle]:not([data-fold-toggle])", "partials/_row_toggle.html", optional=True),
-    # A table's own rows of records, the lines beneath them left out.
-    "own_records": _S(":scope > tbody > tr:not(.row-detail)", optional=True),
     # Read inside one row of the queue, so it names nothing above the row's own cell:
     # what the line draws to press, a refused press among them, never a link in
     # a panel one of them opens.
@@ -247,7 +237,6 @@ _DECLARED = {
     # The dashboard's domain overviews, and the row its calendar leads.
     "highlights": _S(".section-flow > .section:has(> .section-body > .facts-band.is-lead)", "layout"),
     "patterns": _S(".section-flow:has(> #dashboard-calendar) > .section", "layout"),
-    "glance": _S(".page-head [data-glance] > .facts-band > .fact", "fact"),
     # A control a reader fills in or picks from, whose edge is what shows it.
     "fillable": _S(
         "input:not([type=checkbox], [type=radio], [type=hidden], [type=range], [type=color], [type=submit],"
@@ -274,13 +263,6 @@ _DECLARED = {
     # Anything in a table cell: its words stay inside its own box, or they are
     # drawn across the next column while every box measures as in place.
     "cell_content": _S("main td *, main th *", optional=True),
-    # A page's title.
-    "page_title": _S(".page-head h1", "partials/_page_head.html"),
-    # A head's line of facts under its title (`page_facts`).
-    "head_facts": _S(".page-head .page-facts", "partials/_page_head.html"),
-    # A head's controls, and what it says beside its title, its lede and its facts.
-    "head_actions": _S(".page-head > .page-actions", optional=True),
-    "head_said": _S(".page-head-copy > :not(.page-trail-row, .page-name), .page-name > :not(h1, .pill)", optional=True),
     # The box built to scroll a table sideways.
     "table_scroll": _S(".table-scroll", "data_table", optional=True),
     # The boxes allowed to scroll sideways: a table's, a block of code, whose
@@ -295,8 +277,6 @@ _DECLARED = {
     "page_nav_current": _S('[data-page-nav-link][aria-current="location"]', "partials/_page_navigation.html"),
     # A table whose rows can be chosen, which the table script wires up last.
     "selectable_table": _S("[data-selectable-table]", "data_table"),
-    # What a parser leaves where a <p> was closed early by a block inside it.
-    "broken_paragraph": _S("main p:empty:not([hidden])", optional=True),
     # A share's bar, a <meter> behind its row's words (analytics).
     "share_bar": _S("main .bar-row > .meter", "partials/_share_list.html"),
     # What an open menu or a dialog may draw over the page: a dialog, a
@@ -313,14 +293,9 @@ _DECLARED = {
     # stylesheet leaves to the vendor's own rules (tokens.css): the API
     # reference's viewer.
     "vendored": _S("[data-vendored]", optional=True),
-    # A check of a check ladder: what it says, then what it was read from.
-    "check_statement": _S(".ladder-statement", "check_rung", optional=True),
-    "check_evidence": _S(".ladder-evidence", "check_rung", optional=True),
     # A value a disclosure's handle names.
     "summary_value": _S("main summary code", optional=True),
-    # The topology map, its lanes and the nodes in them.
-    "map": _S(".topology-map", "partials/_topology_map.html", optional=True),
-    "map_lane": _S(".topology-lane", "partials/_topology_map.html", optional=True),
+    # A node of the topology map.
     "map_node": _S(".topology-node", "partials/_topology_map.html", optional=True),
     # A node's select link, the details beside the lanes, a trace's switches
     # and a choice in one.
@@ -334,8 +309,6 @@ _DECLARED = {
     "palette_hint": _S(".command-center-enter-hint", "partials/_command_center.html"),
     # The header's sections, an entry or a group's handle.
     "nav_entry": _S(".primary-nav > a, .nav-group > summary", "partials/_site_header.html"),
-    # A chip set in a line: an identifier, wherever it is not a block of code, or a tag.
-    "chip": _S("main :is(code:not(pre *), .tag)", optional=True),
     # A page head's menu, and the box of what the menu holds.
     "head_menu": _S(".overflow-menu", "partials/_page_head.html"),
     "head_menu_panel": _S(".overflow-menu-panel", "partials/_page_head.html"),
@@ -356,19 +329,10 @@ _DECLARED = {
     "row_ask": _S(".data-table > tbody > tr:not(.row-detail) > td [data-ask]", "partials/_ask.html"),
     # What an ask says on the line its row opens to.
     "ask_why": _S("[data-ask-why]", "partials/_ask.html"),
-    # What in a table's cell breaks anywhere its column lacks room: a row's
-    # own name.
-    "breaks_anywhere": _S('[data-cell~="name"]', optional=True),
     # Words said to a reader and never drawn: cadence.css's one rule for them.
     "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
     # The flow of sibling sections or cards, and of charts (layout.css).
     "flow": _S(".section-flow, .domain-charts", "layout", optional=True),
-    # An identifier a band of facts shows as a value.
-    # The facts part's catalog entry draws a band of one reading, so it holds
-    # none of these three and none is tied to the part.
-    "band_code": _S(".facts-band > .fact > .fact-value code", optional=True),
-    # A band of readings beside a page's title.
-    "head_band": _S(".page-head .facts-band", optional=True),
     # One fact of a band, and the label that names its value.
     "band_fact": _S(".facts-band > .fact", "fact"),
     "band_label": _S(".fact-label", "fact"),
@@ -381,8 +345,6 @@ _DECLARED = {
     "chart_panel": _S(".chart-tabs .chart-panel", "partials/_chart_tabs.html"),
     # A drawing: every chart, trend, bar and calendar a page draws, an icon
     # aside.
-    # A month that ends its section's body, the box it fills (layout.css).
-    "month": _S(".section-body > .month-grid:last-child", "partials/_month_grid.html", optional=True),
     "drawing": _S("main svg:not(.icon), table.activity-calendar", "partials/_chart.html", optional=True),
     # A dialog a page declares (partials/_modal.html), and the controls that
     # open the dialog `modal-{id}`, once `{id}` is filled in (the partial

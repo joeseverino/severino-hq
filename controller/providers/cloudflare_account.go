@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/joeseverino/severino-hq/controller/providers/cfapi"
 
@@ -17,57 +18,52 @@ func (r *Registry) cloudflareAccount(ctx context.Context, ref string) (string, e
 	return cached(ctx, "cloudflare-account:"+ref, func() (string, error) { return r.cloudflareAnalyticsAccount(ctx, ref) })
 }
 
-// cloudflareAccountItems reads one account list, read once per sweep, page
-// by page, each entry decoded into T.
-func cloudflareAccountItems[T any](ctx context.Context, r *Registry, ref, what string, perPage int, read func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error)) ([]T, error) {
-	account, err := r.cloudflareAccount(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
-	return cloudflarePages[T](what, perPage, func(page int) (vendorReply, error) { return read(client, account, page) })
+// cloudflareAt is one account, by the connection that reads it.
+type cloudflareAt struct {
+	ref, account string
+	client       *cfapi.ClientWithResponses
 }
 
-func (r *Registry) cloudflareD1List(ctx context.Context, ref string) ([]cfapi.D1DatabaseResponse, error) {
-	return cloudflareAccountItems[cfapi.D1DatabaseResponse](ctx, r, ref, "D1 database", cloudflarePerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-		return client.D1ListDatabasesWithResponse(ctx, account, &cfapi.D1ListDatabasesParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
-	})
-}
-
-func (r *Registry) cloudflareAccessAppList(ctx context.Context, ref string) ([]cfAccessApp, error) {
-	return cloudflareAccountItems[cfAccessApp](ctx, r, ref, "Access application", cloudflarePerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-		return client.AccessApplicationsListAccessApplicationsWithResponse(ctx, account, &cfapi.AccessApplicationsListAccessApplicationsParams{Page: new(page), PerPage: new(cloudflarePerPage)})
-	})
-}
-
-// cloudflareD1Databases reads each database once more: the list omits file_size.
-func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]runtime.CloudflareD1DatabaseRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareD1DatabaseRecord, error) {
-		found := []runtime.CloudflareD1DatabaseRecord{}
+// eachAccount is one kind read through each connection's account.
+func eachAccount[T any](ctx context.Context, r *Registry, refs []string, read func(cloudflareAt) ([]T, error)) ([]T, error) {
+	return eachConnection(ctx, refs, func(ref string) ([]T, error) {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
-		databases, err := r.cloudflareD1List(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		for _, database := range databases {
-			record := runtime.CloudflareD1DatabaseRecord{ConnectionRef: ref, AccountID: account, Name: database.Name, UUID: database.UUID, CreatedAt: database.CreatedAt, Version: database.Version}
-			size, err := r.cloudflareD1Size(ctx, account, database.UUID, ref)
-			if err != nil {
-				refuse(ctx, runtime.PartFileSize, ref, record.Name, err)
-			}
-			record.FileSize = size
-			found = append(found, record)
-		}
-		return found, nil
+		return read(cloudflareAt{ref: ref, account: account, client: r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)})
 	})
 }
 
+// accountList reads one of an account's lists page by page, each entry decoded into T.
+func accountList[T any](what string, perPage int, read func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error)) func(context.Context, cloudflareAt) ([]T, error) {
+	return func(ctx context.Context, at cloudflareAt) ([]T, error) {
+		return cloudflarePages[T](what, perPage, func(page int) (vendorReply, error) { return read(ctx, at, page) })
+	}
+}
+
+var cloudflareD1List = accountList[cfapi.D1DatabaseResponse]("D1 database", cloudflarePerPage, func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error) {
+	return at.client.D1ListDatabasesWithResponse(ctx, at.account, &cfapi.D1ListDatabasesParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
+})
+
+var cloudflareAccessAppList = accountList[cfAccessApp]("Access application", cloudflarePerPage, func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error) {
+	return at.client.AccessApplicationsListAccessApplicationsWithResponse(ctx, at.account, &cfapi.AccessApplicationsListAccessApplicationsParams{Page: new(page), PerPage: new(cloudflarePerPage)})
+})
+
+// cloudflareD1Databases reads each database once more: the list omits file_size.
+func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]runtime.CloudflareD1DatabaseRecord, error) {
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, cloudflareD1List, func(at cloudflareAt, database cfapi.D1DatabaseResponse) runtime.CloudflareD1DatabaseRecord {
+		size, err := cloudflareD1Size(ctx, at, database.UUID)
+		if err != nil {
+			refuse(ctx, runtime.PartFileSize, at.ref, database.Name, err)
+		}
+		return runtime.CloudflareD1DatabaseRecord{ConnectionRef: at.ref, AccountID: at.account, Name: database.Name, UUID: database.UUID, CreatedAt: database.CreatedAt, Version: database.Version, FileSize: size}
+	}))
+}
+
 // cloudflareD1Size is a database's size in bytes; the list omits it.
-func (r *Registry) cloudflareD1Size(ctx context.Context, account, uuid, ref string) (*int, error) {
-	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1GetDatabaseWithResponse(ctx, account, uuid))
+func cloudflareD1Size(ctx context.Context, at cloudflareAt, uuid string) (*int, error) {
+	raw, err := cloudflareResult(at.client.D1GetDatabaseWithResponse(ctx, at.account, uuid))
 	if err != nil || !present(raw) {
 		return nil, err
 	}
@@ -106,24 +102,12 @@ func accessPolicies(app cfAccessApp) []runtime.AccessPolicyRecord {
 }
 
 func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]runtime.CloudflareAccessAppRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareAccessAppRecord, error) {
-		found := []runtime.CloudflareAccessAppRecord{}
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, cloudflareAccessAppList, func(at cloudflareAt, app cfAccessApp) runtime.CloudflareAccessAppRecord {
+		return runtime.CloudflareAccessAppRecord{
+			ConnectionRef: at.ref, AccountID: at.account, ID: app.ID, Name: app.Name, Type: app.Type, Domain: app.Domain,
+			Destinations: accessDestinationHosts(app), SessionDuration: app.SessionDuration, Policies: accessPolicies(app),
 		}
-		apps, err := r.cloudflareAccessAppList(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		for _, app := range apps {
-			found = append(found, runtime.CloudflareAccessAppRecord{
-				ConnectionRef: ref, AccountID: account, ID: app.ID, Name: app.Name, Type: app.Type, Domain: app.Domain,
-				Destinations: accessDestinationHosts(app), SessionDuration: app.SessionDuration, Policies: accessPolicies(app),
-			})
-		}
-		return found, nil
-	})
+	}))
 }
 
 // appsAdmitting names the applications whose policies include the token.
@@ -151,79 +135,64 @@ func appAdmits(app cfAccessApp, tokenID string) bool {
 // cloudflareServiceTokens reads service tokens and the applications that admit
 // them. The client ID is never read into a record.
 func (r *Registry) cloudflareServiceTokens(ctx context.Context) ([]runtime.CloudflareAccessServiceTokenRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareAccessServiceTokenRecord, error) {
-		found := []runtime.CloudflareAccessServiceTokenRecord{}
-		tokens, err := cloudflareAccountItems[cfapi.AccessServiceTokens](ctx, r, ref, "service token", cloudflarePerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-			return client.AccessServiceTokensListServiceTokensWithResponse(ctx, account, &cfapi.AccessServiceTokensListServiceTokensParams{Page: new(page), PerPage: new(cloudflarePerPage)})
-		})
-		if err != nil {
-			return nil, err
-		}
-		apps, appsErr := r.cloudflareAccessAppList(ctx, ref)
-		if appsErr != nil {
-			refuse(ctx, runtime.PartApps, ref, "", appsErr)
-		}
-		for _, token := range tokens {
-			record := runtime.CloudflareAccessServiceTokenRecord{ConnectionRef: ref, ID: token.ID, Name: token.Name, ExpiresAt: token.ExpiresAt, CreatedAt: token.CreatedAt}
-			if appsErr == nil {
-				admitting := appsAdmitting(apps, token.ID)
-				record.Apps = &admitting
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), func(at cloudflareAt) ([]runtime.CloudflareAccessServiceTokenRecord, error) {
+		// Read at the first token, once for them all.
+		apps := sync.OnceValues(func() ([]cfAccessApp, error) {
+			apps, err := cloudflareAccessAppList(ctx, at)
+			if err != nil {
+				refuse(ctx, runtime.PartApps, at.ref, "", err)
 			}
-			found = append(found, record)
-		}
-		return found, nil
+			return apps, err
+		})
+		return eachItem(ctx, accountList[cfapi.AccessServiceTokens]("service token", cloudflarePerPage, func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error) {
+			return at.client.AccessServiceTokensListServiceTokensWithResponse(ctx, at.account, &cfapi.AccessServiceTokensListServiceTokensParams{Page: new(page), PerPage: new(cloudflarePerPage)})
+		}), func(at cloudflareAt, token cfapi.AccessServiceTokens) runtime.CloudflareAccessServiceTokenRecord {
+			record := runtime.CloudflareAccessServiceTokenRecord{ConnectionRef: at.ref, ID: token.ID, Name: token.Name, ExpiresAt: token.ExpiresAt, CreatedAt: token.CreatedAt}
+			if apps, err := apps(); err == nil {
+				record.Apps = new(appsAdmitting(apps, token.ID))
+			}
+			return record
+		})(at)
 	})
 }
 
 // cloudflareTunnels reads tunnels, their ingress and live connections; the
 // list's connections field is deprecated and is not read.
 func (r *Registry) cloudflareTunnels(ctx context.Context) ([]runtime.CloudflareTunnelRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareTunnelRecord, error) {
-		found := []runtime.CloudflareTunnelRecord{}
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		tunnels, err := cloudflareAccountItems[cfapi.TunnelCfdTunnel](ctx, r, ref, "tunnel", cloudflarePerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-			return client.CloudflareTunnelListCloudflareTunnelsWithResponse(ctx, account, &cfapi.CloudflareTunnelListCloudflareTunnelsParams{IsDeleted: new(false), Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
-		})
-		if err != nil {
-			return nil, err
-		}
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
-		for _, tunnel := range tunnels {
-			record := runtime.CloudflareTunnelRecord{ConnectionRef: ref, AccountID: account, ID: tunnel.ID, Name: tunnel.Name, Status: string(tunnel.Status), CreatedAt: tunnel.CreatedAt, ConnsActiveAt: tunnel.ConnsActiveAt}
-			if config, err := cloudflareOptional[cfapi.TunnelConfiguration](cloudflareResult(client.CloudflareTunnelConfigurationGetConfigurationWithResponse(ctx, account, tunnel.ID))); err != nil {
-				refuse(ctx, runtime.PartConfiguration, ref, record.Name, err)
-			} else {
-				source := string(config.Source)
-				ingress := []runtime.TunnelIngressRecord{}
-				for _, rule := range config.Config.Ingress {
-					if rule.Hostname != "" {
-						ingress = append(ingress, runtime.TunnelIngressRecord{Hostname: rule.Hostname, Service: rule.Service})
-					}
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, accountList[cfapi.TunnelCfdTunnel]("tunnel", cloudflarePerPage, func(ctx context.Context, at cloudflareAt, page int) (vendorReply, error) {
+		return at.client.CloudflareTunnelListCloudflareTunnelsWithResponse(ctx, at.account, &cfapi.CloudflareTunnelListCloudflareTunnelsParams{IsDeleted: new(false), Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
+	}), func(at cloudflareAt, tunnel cfapi.TunnelCfdTunnel) runtime.CloudflareTunnelRecord {
+		ref, account, client := at.ref, at.account, at.client
+		record := runtime.CloudflareTunnelRecord{ConnectionRef: ref, AccountID: account, ID: tunnel.ID, Name: tunnel.Name, Status: string(tunnel.Status), CreatedAt: tunnel.CreatedAt, ConnsActiveAt: tunnel.ConnsActiveAt}
+		if config, err := cloudflareOptional[cfapi.TunnelConfiguration](cloudflareResult(client.CloudflareTunnelConfigurationGetConfigurationWithResponse(ctx, account, tunnel.ID))); err != nil {
+			refuse(ctx, runtime.PartConfiguration, ref, record.Name, err)
+		} else {
+			source := string(config.Source)
+			ingress := []runtime.TunnelIngressRecord{}
+			for _, rule := range config.Config.Ingress {
+				if rule.Hostname != "" {
+					ingress = append(ingress, runtime.TunnelIngressRecord{Hostname: rule.Hostname, Service: rule.Service})
 				}
-				record.ConfigSource, record.Ingress = &source, &ingress
 			}
-			if clients, err := cloudflareOptional[[]cfapi.TunnelTunnelClient](cloudflareResult(client.CloudflareTunnelListCloudflareTunnelConnectionsWithResponse(ctx, account, tunnel.ID))); err != nil {
-				refuse(ctx, runtime.PartConnections, ref, record.Name, err)
-			} else {
-				connections := []runtime.TunnelConnectionRecord{}
-				for _, client := range clients {
-					for _, connection := range client.Conns {
-						version := client.Version
-						if version == "" {
-							version = connection.ClientVersion
-						}
-						connections = append(connections, runtime.TunnelConnectionRecord{Version: version, Colo: connection.ColoName, OriginIP: connection.OriginIP})
-					}
-				}
-				record.Connections = &connections
-			}
-			found = append(found, record)
+			record.ConfigSource, record.Ingress = &source, &ingress
 		}
-		return found, nil
-	})
+		if clients, err := cloudflareOptional[[]cfapi.TunnelTunnelClient](cloudflareResult(client.CloudflareTunnelListCloudflareTunnelConnectionsWithResponse(ctx, account, tunnel.ID))); err != nil {
+			refuse(ctx, runtime.PartConnections, ref, record.Name, err)
+		} else {
+			connections := []runtime.TunnelConnectionRecord{}
+			for _, client := range clients {
+				for _, connection := range client.Conns {
+					version := client.Version
+					if version == "" {
+						version = connection.ClientVersion
+					}
+					connections = append(connections, runtime.TunnelConnectionRecord{Version: version, Colo: connection.ColoName, OriginIP: connection.OriginIP})
+				}
+			}
+			record.Connections = &connections
+		}
+		return record
+	}))
 }
 
 // cloudflareEdgeCertificates reads certificate packs on every zone the account
@@ -236,26 +205,20 @@ func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]runtime.Cl
 			return nil, err
 		}
 		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
-		return gather(namedZones(zones), "every zone refused its certificate packs", func(zone cfapi.ZonesZone) ([]runtime.CloudflareEdgeCertificateRecord, error) {
-			packs, err := cloudflarePages[cfapi.TLSCertificatesAndHostnamesCertificatePack]("certificate pack", cloudflareAccountPerPage, func(page int) (vendorReply, error) {
+		return gather(namedZones(zones), "every zone refused its certificate packs", eachItem(ctx, func(ctx context.Context, zone cfapi.ZonesZone) ([]cfapi.TLSCertificatesAndHostnamesCertificatePack, error) {
+			return cloudflarePages[cfapi.TLSCertificatesAndHostnamesCertificatePack]("certificate pack", cloudflareAccountPerPage, func(page int) (vendorReply, error) {
 				return client.CertificatePacksListCertificatePacksWithResponse(ctx, zone.ID, &cfapi.CertificatePacksListCertificatePacksParams{Page: new(float32(page)), PerPage: new(float32(cloudflareAccountPerPage)), Status: new(cfapi.All)})
 			})
-			if err != nil {
-				return nil, err
+		}, func(zone cfapi.ZonesZone, pack cfapi.TLSCertificatesAndHostnamesCertificatePack) runtime.CloudflareEdgeCertificateRecord {
+			hosts := []string(pack.Hosts)
+			if hosts == nil {
+				hosts = []string{}
 			}
-			found := []runtime.CloudflareEdgeCertificateRecord{}
-			for _, pack := range packs {
-				hosts := []string(pack.Hosts)
-				if hosts == nil {
-					hosts = []string{}
-				}
-				found = append(found, runtime.CloudflareEdgeCertificateRecord{
-					ConnectionRef: ref, AccountID: zone.Account.ID, Zone: hostname(zone.Name), ID: pack.ID, Type: string(pack.Type),
-					Hosts: hosts, Status: string(pack.Status), CertificateAuthority: string(pack.CertificateAuthority), ExpiresOn: earliestExpiry(pack),
-				})
+			return runtime.CloudflareEdgeCertificateRecord{
+				ConnectionRef: ref, AccountID: zone.Account.ID, Zone: hostname(zone.Name), ID: pack.ID, Type: string(pack.Type),
+				Hosts: hosts, Status: string(pack.Status), CertificateAuthority: string(pack.CertificateAuthority), ExpiresOn: earliestExpiry(pack),
 			}
-			return found, nil
-		}, func(zone cfapi.ZonesZone, err error) { refuse(ctx, runtime.PartWhole, ref, hostname(zone.Name), err) })
+		}), func(zone cfapi.ZonesZone, err error) { refuse(ctx, runtime.PartWhole, ref, hostname(zone.Name), err) })
 	})
 }
 

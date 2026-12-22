@@ -90,14 +90,13 @@ func (r *Registry) handOffGrant(ctx context.Context, c githubConnection, grant s
 		}
 	}
 	handed := []runtime.DependencyUpdatesOwner{}
-	runs, err := gather(scope, "", func(owner runtime.DependencyUpdatesOwner) ([]TokenHandoffRun, error) {
+	runs, err := gather(scope, "", oneRecord(ctx, func(ctx context.Context, owner runtime.DependencyUpdatesOwner) (TokenHandoffRun, error) {
 		run, err := r.mintFor(ctx, c, app, covering, owner, permissions)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			handed = append(handed, owner)
 		}
-		handed = append(handed, owner)
-		return []TokenHandoffRun{run}, nil
-	}, func(owner runtime.DependencyUpdatesOwner, err error) { refused(owner.Owner, err) })
+		return run, err
+	}), func(owner runtime.DependencyUpdatesOwner, err error) { refused(owner.Owner, err) })
 	if err != nil || len(runs) == 0 {
 		return nil, err
 	}

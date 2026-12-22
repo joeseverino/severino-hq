@@ -67,9 +67,9 @@ def released(root: Path = ROOT) -> tuple[str, ...]:
 
     if root != ROOT or not os.environ.get(SENT):
         return RELEASED
-    if commit := os.environ.get(SENT_RELEASED):
-        return (commit,)
-    sys.exit(f"{SENT_RELEASED} is empty: the sender has no {' or '.join(RELEASED)}, and the ones here are old")
+    if not (commit := os.environ.get(SENT_RELEASED)):
+        sys.exit(f"{SENT_RELEASED} is empty: the sender has no {' or '.join(RELEASED)}, and the ones here are old")
+    return (commit,)
 
 
 def merge_base(base: str | None) -> str:

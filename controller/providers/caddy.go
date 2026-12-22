@@ -113,17 +113,14 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
 			return nil, &ProviderError{Message: "Caddy's config did not decode", Err: err}
 		}
-		found := []runtime.CaddyRouteRecord{}
 		certificates, unread := r.caddyServed(ctx, ref, config)
-		for _, route := range caddyRouteRecords(config, ref) {
-			if certificate := coveringCertificate(route.Domain, certificates); certificate != nil {
-				route.Certificate = certificate
-			} else {
-				route.CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
+		routes := caddyRouteRecords(config, ref)
+		for i := range routes {
+			if routes[i].Certificate = coveringCertificate(routes[i].Domain, certificates); routes[i].Certificate == nil {
+				routes[i].CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
 			}
-			found = append(found, route)
 		}
-		return found, nil
+		return routes, nil
 	})
 }
 

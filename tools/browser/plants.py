@@ -6,7 +6,7 @@ from typing import override
 from tools.browser.gate import BrowserGate
 from tools.browser.probes import Plant
 from tools.browser.reading import probe, taken
-from tools.browser.survey import CHECKS, examples, findings_of, geometry_probes
+from tools.browser.survey import CHECKS, example_page, examples, findings_of, geometry_probes
 
 # Two lines drawn over each other in the page, and two in a popover its button
 # shows over them: what the page holds beneath a popover is the page's.
@@ -52,15 +52,10 @@ class CheckExampleTests(BrowserGate):
     pages load one after another in one context with script and one
     without, every request answered from memory."""
 
-    # A probe page is no page `dev:look` draws.
-    looked_at = False
-
     @classmethod
     @override
     def render(cls):
-        drawn = {
-            page: probe(example.markup, **example.values) for page, (_check, example, _probe) in examples().items()
-        }
+        drawn = {page: example_page(example) for page, (_check, example, _probe) in examples().items()}
         return drawn | {_OVER_AND_BENEATH: probe(_A_POPOVER_OVER_A_CLASH)}
 
     def test_every_check_finds_its_plants_and_passes_its_clear(self):
@@ -76,10 +71,7 @@ class CheckExampleTests(BrowserGate):
                     continue
                 with self.subTest(rule=check, page=page, width=example.width):
                     self.open(page, example.width)
-                    self.settle()
-                    if example.setup:
-                        self.page.evaluate(example.setup)
-                        self.settle()
+                    self.set_up_example(example)
                     probes = [read, *([example.premise] if example.premise else [])]
                     outcome, *premise = self.timed_outcomes(probes)
                     if premise and (short := taken(premise[0])):
@@ -89,9 +81,9 @@ class CheckExampleTests(BrowserGate):
                     finds = example.finds if isinstance(example, Plant) else ()
                     missing, more = unmatched(finds, found)
                     if missing or more:
-                        self.fail(
-                            f"{check} on {page}: {json.dumps({'not found': missing, 'found beside': more}, indent=1)}"
-                        )
+                        said = json.dumps({"not found": missing, "found beside": more}, indent=1)
+                        again = self.rerun({"page": page, "width": example.width})
+                        self.fail(f"{check} on {page}: {said}\nLooked at by: {again}")
 
     def test_a_shown_popover_is_judged_by_what_it_adds(self):
         """A popover is charged with the lines it draws over each other, and

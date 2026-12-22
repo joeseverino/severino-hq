@@ -107,12 +107,8 @@ type workerSettings struct {
 // sees. A Worker whose reading is refused is a refused part on that Worker;
 // every Worker on an account refused is that connection refused.
 func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareWorkerRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareWorkerRecord, error) {
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), func(at cloudflareAt) ([]runtime.CloudflareWorkerRecord, error) {
+		ref, account, client := at.ref, at.account, at.client
 		scripts, err := cloudflareOptional[[]cfapi.WorkersScriptResponse](cloudflareResult(client.WorkerScriptListWorkersWithResponse(ctx, account)))
 		if err != nil {
 			return nil, err
@@ -126,10 +122,10 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareW
 			refuse(ctx, runtime.PartInvocations, ref, "", invocationsErr)
 		}
 		named := slices.DeleteFunc(scripts, func(script cfapi.WorkersScriptResponse) bool { return script.ID == "" })
-		return gather(named, "every Worker refused its reading", func(script cfapi.WorkersScriptResponse) ([]runtime.CloudflareWorkerRecord, error) {
+		return gather(named, "every Worker refused its reading", oneRecord(ctx, func(ctx context.Context, script cfapi.WorkersScriptResponse) (runtime.CloudflareWorkerRecord, error) {
 			record, counted, err := r.cloudflareWorker(ctx, client, account, script.ID)
 			if err != nil {
-				return nil, err
+				return record, err
 			}
 			record.ConnectionRef = ref
 			record.Domains = []string{}
@@ -153,8 +149,8 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareW
 					record.CPUTimeP50Us, record.CPUTimeP99Us = &counted.Quantiles.CPUTimeP50, &counted.Quantiles.CPUTimeP99
 				}
 			}
-			return []runtime.CloudflareWorkerRecord{record}, nil
-		}, func(script cfapi.WorkersScriptResponse, err error) {
+			return record, nil
+		}), func(script cfapi.WorkersScriptResponse, err error) {
 			refuse(ctx, runtime.PartWhole, ref, script.ID, err)
 		})
 	})

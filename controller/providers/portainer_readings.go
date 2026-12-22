@@ -59,21 +59,13 @@ func (r *Registry) portainerListed(ctx context.Context, ref string) ([]Portainer
 
 func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]runtime.PortainerEnvironmentRecord, error) {
 	local := r.controllerID()
-	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), func(ref string) ([]runtime.PortainerEnvironmentRecord, error) {
-		found := []runtime.PortainerEnvironmentRecord{}
-		environments, err := r.portainerListed(ctx, ref)
-		if err != nil {
-			return nil, err
+	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), eachItem(ctx, r.portainerListed, func(ref string, item PortainerEnvironment) runtime.PortainerEnvironmentRecord {
+		return runtime.PortainerEnvironmentRecord{
+			ConnectionRef: ref, Host: machineName(item, local), ID: int(item.ID), Name: item.Name,
+			Address: item.Address, Local: item.Local, Type: item.Type, Status: item.Status,
+			AgentVersion: item.AgentVersion, DockerVersion: item.DockerVersion, SnapshotAt: item.SnapshotAt,
 		}
-		for _, item := range environments {
-			found = append(found, runtime.PortainerEnvironmentRecord{
-				ConnectionRef: ref, Host: machineName(item, local), ID: int(item.ID), Name: item.Name,
-				Address: item.Address, Local: item.Local, Type: item.Type, Status: item.Status,
-				AgentVersion: item.AgentVersion, DockerVersion: item.DockerVersion, SnapshotAt: item.SnapshotAt,
-			})
-		}
-		return found, nil
-	})
+	}))
 }
 
 // portainerBuild reads one environment's records. It returns what it read

@@ -59,23 +59,19 @@ func (r *Registry) d1Query(ctx context.Context, ref, account, database, sql stri
 // cloudflareContactSubmissions reads the newest messages of every database
 // that holds the contact table. A database without it is not an inbox.
 func (r *Registry) cloudflareContactSubmissions(ctx context.Context) ([]runtime.CloudflareContactSubmissionRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareContactSubmissionRecord, error) {
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), func(at cloudflareAt) ([]runtime.CloudflareContactSubmissionRecord, error) {
 		found := []runtime.CloudflareContactSubmissionRecord{}
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		databases, err := r.cloudflareD1List(ctx, ref)
+		databases, err := cloudflareD1List(ctx, at)
 		if err != nil {
 			return nil, err
 		}
 		for _, database := range databases {
-			rows, err := r.contactRows(ctx, ref, account, database.UUID)
+			rows, err := r.contactRows(ctx, at.ref, at.account, database.UUID)
 			if err != nil {
 				return nil, err
 			}
 			for _, row := range rows {
-				found = append(found, contactRecord(ref, account, database, row))
+				found = append(found, contactRecord(at.ref, at.account, database, row))
 			}
 		}
 		return found, nil

@@ -611,10 +611,10 @@ func judged(t *testing.T, issuer string, status runtime.PocketIDAPIStatus, signI
 
 const judge = `
 import os
-from hq.domains.control_plane.provider_adapters.pocket_id import runtime.PocketIDAPIStatus
+from hq.domains.control_plane.provider_adapters.pocket_id import PocketIDAPIStatus
 from hq.platform.application.findings.controller import pocket_id_left
 from hq.platform.core.sign_in_key import Standing
-status = runtime.PocketIDAPIStatus.model_validate_json(os.environ["WALK_STATUS"])
+status = PocketIDAPIStatus.model_validate_json(os.environ["WALK_STATUS"])
 for item in pocket_id_left(status, Standing(held_by="", key_id=os.environ["WALK_SIGN_IN_KEY"])):
     print(("finding: " if item.drifted else "step: ") + item.owner + ": " + item.claim)
 `

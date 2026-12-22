@@ -69,10 +69,7 @@ func (r *Registry) cloudflareToken(ctx context.Context, ref string) (runtime.Clo
 
 // cloudflareTokens is the token each Cloudflare credential holds.
 func (r *Registry) cloudflareTokens(ctx context.Context) ([]runtime.CloudflareAPITokenRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareAPITokenRecord, error) {
-		token, err := r.cloudflareToken(ctx, ref)
-		return []runtime.CloudflareAPITokenRecord{token}, err
-	})
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), oneRecord(ctx, r.cloudflareToken))
 }
 
 // cloudflareGranted is each permission group the allow policies grant and no

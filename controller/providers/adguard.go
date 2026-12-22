@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/adguardapi"
@@ -122,21 +123,12 @@ func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewrit
 }
 
 func (r *Registry) adguardInventory(ctx context.Context) ([]runtime.AdGuardRewriteRecord, error) {
-	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardRewriteRecord, error) {
-		found := []runtime.AdGuardRewriteRecord{}
-		client := r.adguard(ref)
-		rewrites, err := adguardRewrites(ctx, client)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range rewrites {
-			if deref(item.Domain) == "" || deref(item.Answer) == "" {
-				continue
-			}
-			found = append(found, runtime.AdGuardRewriteRecord{ConnectionRef: ref, Domain: *item.Domain, Answer: *item.Answer, Enabled: rewriteEnabled(item)})
-		}
-		return found, nil
-	})
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), eachItem(ctx, func(ctx context.Context, ref string) ([]adguardapi.RewriteEntry, error) {
+		rewrites, err := adguardRewrites(ctx, r.adguard(ref))
+		return slices.DeleteFunc(rewrites, func(item adguardapi.RewriteEntry) bool { return deref(item.Domain) == "" || deref(item.Answer) == "" }), err
+	}, func(ref string, item adguardapi.RewriteEntry) runtime.AdGuardRewriteRecord {
+		return runtime.AdGuardRewriteRecord{ConnectionRef: ref, Domain: *item.Domain, Answer: *item.Answer, Enabled: rewriteEnabled(item)}
+	}))
 }
 
 // adguardProbe reaches AdGuard with the connection's credential. An answer
