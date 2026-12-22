@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import (
     BaseModel,
@@ -25,7 +25,7 @@ from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
 from .projection import MAX_PAGE_SIZE, PageScope, answering, paging
-from .record_errors import HostRefusal, RecordNotFound, Sentence
+from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
     FOUND_BY,
@@ -39,6 +39,9 @@ from .resource_refusals import (
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal
 lazy from .search import apply_search
+
+if TYPE_CHECKING:
+    from .record_errors import Sentence
 
 
 class ResourceQuery(Closed):
