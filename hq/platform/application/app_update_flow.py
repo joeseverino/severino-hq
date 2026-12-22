@@ -17,8 +17,8 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
-from .app_update_deployments import deployed, run_started
+from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, after_apply, apply_merged
+from .app_update_deployments import deployed
 from .app_update_open import OPEN as OPEN_PRESS, fix_of, proposed
 from .app_updates import (
     BRINGS,
@@ -47,7 +47,7 @@ from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
-from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
+from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, waits_on
@@ -576,12 +576,28 @@ _HELD, _SOURCE, _FIX = (
     "example/homelab@hq/harden/thumbnailer-thumbnailer-not-privileged",
 )
 
-PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
+PULL_REQUEST = StepSpec(
+    "Pull request",
+    _pull_request,
+    GITHUB,
+    takes=OPEN_PRESS,
+    applies=_moved,
+    then=Then(OperationRequest.Action.PROPOSE, proposed),
+)
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
 APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
-MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening, asked=APPROVE_PRESS)
-APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
-HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=OperationRequest.Action.RUN)
+MERGE = StepSpec(
+    "Merge",
+    _merge,
+    GITHUB,
+    applies=_opening,
+    asked=APPROVE_PRESS,
+    then=Then(OperationRequest.Action.MERGE, apply_merged),
+)
+APPLY = StepSpec(
+    "Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved, then=Then(OperationRequest.Action.RUN, after_apply)
+)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=APPLY)
 
 
 UPDATE = SequenceSpec(
@@ -590,12 +606,6 @@ UPDATE = SequenceSpec(
     about=_about,
     subjects=_subjects,
     press=lambda state: Does(state.action.capability, state.action.target) if state.action else None,
-    follow_ons={
-        OperationRequest.Action.RUN: run_ended,
-        OperationRequest.Action.MERGE: apply_merged,
-        OperationRequest.Action.PROPOSE: proposed,
-    },
-    starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
     reads=_reads,
     carries=_carries,

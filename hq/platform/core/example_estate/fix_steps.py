@@ -37,6 +37,7 @@ def fixing(owner, at: str) -> None:
 
     from hq.platform.application import app_update_open
     from hq.platform.application.capabilities import run_capability
+    from hq.platform.application.instance_rows import named_by
     from hq.platform.application.refusal_status import refused
     from hq.platform.application.security import web_principal
 
@@ -49,7 +50,7 @@ def fixing(owner, at: str) -> None:
         raise RuntimeError(f"The estate's Fix was refused: {answer}")
     doors.settled(("github.proposal", "propose"), {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED})
     proposed = OperationRequest.objects.get(action=OperationRequest.Action.PROPOSE)
-    pull = _pull(at, proposed.input["then"]["branch"])
+    pull = _pull(at, named_by(proposed)["branch"])
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}", **pull})
     # As the sweep that stored the read does.
     with doors.controller("inventory"):

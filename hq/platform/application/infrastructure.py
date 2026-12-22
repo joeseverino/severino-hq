@@ -1,5 +1,6 @@
 """Infrastructure desired state and policy-gated operation requests."""
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
@@ -540,6 +541,19 @@ def save_carried(
     Consent(principal).require(command.kind)
     require_writable(command.kind, command.spec)
     _save(command, principal=principal, consented=None, current=current)
+
+
+@transaction.atomic
+def declare(kind: str, spec: dict[str, Any], *by: str, save: Callable[..., object]) -> ManagedResource:
+    """The one record of ``kind`` whose spec holds what ``spec`` does under
+    each field ``by`` names, as ``spec`` now: written by ``save``
+    (``save_managed_resource``, ``save_carried``) and held until the caller queues its step."""
+
+    named = {f"spec__{field}": spec[field] for field in by}
+    current = ManagedResource.objects.select_for_update().filter(kind=kind, **named).first()
+    key = current.key if current else suggest_key(kind, spec)
+    save(ManagedResourceCommand(key=key, kind=kind, spec=spec), current=current)
+    return ManagedResource.objects.select_for_update().get(key=key)
 
 
 @transaction.atomic

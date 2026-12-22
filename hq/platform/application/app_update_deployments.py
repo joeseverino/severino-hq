@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
@@ -32,9 +32,10 @@ from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .derivations import written_with
 lazy from .github_estate import repositories
-lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
+lazy from .infrastructure import declare, save_carried
+lazy from .instance_rows import named_by
 lazy from .projection import read_once
-lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
+lazy from .resource_operations import acting_for, queue_carried, refusal
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -50,17 +51,8 @@ def _applied(run: OperationRequest) -> tuple[str, str, tuple[str, ...]]:
     repository is "" for an apply of no app update."""
 
     asked = run.input or {}
-    then = asked.get(THEN) or {}
-    if not isinstance(then, dict):
-        return "", "", ()
     sha = str((asked.get("parameters") or {}).get(REVISION) or "")
-    return str(then.get("repository") or ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
-
-
-def run_started(run: OperationRequest, _then: dict[str, Any]) -> dict[str, Any]:
-    """Ask for each machine's deployment of an apply, under way, as its run starts."""
-
-    return asked(run, "in_progress")
+    return named_by(run).get("repository", ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
 
 
 def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]:
@@ -80,25 +72,15 @@ def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]
             spec = GitHubDeploymentSpec.model_validate({**spec, "state": state, "log_url": log}).model_dump()
         except ValidationError as refused:
             raise PolicyError(UNNAMED) from refused
-        current = (
-            ManagedResource.objects.select_for_update()
-            .filter(kind=DEPLOYMENT_KIND, spec__repository=repository, spec__environment=host)
-            .first()
-        )
-        key = current.key if current else suggest_key(DEPLOYMENT_KIND, spec)
-        save_carried(
-            ManagedResourceCommand(key=key, kind=DEPLOYMENT_KIND, spec=spec),
-            principal=acting,
-            current=current,
-        )
-        resource = ManagedResource.objects.get(key=key)
+        save = partial(save_carried, principal=acting)
+        resource = declare(DEPLOYMENT_KIND, spec, "repository", "environment", save=save)
         queue_carried(
             resource,
             OperationRequest.Action.RECONCILE,
             asked=run,
             once=f"deployment:{resource.pk}:g{resource.generation}",
         )
-        keys.append(key)
+        keys.append(resource.key)
     return {"deployments": keys}
 
 

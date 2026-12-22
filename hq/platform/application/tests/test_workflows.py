@@ -26,6 +26,7 @@ from django.db import transaction
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
@@ -47,8 +48,8 @@ from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
-from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
-from ..sequences import named as named_spec
+from ..sequence_steps import INSTANCE, PERSON, PERSON as BY_PERSON, Sequence
+from ..sequences import SequenceSpec, StepSpec, Then, named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 from ..workflow_pages import instance_of
 
@@ -904,3 +905,11 @@ class WorkflowTests(TestCase):
         # CI's run is derandomized, so it replays the same orders every time:
         # 35 is the fewest that break each promise once its mechanism is broken.
         run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
+
+    def test_a_workflow_whose_work_no_step_asks_for_or_two_steps_follow_is_refused(self):
+        merges = Then("merge", lambda _work: {})
+        merge = StepSpec("Merge", lambda _subject: None, HOST, stalls_after=timedelta(hours=1), then=merges)
+        press = StepSpec("Approve", lambda _subject: None, PERSON)
+        for steps in ((merge,), (press, replace(merge, asked=press), replace(merge, title="Again", asked=press))):
+            with self.assertRaises(ValueError):
+                SequenceSpec("example", steps, about=str, subjects=lambda _holds: {})

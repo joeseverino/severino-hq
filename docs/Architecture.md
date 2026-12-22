@@ -2035,7 +2035,7 @@ that:
 - What a preview changes on a machine is bounded by its reviewed playbook: only
   the tasks its author marked `check_mode: false`, in the files an adoption
   reviewed. Nothing a caller sends adds one.
-- A preview carries nothing on: no preview writes `then`, so one counts as
+- A preview is a step of no update, so nothing follows it and one counts as
   no apply.
 
 A queued run is stored, then announced: once its transaction commits, HQ
@@ -2060,17 +2060,18 @@ checks that are not passing, an approval at that head that is merging,
 applying or merged, and what would refuse the apply it leads to
 (`run_verdict`), which its press asks too as it is drawn. Otherwise it writes the `github.pull_request` record at
 that head and queues its merge as the person
-(`resource_operations.request_merge`), carrying the apply: the playbook on each
+(`resource_operations.request_step`), handing on the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply
 both read, since the playbook releases every app of the machine it runs on and
 refuses a commit that moves an app the machine does not run). The pull
 request's diff and its checks are the review; nothing runs on a host before
 the merge.
 
-Each step carries the next in its `input` under `then`, naming the workflow
-that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
-follow-on for the step's action once the step ends, however it ended
-(`_end`). A merge GitHub refused is asked again by the next approval at the
+What follows a step is declared on the step, by the action of its work
+(`StepSpec.then`), and `follow` asks it as a worker claims that work and again
+once it ends, however it ended (`_end`). What the work hands on is held by its
+instance, by that work's id (`Flow.hands`, `instance_rows.handed`), so a later
+press changes nothing an earlier one fixed. A merge GitHub refused is asked again by the next approval at the
 same head, and the controller reads the pull request and refuses a merge into
 any branch but the default (`not_default_branch`). The controller's settle of
 the merge with its commit queues the apply, that commit as its `revision`, as
@@ -2081,8 +2082,8 @@ its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them.
 An apply is a GitHub deployment on each machine it runs on
-(`app_update_deployments`). As its run is claimed, the workflow's `starts`
-asks for one, and as it ends, its follow-on asks for how it ended: each
+(`app_update_deployments`). As its run is claimed, the apply step asks for
+one, and as it ends, for how it ended: each
 writes the `github.deployment` record of the repository and the machine (the
 commit, the run, the state `in_progress`, `success` or `failure`, and the
 run's page) as the run's requester and approver
@@ -2104,17 +2105,14 @@ and what it moves to, the pin as written or, where it moves no pin, the
 commit that brings it. It reads the same before the merge and after, whoever
 merged it, and an unrelated commit leaves it alone, so the card finds each
 step by it in one indexed query. An asker's own `correlation` is never read
-there, so no run an asker correlates becomes a step. The merge's `then` is
-the playbook's id, its adopted revision, its machines, and the repository and
-targets the apply is filed under. A run's own page leads back to the workflow
+there, so no run an asker correlates becomes a step. The merge hands on
+the playbook's id, its adopted revision and its machines. A run's own page leads back to the workflow
 it is a step of (`run_pages.workflow_for`), one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
 result says what it queued, or why nothing was. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
 what the new pins fix and bring, and the apply, so a moved head, a changed pin
 or a new adoption stales it.
-
-`then` is HQ's alone and never reaches the worker's claim.
 
 Every update of a running image has one state, `app_updates.update_state`,
 which the finding and the container page both draw: its words ("<container>
@@ -2213,14 +2211,14 @@ Its security properties:
   files as GitHub says it changes (`app_update_approval._unapprovable`).
   Anything else reads "Review it on GitHub".
 - The review is the pull request's: its diff and its checks. Nothing runs on
-  a host before the merge, and only a merge carrying the approval's `then`
-  queues an apply.
+  a host before the merge, and only a merge that is a step of an update
+  queues an apply, of what its approval handed on.
 - No new merge rights. The merge goes through the same controller action,
   token and `Consent.require` as every queued operation; the consent is the
   press's, and the approval it is keyed to.
-- The follow-ups were fixed at approval. The merge's pull request and head,
-  and the apply's playbook, revision, machines and targets, are the
-  merge's `input`. The only value taken later is GitHub's merge commit,
+- The follow-ups were fixed at approval. The merge's pull request and head
+  are its record's, and the apply's playbook, revision and machines are held
+  under the merge's own id by its instance. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
   the requester of the one before, keyed to its approval
