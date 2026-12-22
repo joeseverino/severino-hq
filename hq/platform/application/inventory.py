@@ -35,7 +35,7 @@ from hq.domains.control_plane.providers import (
     registry_label,
     reported_asks,
 )
-from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
+from hq.domains.control_plane.reading_parts import StoredPart, clean_refused_parts, refused_connections, refused_parts
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
@@ -46,12 +46,13 @@ lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
+from .projection import projected
 from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
 lazy from .entity_links import entity_link, record_name
-lazy from .facts import every_snapshot, inventory_records
+lazy from .facts import every_snapshot, inventory_records, stored_snapshot
 lazy from .payload_words import SAID_WHOLE, STEP, changed_words, path_words, value_words
 lazy from .projection import iso
 lazy from .references import Kind
@@ -234,16 +235,17 @@ def _record_report(
     error = report.get("error", "")
     if refused and not error:
         error = f"{counted(refused, 'record')} did not match the {kind} schema."
+    # A refused read refuses every part; only a read that answered has some.
+    parts = clean_refused_parts(kind, report.get("refused_parts")) if reached else []
     if reached:
-        records = _from_last(kind, records)
+        records = _from_last(kind, records) + _held_over(kind, parts)
     state = {
         "reachable": reached,
         "connected": not report.get("unconnected", False),
         "error": error[:500],
         "detail": report.get("detail", "")[:500] if not reached else "",
         "refusal": report.get("refusal", "") if not reached else "",
-        # A refused read refuses every part; only a read that answered has some.
-        "refused_parts": clean_refused_parts(kind, report.get("refused_parts")) if reached else [],
+        "refused_parts": parts,
         "controller_id": controller_id,
         "read_at": observed_at,
     }
@@ -273,8 +275,21 @@ def _from_last(kind: str, records: list[Any]) -> list[Any]:
     observation = OBSERVATIONS.get(kind)
     if observation is None or observation.from_last is None:
         return records
-    last = ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first()
-    return observation.from_last(last or (), records)
+    return observation.from_last(_stored_records(kind) or (), records)
+
+
+def _held_over(kind: str, parts: list[StoredPart]) -> list[Any]:
+    """The last records of each connection refused while another answered: what
+    a refused connection holds is unread, never gone."""
+
+    refused = refused_connections(parts)
+    return (
+        [record for record in _stored_records(kind) or () if record.get("connection_ref") in refused] if refused else []
+    )
+
+
+def _stored_records(kind: str) -> list[Any] | None:
+    return ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first()
 
 
 def _last_records(kind: str) -> list[Any] | None:
@@ -284,7 +299,7 @@ def _last_records(kind: str) -> list[Any] | None:
     provider = PROVIDERS.get(kind)
     if provider is None or not provider.sweeps:
         return None
-    return ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first()
+    return _stored_records(kind)
 
 
 READING_AUDIT_TYPE = "Reading"
@@ -465,6 +480,19 @@ def _observe(resource: ManagedResource, status: dict[str, Any], seen: datetime) 
         ]
     )
     return True
+
+
+@projected
+def _listed(kind: str) -> frozenset[tuple[str, ...]]:
+    row = stored_snapshot(kind)
+    return frozenset(_live_specs(kind, row.records)) if row is not None else frozenset()
+
+
+def still_listed(resource: ManagedResource) -> bool:
+    """Whether HQ's stored list of its kind holds the record ``resource``
+    declares: one kept for a refused connection was not read, never missing."""
+
+    return record_identity(resource.kind, resource.spec) in _listed(resource.kind)
 
 
 def retire_departed(payload: dict[str, Any]) -> list[str]:

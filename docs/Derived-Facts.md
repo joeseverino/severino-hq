@@ -105,7 +105,11 @@ Rules:
   kind's `refused_parts` beside its records and HQ stores them
   (`hq.domains.control_plane.reading_parts`). A refused part is never a record
   or a field, so no count includes it. The whole kind on one zone or one
-  machine (`scope` its name, `address` its address) is the part `""`. A refused
+  machine (`scope` its name, `address` its address) is the part `""`. With no
+  scope it is the whole kind refused to one connection while another answered:
+  HQ keeps that connection's last records, and none is taken as gone or
+  skipped. A reader goes over its connections with `eachConnection`, which
+  refuses the reading only when every one refused. A refused
   part reads **Partly read** in credential sight, and its permissions join the
   missing-permissions finding and the mint. It is an unreadable fact on every
   subject it could hide something about, and a path hop that depends on it says
@@ -352,7 +356,7 @@ that does not answer, one older than version 5 included, is a refused part
 scoped to that connection, so every other edge's record still stands; the
 read fails only when no edge answered.
 
-`hq/platform/application/findings/reboot.py` raises `reboot-pending` on the
+`hq/platform/application/restart_flow.py` raises `reboot-pending` on the
 controller's machine node for `host.reboot` and on the machine an edge's
 connection reaches for `host.edge_reboot`.
 It says since when, for which packages, and when the restart is scheduled.

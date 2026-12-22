@@ -114,8 +114,7 @@ func (r *Registry) r2Bucket(ref string) (r2Bucket, error) {
 // it, through a connection that manages, and reports each bucket's newest
 // archive as its listing states it after.
 func (r *Registry) r2Backups(ctx context.Context) ([]runtime.R2BackupRecord, error) {
-	found := []runtime.R2BackupRecord{}
-	for _, ref := range r.refs(runtime.ConnectionProviderR2) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderR2), func(ref string) ([]runtime.R2BackupRecord, error) {
 		bucket, err := r.r2Bucket(ref)
 		if err != nil {
 			return nil, err
@@ -133,16 +132,15 @@ func (r *Registry) r2Backups(ctx context.Context) ([]runtime.R2BackupRecord, err
 			}
 		}
 		if len(archives) == 0 {
-			continue
+			return nil, nil
 		}
 		// An archive's name carries when it was made, so the greatest is the newest.
 		newest := slices.MaxFunc(archives, func(a, b r2Object) int { return cmp.Compare(a.Key, b.Key) })
-		found = append(found, runtime.R2BackupRecord{
+		return []runtime.R2BackupRecord{{
 			ConnectionRef: bucket.ref, Bucket: bucket.bucket, Key: newest.Key, SizeBytes: int(newest.Size),
 			UploadedAt: newest.LastModified, Copies: len(archives),
-		})
-	}
-	return found, nil
+		}}, nil
+	})
 }
 
 // r2Probe lists one key, which the scoped pair may do and nothing outside its

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/npmapi"
@@ -13,41 +12,56 @@ import (
 )
 
 // npmCertificateName is the display name HQ gives the NPM certificate it installs for a consumer.
-func npmCertificateName(consumer TLSConsumer) string {
+func npmCertificateName(consumer runtime.TLSConsumer) string {
 	return "Severino HQ - " + consumer.Name
 }
 
-// npmCertificateIDs is the NPM certificate id HQ installed for each NPM consumer, as last reported.
-func npmCertificateIDsOf(spec TLSCertificateSpec, observed TLSCertificateObserved) npmCertificateIDs {
-	consumers := []string{}
-	for _, consumer := range spec.Consumers {
-		if consumer.Kind == runtime.TLSConsumerKindNPM {
-			consumers = append(consumers, consumer.Name)
-		}
+// npmCertificateIDsOf is the NPM certificate id HQ installed for each NPM
+// consumer, as last reported: by consumer, else the single id for a resource
+// with one such consumer.
+func npmCertificateIDsOf(spec runtime.TLSCertificateSpec, observed runtime.TLSCertificateStatus) map[string]int {
+	consumers := npmConsumers(spec)
+	if single := observed.NpmCertificateID; len(observed.NpmCertificateIds) == 0 && len(consumers) == 1 && single != nil {
+		return map[string]int{consumers[0]: *single}
 	}
-	ids := map[string]int{}
-	maps.Copy(ids, observed.NPMCertificateIDs)
-	if single := observed.NPMCertificateID; len(ids) == 0 && len(consumers) == 1 && single != nil {
-		ids[consumers[0]] = *single
-	}
-	known := npmCertificateIDs{}
+	known := map[string]int{}
 	for _, name := range consumers {
-		if value, ok := ids[name]; ok {
-			known = append(known, npmCertificateID{name, value})
+		if id, ok := observed.NpmCertificateIds[name]; ok {
+			known[name] = id
 		}
 	}
 	return known
 }
 
-// withNPMCertificateIDs carries the installed ids into a report that did not install one.
-func withNPMCertificateIDs(result Result, known npmCertificateIDs) Result {
-	status, ok := result.Status.(*TLSCertificateStatus)
-	if len(known) == 0 || !ok || status.NPMCertificateIDs != nil {
+// installedByHQ is npmCertificateIDsOf an uploaded certificate, whose report
+// names what it installed as an issued one's does.
+func installedByHQ(spec runtime.TLSCertificateSpec, observed runtime.TLSUploadedCertificateStatus) map[string]int {
+	return npmCertificateIDsOf(spec, runtime.TLSCertificateStatus{NpmCertificateID: observed.NpmCertificateID, NpmCertificateIds: observed.NpmCertificateIds})
+}
+
+func npmConsumers(spec runtime.TLSCertificateSpec) []string {
+	names := []string{}
+	for _, consumer := range spec.Consumers {
+		if consumer.Kind == runtime.TLSConsumerKindNPM {
+			names = append(names, consumer.Name)
+		}
+	}
+	return names
+}
+
+// withNPMCertificateIDs carries the installed ids into a report that did not
+// install one; the last consumer's is also the report's single id.
+func withNPMCertificateIDs(spec runtime.TLSCertificateSpec, result Result, known map[string]int) Result {
+	status, ok := result.Status.(*runtime.TLSCertificateStatus)
+	if len(known) == 0 || !ok || status.NpmCertificateIds != nil {
 		return result
 	}
-	status.NPMCertificateIDs = known
-	last := known[len(known)-1].ID
-	status.NPMCertificateID = &last
+	status.NpmCertificateIds = known
+	for _, name := range npmConsumers(spec) {
+		if id, ok := known[name]; ok {
+			status.NpmCertificateID = &id
+		}
+	}
 	return result
 }
 
@@ -78,12 +92,12 @@ func npmCertificateList(ctx context.Context, client *npmapi.ClientWithResponses)
 
 // npmManagedCertificate uploads into the certificate HQ installed for this
 // consumer, found by its recorded id, else by its display name, else created.
-func (r *Registry) npmManagedCertificate(ctx context.Context, consumer TLSConsumer, certificateDomains []string, fullchain, privateKey []byte, knownID *int) (int, NPMCertificateIdentity, error) {
+func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.TLSConsumer, certificateDomains []string, fullchain, privateKey []byte, knownID *int) (int, runtime.NPMCertificateIdentity, error) {
 	client := r.npm(ctx, "")
 	niceName := npmCertificateName(consumer)
 	certificates, err := npmCertificateList(ctx, client)
 	if err != nil {
-		return 0, NPMCertificateIdentity{}, err
+		return 0, runtime.NPMCertificateIdentity{}, err
 	}
 	matches := []npmCertificateSummary{}
 	if knownID != nil {
@@ -101,26 +115,26 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer TLSConsum
 		}
 	}
 	if len(matches) > 1 {
-		return 0, NPMCertificateIdentity{}, &ProviderError{Message: "npm holds more than one HQ-managed certificate for " + niceName}
+		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "npm holds more than one HQ-managed certificate for " + niceName}
 	}
 	var certificateID int
 	if len(matches) == 1 {
 		if matches[0].Provider != npmCustomProvider {
-			return 0, NPMCertificateIdentity{}, &ProviderError{Message: "the HQ-managed npm certificate is not a custom certificate"}
+			return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "the HQ-managed npm certificate is not a custom certificate"}
 		}
 		certificateID = matches[0].ID
 	} else {
 		answer, err := json201(client.CreateCertificateWithResponse(ctx, npmapi.CreateCertificateJSONRequestBody{Provider: npmCustomProvider, NiceName: &niceName}))
 		if err != nil {
-			return 0, NPMCertificateIdentity{}, fmt.Errorf("npm create certificate: %w", err)
+			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm create certificate: %w", err)
 		}
 		if certificateID, err = npmID(answer.Id, "created certificate"); err != nil {
-			return 0, NPMCertificateIdentity{}, err
+			return 0, runtime.NPMCertificateIdentity{}, err
 		}
 	}
 	leaf, chain, err := splitChain(fullchain)
 	if err != nil {
-		return 0, NPMCertificateIdentity{}, err
+		return 0, runtime.NPMCertificateIdentity{}, err
 	}
 	files, contentType, err := runtime.Multipart{
 		{Field: "certificate", Filename: "certificate.pem", Content: leaf},
@@ -128,17 +142,17 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer TLSConsum
 		{Field: "intermediate_certificate", Filename: "intermediate_certificate.pem", Content: chain},
 	}.Encode()
 	if err != nil {
-		return 0, NPMCertificateIdentity{}, &ProviderError{Message: "the request could not be encoded"}
+		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "the request could not be encoded"}
 	}
 	if _, err := client.ValidateCertificatesWithBodyWithResponse(ctx, contentType, bytes.NewReader(files)); err != nil {
-		return 0, NPMCertificateIdentity{}, fmt.Errorf("npm validate certificate: %w", err)
+		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm validate certificate: %w", err)
 	}
 	if _, err := client.UploadCertificateWithBodyWithResponse(ctx, certificateID, contentType, bytes.NewReader(files)); err != nil {
-		return 0, NPMCertificateIdentity{}, fmt.Errorf("npm upload certificate: %w", err)
+		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm upload certificate: %w", err)
 	}
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
-		return 0, NPMCertificateIdentity{}, err
+		return 0, runtime.NPMCertificateIdentity{}, err
 	}
 	verify := nameSet(consumer.VerifyDomains)
 	certificateNames := nameSet(certificateDomains)
@@ -172,17 +186,17 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer TLSConsum
 		}
 	}
 	if len(missing) > 0 {
-		return 0, NPMCertificateIdentity{}, &ProviderError{Message: "npm has no enabled proxy host for verification names " + strings.Join(missing, ", ")}
+		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "npm has no enabled proxy host for verification names " + strings.Join(missing, ", ")}
 	}
 	for _, host := range matching {
 		id, err := npmID(host.Id, "proxy host")
 		if err != nil {
-			return 0, NPMCertificateIdentity{}, err
+			return 0, runtime.NPMCertificateIdentity{}, err
 		}
 		// Uploading replaces NPM's files but does not reload nginx; re-applying each host does.
 		if _, err := client.UpdateProxyHostWithResponse(ctx, id, npmapi.UpdateProxyHostJSONRequestBody{CertificateId: new(npmapi.CertificateId(certificateID))}); err != nil {
-			return 0, NPMCertificateIdentity{}, fmt.Errorf("npm attach certificate to proxy host %d: %w", id, err)
+			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm attach certificate to proxy host %d: %w", id, err)
 		}
 	}
-	return certificateID, NPMCertificateIdentity{NiceName: niceName}, nil
+	return certificateID, runtime.NPMCertificateIdentity{NiceName: niceName}, nil
 }

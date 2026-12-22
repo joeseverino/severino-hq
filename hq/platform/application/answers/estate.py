@@ -6,7 +6,7 @@ from typing import Annotated, TypedDict
 from ..answer_fields import Since
 from ..decisions import Doing
 from ..describe import Describe, listed
-from ..findings.model import FindingEvidence
+from ..findings.model import FindingEvidence, RowOf
 from ..findings.steps import WrittenReason, WrittenSteps
 from ..plugins import ATTENTION_ORDER
 from ..ui import ended
@@ -59,6 +59,7 @@ class ActionItem(ActionItemRow):
     subject: Annotated[
         WrittenAction | None, Describe("The thing it is about, as a link to its own page; null for none.")
     ]
+    instance: RowOf
     notice: Annotated[bool, Describe("Whether it only reports something, with nothing to resolve.")]
     observed_at: Annotated[str, Describe("When the reading it is drawn from was taken, in ISO 8601; empty for none.")]
     facts: Annotated[list[FindingEvidence], Describe("The evidence read for it, one labeled line each.")]

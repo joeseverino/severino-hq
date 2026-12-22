@@ -1280,7 +1280,7 @@ func TestGitHubDeliveryRunBeforeTheAdmissionDoesNotCarryIt(t *testing.T) {
 	if record.Production != want || record.Extensions[0].Admitted != admitted || record.Workflow != githubCompose {
 		t.Fatalf("%+v", record)
 	}
-	if report := checkReport(extensionDelivery{admitted: admitted, running: running, run: &githubapi.WorkflowRun{ID: 64, Status: "queued"}}, GitHubDeliverySpec{Repository: "example/host", Workflow: githubCompose}, ""); report.Status != "queued" || report.Title != "Deploy queued" || report.DetailsURL != "https://github.com/example/host/actions/workflows/compose.yml" {
+	if report := checkReport(extensionDelivery{admitted: admitted, running: running, run: &githubapi.WorkflowRun{ID: 64, Status: "queued"}}, runtime.GitHubDeliverySpec{Repository: "example/host", Workflow: githubCompose}, ""); report.Status != "queued" || report.Title != "Deploy queued" || report.DetailsURL != "https://github.com/example/host/actions/workflows/compose.yml" {
 		t.Fatalf("report %+v", report)
 	}
 }

@@ -40,6 +40,7 @@ from .resource_operations import resource_history
 from .tone import Tone
 lazy from . import machines
 lazy from .answers.managed import ManagedResourceListed, ManagedResourceRecord
+lazy from .certificates import served
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reachable import connection_readings
 lazy from .held_answer import pending
@@ -227,8 +228,8 @@ def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], st
     except (KeyError, ValueError) as exc:
         return resource.spec, {}, str(exc)
     observed: dict[str, set[str]] = {}
-    for observation in resource.status.get("consumers", []):
-        observed.setdefault(observation.get("consumer", ""), set()).add(observation.get("domain", ""))
+    for observation in held.consumers if (held := served(resource)) else ():
+        observed.setdefault(observation.consumer, set()).add(observation.domain)
     checked = {
         consumer["connection_ref"]: sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
         or consumer.get("verify_domains", [])

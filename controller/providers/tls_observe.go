@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // TLSDialer returns the leaf certificate a host serves for one name, verified
@@ -126,36 +128,42 @@ func handshakeFailure(err error) *tlsReadError {
 	return &tlsReadError{reason: reason, err: err}
 }
 
+// tlsReading is what one consumer served for one name, the certificate itself
+// and when its authority issued it.
+type tlsReading struct {
+	runtime.TLSObservation
+	pem, notBefore string
+}
+
 // observeTLS reads what connectHost serves for domain.
-func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (TLSObservation, error) {
+func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (tlsReading, error) {
 	if connectHost == "" {
 		connectHost = domain
 	}
 	der, err := r.TLS.Peer(ctx, domain, connectHost)
 	if err != nil {
 		if isProviderError(err) {
-			return TLSObservation{}, err
+			return tlsReading{}, err
 		}
-		return TLSObservation{}, &ProviderError{Message: "TLS read of " + domain, Err: err}
+		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain, Err: err}
 	}
 	if len(der) == 0 {
-		return TLSObservation{}, &ProviderError{Message: "TLS read of " + domain + " returned no certificate"}
+		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain + " returned no certificate"}
 	}
 	certificate, err := x509.ParseCertificate(der)
 	if err != nil {
-		return TLSObservation{}, &ProviderError{Message: "TLS read of " + domain + ": certificate unreadable", Err: err}
+		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain + ": certificate unreadable", Err: err}
 	}
 	digest := sha256.Sum256(der)
 	sans := append([]string{}, certificate.DNSNames...)
 	slices.Sort(sans)
-	return TLSObservation{
+	return tlsReading{runtime.TLSObservation{
 		Domain:            domain,
 		NotAfter:          stamp(certificate.NotAfter.Truncate(time.Second)),
-		FingerprintSHA256: hex.EncodeToString(digest[:]),
+		FingerprintSha256: hex.EncodeToString(digest[:]),
 		Issuer:            issuerName(certificate),
-		SANs:              sans,
-		certificatePEM:    string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
-	}, nil
+		Sans:              sans,
+	}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), stamp(certificate.NotBefore)}, nil
 }
 
 // issuerName is the issuer's organization, else its common name, as the last

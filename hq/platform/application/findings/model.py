@@ -24,7 +24,6 @@ from ..web_addresses import link_url
 from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
 
 if TYPE_CHECKING:
-    from ..asks import Standing
     from ..cadence import ControllerSweepCommand
     from ..security import Principal
 
@@ -49,6 +48,16 @@ class FindingEvidence(SaidEvidence):
     """One line of what a finding rests on, with the page of what it names."""
 
     url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
+
+
+# What a finding, and its item on the action queue, says of the workflow it is the row of.
+type RowOf = Annotated[
+    str | None,
+    Describe(
+        "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
+        "where it stands and whether its next press is offered. Null for none."
+    ),
+]
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:
@@ -213,19 +222,9 @@ class Finding:
     family: str = ""
     # Where and on what a playbook that investigates it runs.
     look_into: LookInto = field(default=LookInto(), kw_only=True)
-    # How the work HQ does on it now stands (a press's run under way), with
-    # its page: its row says it and asks again until that work ends, so it
-    # says where it stands without a refresh.
-    under_way: Standing | None = field(default=None, kw_only=True)
-    # How the step its row stands at stands, in every state that step can be
-    # in (waiting, running, done, failed): the mark its row draws on its line.
-    standing: Standing | None = field(default=None, kw_only=True)
-    # Who asked for the work its row is of, by name ("joe", "joe, through
-    # example-agent"); "" for a row of no one's ask.
-    asked_by: str = field(default="", kw_only=True)
-    # Its claim and gist are that work's own words (a way's step,
-    # ``sequence_steps.Lines``), so its row says nothing of the work but its page.
-    says_its_work: bool = field(default=False, kw_only=True)
+    # The workflow instance it is the row of, as ``<workflow>:<key>``, which its
+    # row reads how the work on it stands from (``instances.stands``); "" for none.
+    instance: str = field(default="", kw_only=True)
     # Its claim names what it is about, so no line leads with that name.
     names_itself: bool = field(default=False, kw_only=True)
     # When it settles on its own with nothing done (a restart already

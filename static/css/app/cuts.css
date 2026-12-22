@@ -52,34 +52,18 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* A step of a page's trail is one line, cut where the line leaves it no more room (page.css). */
 .page-trail > span { display: inline-block; max-inline-size: 100%; white-space: nowrap; overflow: clip; text-overflow: ellipsis; vertical-align: top; }
 /* A page's note ends the head's first line (page.css), and a script fills it
-   once the page is drawn. Its slot is at least as wide as its unseen strut
-   (_visit_refresh.html), the offer of a newer reading with the dot's room
-   before it, and takes all the line the trail leaves (page.css), so the slot
-   is drawn at its width before anything is said, and the trail beside it
-   never moves whatever the note says. The note asks the slot for no size
-   (`contain: size`), takes the height the line's other part gives it, and
-   says one line at its end, clipped to that height, so the offer is whole, a
-   longer sentence is cut only where the line has no room for it, and on a
-   line of its own it says nothing. Its end keeps a ring's room for a link. */
-.page-trail-row > .visit-slot {
-  display: grid;
-  flex: 1 0 auto;
-  order: 1;
-  align-self: stretch;
-  max-inline-size: 100%;
-  font-size: var(--text-xs);
-}
-.page-trail-row > .visit-slot > .strut { display: contents; }
-.page-trail-row > .visit-slot > .strut::after {
-  content: attr(data-strut); display: block; grid-area: 1 / 1; visibility: hidden; block-size: 0; overflow: hidden;
-  padding-inline: calc(var(--mark-size) + var(--space-4)) var(--space-2); white-space: nowrap;
-}
-.page-trail-row > .visit-slot > .visit-status {
-  grid-area: 1 / 1;
+   once the page is drawn. It asks the line for no size (`contain: size`), so
+   what it says moves nothing: it takes the room the trail leaves and the
+   trail's height, and says one line at its end, cut where that room ends. The
+   space before its words is their indent, so a trail as long as the line has
+   all of it. */
+.page-trail-row > .visit-status {
+  flex: 1 1 0;
   contain: size;
+  align-self: stretch;
   line-height: 1;
   align-content: center;
-  padding-inline-end: var(--space-2);
+  text-indent: var(--space-6);
   text-align: end;
   white-space: nowrap;
   overflow: clip;

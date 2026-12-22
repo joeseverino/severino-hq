@@ -21,8 +21,8 @@ import (
 // decode fails the read; nothing is coerced.
 
 func (r *Registry) admitNPM() {
-	act(r, runtime.ResourceKindNPMProxyHost, "reconcile", r.npmReconcile)
-	act(r, runtime.ResourceKindNPMProxyHost, "delete", r.npmDelete)
+	act(r, runtime.ActionNPMProxyHostReconcile, r.npmReconcile)
+	act(r, runtime.ActionNPMProxyHostDelete, r.npmDelete)
 	read(r, runtime.ResourceKindNPMProxyHost, r.npmInventory)
 	read(r, runtime.ResourceKindNPMCertificate, npmEachConnection(r, r.npmCertificates, func(rec *runtime.NPMCertificateRecord, ref string) { rec.ConnectionRef = ref }))
 	read(r, runtime.ResourceKindNPMRedirect, npmEachConnection(r, r.npmRedirects, func(rec *runtime.NPMRedirectRecord, ref string) { rec.ConnectionRef = ref }))
@@ -41,18 +41,10 @@ func (r *Registry) admitNPM() {
 // each record with the connection it came from.
 func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, string)) func(context.Context) ([]T, error) {
 	return func(ctx context.Context) ([]T, error) {
-		found := []T{}
-		for _, ref := range r.refs(runtime.ConnectionProviderNPM) {
-			records, err := read(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			for i := range records {
-				stamp(&records[i], ref)
-			}
-			found = append(found, records...)
-		}
-		return found, nil
+		return eachConnection(ctx, r.refs(runtime.ConnectionProviderNPM), eachItem(ctx, read, func(ref string, record T) T {
+			stamp(&record, ref)
+			return record
+		}))
 	}
 }
 
@@ -219,10 +211,10 @@ func matchingHosts(hosts []npmapi.ProxyHostObject, domains []string) []npmapi.Pr
 // update; HQ never decides them.
 type npmProxyHostRequest = npmapi.CreateProxyHostJSONRequestBody
 
-func npmDesired(spec NPMProxyHostSpec, domains []string) npmProxyHostRequest {
+func npmDesired(spec runtime.NPMProxyHostSpec, domains []string) npmProxyHostRequest {
 	return npmProxyHostRequest{
 		DomainNames:           domains,
-		CertificateId:         new(npmapi.CertificateId(spec.CertificateID)),
+		CertificateId:         new(npmapi.CertificateId(deref(spec.CertificateID))),
 		Locations:             new(json.RawMessage("[]")),
 		Meta:                  new(json.RawMessage("{}")),
 		ForwardScheme:         npmapi.ForwardScheme(spec.ForwardScheme),
@@ -231,13 +223,13 @@ func npmDesired(spec NPMProxyHostSpec, domains []string) npmProxyHostRequest {
 		CachingEnabled:        new(npmapi.Flag(spec.CachingEnabled)),
 		BlockExploits:         new(npmapi.Flag(spec.BlockExploits)),
 		AccessListId:          new(npmapi.AccessListId(spec.AccessListID)),
-		HstsEnabled:           new(npmapi.Flag(spec.HSTSEnabled)),
-		HstsSubdomains:        new(npmapi.Flag(spec.HSTSSubdomains)),
+		HstsEnabled:           new(npmapi.Flag(spec.HstsEnabled)),
+		HstsSubdomains:        new(npmapi.Flag(spec.HstsSubdomains)),
 		TrustForwardedProto:   new(npmapi.Flag(spec.TrustForwardedProto)),
 		AdvancedConfig:        new(npmAdvanced(spec)),
 		AllowWebsocketUpgrade: new(npmapi.Flag(spec.Websocket)),
-		SslForced:             new(npmapi.Flag(spec.ForceSSL)),
-		Http2Support:          new(npmapi.Flag(spec.HTTP2)),
+		SslForced:             new(npmapi.Flag(spec.ForceSsl)),
+		Http2Support:          new(npmapi.Flag(spec.Http2)),
 		Enabled:               new(npmapi.Flag(spec.Serving)),
 	}
 }
@@ -250,7 +242,7 @@ var npmBodyLimit = regexp.MustCompile(`(?im)^[ \t]*client_max_body_size[ \t]+(\d
 // npmAdvanced is the advanced config NPM is given for spec: its body limit
 // in MiB, nginx's m, where it sets one (0 lets any size through, as nginx
 // reads it), then what the spec holds as advanced config.
-func npmAdvanced(spec NPMProxyHostSpec) string {
+func npmAdvanced(spec runtime.NPMProxyHostSpec) string {
 	if spec.ClientMaxBodySize == nil {
 		return spec.AdvancedConfig
 	}
@@ -326,8 +318,8 @@ func npmUpdate(body npmProxyHostRequest) (npmapi.UpdateProxyHostJSONRequestBody,
 
 const npmDuplicateHosts = "npm holds more than one proxy host for the domain set"
 
-func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, observed NPMProxyHostObserved, apply bool) (Result, error) {
-	client := r.npm(ctx, spec.ConnectionRef)
+func (r *Registry) npmReconcile(ctx context.Context, spec, observed runtime.NPMProxyHostSpec, apply bool) (Result, error) {
+	client := r.npm(ctx, "")
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
 		return Result{}, err
@@ -351,10 +343,10 @@ func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, obse
 		if id, err = npmID(current.Id, "proxy host"); err != nil {
 			return Result{}, err
 		}
-		if spec.ForceSSL && current.CertificateId == 0 {
+		if spec.ForceSsl && current.CertificateId == 0 {
 			return Result{}, &ProviderError{Message: "proxy host forces HTTPS but has no certificate; attach one, then apply again"}
 		}
-		if spec.CertificateID == 0 {
+		if deref(spec.CertificateID) == 0 {
 			desired.CertificateId = new(current.CertificateId)
 		}
 		if len(current.Locations) > 0 {
@@ -364,7 +356,7 @@ func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, obse
 			desired.Meta = new(current.Meta)
 		}
 		changed = npmDiffers(npmHeld(current), desired)
-	} else if spec.ForceSSL && spec.CertificateID == 0 {
+	} else if spec.ForceSsl && deref(spec.CertificateID) == 0 {
 		return Result{}, &ProviderError{Message: "an HTTPS proxy host needs an issued certificate and none is set yet"}
 	}
 	if changed && apply {
@@ -383,21 +375,21 @@ func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, obse
 	if changed {
 		message = "NPM proxy host updated."
 	}
-	return result(changed, NPMProxyHostStatus{
+	return result(changed, runtime.NPMProxyHostStatus{
 		DomainNames: domains,
 		Forward:     fmt.Sprintf("%s://%s:%d", spec.ForwardScheme, spec.ForwardHost, spec.ForwardPort),
 	}, "Reconciled", "NPM proxy host is current.", message), nil
 }
 
-func (r *Registry) npmDelete(ctx context.Context, spec NPMProxyHostSpec, _ struct{}, apply bool) (Result, error) {
-	client := r.npm(ctx, spec.ConnectionRef)
+func (r *Registry) npmDelete(ctx context.Context, spec runtime.NPMProxyHostSpec, _ struct{}, apply bool) (Result, error) {
+	client := r.npm(ctx, "")
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
 		return Result{}, err
 	}
 	domains := sortedCopy(spec.DomainNames)
 	matches := matchingHosts(hosts, domains)
-	status := NPMProxyHostDeleteStatus{DomainNames: domains, Removed: true}
+	status := runtime.NPMProxyHostDeleteStatus{DomainNames: domains, Removed: true}
 	if len(matches) > 1 {
 		return Result{}, &ProviderError{Message: npmDuplicateHosts}
 	}

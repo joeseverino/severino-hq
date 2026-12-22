@@ -201,7 +201,7 @@ const primitives = [
     parts: [
       "btn", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-list", "line-rest", "line-run", "muted",
       "narrow-more", "narrow-only", "pill", "readout", "row-actions", "row-below", "row-gutter",
-      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "strut", "table-clamp", "table-scroll", "table-sort-link", "tag", "visually-hidden",
+      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "table-clamp", "table-scroll", "table-sort-link", "tag", "visually-hidden",
     ],
   },
   { name: "button", classes: "btn", sheets: ["page", "surfaces"] },

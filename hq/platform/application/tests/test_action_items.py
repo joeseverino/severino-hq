@@ -166,23 +166,21 @@ class AsideStateTests(TestCase):
 
     def test_work_that_waits_its_turn_runs_or_ended_well_is_counted_nowhere(self):
         from ..asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Standing
+        from ..findings.fold import finding_key
+        from ..instances import Stands
 
         def work(state, **fields):
-            under_way = Standing(state) if state in LIVE else None
-            return Finding(
-                "example",
-                state,
-                f"Work {state}",
-                "attention",
-                "",
-                standing=Standing(state),
-                under_way=under_way,
-                **fields,
-            )
+            return Finding("example", state, f"Work {state}", "attention", "", **fields)
 
-        following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE)), {}))
+        stands = {
+            finding_key(work(state)): Stands(
+                standing=Standing(state), under_way=Standing(state) if state in LIVE else None
+            )
+            for state in (QUEUED, RUNNING, DONE, FAILED, IDLE)
+        }
+        following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE)), stands))
         asks = (work(FAILED), work(IDLE, held=True), Finding("example", "x", "Example", "attention", ""))
-        waiting = list(finding_rows("example", "Example", asks, {}))
+        waiting = list(finding_rows("example", "Example", asks, stands))
 
         self.assertEqual(waiting_count(following, self.user), 0)
         self.assertEqual(waiting_count([*following, *waiting], self.user), 3)

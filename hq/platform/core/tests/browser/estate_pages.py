@@ -105,7 +105,7 @@ def fragments_of(client, address, page, answers, ask):
                 pending.append((url, answers[url, name]))
 
 
-def navigation():
+def navigation() -> list[str]:
     """Every page the navigation declares, and the header's, by address."""
 
     routes = [entry.route for entry in domain_navigation() if entry.route not in _NOT_HQS_MARKUP]
@@ -156,7 +156,7 @@ def owner_client(seed: str = "showcase") -> Iterator[Client]:
         transaction.set_rollback(True)
 
 
-def records():
+def records() -> list[str]:
     """A record's page of each kind the navigation lists: the machine, the
     service with the longest name, its container (which has an upgrade to
     make), the zone, a message with the page that deletes it, HQ's project
@@ -187,7 +187,7 @@ def records():
     ]
 
 
-def opened():
+def opened() -> list[str]:
     """Each page drawn with a folded part open, at the address its placeholder
     falls back to (``data-fragment-fallback``): loaded as a reader first meets
     it, the fold stays closed and its part is never drawn."""
@@ -196,7 +196,7 @@ def opened():
     return [f"{agents}?endpoint=1", f"{agents}?all=1"]
 
 
-def estate_pages():
+def estate_pages() -> list[str]:
     """The pages of the example estate the gate and dev:look's ``all`` walk
     from (``each_route``), by address: the navigation's, each with its folded
     parts open, then a record's page of each kind."""

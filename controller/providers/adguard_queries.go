@@ -153,9 +153,8 @@ func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), 
 }
 
 func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySummaryRecord, error) {
-	found := []runtime.AdGuardQuerySummaryRecord{}
 	now := r.Now().UTC()
-	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardQuerySummaryRecord, error) {
 		client := r.adguard(ref)
 		page := func(olderThan string) (adguardapi.QueryLog, error) {
 			params := adguardapi.QueryLogParams{Limit: new(adguardQueryPage)}
@@ -186,13 +185,8 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySu
 			// The operator's privacy setting leaves the addresses out, so AdGuard does not offer them.
 			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "adguard anonymizes client addresses", Failure: runtime.FailureClassUnoffered})
 		}
-		records, err := summarizeQueries(page, domains, ref, now, anonymized)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, records...)
-	}
-	return found, nil
+		return summarizeQueries(page, domains, ref, now, anonymized)
+	})
 }
 
 // roundTo rounds x to places decimal places, halves away from zero.

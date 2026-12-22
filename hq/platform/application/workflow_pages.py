@@ -3,7 +3,6 @@
 its reader may read it, what it changes and where, who asked for it and when
 it ended, the press its row offers, and every audit entry of its chain."""
 
-from collections.abc import Iterable
 from typing import Any
 
 from hq.domains.control_plane.models import WorkflowInstance
@@ -12,12 +11,12 @@ from .asks import Held
 from .dashboard import readable_queue
 from .decisions import Doing, decision, doing
 from .entity_links import EntityLink, declared_link, entity_link, record_link
-from .history import ENTRIES, HistoryGroup, chain_made
+from .history import ENTRIES, HistoryGroup, chains_made
 from .instance_rows import Carried, asker, by_id, carried, newest, reads, way
 from .pages import PageAction, offered
 from .projection import projection_scope
 from .routes import reverse
-from .security import Principal, web_principal
+from .security import web_principal
 from .sequences import named
 
 
@@ -58,12 +57,14 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
         }
         if row is None:
             return shown
-        log = _entries(row, principal) if offered(user, reverse("core:audit_list")) else ()
+        # Of its requests, those its reader may read.
+        asked = [each for each in row.requests if reads(str(each.pk), principal)]
+        log = chains_made(*asked, *row.runs) if offered(user, reverse("core:audit_list")) else ()
     return {
         **shown,
         "row": row,
         "asked_by": asker(row, principal),
-        "entries": (HistoryGroup(tuple(line for lines in log for line in lines)),) if log else (),
+        "entries": (HistoryGroup(log),) if log else (),
         "entries_heading": ENTRIES,
     }
 
@@ -95,18 +96,3 @@ def instance_of(address: str) -> WorkflowInstance | None:
 
     workflow, _, key = address.partition(":")
     return newest(workflow, key) if key else by_id(address)
-
-
-def _entries(row: WorkflowInstance, reader: Principal) -> tuple[tuple[Any, ...], ...]:
-    """Every audit entry of the chains the work in ``row`` was made in,
-    oldest first, each chain once: of its requests, those ``reader`` may read."""
-
-    work: Iterable[Any] = (
-        *(each for each in reversed(row.requests) if reads(str(each.pk), reader)),
-        *reversed(row.runs),
-    )
-    chains: dict[str, tuple[Any, ...]] = {}
-    for each in work:
-        if lines := chain_made(type(each), each.pk):
-            chains.setdefault(lines[0].events[0].trace, lines)
-    return tuple(chains.values())

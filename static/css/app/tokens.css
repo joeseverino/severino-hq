@@ -327,8 +327,7 @@
   --layout-gap: var(--space-8);
   /* The narrowest line a row's words wrap to beside its buttons, in the
      words' own font (left unresolved here): a row with less waits its buttons
-     in the line beneath (cards.css). The survey's ROW_WORDS holds every row
-     of buttons to it (probes/controls.py). */
+     in the line beneath (cards.css). */
   --row-words: 30ch;
   --stack-gap: var(--space-9);
   /* The widest a chart drawing with type inside it renders. Its SVG scales

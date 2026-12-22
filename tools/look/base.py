@@ -19,7 +19,6 @@ from django.conf import settings
 from hq.platform.core.stalls import stall_watch
 from tools import task
 from tools.browser import probes
-from tools.browser.probes.audit import AUDIT
 from tools.look.asked import _ASKED, _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
 from tools.look.report import (
     Found,
@@ -46,7 +45,7 @@ BASE_OUT = "base"
 # the survey runs. Every other file the base runs is its own (the look, the
 # catalog, the fixtures and the seeds they read), so a page, an entry or a
 # field only this tree has never reaches the base's code.
-LENS = (AUDIT.resolve(), Path(probes.__file__).resolve().parent)
+LENS = (Path(probes.__file__).resolve().parent,)
 
 
 # What a page or this look can read, as git pathspecs, so a run names a change

@@ -73,7 +73,7 @@ func owners(repositories []string) []runtime.DependencyUpdatesOwner {
 // handOffGrant mints each owner's token and writes the hand-off for grant,
 // answering the owners handed off. An owner the App is not installed on, or
 // whose token GitHub refuses, is told to refused and left out; when every
-// owner is, nothing is written and the last refusal is the error.
+// owner is, nothing is written and that refusal is the error.
 func (r *Registry) handOffGrant(ctx context.Context, c githubConnection, grant string, scope []runtime.DependencyUpdatesOwner, permissions githubapi.AppPermissions, refused func(owner string, err error)) ([]runtime.DependencyUpdatesOwner, error) {
 	app, err := r.githubApp(c)
 	if err != nil {
@@ -89,23 +89,18 @@ func (r *Registry) handOffGrant(ctx context.Context, c githubConnection, grant s
 			covering[strings.ToLower(account.Login)] = installation.ID
 		}
 	}
-	handoff := TokenHandoff{Version: 1, Runs: []TokenHandoffRun{}}
 	handed := []runtime.DependencyUpdatesOwner{}
-	var last error
-	for _, owner := range scope {
+	runs, err := gather(scope, "", oneRecord(ctx, func(ctx context.Context, owner runtime.DependencyUpdatesOwner) (TokenHandoffRun, error) {
 		run, err := r.mintFor(ctx, c, app, covering, owner, permissions)
-		if err != nil {
-			refused(owner.Owner, err)
-			last = err
-			continue
+		if err == nil {
+			handed = append(handed, owner)
 		}
-		handoff.Runs = append(handoff.Runs, run)
-		handed = append(handed, owner)
+		return run, err
+	}), func(owner runtime.DependencyUpdatesOwner, err error) { refused(owner.Owner, err) })
+	if err != nil || len(runs) == 0 {
+		return nil, err
 	}
-	if len(handoff.Runs) == 0 {
-		return nil, last
-	}
-	if err := writeTokenHandoff(r.Env.Out, grant, handoff); err != nil {
+	if err := writeTokenHandoff(r.Env.Out, grant, TokenHandoff{Version: 1, Runs: runs}); err != nil {
 		return nil, err
 	}
 	return handed, nil

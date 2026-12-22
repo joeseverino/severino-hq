@@ -72,13 +72,15 @@ def printed(value: Any) -> SafeString:
 
 
 # What ends one piece of a name (a hostname, an address, a path, a URL) with
-# another after it. No engine breaks a line there by itself.
-SEAM = re.compile(r"(?<=[^\s/.:])([/.:]+)(?=[^\s/.:])")
+# another after it. No engine breaks a line there by itself. A dot ends one
+# only where another follows in its run, so a hostname keeps its last two
+# labels together and a file its extension.
+SEAM = re.compile(r"(?<=[^\s/.:])([/.:]*[/:]|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
 
 
 def name_html(name: object) -> SafeString:
     """A name as a page prints it, with a place for a line to break
-    (``<wbr>``) after each ``/``, ``.`` and ``:`` inside it. The shared
+    (``<wbr>``) at each ``SEAM`` inside it. The shared
     drawers of a name call it; no template does. Markup is left as it is."""
 
     said = printed(name)

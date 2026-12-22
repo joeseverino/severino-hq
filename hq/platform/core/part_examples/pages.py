@@ -606,8 +606,8 @@ VISIT_REFRESH_STATES = {
         },
         heads_the_page=True,
     ),
-    # Its readings refused, said in a sentence longer than the offer of a
-    # newer reading: whole where the line has the room, cut where it has not.
+    # Its readings refused: whole where the trail leaves the room, cut where
+    # it does not.
     "failed": Example(
         '{% include "partials/_page_head.html" %}{% include "partials/_visit_refresh.html" with visit=page_visit %}',
         lambda: {

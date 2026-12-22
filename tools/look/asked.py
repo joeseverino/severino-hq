@@ -28,6 +28,7 @@ from tools import task
 from tools.browser import probes
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.survey import (
+    examples,
     palette_probes,
     survey_checks,
 )
@@ -211,6 +212,21 @@ def entries_named(name: str) -> list[str]:
     return [each for each in catalog.CATALOG if name == "catalog/all" or each.startswith((f"{name}/", f"{name}-"))]
 
 
+def is_example(name: str) -> bool:
+    """Whether ``name`` is a check's own example (``plant/cells/1``), as its test names it (`survey.examples`)."""
+
+    return name.partition("/")[0] in ("plant", "clear")
+
+
+def _examples_named(name: str) -> list[str]:
+    """The examples ``name`` names: itself, or each of the check or the kind it begins (``plant/cells``, ``clear``)."""
+
+    if found := [each for each in examples() if each == name or each.startswith(f"{name}/")]:
+        return found
+    checks = dict.fromkeys(each.rpartition("/")[0] for each in examples())
+    raise AssertionError(f"No check declares {name!r}. An example is one of these and its place: {', '.join(checks)}")
+
+
 def _named() -> list[str]:
     """Every page dev:look knows by name but a catalog entry."""
 
@@ -223,7 +239,7 @@ def catalog_pages(asked) -> dict[str, str]:
     entry is the one name ``_pages`` hands on that is no other kind."""
 
     known = {*_named(), *post_names()}
-    entries = {name for name in asked if not is_estate(name) and not is_demo(name) and name not in known}
+    entries = {name for name in asked if not any(drawn(name) for drawn in (is_estate, is_demo, is_example))} - known
     if not entries:
         return {}
     return {name: catalog.page(name) for name in catalog.PAGES if name in entries}
@@ -250,7 +266,8 @@ def _pages(asked: tuple[str, ...], records: task.Records | None) -> list[str]:
     resolves is left out, and a record's address is taken unchecked."""
 
     saved = demo_pages(tuple(filter(is_demo, asked)), _asked().text("seed")) if any(map(is_demo, asked)) else []
-    asked = tuple(name for name in asked if not is_demo(name))
+    saved += [page for name in filter(is_example, asked) for page in _examples_named(name)]
+    asked = tuple(name for name in asked if not is_demo(name) and not is_example(name))
     if not asked:
         return saved
     named, posts = _named(), post_names()

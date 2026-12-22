@@ -266,7 +266,7 @@ func TestTailscaleApproveRoutes(t *testing.T) {
 			if posted != (c.posted != "") || (posted && seen.body != c.posted) {
 				t.Fatalf("posted %v %q", posted, seen.body)
 			}
-			if posted && !reflect.DeepEqual(res.Status.(TailnetRouteStatus).EnabledRoutes, []string{"10.0.0.0/24", "10.0.1.0/24"}) {
+			if posted && !reflect.DeepEqual(res.Status.(runtime.TailscaleDeviceApproveRoutesStatus).EnabledRoutes, []string{"10.0.0.0/24", "10.0.1.0/24"}) {
 				t.Fatalf("%#v", res.Status)
 			}
 		})
@@ -477,9 +477,9 @@ func TestTailscaleSettingsOfTheWrongTypeAreAnError(t *testing.T) {
 	}
 }
 
-func TestTailscaleDNSResolversTakeEitherShape(t *testing.T) {
+func TestTailscaleDNSNamesEachResolversAddress(t *testing.T) {
 	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/dns/configuration": {body: `{
-		"nameservers": [{"address": "198.51.100.53"}, "192.0.2.53"],
+		"nameservers": [{"address": "198.51.100.53"}, {"address": "192.0.2.53"}],
 		"splitDNS": {"corp.example.com": [{"address": "192.0.2.54", "useWithExitNode": true}]},
 		"searchPaths": ["example.com"],
 		"preferences": {"magicDNS": true, "overrideLocalDNS": true}}`}})
@@ -494,7 +494,7 @@ func TestTailscaleDNSResolversTakeEitherShape(t *testing.T) {
 	}
 	api.answer("GET /tailnet/-/dns/configuration", tailnetAnswer{body: `{"nameservers": [53]}`})
 	if _, err := tailnetRegistry(t, api).tailscaleDNS(t.Context()); err == nil {
-		t.Fatal("a resolver that is neither shape is an error")
+		t.Fatal("a resolver of another shape is an error")
 	}
 }
 
@@ -518,7 +518,7 @@ func TestTailscaleUsersFromTheOfficialModel(t *testing.T) {
 	}
 }
 
-// The client's own key as Tailscale's API answers it (tsapi.Key): its
+// The client's own key as Tailscale's API answers it (Key): its
 // scopes are what HQ judges it by, and a refused read leaves them unread.
 func TestTailscaleOAuthClientIsReadFromItsOwnKey(t *testing.T) {
 	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/keys/client-id": {body: `{

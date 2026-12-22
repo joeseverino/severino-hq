@@ -1247,6 +1247,23 @@
         ],
         "type": "object"
       },
+      "AdGuardRewriteDeleteStatus": {
+        "additionalProperties": false,
+        "description": "The name AdGuard no longer answers.",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain",
+          "removed"
+        ],
+        "type": "object"
+      },
       "AdGuardRewriteRecord": {
         "description": "One name AdGuard answers with an address.",
         "properties": {
@@ -1267,6 +1284,50 @@
         },
         "required": [
           "connection_ref",
+          "domain",
+          "answer",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "AdGuardRewriteSpec": {
+        "additionalProperties": false,
+        "description": "A name AdGuard answers on your network with an address of HQ's choosing.",
+        "properties": {
+          "domain": {
+            "description": "The name that should resolve on your network.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "answer": {
+            "description": "The IP address this hostname resolves to.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "AdGuardRewriteStatus": {
+        "additionalProperties": false,
+        "description": "A rewrite as its reconcile left it in AdGuard.",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
           "domain",
           "answer",
           "enabled"
@@ -1823,6 +1884,7 @@
       },
       "CaddyRouteInFile": {
         "additionalProperties": false,
+        "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token, which the controller checks again on the line that writes it.",
         "properties": {
           "domain": {
             "maxLength": 253,
@@ -1841,8 +1903,7 @@
           "domain",
           "upstream"
         ],
-        "type": "object",
-        "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token: a hostname (a wildcard allowed) and an upstream as host:port or scheme://host:port. HQ validates a declaration with these patterns and the controller checks them again on the line that writes the file."
+        "type": "object"
       },
       "CaddyRouteRecord": {
         "description": "One hostname an edge answers for.",
@@ -1884,6 +1945,68 @@
           "upstream",
           "to_requested_host",
           "certificate_unread"
+        ],
+        "type": "object"
+      },
+      "CaddyRouteSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "connection_ref": {
+            "default": "",
+            "description": "The connection to the host that serves this route.",
+            "maxLength": 160,
+            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "domain": {
+            "description": "The hostname this route serves.",
+            "maxLength": 253,
+            "minLength": 1,
+            "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
+            "type": "string"
+          },
+          "upstream": {
+            "default": "",
+            "description": "Where Caddy sends the request, usually a container and port.",
+            "maxLength": 253,
+            "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
+            "type": "string"
+          },
+          "certificate_directory": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^(?:|(?:/[A-Za-z0-9._-]+)+/?)$",
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/CaddyRouteInFile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "domain",
+          "upstream",
+          "certificate_directory",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "CaddyRouteStatus": {
+        "additionalProperties": false,
+        "description": "How many routes the file HQ wrote on the edge holds.",
+        "properties": {
+          "routes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "routes"
         ],
         "type": "object"
       },
@@ -2195,7 +2318,7 @@
       },
       "CloudflareAccessNamesSpec": {
         "additionalProperties": false,
-        "description": "A cloudflare.access_names declaration: the names taken off an Access application.",
+        "description": "Names HQ takes off one Access application, each one nothing answers at.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the application is in.",
@@ -2230,7 +2353,7 @@
       },
       "CloudflareAccessNamesStatus": {
         "additionalProperties": false,
-        "description": "What a cloudflare.access_names apply leaves.",
+        "description": "The names the application's destinations hold, as its apply left them.",
         "properties": {
           "names": {
             "default": [],
@@ -2351,6 +2474,72 @@
         "pattern": "^\\s*([0-9]{1,3})\\s+(issue|issuewild|iodef)\\s+\"([^\"]*)\"\\s*$",
         "type": "string",
         "description": "A CAA record's content as flags, tag and quoted value (the three groups). HQ validates a declared CAA record with it and both sides take the content apart with it."
+      },
+      "CloudflareContactInboxSpec": {
+        "additionalProperties": false,
+        "description": "Changes to a site's contact messages that the controller has yet to apply. The messages live in a D1 database the public site writes to. HQ holds no credential for it: the cloudflare_api connection reads them and applies these changes, each one idempotent, so applying the list again changes nothing.",
+        "properties": {
+          "connection_ref": {
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "account_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "database_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reviews": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContactReview"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "deletions": {
+            "default": [],
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "account_id",
+          "database_id",
+          "reviews",
+          "deletions"
+        ],
+        "type": "object"
+      },
+      "CloudflareContactInboxStatus": {
+        "additionalProperties": false,
+        "description": "What the last apply did: how many changes it was given, and how many messages they changed.",
+        "properties": {
+          "given": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "given",
+          "changed"
+        ],
+        "type": "object"
       },
       "CloudflareContactSubmissionRecord": {
         "description": "One message from a site's contact form, a row of its D1 table. The database is named on each row because the reader reads every database that holds the table, and HQ picks the inbox among them.",
@@ -2512,6 +2701,27 @@
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
       },
+      "CloudflareDNSRecordDeleteStatus": {
+        "additionalProperties": false,
+        "description": "The record Cloudflare no longer holds.",
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "zone",
+          "name",
+          "removed"
+        ],
+        "type": "object"
+      },
       "CloudflareDNSRecordRecord": {
         "description": "One DNS record as Cloudflare holds it.",
         "properties": {
@@ -2552,6 +2762,74 @@
         "required": [
           "zone",
           "record_id",
+          "name",
+          "record_type",
+          "content",
+          "proxied",
+          "ttl"
+        ],
+        "type": "object"
+      },
+      "CloudflareDNSRecordSpec": {
+        "additionalProperties": false,
+        "description": "One DNS record in a Cloudflare zone, as HQ keeps it.",
+        "properties": {
+          "zone": {
+            "description": "The record's domain, e.g. example.com.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The full name, e.g. app.example.com.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "record_type": {
+            "description": "The record's DNS type.",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "TXT",
+              "MX",
+              "CAA"
+            ],
+            "type": "string"
+          },
+          "content": {
+            "description": "An IP address for A and AAAA, a hostname for CNAME and MX, quoted text for TXT. For CAA, a value such as 0 issue \"letsencrypt.org\".",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "priority": {
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null,
+            "description": "MX only. Lower numbers are tried first."
+          },
+          "proxied": {
+            "default": false,
+            "description": "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.",
+            "type": "boolean"
+          },
+          "ttl": {
+            "default": 1,
+            "description": "Seconds resolvers may cache this. 1 is automatic.",
+            "maximum": 86400,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "zone",
           "name",
           "record_type",
           "content",
@@ -2901,7 +3179,7 @@
       },
       "CloudflareWorkersDevSpec": {
         "additionalProperties": false,
-        "description": "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
+        "description": "A Worker HQ keeps off its workers.dev address and Preview URLs, so it answers only at its custom domains.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the Worker runs in.",
@@ -2924,7 +3202,7 @@
       },
       "CloudflareWorkersDevStatus": {
         "additionalProperties": false,
-        "description": "What a cloudflare.workers_dev apply leaves.",
+        "description": "Whether the Worker answers at its workers.dev address and at Preview URLs, as its apply left it.",
         "properties": {
           "enabled": {
             "default": false,
@@ -2993,7 +3271,7 @@
       },
       "CloudflareZoneTLSSpec": {
         "additionalProperties": false,
-        "description": "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
+        "description": "The TLS settings HQ holds a domain to.",
         "properties": {
           "zone": {
             "description": "The domain, e.g. example.com.",
@@ -3027,6 +3305,21 @@
           "ssl",
           "min_tls_version"
         ],
+        "type": "object"
+      },
+      "CloudflareZoneTLSStatus": {
+        "additionalProperties": false,
+        "description": "Each declared TLS setting as the domain's apply left it.",
+        "properties": {
+          "ssl": {
+            "default": "",
+            "type": "string"
+          },
+          "min_tls_version": {
+            "default": "",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Collaborator": {
@@ -3265,6 +3558,49 @@
         "const": 2,
         "type": "integer",
         "description": "The only connections document version either side accepts."
+      },
+      "ContactReview": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "unread",
+              "read",
+              "replied",
+              "archived",
+              "spam"
+            ],
+            "type": "string",
+            "x-enumDescriptions": {
+              "archived": "Archived",
+              "read": "Read",
+              "replied": "Replied",
+              "spam": "Spam",
+              "unread": "Unread"
+            }
+          },
+          "assigned_to": {
+            "default": "",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "admin_notes": {
+            "default": "",
+            "maxLength": 10000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "assigned_to",
+          "admin_notes"
+        ],
+        "type": "object"
       },
       "Contract": {
         "additionalProperties": false,
@@ -3982,7 +4318,7 @@
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "A github.delivery declaration. The defaults are the declaration a sweep reports and HQ adopts.",
+        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
         "properties": {
           "repository": {
             "description": "The repository whose deploy workflow deploys HQ.",
@@ -4002,7 +4338,9 @@
             "type": "string"
           },
           "production": {
-            "$ref": "#/components/schemas/GitHubDeliveryProduction"
+            "$ref": "#/components/schemas/GitHubDeliveryProduction",
+            "default": "Every extension's latest admission, confirmed on GitHub",
+            "description": "What production must match."
           }
         },
         "required": [
@@ -4075,10 +4413,10 @@
       },
       "GitHubDeploymentSpec": {
         "additionalProperties": false,
-        "description": "A github.deployment declaration: the deployment an apply makes, and the state its status is to say.",
+        "description": "The newest apply of a repository's commit on one machine, as a GitHub deployment to the environment named for the machine: one deployment per run, named by its payload, so asking again reuses it.",
         "properties": {
           "repository": {
-            "$ref": "#/components/schemas/GitHubDeploymentSpecRepository"
+            "$ref": "#/components/schemas/Repository"
           },
           "environment": {
             "description": "The environment, named for the machine the apply runs on.",
@@ -4097,7 +4435,8 @@
             "type": "string"
           },
           "state": {
-            "$ref": "#/components/schemas/GitHubDeploymentState"
+            "$ref": "#/components/schemas/GitHubDeploymentState",
+            "description": "The state its newest status is to say."
           },
           "log_url": {
             "description": "The run's page, which its status links as the log.",
@@ -4115,11 +4454,6 @@
           "log_url"
         ],
         "type": "object"
-      },
-      "GitHubDeploymentSpecRepository": {
-        "description": "The repository, as owner/name.",
-        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-        "type": "string"
       },
       "GitHubDeploymentState": {
         "type": "string",
@@ -4400,20 +4734,6 @@
           "GitHubMergeRefusalNotInstalled",
           "GitHubMergeRefusalNotDefaultBranch"
         ]
-      },
-      "GitHubMergeStatus": {
-        "additionalProperties": false,
-        "description": "What a github.pull_request merge reports: the commit it made, or why GitHub refused it.",
-        "properties": {
-          "merge_sha": {
-            "default": "",
-            "type": "string"
-          },
-          "refused": {
-            "$ref": "#/components/schemas/GitHubMergeRefusal"
-          }
-        },
-        "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
         "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
@@ -4734,10 +5054,10 @@
       },
       "GitHubProposalSpec": {
         "additionalProperties": false,
-        "description": "A github.proposal declaration: the one Compose file edit its pull request proposes.",
+        "description": "One edit of one service in one app's Compose file, proposed as a pull request from a branch of HQ's own: one per branch, so asking again answers the pull request already open.",
         "properties": {
           "repository": {
-            "$ref": "#/components/schemas/GitHubProposalSpecRepository"
+            "$ref": "#/components/schemas/Repository"
           },
           "path": {
             "description": "The Compose file it edits, from the repository's root.",
@@ -4796,14 +5116,9 @@
         ],
         "type": "object"
       },
-      "GitHubProposalSpecRepository": {
-        "description": "The repository, as owner/name.",
-        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-        "type": "string"
-      },
       "GitHubProposalStatus": {
         "additionalProperties": false,
-        "description": "What a github.proposal reports: the pull request it opened or found open, or why none.",
+        "description": "What a proposal reports: the pull request it opened or found open, or why none.",
         "properties": {
           "number": {
             "default": 0,
@@ -4822,7 +5137,16 @@
             "type": "string"
           },
           "refused": {
-            "$ref": "#/components/schemas/GitHubProposalRefusal"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubProposalRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "type": "object"
@@ -4872,10 +5196,10 @@
       },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
-        "description": "A github.pull_request declaration: what a merge merges.",
+        "description": "One pull request, at the head commit a person approved merging.",
         "properties": {
           "repository": {
-            "$ref": "#/components/schemas/GitHubPullRequestSpecRepository"
+            "$ref": "#/components/schemas/Repository"
           },
           "number": {
             "description": "The pull request's number.",
@@ -4896,10 +5220,28 @@
         ],
         "type": "object"
       },
-      "GitHubPullRequestSpecRepository": {
-        "description": "The repository, as owner/name.",
-        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-        "type": "string"
+      "GitHubPullRequestStatus": {
+        "additionalProperties": false,
+        "description": "What a merge reports: the commit it made, or why GitHub refused it.",
+        "properties": {
+          "merge_sha": {
+            "default": "",
+            "type": "string"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubMergeRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object"
       },
       "GitHubReleaseHeld": {
         "additionalProperties": false,
@@ -6462,6 +6804,42 @@
         ],
         "type": "object"
       },
+      "HostUnitSpec": {
+        "additionalProperties": false,
+        "description": "One unit HQ's release installs, by name, asked only not to have failed, since its unit file is the release's and HQ does not edit it.",
+        "properties": {
+          "unit": {
+            "description": "The unit's name, as systemd knows it.",
+            "maxLength": 255,
+            "pattern": "^(?:[A-Za-z0-9:_.@-]|\\\\x[0-9a-f]{2})+\\.(?:service|socket|mount|automount|swap|target|path|timer|slice)$",
+            "type": "string"
+          },
+          "failure": {
+            "const": "",
+            "default": "",
+            "description": "The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "failure"
+        ],
+        "type": "object"
+      },
+      "HostUnitStatus": {
+        "additionalProperties": false,
+        "description": "The unit systemd was asked to act on.",
+        "properties": {
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit"
+        ],
+        "type": "object"
+      },
       "IdlePassOutput": {
         "additionalProperties": false,
         "description": "The line an apply pass prints when it found nothing to claim.",
@@ -7025,6 +7403,19 @@
           "implicit_deny"
         ]
       },
+      "NPMCertificateIdentity": {
+        "additionalProperties": false,
+        "description": "The certificate HQ installed in Nginx Proxy Manager, by its name there.",
+        "properties": {
+          "nice_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nice_name"
+        ],
+        "type": "object"
+      },
       "NPMCertificateRecord": {
         "properties": {
           "connection_ref": {
@@ -7150,6 +7541,26 @@
         "type": "object",
         "description": "One npm.dead_host record: NPM dead host."
       },
+      "NPMProxyHostDeleteStatus": {
+        "additionalProperties": false,
+        "description": "The names Nginx Proxy Manager no longer serves.",
+        "properties": {
+          "domain_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain_names",
+          "removed"
+        ],
+        "type": "object"
+      },
       "NPMProxyHostRecord": {
         "description": "One proxy host, by the names NPM gives its settings.",
         "properties": {
@@ -7264,6 +7675,160 @@
         ],
         "type": "object"
       },
+      "NPMProxyHostSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "domain_names": {
+            "description": "One per line.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "forward_scheme": {
+            "description": "How the proxy connects to your service.",
+            "enum": [
+              "http",
+              "https"
+            ],
+            "type": "string"
+          },
+          "forward_host": {
+            "description": "The service's address, usually an internal IP.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "forward_port": {
+            "description": "The port the service listens on at that address.",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "certificate_resource": {
+            "default": "",
+            "description": "Required when Force HTTPS is on. The certificate for these names.",
+            "type": "string"
+          },
+          "force_ssl": {
+            "default": true,
+            "description": "Redirect HTTP to HTTPS.",
+            "type": "boolean"
+          },
+          "http2": {
+            "default": true,
+            "description": "Whether the proxy serves these names over HTTP/2.",
+            "type": "boolean"
+          },
+          "websocket": {
+            "default": false,
+            "description": "Needed for live updates, terminals and chat.",
+            "type": "boolean"
+          },
+          "caching_enabled": {
+            "default": false,
+            "description": "Whether the proxy caches static assets.",
+            "type": "boolean"
+          },
+          "block_exploits": {
+            "default": true,
+            "description": "Nginx Proxy Manager's built-in request filtering.",
+            "type": "boolean"
+          },
+          "access_list_id": {
+            "default": 0,
+            "description": "An Nginx Proxy Manager access list id. 0 means none.",
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "advanced_config": {
+            "default": "",
+            "description": "Passed through as-is. Usually blank.",
+            "type": "string"
+          },
+          "client_max_body_size": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null,
+            "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit."
+          },
+          "hsts_enabled": {
+            "default": false,
+            "description": "Whether the proxy sends Strict-Transport-Security.",
+            "type": "boolean"
+          },
+          "hsts_subdomains": {
+            "default": false,
+            "description": "Whether that header covers every subdomain.",
+            "type": "boolean"
+          },
+          "trust_forwarded_proto": {
+            "default": false,
+            "description": "Whether the proxy trusts the X-Forwarded-Proto header sent to it.",
+            "type": "boolean"
+          },
+          "serving": {
+            "default": true,
+            "description": "Whether Nginx Proxy Manager has the host switched on.",
+            "type": "boolean"
+          },
+          "certificate_id": {
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "domain_names",
+          "forward_scheme",
+          "forward_host",
+          "forward_port",
+          "certificate_resource",
+          "force_ssl",
+          "http2",
+          "websocket",
+          "caching_enabled",
+          "block_exploits",
+          "access_list_id",
+          "advanced_config",
+          "hsts_enabled",
+          "hsts_subdomains",
+          "trust_forwarded_proto",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "NPMProxyHostStatus": {
+        "additionalProperties": false,
+        "description": "A proxy host as its reconcile left it: its names, and where it forwards them.",
+        "properties": {
+          "domain_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "forward": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_names",
+          "forward"
+        ],
+        "type": "object"
+      },
       "NPMRedirectRecord": {
         "properties": {
           "connection_ref": {
@@ -7375,6 +7940,47 @@
         ],
         "type": "object",
         "description": "One npm.stream record: NPM stream."
+      },
+      "OnePasswordPublication": {
+        "additionalProperties": false,
+        "description": "Where one certificate's facts get written, and nothing about what. The item and the vault are the whole of it. Which facts are published is decided by the adapter that publishes them and cannot be stated here: a declaration that could name a field could name a field worth stealing, and this is the one target reached with a credential that can write.",
+        "properties": {
+          "kind": {
+            "const": "onepassword",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "connection_ref": {
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "vault": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "item": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "connection_ref",
+          "vault",
+          "item"
+        ],
+        "type": "object"
       },
       "Operation": {
         "additionalProperties": {
@@ -7616,7 +8222,7 @@
       },
       "PocketIDAPISpec": {
         "additionalProperties": false,
-        "description": "A pocket_id.api declaration: HQ's API, its permissions and grants.",
+        "description": "HQ's API in Pocket ID: where, its permissions, and its agents' grants.",
         "properties": {
           "manager": {
             "default": "severino-hq-manager",
@@ -7662,7 +8268,7 @@
             "type": "string"
           },
           "device": {
-            "$ref": "#/components/schemas/PocketIDAPISpecPocketIDPermission",
+            "$ref": "#/components/schemas/PocketIDPermission",
             "default": {
               "name": "Own device",
               "description": "Marks a client as its owner's own device, which stands as them"
@@ -7670,7 +8276,7 @@
             "description": "The own_device permission, listed beside the rest, which no grant HQ writes gives or takes."
           },
           "reads": {
-            "$ref": "#/components/schemas/PocketIDAPISpecPocketIDReads",
+            "$ref": "#/components/schemas/PocketIDReads",
             "default": {
               "claims": [
                 "groups"
@@ -7691,7 +8297,7 @@
           },
           "permissions": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/PocketIDAPISpecPocketIDPermission"
+              "$ref": "#/components/schemas/PocketIDPermission"
             },
             "description": "Every other permission the API lists, by its key.",
             "maxProperties": 1000,
@@ -7707,7 +8313,7 @@
           },
           "grants": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/PocketIDAPISpecPocketIDGrant"
+              "$ref": "#/components/schemas/PocketIDGrant"
             },
             "description": "What each agent's client may ask for, by its client id.",
             "maxProperties": 200,
@@ -7719,7 +8325,13 @@
             "type": "object"
           },
           "signing": {
-            "$ref": "#/components/schemas/PocketIDAPISpecSigningAlgorithm",
+            "enum": [
+              "RS256",
+              "PS256",
+              "ES256",
+              "ES384"
+            ],
+            "type": "string",
             "default": "ES384",
             "description": "The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."
           }
@@ -7739,119 +8351,9 @@
         ],
         "type": "object"
       },
-      "PocketIDAPISpecPocketIDGrant": {
-        "additionalProperties": false,
-        "description": "What one agent's client may ask HQ's API for.",
-        "properties": {
-          "delegated": {
-            "default": false,
-            "description": "Whether it may ask for every permission but own_device on a signed-in person's behalf.",
-            "type": "boolean"
-          },
-          "machine": {
-            "default": [],
-            "description": "The permissions it holds as itself, each by its key.",
-            "items": {
-              "maxLength": 128,
-              "minLength": 1,
-              "not": {
-                "pattern": "^(?:[eE][mM][aA][iI][lL]|[eE][mM][aA][iI][lL]_[vV][eE][rR][iI][fF][iI][eE][dD]|[gG][rR][oO][uU][pP][sS]|[oO][fF][fF][lL][iI][nN][eE]_[aA][cC][cC][eE][sS][sS]|[oO][pP][eE][nN][iI][dD]|[pP][rR][oO][fF][iI][lL][eE]|own_device)$"
-              },
-              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "delegated",
-          "machine"
-        ]
-      },
-      "PocketIDAPISpecPocketIDPermission": {
-        "additionalProperties": false,
-        "description": "One permission on HQ's API, in the words Pocket ID lists it by.",
-        "properties": {
-          "name": {
-            "description": "The permission in words, as Pocket ID lists it.",
-            "maxLength": 50,
-            "minLength": 1,
-            "type": "string"
-          },
-          "description": {
-            "default": "",
-            "description": "The commands it permits, as Pocket ID lists them.",
-            "maxLength": 200,
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "description"
-        ],
-        "type": "object"
-      },
-      "PocketIDAPISpecPocketIDReads": {
-        "additionalProperties": false,
-        "description": "What an apply checks Pocket ID's policies for and which settings it reads.",
-        "properties": {
-          "claims": {
-            "default": [
-              "groups"
-            ],
-            "description": "The claims an agent carries its operator's role in, in its access token.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "scopes": {
-            "default": [
-              "groups"
-            ],
-            "description": "The standard scopes an agent's sign-in asks for so Pocket ID releases them.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "settings": {
-            "default": [
-              "allowUserSignups",
-              "emailLoginCodes",
-              "emailLoginCodesForAdmins",
-              "webauthnUserVerification",
-              "webauthnAttestation",
-              "webauthnAllowSyncedPasskeys"
-            ],
-            "description": "Pocket ID's settings HQ shows, by their API names.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "claims",
-          "scopes",
-          "settings"
-        ]
-      },
-      "PocketIDAPISpecSigningAlgorithm": {
-        "enum": [
-          "RS256",
-          "PS256",
-          "ES256",
-          "ES384"
-        ],
-        "type": "string"
-      },
       "PocketIDAPIStatus": {
         "additionalProperties": false,
-        "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
+        "description": "What the last apply left in Pocket ID, the key HQ's manager client signs with, and what it read of Pocket ID's own settings. A ``held`` field is carried from one apply to the next, as ``registered`` is: once an apply reads a thing right it stays true, so a thing read wrong after it was right reads apart from one never set up.",
         "properties": {
           "accepted": {
             "default": [],
@@ -7954,36 +8456,35 @@
             "type": "boolean"
           },
           "sign_in_client": {
-            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient",
+            "$ref": "#/components/schemas/PocketIDClient",
             "description": "HQ's sign-in client, as the last read found it."
           },
           "manager_client": {
-            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient",
+            "$ref": "#/components/schemas/PocketIDClient",
             "description": "HQ's manager client, as the last read found it."
           },
           "agents": {
             "default": [],
             "description": "Each client HQ granted that Pocket ID lists, as the last read found it.",
             "items": {
-              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient"
+              "$ref": "#/components/schemas/PocketIDClient"
             },
             "maxItems": 200,
             "type": "array"
           },
           "policy": {
-            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDPolicy",
+            "$ref": "#/components/schemas/PocketIDPolicy",
             "description": "Pocket ID's default claim-mapping policy."
           },
           "settings": {
             "default": [],
             "description": "The settings HQ shows, as Pocket ID gives them.",
             "items": {
-              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDSetting"
+              "$ref": "#/components/schemas/PocketIDSetting"
             },
             "type": "array"
           }
         },
-        "type": "object",
         "required": [
           "accepted",
           "granted",
@@ -8007,11 +8508,12 @@
           "agents",
           "policy",
           "settings"
-        ]
+        ],
+        "type": "object"
       },
-      "PocketIDAPIStatusPocketIDClient": {
+      "PocketIDClient": {
         "additionalProperties": false,
-        "description": "One client in Pocket ID as an apply read it: how it proves itself, who\nmay sign in through it and what it holds, and, for HQ's own two, what HQ\nhas read right on it before.",
+        "description": "One client in Pocket ID as an apply read it: how it proves itself, who may sign in through it and what it holds, and, for HQ's own two, what HQ has read right on it before.",
         "properties": {
           "client": {
             "default": "",
@@ -8048,7 +8550,7 @@
             "default": [],
             "description": "Each of its secrets, never the secret itself.",
             "items": {
-              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDSecret"
+              "$ref": "#/components/schemas/PocketIDSecret"
             },
             "type": "array"
           },
@@ -8076,7 +8578,7 @@
             "type": "boolean"
           },
           "policy": {
-            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDPolicy",
+            "$ref": "#/components/schemas/PocketIDPolicy",
             "description": "Its own claim-mapping policy, where it has one; else no name."
           },
           "held_keys": {
@@ -8098,7 +8600,6 @@
             "type": "boolean"
           }
         },
-        "type": "object",
         "required": [
           "client",
           "found",
@@ -8114,11 +8615,76 @@
           "held_keys",
           "held_replay",
           "held_alone"
+        ],
+        "type": "object"
+      },
+      "PocketIDDevice": {
+        "type": "string",
+        "description": "The key of the permission that marks a client as its owner's own device.",
+        "enum": [
+          "own_device"
+        ],
+        "x-enum-varnames": [
+          "PocketIDDeviceKey"
         ]
       },
-      "PocketIDAPIStatusPocketIDPolicy": {
+      "PocketIDGrant": {
         "additionalProperties": false,
-        "description": "A claim-mapping policy as an apply read it: which of an agent's role\nclaims it keeps out of access tokens, and whether HQ has read it keeping\nnone out before.",
+        "description": "What one agent's client may ask HQ's API for.",
+        "properties": {
+          "delegated": {
+            "default": false,
+            "description": "Whether it may ask for every permission but own_device on a signed-in person's behalf.",
+            "type": "boolean"
+          },
+          "machine": {
+            "default": [],
+            "description": "The permissions it holds as itself, each by its key.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "not": {
+                "pattern": "^(?:[eE][mM][aA][iI][lL]|[eE][mM][aA][iI][lL]_[vV][eE][rR][iI][fF][iI][eE][dD]|[gG][rR][oO][uU][pP][sS]|[oO][fF][fF][lL][iI][nN][eE]_[aA][cC][cC][eE][sS][sS]|[oO][pP][eE][nN][iI][dD]|[pP][rR][oO][fF][iI][lL][eE]|own_device)$"
+              },
+              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delegated",
+          "machine"
+        ]
+      },
+      "PocketIDPermission": {
+        "additionalProperties": false,
+        "description": "One permission on HQ's API, in the words Pocket ID lists it by.",
+        "properties": {
+          "name": {
+            "description": "The permission in words, as Pocket ID lists it.",
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "The commands it permits, as Pocket ID lists them.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "PocketIDPolicy": {
+        "additionalProperties": false,
+        "description": "A claim-mapping policy as an apply read it: which of an agent's role claims it keeps out of access tokens, and whether HQ has read it keeping none out before.",
         "properties": {
           "name": {
             "default": "",
@@ -8139,16 +8705,73 @@
             "type": "boolean"
           }
         },
-        "type": "object",
         "required": [
           "name",
           "missing",
           "held"
+        ],
+        "type": "object"
+      },
+      "PocketIDReads": {
+        "additionalProperties": false,
+        "description": "What an apply checks Pocket ID's policies for and which settings it reads.",
+        "properties": {
+          "claims": {
+            "default": [
+              "groups"
+            ],
+            "description": "The claims an agent carries its operator's role in, in its access token.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scopes": {
+            "default": [
+              "groups"
+            ],
+            "description": "The standard scopes an agent's sign-in asks for so Pocket ID releases them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "default": [
+              "allowUserSignups",
+              "emailLoginCodes",
+              "emailLoginCodesForAdmins",
+              "webauthnUserVerification",
+              "webauthnAttestation",
+              "webauthnAllowSyncedPasskeys"
+            ],
+            "description": "Pocket ID's settings HQ shows, by their API names.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "claims",
+          "scopes",
+          "settings"
         ]
       },
-      "PocketIDAPIStatusPocketIDSecret": {
+      "PocketIDScope": {
+        "type": "string",
+        "description": "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
+        "enum": [
+          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
+        ],
+        "x-enum-varnames": [
+          "PocketIDManagerScopes"
+        ]
+      },
+      "PocketIDSecret": {
         "additionalProperties": false,
-        "description": "One of a client's secrets as Pocket ID's Client secrets list tells it\napart: its first characters, and when it was made.",
+        "description": "One of a client's secrets as Pocket ID's Client secrets list tells it apart: its first characters, and when it was made.",
         "properties": {
           "prefix": {
             "default": "",
@@ -8161,13 +8784,13 @@
             "type": "string"
           }
         },
-        "type": "object",
         "required": [
           "prefix",
           "created"
-        ]
+        ],
+        "type": "object"
       },
-      "PocketIDAPIStatusPocketIDSetting": {
+      "PocketIDSetting": {
         "additionalProperties": false,
         "description": "One of Pocket ID's settings HQ shows, as an apply read it.",
         "properties": {
@@ -8187,32 +8810,12 @@
             "type": "boolean"
           }
         },
-        "type": "object",
         "required": [
           "key",
           "value",
           "environment"
-        ]
-      },
-      "PocketIDDevice": {
-        "type": "string",
-        "description": "The key of the permission that marks a client as its owner's own device.",
-        "enum": [
-          "own_device"
         ],
-        "x-enum-varnames": [
-          "PocketIDDeviceKey"
-        ]
-      },
-      "PocketIDScope": {
-        "type": "string",
-        "description": "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
-        "enum": [
-          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
-        ],
-        "x-enum-varnames": [
-          "PocketIDManagerScopes"
-        ]
+        "type": "object"
       },
       "PolicyAppConnector": {
         "properties": {
@@ -8726,6 +9329,129 @@
           "status",
           "ports",
           "reachable"
+        ],
+        "type": "object"
+      },
+      "PortainerContainerSpec": {
+        "additionalProperties": false,
+        "description": "One container HQ is responsible for keeping up, not for defining. Identity and nothing else: its definition lives in whatever compose file created it, which HQ does not see, so declaring one says \"this is mine to watch and to cycle\", and reconciliation is locked with nothing to converge.",
+        "properties": {
+          "connection_ref": {
+            "description": "The Portainer that manages this machine.",
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "host": {
+            "description": "The machine the container runs on.",
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The container name, as Docker reports it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "on_demand": {
+            "default": false,
+            "description": "Usually stopped and removed, so HQ does not flag it as missing.",
+            "type": "boolean"
+          },
+          "holds_docker_socket": {
+            "default": false,
+            "description": "A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.",
+            "type": "boolean"
+          },
+          "by_design": {
+            "additionalProperties": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "description": "Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.",
+            "propertyNames": {
+              "enum": [
+                "confined",
+                "health-checked",
+                "memory-limited",
+                "no-devices",
+                "no-docker-socket",
+                "no-new-privileges",
+                "no-powerful-capability",
+                "no-system-path-writable",
+                "not-privileged",
+                "not-root",
+                "own-network",
+                "own-process-namespace",
+                "ports-bound"
+              ]
+            },
+            "type": "object"
+          },
+          "hidden": {
+            "default": false,
+            "description": "HQ still watches and controls it. Collapse it on the machine's page.",
+            "type": "boolean"
+          },
+          "serves_ports": {
+            "description": "Host-network containers only. Docker reports no ports for them, so list the ports here to link a proxy to it.",
+            "items": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "source": {
+            "default": "",
+            "description": "The GitHub repository its image is built from, for an image that does not say. HQ reads its releases and advisories.",
+            "maxLength": 300,
+            "pattern": "^(?:https://(?:www\\.)?github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*/?)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "host",
+          "name",
+          "on_demand",
+          "holds_docker_socket",
+          "by_design",
+          "hidden",
+          "serves_ports",
+          "source"
+        ],
+        "type": "object"
+      },
+      "PortainerContainerStatus": {
+        "additionalProperties": false,
+        "description": "A container as an action left it, and each container it then answered as.",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "container": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/PortainerContainerRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "container",
+          "state",
+          "containers"
         ],
         "type": "object"
       },
@@ -9248,6 +9974,50 @@
         ],
         "type": "object"
       },
+      "PublishedFact": {
+        "additionalProperties": false,
+        "description": "What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason ``detail`` says.",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "written": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "tagged": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "material": {
+            "default": "",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "written"
+        ],
+        "type": "object"
+      },
       "PublishedRelease": {
         "additionalProperties": false,
         "properties": {
@@ -9728,6 +10498,11 @@
         ],
         "type": "object"
       },
+      "Repository": {
+        "description": "The repository, as owner/name.",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+        "type": "string"
+      },
       "RepositoryAccess": {
         "description": "Who and what can reach a repository, and how its Actions may run.",
         "properties": {
@@ -9831,6 +10606,74 @@
           "observed"
         ],
         "type": "object"
+      },
+      "ResourceAction": {
+        "type": "string",
+        "description": "An action the controller may run on a kind, as the kind and the action.",
+        "enum": [
+          "adguard.rewrite:reconcile",
+          "adguard.rewrite:delete",
+          "caddy.route:reconcile",
+          "cloudflare.access_names:reconcile",
+          "cloudflare.contact_inbox:reconcile",
+          "cloudflare.dns_record:reconcile",
+          "cloudflare.dns_record:delete",
+          "cloudflare.workers_dev:reconcile",
+          "cloudflare.zone_tls:reconcile",
+          "github.delivery:reconcile",
+          "github.deployment:reconcile",
+          "github.proposal:propose",
+          "github.pull_request:merge",
+          "host.unit:start",
+          "host.unit:restart",
+          "host.unit:reset-failed",
+          "host.unit:enable",
+          "npm.proxy_host:reconcile",
+          "npm.proxy_host:delete",
+          "pocket_id.api:reconcile",
+          "portainer.container:restart",
+          "portainer.container:start",
+          "portainer.container:stop",
+          "tailscale.device:reconcile",
+          "tailscale.device:approve-routes",
+          "tailscale.policy:reconcile",
+          "tls.certificate:reconcile",
+          "tls.certificate:renew",
+          "tls.uploaded_certificate:reconcile",
+          "tls.uploaded_certificate:delete"
+        ],
+        "x-enum-varnames": [
+          "ActionAdGuardRewriteReconcile",
+          "ActionAdGuardRewriteDelete",
+          "ActionCaddyRouteReconcile",
+          "ActionCloudflareAccessNamesReconcile",
+          "ActionCloudflareContactInboxReconcile",
+          "ActionCloudflareDNSRecordReconcile",
+          "ActionCloudflareDNSRecordDelete",
+          "ActionCloudflareWorkersDevReconcile",
+          "ActionCloudflareZoneTLSReconcile",
+          "ActionGitHubDeliveryReconcile",
+          "ActionGitHubDeploymentReconcile",
+          "ActionGitHubProposalPropose",
+          "ActionGitHubPullRequestMerge",
+          "ActionHostUnitStart",
+          "ActionHostUnitRestart",
+          "ActionHostUnitResetFailed",
+          "ActionHostUnitEnable",
+          "ActionNPMProxyHostReconcile",
+          "ActionNPMProxyHostDelete",
+          "ActionPocketIDAPIReconcile",
+          "ActionPortainerContainerRestart",
+          "ActionPortainerContainerStart",
+          "ActionPortainerContainerStop",
+          "ActionTailscaleDeviceReconcile",
+          "ActionTailscaleDeviceApproveRoutes",
+          "ActionTailscalePolicyReconcile",
+          "ActionTLSCertificateReconcile",
+          "ActionTLSCertificateRenew",
+          "ActionTLSUploadedCertificateReconcile",
+          "ActionTLSUploadedCertificateDelete"
+        ]
       },
       "ResourceKind": {
         "type": "string",
@@ -11141,9 +11984,205 @@
         "type": "string",
         "description": "A certificate's lineage name: the directory under live/ its certificate and key are kept in. HQ's tls.certificate declaration validates with it and the controller checks it again where it becomes a path."
       },
+      "TLSCertificateSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate_name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "consumers": {
+            "items": {
+              "$ref": "#/components/schemas/TLSConsumer"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "publish_to": {
+            "items": {
+              "$ref": "#/components/schemas/OnePasswordPublication"
+            },
+            "type": "array"
+          },
+          "renewal_window_days": {
+            "default": 30,
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "certificate_name",
+          "domains",
+          "consumers",
+          "publish_to",
+          "renewal_window_days"
+        ],
+        "type": "object"
+      },
+      "TLSCertificateStatus": {
+        "additionalProperties": false,
+        "description": "What every consumer of a certificate HQ issues served when last read.",
+        "properties": {
+          "npm_certificate_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "npm_certificate_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NPMCertificateIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "npm_certificate_ids": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "cpanel_sites": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string"
+          },
+          "artifact_not_after": {
+            "type": "string"
+          },
+          "certificate_pem": {
+            "type": "string"
+          },
+          "verified_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "consumers": {
+            "items": {
+              "$ref": "#/components/schemas/TLSObservation"
+            },
+            "type": "array"
+          },
+          "unreachable_consumers": {
+            "items": {
+              "$ref": "#/components/schemas/TLSUnreachable"
+            },
+            "type": "array"
+          },
+          "not_before": {
+            "default": "",
+            "type": "string"
+          },
+          "expected_fingerprint_sha256": {
+            "default": "",
+            "type": "string"
+          },
+          "artifact_source": {
+            "default": "",
+            "type": "string"
+          },
+          "renewed_fingerprint_sha256": {
+            "default": "",
+            "type": "string"
+          },
+          "published_facts": {
+            "items": {
+              "$ref": "#/components/schemas/PublishedFact"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "issuer",
+          "not_after",
+          "artifact_not_after",
+          "certificate_pem",
+          "verified_domains",
+          "consumers",
+          "unreachable_consumers"
+        ],
+        "type": "object"
+      },
+      "TLSConsumer": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "verify_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TLSConsumerKind"
+          },
+          "connection_ref": {
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "certificate_directory": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "discover_covered_hosts": {
+            "default": false,
+            "type": "boolean"
+          },
+          "install_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "verify_domains",
+          "kind",
+          "connection_ref"
+        ]
+      },
       "TLSConsumerKind": {
         "type": "string",
-        "description": "Where a certificate is served from: the kinds of TLS consumer a certificate spec declares.",
+        "description": "Which TLSConsumer it is.",
         "enum": [
           "caddy",
           "cpanel",
@@ -11154,6 +12193,241 @@
           "TLSConsumerKindCPanel",
           "TLSConsumerKindNPM"
         ]
+      },
+      "TLSObservation": {
+        "additionalProperties": false,
+        "description": "The certificate one consumer served for one name.",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string"
+          },
+          "fingerprint_sha256": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "sans": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "consumer": {
+            "type": "string"
+          },
+          "consumer_kind": {
+            "type": "string"
+          },
+          "matches_expected": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "domain",
+          "not_after",
+          "fingerprint_sha256",
+          "issuer",
+          "sans",
+          "consumer",
+          "consumer_kind"
+        ],
+        "type": "object"
+      },
+      "TLSUnreachable": {
+        "additionalProperties": false,
+        "description": "A consumer that could not be read, and where the reading was tried.",
+        "properties": {
+          "consumer": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer",
+          "domain",
+          "endpoint",
+          "port",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TLSUploadedCertificateDeleteStatus": {
+        "additionalProperties": false,
+        "description": "That Nginx Proxy Manager no longer holds it.",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      },
+      "TLSUploadedCertificateSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate_name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "install_on": {
+            "items": {
+              "maxLength": 160,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "type": "string",
+              "x-hq-records": {
+                "resource": "connections"
+              }
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "consumers": {
+            "items": {
+              "$ref": "#/components/schemas/TLSConsumer"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "certificate_name",
+          "install_on",
+          "consumers",
+          "domains"
+        ],
+        "type": "object"
+      },
+      "TLSUploadedCertificateStatus": {
+        "additionalProperties": false,
+        "description": "An uploaded certificate as installed: its name, and the names it covers.",
+        "properties": {
+          "npm_certificate_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "npm_certificate_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NPMCertificateIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "npm_certificate_ids": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "cpanel_sites": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "certificate_name": {
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "certificate_name",
+          "domains"
+        ],
+        "type": "object"
+      },
+      "TLSVerificationEvidence": {
+        "additionalProperties": false,
+        "description": "What each consumer served when a certificate was installed and not every one took it up, as the failed action's status.",
+        "properties": {
+          "expected_fingerprint_sha256": {
+            "type": "string"
+          },
+          "consumers": {
+            "items": {
+              "$ref": "#/components/schemas/TLSVerificationEvidenceServedInstead"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_fingerprint_sha256",
+          "consumers"
+        ],
+        "type": "object"
+      },
+      "TLSVerificationEvidenceServedInstead": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "fingerprint_sha256": {
+            "type": "string"
+          },
+          "matches_expected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "consumer",
+          "kind",
+          "domain",
+          "fingerprint_sha256",
+          "matches_expected"
+        ],
+        "type": "object"
       },
       "TailnetLockSigner": {
         "description": "One key tailnet lock trusts to sign: the public half a device holds, the kind of key it is, its votes and the labels it was added with.",
@@ -11308,6 +12582,33 @@
         ],
         "type": "object",
         "description": "One tailscale.dns record: Tailnet DNS."
+      },
+      "TailscaleDeviceApproveRoutesStatus": {
+        "additionalProperties": false,
+        "description": "The routes a device advertises, and those approved.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "advertised_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "advertised_routes",
+          "enabled_routes"
+        ],
+        "type": "object"
       },
       "TailscaleDeviceRecord": {
         "description": "One machine on the tailnet, as this machine's daemon or the API lists it. None is what neither said of it.",
@@ -11544,6 +12845,64 @@
         ],
         "type": "object"
       },
+      "TailscaleDeviceSpec": {
+        "additionalProperties": false,
+        "description": "A machine on the tailnet whose settings HQ keeps, not one it created. Like a watched container, it joined by somebody running `tailscale up` on it. HQ holds the few decisions about it that are made once, then forgotten, and have no symptom until the day they matter.",
+        "properties": {
+          "connection_ref": {
+            "default": "",
+            "description": "The connection HQ uses to change this device.",
+            "maxLength": 160,
+            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "name": {
+            "description": "The device name, as the tailnet reports it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key_expiry_disabled": {
+            "default": false,
+            "description": "Otherwise the device goes offline when its key expires.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "name",
+          "key_expiry_disabled"
+        ],
+        "type": "object"
+      },
+      "TailscaleDeviceStatus": {
+        "additionalProperties": false,
+        "description": "A device as its reconcile left it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "key_expires": {
+            "type": "string"
+          },
+          "key_expiry_disabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "online",
+          "key_expires",
+          "key_expiry_disabled"
+        ],
+        "type": "object"
+      },
       "TailscaleOAuthClientRecord": {
         "description": "The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.",
         "properties": {
@@ -11706,6 +13065,49 @@
           "app_connectors",
           "ssh_rules"
         ]
+      },
+      "TailscalePolicySpec": {
+        "additionalProperties": false,
+        "description": "The tailnet's access policy, as HQ last read it. Not something an operator adds here: it exists because a tailnet does. ``created_from`` keeps it out of the \"add a resource\" picker for that reason: there is exactly one, and it arrived with the credential.",
+        "properties": {
+          "connection_ref": {
+            "default": "",
+            "description": "The Tailscale connection the policy is read through.",
+            "maxLength": 160,
+            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "document": {
+            "default": "",
+            "description": "The tailnet's access policy.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_ref",
+          "document"
+        ]
+      },
+      "TailscalePolicyStatus": {
+        "additionalProperties": false,
+        "description": "The access policy as its reconcile left it.",
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "document": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "document"
+        ],
+        "type": "object"
       },
       "TailscaleScope": {
         "type": "string",

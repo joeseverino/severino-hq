@@ -27,8 +27,7 @@ from tools.gate.tree import working_tree
 ROOT = Path(__file__).resolve().parents[2]
 # The folder a step's test runs write their failed tests into, a JSON list of
 # FailedTest records per run (hq/platform/core/run_report.py, which this
-# helper does not import, so it runs where only tools/ is). GateVerdictTests
-# runs that runner's record under a gate, which holds the two to one shape.
+# helper does not import, so it runs where only tools/ is).
 REPORTS = "HQ_TEST_REPORTS"
 # A file each command is handed, where it may say what it judged, for a gate
 # whose name alone does not (the pages and widths a survey drew): its first

@@ -65,6 +65,7 @@ from .model import (
     FindingEstate,
     FindingEvidence,
     Gathered,
+    RowOf,
     parse_stamp,
     records_by_part,
     written_fact,
@@ -181,14 +182,10 @@ def _playbooks(
     machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
-    owner, key = next(
-        (
-            (spec, key)
-            for spec in sequences.declared()
-            if spec is not FINDING_RUN and spec.offering is not None and (key := spec.row_key(finding))
-        ),
-        (FINDING_RUN, finding_key(finding)),
-    )
+    name, _, key = finding.instance.partition(":")
+    owner = sequences.named(name)
+    if owner is None or owner.offering is None:
+        owner, key = FINDING_RUN, finding_key(finding)
     # A finding's own way offers its press only while no work or ask of it moves
     # (``Sequence.at_work``), as a step's press is offered only while it is the person's.
     if owner is FINDING_RUN and finding_at_work(finding):
@@ -629,13 +626,7 @@ class FindingFacts(TypedDict):
         str | None,
         Describe("When it was first seen open, an ISO 8601 instant; null where no read has recorded it."),
     ]
-    instance: Annotated[
-        str | None,
-        Describe(
-            "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
-            "where it stands and whether its next press is offered. Null for none."
-        ),
-    ]
+    instance: RowOf
 
 
 class SerializedFinding(FindingFacts):
@@ -651,7 +642,7 @@ class SerializedFinding(FindingFacts):
 
 
 def _computed(finding: Finding) -> dict[str, Any]:
-    return {"id": finding_id(finding), "title": finding.said, "instance": next(iter(instances.names_of(finding)), None)}
+    return {"id": finding_id(finding), "title": finding.said, "instance": instances.stands(finding).instance or None}
 
 
 def finding_facts(finding: Finding) -> FindingFacts:

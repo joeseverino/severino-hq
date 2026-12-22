@@ -29,7 +29,8 @@ from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, Readout
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
 # same defaults, which is what lets `adopts` recognize it.
-CURRENT = "Every extension's latest admission, confirmed on GitHub"
+type GitHubDeliveryProduction = Literal["Every extension's latest admission, confirmed on GitHub"]
+(CURRENT,) = get_args(GitHubDeliveryProduction.__value__)
 COMPOSE_WORKFLOW = ".github/workflows/compose.yml"
 MAIN_BRANCH = "main"
 # A repository as owner/name, and a commit by its whole sha, as GitHub names each.
@@ -95,7 +96,7 @@ class GitHubDeliverySpec(ProviderModel):
     branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
-    production: Annotated[Literal[CURRENT], Describe(api="What production must match.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
+    production: Annotated[GitHubDeliveryProduction, Describe(api="What production must match.")] = Field(
         default=CURRENT, title="Production"
     )
 
@@ -105,6 +106,7 @@ DEFINITION = ProviderSpec(
     "Checks that production runs each plugin's latest approved commit, and reports it on its pull request.",
     GitHubDeliverySpec,
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": readings.DeliveryRecord},
     label="HQ deploys",
     label_plural="HQ deploys",
     name=lambda _spec: "HQ deploys",
@@ -140,7 +142,7 @@ MERGE = "merge"
 # GitHub refused it as it stands (405), its head's checks fail or have not all
 # passed yet, the App is not installed on its repository, or it is open
 # against a branch other than the repository's default.
-MergeRefusal = Literal[
+type GitHubMergeRefusal = Literal[
     "head_moved", "not_mergeable", "checks_failing", "checks_pending", "not_installed", "not_default_branch"
 ]
 
@@ -159,7 +161,7 @@ class GitHubMergeStatus(ProviderModel):
     """What a merge reports: the commit it made, or why GitHub refused it."""
 
     merge_sha: str = ""
-    refused: MergeRefusal | None = None
+    refused: GitHubMergeRefusal | None = None
 
 
 PULL_REQUEST = ProviderSpec(
@@ -170,6 +172,7 @@ PULL_REQUEST = ProviderSpec(
         "reconcile": locked("Nothing to apply. Merge it from its update."),
         MERGE: applies(),
     },
+    reports={MERGE: GitHubMergeStatus},
     label="Pull request",
     name=lambda spec: f"{spec.get('repository', '')}#{spec.get('number', '')}",
     connection_providers=(PROVIDER,),
@@ -180,7 +183,6 @@ PULL_REQUEST = ProviderSpec(
     declaration_only=True,
     ends_with=MERGE,
     unobserved_reason="Each merge reports the commit it made.",
-    status_type=GitHubMergeStatus,
 )
 # The branches HQ's pull requests of an app's Compose files are opened from:
 # Renovate's image updates, and HQ's own proposals of a hardening change.
@@ -195,7 +197,7 @@ COMPOSE_FILE = r"^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9
 # Why GitHub or the controller would not open one: the repository is not one
 # HQ's update plan names, the App is not installed there, the file does not
 # hold the service, or the edit would leave the file as it is.
-ProposalRefusal = Literal["not_planned", "not_installed", "no_service", "unchanged"]
+type GitHubProposalRefusal = Literal["not_planned", "not_installed", "no_service", "unchanged"]
 
 
 class GitHubProposalSpec(ProviderModel):
@@ -236,7 +238,7 @@ class GitHubProposalStatus(ProviderModel):
     # already open: the one head HQ merges as its own.
     committed: str = ""
     url: str = ""
-    refused: ProposalRefusal | None = None
+    refused: GitHubProposalRefusal | None = None
 
 
 PROPOSAL = ProviderSpec(
@@ -247,6 +249,7 @@ PROPOSAL = ProviderSpec(
         "reconcile": locked("Nothing to apply. Propose it from its finding."),
         PROPOSE: applies(),
     },
+    reports={PROPOSE: GitHubProposalStatus},
     label="Proposed change",
     name=lambda spec: f"{spec.get('repository', '')} {spec.get('branch', '')}",
     connection_providers=(PROVIDER,),
@@ -257,12 +260,11 @@ PROPOSAL = ProviderSpec(
     declaration_only=True,
     ends_with=PROPOSE,
     unobserved_reason="Each one reports the pull request it opened.",
-    status_type=GitHubProposalStatus,
 )
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
 # runs, then how it ended, in GitHub's words for a deployment's state.
-DeploymentState = Literal["in_progress", "success", "failure"]
+type GitHubDeploymentState = Literal["in_progress", "success", "failure"]
 
 
 def deployments_page(repository: str, environment: str) -> str:
@@ -284,7 +286,9 @@ class GitHubDeploymentSpec(ProviderModel):
     run: Annotated[str, Describe(api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
-    state: Annotated[DeploymentState, Describe(api="The state its newest status is to say.")] = Field(title="State")
+    state: Annotated[GitHubDeploymentState, Describe(api="The state its newest status is to say.")] = Field(
+        title="State"
+    )
     log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
     )
@@ -296,6 +300,7 @@ DEPLOYMENT = ProviderSpec(
     GitHubDeploymentSpec,
     # Automatic, so a state written while its last ask was under way is asked again.
     actions={"reconcile": applies(automatic=True)},
+    reports={"reconcile": None},
     label="Deployment",
     name=lambda spec: f"{spec.get('repository', '')} to {spec.get('environment', '')}",
     connection_providers=(PROVIDER,),
@@ -318,25 +323,9 @@ SHARED = (
         varnames=("GitHubDeliveryProductionCurrent",),
     ),
     SharedValue(
-        "GitHubDeliverySpec",
-        GitHubDeliverySpec,
-        "A github.delivery declaration. The defaults are the declaration a sweep reports and HQ adopts.",
-        refs=(("production", "GitHubDeliveryProduction"),),
-    ),
-    SharedValue(
-        "GitHubPullRequestSpec", GitHubPullRequestSpec, "A github.pull_request declaration: what a merge merges."
-    ),
-    SharedValue(
         "GitHubMergeRefusal",
-        get_args(MergeRefusal),
+        get_args(GitHubMergeRefusal.__value__),
         "Why GitHub refused a merge, as a refused merge's status says it.",
-    ),
-    SharedValue(
-        "GitHubMergeStatus",
-        GitHubMergeStatus,
-        "What a github.pull_request merge reports: the commit it made, or why GitHub refused it.",
-        mode="validation",
-        refs=(("refused", "GitHubMergeRefusal"),),
     ),
     SharedValue(
         "GitHubPullBranch",
@@ -345,32 +334,14 @@ SHARED = (
         varnames=("GitHubPullBranchUpdate", "GitHubPullBranchProposal"),
     ),
     SharedValue(
-        "GitHubProposalSpec",
-        GitHubProposalSpec,
-        "A github.proposal declaration: the one Compose file edit its pull request proposes.",
-    ),
-    SharedValue(
         "GitHubProposalRefusal",
-        get_args(ProposalRefusal),
+        get_args(GitHubProposalRefusal.__value__),
         "Why a proposal opened no pull request, as its status says it.",
     ),
     SharedValue(
-        "GitHubProposalStatus",
-        GitHubProposalStatus,
-        "What a github.proposal reports: the pull request it opened or found open, or why none.",
-        mode="validation",
-        refs=(("refused", "GitHubProposalRefusal"),),
-    ),
-    SharedValue(
         "GitHubDeploymentState",
-        get_args(DeploymentState),
+        get_args(GitHubDeploymentState.__value__),
         "The state HQ asks a github.deployment's newest status to say.",
-    ),
-    SharedValue(
-        "GitHubDeploymentSpec",
-        GitHubDeploymentSpec,
-        "A github.deployment declaration: the deployment an apply makes, and the state its status is to say.",
-        refs=(("state", "GitHubDeploymentState"),),
     ),
     SharedValue(
         "GitHubFailingConclusion",

@@ -22,7 +22,6 @@ from hq.domains.control_plane.observations.automation import AutomationLoginReco
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,
-    certificate_expiry,
 )
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
@@ -78,6 +77,7 @@ lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
+lazy from .certificates import certificate_expires, served
 lazy from .dependency_updates import plan as dependency_updates
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
@@ -119,20 +119,19 @@ class ControllerReport:
     """
 
 
-def _confirm_delivery_targets(resource: ManagedResource, status: dict[str, Any]) -> None:
+def _confirm_delivery_targets(resource: ManagedResource) -> None:
     """Mark the places a certificate was just verified at as observed.
 
     No sweep reports a delivery target, so ``confirm_observed`` skips it.
-    Reconciling the certificate observes it, matching each target's served
-    fingerprint against what HQ issued, a stronger check than any sweep; that
-    answer arrives under the certificate's name, so it is recorded here.
+    Reconciling the certificate observes it, a stronger check than any sweep:
+    one HQ issues names each consumer that answered, and one uploaded succeeds
+    only once every place its spec names was reached.
     """
 
     if resource.kind not in (CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND):
         return
-    verified = {str(item.get("consumer", "")) for item in (status or {}).get("consumers", ()) if item.get("consumer")}
-    if not verified:
-        return
+    held = served(resource)
+    answered = {item.consumer for item in held.consumers} if held else set()
 
     # Joined on the connection each consumer names, never the consumer name,
     # which belongs to the certificate: a target holding a second certificate
@@ -141,7 +140,7 @@ def _confirm_delivery_targets(resource: ManagedResource, status: dict[str, Any])
     reached = {
         consumer.get("connection_ref")
         for consumer in resolved_spec(resource).get("consumers", ())
-        if consumer.get("name") in verified and consumer.get("connection_ref")
+        if consumer.get("connection_ref") and (held is None or consumer.get("name") in answered)
     }
     if not reached:
         return
@@ -265,8 +264,7 @@ def peek_next_operation(*, capabilities: tuple[tuple[str, str], ...] = ()) -> di
 
 
 def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
-    not_after = resource.status.get("not_after")
-    if resource.kind == CERTIFICATE_KIND and not_after and certificate_expiry(resource.status) is None:
+    if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
     if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", "generation"
@@ -291,9 +289,9 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
 
 
 def _automatic_renewal(resource: ManagedResource, now) -> tuple[bool, str, str]:
-    opens = Certificate(resource).opens if resource.kind == CERTIFICATE_KIND else None
-    if opens is not None and now >= opens:
-        return True, "Automatic renewal window reached.", resource.status["not_after"]
+    held = served(resource)
+    if held and (opens := Certificate(resource).opens) is not None and now >= opens:
+        return True, "Automatic renewal window reached.", held.not_after
     return False, "", ""
 
 
@@ -913,8 +911,8 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
             resource.status = report.status
             resource_fields += ("status",)
     resource.save(update_fields=resource_fields)
-    if report.success:
-        _confirm_delivery_targets(resource, report.status)
+    if report.success and operation.action != OperationRequest.Action.DELETE:
+        _confirm_delivery_targets(resource)
     _read_back(operation)
 
     answer = {

@@ -27,6 +27,7 @@ from .. import (
     machine_findings,
     posture,
     release_findings,
+    restart_flow,
     tailnet_device_findings,
     tailnet_findings,
     worker_findings,
@@ -37,6 +38,7 @@ from ..connections import credential_findings, findings as connection_findings
 from ..containers import findings as container_findings
 from ..display_words import refused
 from ..labels import say
+from ..process_caches import kept
 from ..tone import Tone
 from . import (
     backup as backup_findings,
@@ -47,7 +49,6 @@ from . import (
     health as health_findings,
     perimeter as perimeter_findings,
     proxy as proxy_findings,
-    reboot as reboot_findings,
     reference as reference_findings,
     registration as registration_findings,
     render_status as render_status_findings,
@@ -88,7 +89,7 @@ RULE_MODULES = (
     render_status_findings,
     unit_findings,
     filesystem_findings,
-    reboot_findings,
+    restart_flow,
     health_findings,
     certificate_expiry,
     certificate_renewal,
@@ -143,14 +144,10 @@ RULES: tuple[FindingRule, ...] = (*(rule for module in RULE_MODULES for rule in 
 class _Composed:
     """Every rule of one composition, and each by its name."""
 
-    of: Composition
     rules: tuple[FindingRule, ...]
     by_name: dict[str, FindingRule]
     # Each rule's ``rule_origin``, read once its panel first asks.
     origins: dict[str, dict[str, Any]] = field(default_factory=dict)
-
-
-_COMPOSED: list[_Composed] = []
 
 
 def finding_rules() -> tuple[FindingRule, ...]:
@@ -158,13 +155,11 @@ def finding_rules() -> tuple[FindingRule, ...]:
     (``PluginIntegration.findings``), a host section's or an extension's,
     raised under that domain."""
 
-    return _composed().rules
+    return _composed(composition()).rules
 
 
-def _composed() -> _Composed:
-    now = composition()
-    if _COMPOSED and _COMPOSED[0].of is now:
-        return _COMPOSED[0]
+@kept
+def _composed(_composition: Composition) -> _Composed:
     declared = (
         *RULES,
         *(
@@ -178,8 +173,7 @@ def _composed() -> _Composed:
     if len(by_name) != len(declared):
         shared = sorted(name for name, count in Counter(rule.name for rule in declared).items() if count > 1)
         raise ImproperlyConfigured(f"Two finding rules use the name {', '.join(shared)}.")
-    _COMPOSED[:] = [_Composed(now, declared, by_name)]
-    return _COMPOSED[0]
+    return _Composed(declared, by_name)
 
 
 def _raised_under(domain: str, rule: FindingRule) -> FindingRule:
@@ -289,7 +283,7 @@ def coverage() -> Coverage:
 
 
 def rule_for(name: str) -> FindingRule | None:
-    return _composed().by_name.get(name)
+    return _composed(composition()).by_name.get(name)
 
 
 def rule_origin(name: str) -> dict[str, Any] | None:
@@ -297,7 +291,7 @@ def rule_origin(name: str) -> dict[str, Any] | None:
     severity, what it stands in for, and the file and line its detector is
     declared at, relative to the checkout."""
 
-    composed = _composed()
+    composed = _composed(composition())
     if (rule := composed.by_name.get(name)) is None:
         return None
     if name not in composed.origins:

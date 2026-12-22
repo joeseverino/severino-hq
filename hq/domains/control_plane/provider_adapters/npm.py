@@ -183,6 +183,20 @@ class ResolvedNPMProxyHostSpec(NPMProxyHostSpec):
     certificate_id: int | None = Field(default=None, ge=1)
 
 
+class NPMProxyHostStatus(ProviderModel):
+    """A proxy host as its reconcile left it: its names, and where it forwards them."""
+
+    domain_names: list[str]
+    forward: str
+
+
+class NPMProxyHostRemoval(ProviderModel):
+    """The names Nginx Proxy Manager no longer serves."""
+
+    domain_names: list[str]
+    removed: bool
+
+
 def _resolve(authored: dict[str, Any], context: ProviderResolutionContext) -> dict[str, Any]:
     resource_key = authored.get("certificate_resource")
     status = (
@@ -192,7 +206,7 @@ def _resolve(authored: dict[str, Any], context: ProviderResolutionContext) -> di
     )
     return {
         **authored,
-        "certificate_id": status.get("npm_certificate_id") if status else None,
+        "certificate_id": status.npm_certificate_id if status else None,
     }
 
 
@@ -242,6 +256,7 @@ DEFINITION = ProviderSpec(
     _resolve,
     record=readings.ProxyHostRecord,
     actions={"reconcile": applies(automatic=True), "delete": applies()},
+    reports={"reconcile": NPMProxyHostStatus, "delete": NPMProxyHostRemoval},
     label="Proxy host",
     connection_providers=("npm",),
     removal_note=lambda spec: ended("These names stop being served: " + ", ".join(spec.get("domain_names", ()))),

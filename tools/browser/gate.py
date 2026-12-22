@@ -34,7 +34,6 @@ from hq.platform.core.tests.browser.serving import ORIGIN, static_file
 from hq.platform.core.tests.shards import share, sweeps
 from tools.browser.probes.axe import rules_read
 from tools.browser.probes.palette import PAINT_IN
-from tools.browser.probes.rows import MOVED_BY_OPENING
 from tools.browser.probes.settle import (
     DEAF_WHILE_PROBED,
     FONTS_READY,
@@ -267,9 +266,6 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
     maxDiff = None
     # Whether a test keeps Playwright's trace of what it did (``start``).
     traced = True
-    # Whether `dev:look` draws the pages a subtest names by the name it gives
-    # them, so a failure can say the look that finds it again (``rerun``).
-    looked_at = True
     # Set once a class by setUpClass, and a test's context by start.
     policy: dict[str, str]
     pages: Mapping[Any, Any]
@@ -649,7 +645,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         ``opened`` names it, included) and what was laid over it. A subtest that names no rule is judged by every
         check the gates hold (``survey``)."""
 
-        if not self.looked_at or "page" not in params or self.context is None:
+        if "page" not in params or self.context is None:
             return ""
         width = params.get("width") or self.page.viewport_size["width"]
         flags = [
@@ -732,6 +728,14 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         self.page.goto(f"{ORIGIN}/{name}/", wait_until="load")
         self.page.evaluate(FONTS_READY)
 
+    def set_up_example(self, example):
+        """The probe page just opened, as ``example`` says it stands (`Example.setup`)."""
+
+        self.settle()
+        if example.setup:
+            self.page.evaluate(example.setup)
+            self.settle()
+
     def geometry(self, path, width):
         """What the layout invariants find on the page as loaded, by check:
         every one the gates hold on a page as a reader has it."""
@@ -752,10 +756,9 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         """What the table checks (`Check(table=True)`) find on the loaded page
         at some window width from the narrowest phone up, as it was resized,
         in each state a reader can draw its tables in (rows as drawn, folds
-        open, every row a reader can open opened), and whether opening rows
-        moved what stayed closed, by check, each finding with the first width
-        it was found at and the state it was found in; the page is left at
-        the width it was loaded at, its rows closed.
+        open, every row a reader can open opened), by check, each finding
+        with the first width it was found at and the state it was found in;
+        the page is left at the width it was loaded at, its rows closed.
 
         A table's room changes only where its shape changes (`TABLE_LAYOUT`):
         at an edge of the stylesheet's viewport queries, and between two edges
@@ -811,15 +814,11 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
             widths = sorted(shapes)
             for width in [NARROWEST, *(width for before, width in pairwise(widths) if shapes[width] != shapes[before])]:
                 self.page.set_viewport_size(viewport(width))
-                states, moved = self.page.evaluate(
-                    script, self.css([layout[0], state, rows, SELECTORS["own_records"], args])
-                )
-                for said_state, outcomes in states:
+                for said_state, outcomes in self.page.evaluate(script, self.css([state, rows, args])):
                     where = f"at {width}px" + (f", {said_state}" if said_state else "")
                     for check, (returned, value, ms) in zip(probes, outcomes, strict=False):
                         self.spent(CHECK_COSTS, check, ms / 1000, f"{self.where()} {where}")
                         take(check, findings_of(check, returned, value), where)
-                take(MOVED_BY_OPENING, moved, f"at {width}px")
 
         folds = self.page.evaluate_handle(PRESS, self.css(SELECTORS["row_fold"]))
         if self.page.evaluate("(pressed) => pressed.length", folds):

@@ -294,7 +294,7 @@ func (r *Registry) placeChallenge(ctx context.Context, name, value string) (chal
 	if err != nil {
 		return challengeRecord{}, err
 	}
-	payload, err := cloudflarePayload(CloudflareDNSRecordSpec{Name: name, RecordType: "TXT", Content: value, TTL: 60})
+	payload, err := cloudflarePayload(runtime.CloudflareDNSRecordSpec{Name: name, RecordType: "TXT", Content: value, TTL: 60})
 	if err != nil {
 		return challengeRecord{}, err
 	}

@@ -7,8 +7,7 @@ one thing asks for that thing's readings").
 
 page.html and the dashboard draw it, and its note (`#note`) ends the head's
 first line, naming the form it speaks for. Nobody pressed it, so it says
-nothing while its readings are under way; its slot is as wide as the offer of a
-newer reading (asks.NEWER_READING and SHOW_NEWER), drawn here unseen. A region that fills itself
+nothing while its readings are under way. A region that fills itself
 (`refresh="[data-connection-panel]"`) holds its own note. The control is a
 region its view answers alone (`control_plane:visit`), drawn there as its
 readings stand (`visit_standing`), and asked for again while they are under
@@ -25,4 +24,4 @@ stand.
   </form>
   {% if refresh %}<output class="visit-status" data-ask-note hidden></output>{% endif %}
 </div>
-{% partialdef note %}<span class="visit-slot"><output class="visit-status" form="page-visit" data-ask-note data-ask-cut></output><span class="strut" data-strut="{% newer_reading %} {% show_newer %}" aria-hidden="true"></span></span>{% endpartialdef %}
+{% partialdef note %}<output class="visit-status" form="page-visit" data-ask-note data-ask-cut></output>{% endpartialdef %}

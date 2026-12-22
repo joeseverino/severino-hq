@@ -27,22 +27,7 @@ const hostRebootUnanswered = "the edge did not say whether it waits on a restart
 // edge that does not answer is a refused part of its own, so one stale edge
 // hides no other; the read fails only when none answered.
 func (r *Registry) hostEdgeReboot(ctx context.Context) ([]runtime.HostEdgeRebootRecord, error) {
-	refs := r.Supplied.RoleRefs(caddyRole)
-	found := []runtime.HostEdgeRebootRecord{}
-	var failures []error
-	for _, ref := range refs {
-		record, err := r.edgeReboot(ctx, ref)
-		if err != nil {
-			failures = append(failures, err)
-			refuse(ctx, runtime.PartWhole, ref, ref, err)
-			continue
-		}
-		found = append(found, record)
-	}
-	if len(refs) > 0 && len(failures) == len(refs) {
-		return nil, failures[0]
-	}
-	return found, nil
+	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, r.edgeReboot))
 }
 
 // edgeReboot is what one edge's receiver says of its machine.

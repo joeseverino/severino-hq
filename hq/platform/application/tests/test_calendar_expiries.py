@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
+from hq.platform.application.report_testing import certificate_served
 
 from ..calendar_sources import certificate_events, registration_events
 from ..certificate_renewal import Certificate
@@ -30,7 +31,7 @@ def _estate() -> SimpleNamespace:
                     key="example-cert",
                     kind="tls.certificate",
                     spec={"certificate_name": SUBJECT, "domains": [SUBJECT]},
-                    status={"not_after": expires.isoformat()},
+                    status=certificate_served(not_after=expires.isoformat()),
                 )
             ),
         ),

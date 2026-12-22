@@ -58,11 +58,27 @@ class AdGuardRewriteSpec(ProviderModel):
     )
 
 
+class AdGuardRewriteStatus(ProviderModel):
+    """A rewrite as its reconcile left it in AdGuard."""
+
+    domain: str
+    answer: str
+    enabled: bool
+
+
+class AdGuardRewriteRemoval(ProviderModel):
+    """The name AdGuard no longer answers."""
+
+    domain: str
+    removed: bool
+
+
 DEFINITION = ProviderSpec(
     "adguard.rewrite",
     "Resolves a hostname to an IP on your network. HQ creates it in AdGuard if it does not exist.",
     AdGuardRewriteSpec,
     actions={"reconcile": applies(automatic=True), "delete": applies()},
+    reports={"reconcile": AdGuardRewriteStatus, "delete": AdGuardRewriteRemoval},
     label="Internal DNS record",
     connection_providers=("adguard",),
     removal_note=lambda spec: (

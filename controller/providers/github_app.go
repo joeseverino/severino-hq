@@ -61,10 +61,10 @@ func (r *Registry) admitGitHub() {
 	read(r, runtime.ResourceKindGitHubInstallation, r.githubInstalled)
 	read(r, runtime.ResourceKindGitHubAllowance, r.githubAllowances)
 	r.tally(runtime.ResourceKindGitHubAllowance)
-	act(r, runtime.ResourceKindGitHubDelivery, "reconcile", r.githubDeliveryReconcile)
-	act(r, runtime.ResourceKindGitHubPullRequest, "merge", r.githubMerge)
-	act(r, runtime.ResourceKindGitHubProposal, "propose", r.githubPropose)
-	act(r, runtime.ResourceKindGitHubDeployment, "reconcile", r.githubDeploy)
+	act(r, runtime.ActionGitHubDeliveryReconcile, r.githubDeliveryReconcile)
+	act(r, runtime.ActionGitHubPullRequestMerge, r.githubMerge)
+	act(r, runtime.ActionGitHubProposalPropose, r.githubPropose)
+	act(r, runtime.ActionGitHubDeploymentReconcile, r.githubDeploy)
 }
 
 func (r *Registry) githubConnection(ref string) (githubConnection, error) {

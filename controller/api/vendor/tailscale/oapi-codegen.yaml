@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/v2.9.0/configuration-schema.json
+package: tailscaleapi
+output: tailscale.gen.go
+generate:
+  models: true
+  client: true
+  server-urls: true
+output-options:
+  client-type-name: API
+  response-type-suffix: Reply
+  overlay:
+    path: ../../api/vendor/tailscale/overlay.yaml
+  prefer-skip-optional-pointer: true
+  name-normalizer: ToCamelCaseWithInitialisms
+  include-operation-ids:
+    - getDevicePostureAttributes
+    - getDnsConfiguration
+    - getDnsPreferences
+    - getKey
+    - getPolicyFile
+    - getTailnetSettings
+    - listDeviceRoutes
+    - listDnsNameservers
+    - listServices
+    - listTailnetDevices
+    - listUsers
+    - previewRuleMatches
+    - setDeviceRoutes
+    - setPolicyFile
+    - updateDeviceKey
+    - validateAndTestPolicyFile

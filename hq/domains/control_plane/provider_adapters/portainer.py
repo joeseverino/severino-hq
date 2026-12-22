@@ -103,6 +103,15 @@ class PortainerContainerSpec(ProviderModel):
         return {check: reason.strip() for check, reason in value.items()}
 
 
+class PortainerContainerStatus(ProviderModel):
+    """A container as an action left it, and each container it then answered as."""
+
+    host: str
+    container: str
+    state: str
+    containers: list[readings.ContainerRecord]
+
+
 def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # No "Runs on" row: the card carries the machine as a link, and printing it
     # here as text would say it twice in the same box.
@@ -155,6 +164,7 @@ CONTAINER = ProviderSpec(
         "start": applies(),
         "stop": applies(),
     },
+    reports=dict.fromkeys(("restart", "start", "stop"), PortainerContainerStatus),
     label="Container",
     connection_providers=("portainer",),
     # No facet, no hostnames and no seed, so it is never offered as a way

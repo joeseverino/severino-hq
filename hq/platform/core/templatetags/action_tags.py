@@ -564,14 +564,6 @@ def refused() -> Standing:
     return asks.Standing(asks.FAILED)
 
 
-@answers(register)
-def newer_reading() -> str:
-    """``{% newer_reading %}``: what a page says of a newer reading it could
-    not draw in place, before the link that loads it."""
-
-    return asks.NEWER_READING
-
-
 @answers(register, takes_context=True)
 def live_stream(context: Context) -> str:
     """``{% live_stream %}``: where the page hears what commits, from the
@@ -587,7 +579,8 @@ def live_stream(context: Context) -> str:
 
 @answers(register)
 def show_newer() -> str:
-    """``{% show_newer %}``: the link that loads a newer reading."""
+    """``{% show_newer %}``: the link that loads a newer reading the page
+    could not draw in place."""
 
     return asks.SHOW_NEWER
 

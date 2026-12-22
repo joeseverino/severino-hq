@@ -90,11 +90,6 @@ const painted = (el, rect, own = false) => {
   }
   return {left, top, right, bottom, width: right - left, height: bottom - top};
 };
-// The part of the page what `el` holds can be drawn in, read once for all of
-// it (each character of a text), and whether a rect meets it: what painted()
-// keeps of that rect.
-const drawable = (el) => painted(el, {left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity});
-const meets = (r, part) => Boolean(part) && Math.min(r.right, part.right) > Math.max(r.left, part.left) && Math.min(r.bottom, part.bottom) > Math.max(r.top, part.top);
 """
 
 # Whether a text node is drawn: as far as the box it lays out in is.
@@ -179,35 +174,5 @@ const cutsIn = (root, unseen) => {
   }
   return found;
 };
-"""
-)
-
-# Each character of an element's text with the line it is drawn on, for the
-# rules that judge where text breaks. A rule asking whether a part fits its
-# line cannot judge a table cell: the column's width is settled after the
-# browser chose where the cell's text breaks, so the line it measures is the
-# break's outcome.
-LINES = (
-    TEXT_SHOWN
-    + r"""
-const range = document.createRange();
-const charsOf = (node) => {
-  if (!textShown(node)) return [];
-  const out = [];
-  for (let i = 0; i < node.length; i++) {
-    range.setStart(node, i);
-    range.setEnd(node, i + 1);
-    const rect = [...range.getClientRects()].find((r) => r.width);
-    out.push({ch: node.data[i], top: rect ? Math.round(rect.top) : null, bottom: rect ? rect.bottom : 0, node, at: i});
-  }
-  return out;
-};
-const chars = (root) => {
-  const out = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(...charsOf(node));
-  return out;
-};
-const broke = (list, i) => list[i].top !== null && list[i - 1].top !== null && list[i].top > list[i - 1].top + 1;
 """
 )

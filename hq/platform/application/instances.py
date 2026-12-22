@@ -2,14 +2,14 @@
 you, the dashboard and an agent read of it: from the first press or ask HQ
 filed in it to its end, then how it ended for ``OUTCOME_SHOWN``.
 
-A finding a domain raises of an instance (``SequenceSpec.row_key``) is its
+A finding a domain raises of an instance (``Finding.instance``) is its
 row, and a held request filed in it is evidence on that row, a row of its own
 only where several wait there; an instance no domain speaks for is drawn from its way.
 
 Which instance a press belongs to is decided here too, the one place every
 door asks (``filed_for``), and the work it starts is filed there (``file_in``)."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -35,12 +35,12 @@ from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
 from .sequence_steps import Flow, Sequence
-from .sequences import SequenceSpec, declared, named, own_flow
+from .sequences import SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
-lazy from .finding_flow import carried_as, unread
+lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
 lazy from .integration_specs import Refused
@@ -139,104 +139,93 @@ def _moved() -> dict[str, tuple[str, ...]]:
 
 
 @dataclass(frozen=True, slots=True)
-class Evidence:
-    """What a row carries of the instance it is the row of: its name, ""
-    for none; the one held request it is decided on, by id, "" for none; the
-    work moving it while under way, and the step that work stands at, which it
-    leads with; and how that request, else that work, stands, who asked for it
-    and its latest phrase, "" where the finding's own gist says more."""
+class Stands:
+    """How the workflow instance a row is of stands, beside the problem its
+    finding says: what the page, the API and MCP draw it from (``stands``)."""
 
     instance: str = ""
-    asked: str = ""
-    under_way: Standing | None = None
+    # The instance's title, which every row of it is named by; "" before any work is filed in it.
+    title: str = ""
+    # Its workflow's page, "" for none, and what opens that where the row leads with it.
+    opens: str = ""
     lead: ActionLink | None = None
+    # The one held request the row is decided on, by id, "" for none.
+    asked: str = ""
+    # The work moving it, while that is under way.
+    under_way: Standing | None = None
+    # How that request, else the step it stands at, stands, who asked for it
+    # and its latest phrase, "" where the finding's own gist says more.
     standing: Standing | None = None
     asked_by: str = ""
     said: str = ""
-    # The instance's title, which every row of it is named by; "" before any work is filed in it.
-    title: str = ""
-    # The page of that workflow, "" for none.
-    opens: str = ""
+    # Whether the row's words are that work's own, which nothing in it repeats.
+    own_words: bool = False
 
 
-def pages_of(findings: Iterable[Finding]) -> dict[str, Evidence]:
-    """The workflow's page of each of ``findings`` and of what follows from
-    each, by its key: what a page draws a problem with outside Needs you."""
-
-    every = (each for finding in findings for each in (finding, *finding.consequences))
-    return {finding_key(each): Evidence(opens=_page_of(each)) for each in every}
-
-
-def evidence_of(findings: Iterable[Finding]) -> dict[str, Evidence]:
-    """What each of ``findings``' rows on Needs you carries of its instance (``evidence``), by its key."""
+def rows_of(findings: Iterable[Finding], *, queued: bool = False) -> dict[str, Stands]:
+    """How each of ``findings``, and what follows from each, stands as a row
+    (``stands``), by its key: on Needs you where ``queued``, else wherever a
+    page draws a problem."""
 
     raised = tuple(findings)
-    pages = pages_of(raised)
-    return pages | {
-        key: replace(evidence(each), opens=pages[key].opens) for each in raised for key in (finding_key(each),)
-    }
+    beneath = {finding_key(each): stands(each) for finding in raised for each in finding.consequences}
+    return beneath | {finding_key(each): stands(each, queued=queued) for each in raised}
 
 
-def evidence(finding: Finding) -> Evidence:
-    """What ``finding``'s row carries of the instance it is the row of: the
-    request held there, where one alone is (several are rows of their own,
-    ``asked_row``), which each reader's queue keeps where they may read it
-    (``attention.readable_by``). Work that ended well is not said on a
-    finding that stands, which still asks what it asked."""
+def stands(finding: Finding, *, queued: bool = False) -> Stands:
+    """How the instance ``finding`` is the row of stands. ``queued``, it says
+    who asked for its work and holds the one request that waits there (each
+    of several is a row of its own, ``asked_row``), which a reader's queue
+    keeps where they may read it (``attention.readable_by``)."""
 
-    held = held_in(composer())
-    if named(finding.rule) is not None:
-        name = f"{finding.rule}:{finding.subject}"
-        asks = _alone(held.get(name, ()))
-        asked = finding.part or (str(asks.pk) if asks else "")
-        return Evidence(name, asked, finding.under_way, title="" if finding.part else _title(name))
     names = names_of(finding)
-    each = next((listed for name in names if (listed := instances().get(name)) is not None), None)
-    lines = each.spec.lines(each.sequence) if each is not None else None
-    moving = lines.under_way if lines is not None else None
-    awaited = unread(finding)
-    carried = Evidence(
-        each.name if each is not None else next(iter(names), ""),
-        under_way=finding.under_way or moving or awaited,
-        lead=_lead(each) if each is not None and (moving or awaited) else None,
-        standing=awaited,
-        title=_title(each.name) if each is not None else "",
+    listed = next((each for name in names if (each := instances().get(name)) is not None), None)
+    name = listed.name if listed is not None else next(iter(names), "")
+    # One that holds only a request is named where that request is read (``attention.readable_by``).
+    public = finding.instance == name or any(row.runs for row in opened_from(finding) if row.name == name)
+    workflow, _, key = name.partition(":")
+    spec, own = named(workflow), workflow == finding.rule
+    lines = lines_of(finding.instance) if not own else None
+    found = Stands(
+        name if public else "",
+        opens=listed.spec.url(listed.row) if listed is not None else spec.url(key) if spec is not None else "",
+        under_way=lines.under_way if lines is not None else None,
+        own_words=(own and not finding.held) or (lines is not None and lines.claim == finding.claim),
     )
-    if (asks := _alone({each.pk: each for name in names for each in held.get(name, ())}.values())) is not None:
-        return replace(carried, asked=str(asks.pk), standing=waits_for_person(asks), asked_by=_asker(asks))
-    if each is None or lines is None or (done := _askers_of_work().get(each.name)) is None:
-        return carried
-    if (at := lines.step.standing).state == DONE:
-        return replace(carried, asked_by=done.asked_by) if awaited else carried
+    if not queued and not own:
+        return found
+    held = {str(each.pk): each for name in names for each in held_in(composer()).get(name, ())}
+    asks = held.get(finding.part) if own and finding.part else next(iter(held.values())) if len(held) == 1 else None
+    if listed is not None and not (own and finding.part):
+        found = _at_work(found, finding, listed, own=own)
+    elif not own and (awaited := unread(finding)) is not None:
+        found = replace(found, under_way=found.under_way or awaited, standing=awaited)
+    if asks is None:
+        return found
+    asked = str(asks.pk) if queued else ""
+    return replace(found, asked=asked, standing=waits_for_person(asks), asked_by=_asker(asks), said="")
+
+
+def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) -> Stands:
+    """``found`` with where the work of ``listed`` stands. Work that ended
+    well is not said on a finding that stands, which still asks what it
+    asked, but while no reading since says whether it cleared."""
+
+    found = replace(found, title=listed.sequence.about)
+    awaited = unread(finding) if not own else None
+    if (lines := listed.spec.lines(listed.sequence)) is None:
+        return found
+    # Work that waits or runs past its step's stall still moves it.
+    waits = next((work_standing(each) for each in under_way(listed.row)), None) if own else None
+    moving = lines.under_way or waits or awaited
+    found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
+    if (who := _askers_of_work().get(listed.name)) is None:
+        return replace(found, standing=awaited)
+    if (at := lines.step.standing).state == DONE and not own:
+        return replace(found, standing=awaited, asked_by=who.asked_by if awaited else "")
     # A step that failed with no word of its own says where: its mark says only that it did.
-    said = _latest(at, done.who) or (lines.claim if lines.failed and not at.word else "")
-    return replace(carried, standing=at, asked_by=done.asked_by, said=said)
-
-
-def _page_of(finding: Finding) -> str:
-    """The page of the workflow ``finding`` is the row of, wherever it is drawn; "" for none."""
-
-    names = (f"{finding.rule}:{finding.subject}",) if named(finding.rule) is not None else names_of(finding)
-    if (listed := next((each for name in names if (each := instances().get(name)) is not None), None)) is not None:
-        return listed.spec.url(listed.row)
-    workflow, _, key = next(iter(names), "").partition(":")
-    spec = named(workflow)
-    return spec.url(key) if spec is not None else ""
-
-
-def _title(name: str) -> str:
-    listed = instances().get(name)
-    return listed.sequence.about if listed is not None else ""
-
-
-def _lead(instance: Instance) -> ActionLink:
-    return instance.spec.opens(instance.row)
-
-
-def _alone(held: Collection[ApprovalRequest]) -> ApprovalRequest | None:
-    """The one request ``held`` is, None for none or several."""
-
-    return next(iter(held)) if len(held) == 1 else None
+    said = _latest(at, who.who) or (lines.claim if lines.failed and not at.word else "")
+    return replace(found, standing=at, asked_by=who.asked_by, said=said, own_words=found.own_words or bool(said))
 
 
 def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
@@ -293,10 +282,10 @@ def _yields(flow: Flow) -> int:
 
 
 def names_of(finding: Finding) -> tuple[str, ...]:
-    """The instance of each workflow ``finding`` is the row of, by name."""
+    """The instances ``finding`` is the row of, by name: the one its workflow names, then each opened from it."""
 
-    raised = (f"{spec.name}:{key}" for spec in declared() if (key := spec.row_key(finding)))
-    return tuple(dict.fromkeys(name for name in (*raised, carried_as(finding)) if name))
+    named = (finding.instance, *(row.name for row in opened_from(finding)))
+    return tuple(dict.fromkeys(name for name in named if name))
 
 
 @projected
@@ -353,28 +342,19 @@ def asked_for(work: Iterable[OperationRequest | ApprovalRequest]) -> Mapping[str
 
 
 def row(instance: Instance) -> Finding | None:
-    """The row ``instance`` is drawn as: its way's, by the step it stands at."""
+    """The row of ``instance`` where no finding is: its way's, by the step it stands at."""
 
-    spec, sequence = instance.spec, instance.sequence
-    if (lines := spec.lines(sequence)) is None:
+    if (lines := instance.spec.lines(instance.sequence)) is None:
         return None
-    at = lines.step
-    asked = _askers_of_work().get(instance.name, _Asked(None, ""))
-    # Work that waits or runs past its step's stall still moves it: the row waits on it.
-    waiting = lines.under_way or next((work_standing(each) for each in under_way(instance.row)), None)
     return Finding(
-        rule=spec.name,
+        rule=instance.spec.name,
         subject=instance.key,
         severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
-        claim=sequence.about,
-        gist=_latest(at.standing, asked.who),
+        claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        primary=_lead(instance),
-        since=at.standing.since,
-        under_way=waiting,
-        standing=at.standing,
-        asked_by=asked.asked_by,
-        says_its_work=True,
+        primary=instance.spec.opens(instance.row),
+        since=lines.step.standing.since,
+        instance=instance.name,
     )
 
 
@@ -388,7 +368,8 @@ def _latest(standing: Standing, who: Attribution | None) -> str:
         return say(t"Approved by {Quoted(who.approved_by)}")
     note = standing.note.removesuffix(".")
     told = str(standing.stated).removesuffix(".") if standing.state == FAILED else ""
-    return f"{note}: {lower_first(told)}" if note and told else note or told
+    # What failed is said in its host's own words, however a machine wrote them.
+    return Quoted(f"{note}: {lower_first(told)}" if note and told else note or told)
 
 
 def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> Finding:
@@ -398,7 +379,6 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
     ending = ends(held)
     workflow, _, key = instance.partition(":")
-    standing = waits_for_person(held)
     return Finding(
         rule=workflow,
         subject=key,
@@ -408,11 +388,10 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
         why="An agent asked for this change. " + HELD,
         gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
-        primary=opens("", standing.url),
+        primary=opens("", waits_for_person(held).url),
         since=held.created_at,
         held=True,
-        standing=standing,
-        asked_by=_asker(held),
+        instance=instance,
     )
 
 

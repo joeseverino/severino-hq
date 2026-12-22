@@ -1369,16 +1369,16 @@ action. It claims only declared actions it has a handler for, and refuses a
 locked action with the registry's reason.
 
 Vendor responses decode into types generated from each vendor's OpenAPI
-description (`controller/api/vendor/`). AdGuard, NPM, Cloudflare and GitHub
-are called through clients generated from it too, so a path or query the
-description does not hold cannot be written. Each client sends through
-`vendorDoer`, which hands every request to the registry's transport with the
-vendor's own rules around it (Cloudflare's refusals and breaker, GitHub's
-allowance fuse), and reads a sweep's GETs once. A generated call goes through
-the vendor's `ClientWithResponses`, which reads and closes the answer's body.
-GitHub's GraphQL queries are outside its REST description and pass the same
-fuse by hand. Bridge messages decode into types generated from
-`controller/api/hq-controller.openapi.json`.
+description (`controller/api/vendor/`). AdGuard, NPM, Cloudflare, GitHub,
+Pocket ID and Tailscale are called through clients generated from it too, so a
+path or query the description does not hold cannot be written. Each client
+sends through `vendorDoer`, which hands every request to the registry's
+transport with the vendor's own rules around it (Cloudflare's refusals and
+breaker, GitHub's allowance fuse), and reads a sweep's GETs once. A generated
+call goes through the vendor's `ClientWithResponses`, which reads and closes
+the answer's body. GitHub's GraphQL queries are outside its REST description
+and pass the same fuse by hand. Bridge messages decode into types generated
+from `controller/api/hq-controller.openapi.json`.
 
 **The bridge contract is emitted, and each fact in it has one owner.**
 
@@ -1386,10 +1386,12 @@ fuse by hand. Bridge messages decode into types generated from
 |---|---|---|
 | The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
 | The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every swept kind (from the Pydantic model HQ validates it with, the only declaration of it: a controller's reader returns the generated type), and the values both sides check |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every swept kind (from the Pydantic model HQ validates it with, the only declaration of it: a controller's reader returns the generated type), the resolved spec, the reported status and the name of every action the controller may run (`ProviderSpec.reports`), and the values both sides check |
 
-A module that owns such a value (a Caddyfile token pattern, the
-`github.delivery` defaults, a certificate name) declares it once in `SHARED`.
+A module that owns such a value (a Caddyfile token pattern, a certificate
+name) declares it once in `SHARED`. The controller registers each handler under
+a generated action constant and decodes its spec strictly: a member the contract
+does not name is refused.
 It uses the same type in its own models. A message's member typed with an
 alias named for a registry component (`ResourceKind`, `FailureClass`) refers
 to that component.
@@ -1900,7 +1902,7 @@ Needs you, the dashboard and an agent read each instance as one row
 in it to its end, then how it ended for fifteen minutes (`OUTCOME_SHOWN`),
 dismissable like any row that is not a decision. An instance ends once
 every step is done, or once one failed that no press of the person's takes
-on. A finding a domain raises of an instance (`SequenceSpec.row_key`) is its
+on. A finding a domain raises of an instance (`Finding.instance`) is its
 row, carrying the instance's held requests and the work under way as
 evidence; an instance no domain raises a finding of is drawn from its way,
 and one whose subject is gone from the newest work filed in it, as the step

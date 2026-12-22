@@ -13,7 +13,7 @@ from .asks import FAILED, IDLE, RUNNING, decided, waits_for_person
 from .sequence_steps import PERSON
 from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
-lazy from .work_runs import operation_name, standing
+lazy from .work_runs import standing
 
 # The workflow's name, which its instances are filed under.
 NAME = "change"
@@ -67,7 +67,7 @@ def _about(change: Change) -> str:
     if change.held is not None:
         return title(change.held)
     work = change.work
-    return titled(operation_name(work), (work.input or {}).get("hosts") or ()) if work is not None else ""
+    return titled(work.title, (work.input or {}).get("hosts") or ()) if work is not None else ""
 
 
 # The example estate's agent's package upgrade, approved (``example_estate.automation.approved_held``).

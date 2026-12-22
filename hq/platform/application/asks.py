@@ -74,11 +74,10 @@ WAITING = Phrase("Waiting…", Tone.ATTENTION)
 REFRESHING = "Refreshing…"
 # What a refused press says in a table's cell, the word that opens why.
 BLOCKED = "Blocked"
-# What a read says once it is in, and what a page says of a newer reading it
-# could not draw in place, with the link that loads it.
+# What a read says once it is in, and the link a page offers to a newer reading
+# it could not draw in place.
 REFRESHED = "Refreshed just now."
-NEWER_READING = "A newer reading is in."
-SHOW_NEWER = "Show the reading"
+SHOW_NEWER = "Show the newer reading"
 # What work whose author said nothing of how it ended states.
 UNSTATED = Quoted("")
 # What a saved change says of when it reaches the live system.

@@ -10,7 +10,7 @@ from django.views.generic import TemplateView
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application import approval_review, approvals
-from hq.platform.application.history import ENTRIES, HistoryGroup, chain_made, chain_url
+from hq.platform.application.history import ENTRIES, HistoryGroup, chain_url, chains_made
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.run_pages import workflow_for
@@ -59,7 +59,7 @@ class HeldRequestView(PageMixin, TemplateView):
 
     @override
     def get_context_data(self, **kwargs):
-        steps = chain_made(ApprovalRequest, self.held.pk)
+        steps = chains_made(self.held)
         return {
             **super().get_context_data(**kwargs),
             "approval": self.review,

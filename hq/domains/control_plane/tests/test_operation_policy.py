@@ -13,6 +13,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.record_errors import PolicyError
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_operations import (
     OperationCommand,
     request_certificate_renewal,
@@ -91,7 +92,7 @@ class OperationPolicyTests(TestCase):
         ):
             with self.subTest(days=days, behind=behind, read_at=read_at):
                 OperationRequest.objects.all().delete()
-                self.resource.status = {"not_after": (now + timedelta(days=days)).isoformat()}
+                self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat())
                 self.resource.observed_generation = self.resource.generation - behind
                 self.resource.last_observed_at = read_at
                 self.resource.save()
@@ -101,7 +102,7 @@ class OperationPolicyTests(TestCase):
 
     def test_failed_automatic_renewal_retries_once_on_the_next_day(self):
         current = timezone.now()
-        self.resource.status = {"not_after": (current + timedelta(days=29)).isoformat()}
+        self.resource.status = certificate_served(not_after=(current + timedelta(days=29)).isoformat())
         self.resource.observed_generation = self.resource.generation
         self.resource.save()
 
@@ -126,7 +127,7 @@ class OperationPolicyTests(TestCase):
         from ..provider_inventory import ProviderInventory
 
         current = timezone.now()
-        self.resource.status = {"not_after": (current + timedelta(days=89)).isoformat()}
+        self.resource.status = certificate_served(not_after=(current + timedelta(days=89)).isoformat())
         self.resource.observed_generation = self.resource.generation - 1
         self.resource.save()
         claim = {"controller_id": "example-controller", "capability": ["tls.certificate:reconcile"]}
@@ -286,7 +287,7 @@ class OperationPolicyTests(TestCase):
             {
                 "success": True,
                 "observed_generation": self.resource.generation,
-                "status": {"not_after": (timezone.now() + timedelta(days=89)).isoformat()},
+                "status": certificate_served(not_after=(timezone.now() + timedelta(days=89)).isoformat()),
                 "conditions": [{"type": "Ready", "status": True, "reason": "Verified", "message": ""}],
                 "message": "All consumers verified.",
             },

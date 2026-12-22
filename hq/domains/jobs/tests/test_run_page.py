@@ -109,12 +109,11 @@ class ApprovedRunPageTests(TestCase):
         response = self.client.get(run_page(answer["operation"]["id"]))
 
         self.assertEqual(response.status_code, 200)
-        entry = reverse("approvals:request", args=[held.pk])
-        # The approval is a step of the fold, opening its entry, which links the whole chain on the audit log.
+        # The approval is a step of the fold, opening the workflow it and the run are filed in.
         asked = AuditLog.objects.get(object_id=str(held.pk), action=AuditLog.Action.CREATED)
         (events,) = response.context["entries"]
         (approving,) = [step for step in events.lines if asked in step.events]
-        self.assertEqual(approving.url, entry)
+        self.assertEqual(approving.url, response.context["workflow"].url)
         # The approval's line names the person who decided it, alone.
         self.assertEqual((approving.who.actor, approving.who.approved_by), (APPROVER, ""))
 

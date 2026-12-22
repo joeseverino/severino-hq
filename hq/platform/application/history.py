@@ -27,7 +27,6 @@ from django.db.models import (
     OuterRef,
     Q,
     QuerySet,
-    Subquery,
     Value,
     When,
     Window,
@@ -59,6 +58,7 @@ from .url_query import with_query
 from .web_addresses import web_url
 lazy from .cadence import AUTOMATION_WORK
 lazy from .github_estate import repositories
+lazy from .instances import workflow_of
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
 
@@ -194,7 +194,7 @@ class HistoryLine:
     burst: tuple[Moment, ...] = ()
     # Each operation of a chain of several, oldest first, as a line of its own.
     steps: tuple[HistoryLine, ...] = ()
-    # Where a step's title, and each row beneath it, opens (``_step_pages``).
+    # Where its title, and each row beneath it, opens (``_step_pages``).
     opens: str = ""
     # A later step's: when its chain's first step was, so its time says how long after.
     began: datetime | None = None
@@ -291,8 +291,8 @@ class HistoryLine:
     def url(self) -> str:
         """Where the line's title opens, or nothing when it has nowhere to go.
 
-        An event opens its own row's page, else its newest row's, which reads
-        its whole chain; a step of a chain its run or its record. The row
+        An event opens the workflow its work is filed in, else its entry; a
+        step of a chain filed in none its run or its record. The row
         counting what a fold leaves out opens the log of every row of its
         operation. A moment opens what it names; a run of them the one page
         all its moments are shown on, when they share one.
@@ -305,8 +305,12 @@ class HistoryLine:
             return pages.pop() if len(pages) == 1 else ""
         if self.moment is not None:
             return self.moment.url
-        if self.opens:
-            return self.opens
+        return self.opens or self.entry_url
+
+    @property
+    def entry_url(self) -> str:
+        """Its own row's entry, else its newest row's, which reads its whole chain."""
+
         return reverse("core:audit_detail", args=[self.page.pk]) if self.events else ""
 
     @property
@@ -450,7 +454,7 @@ def table(
     the lines folded beneath it, under ``headings`` (``COLUMNS``, the Who column
     left out where the reader may not read the audit log). A group that starts
     folded away folds each of its rows under its heading. A title that opens
-    ``here``, the page the table is drawn on, is no link."""
+    ``here``, the page the table is drawn on, opens its own entry instead."""
 
     who = any(column.label == WHO for column in headings)
     return DataTable(
@@ -502,7 +506,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         name, after = line.named
         title = Cell(
             Quoted(name),
-            "" if here and line.url.partition("#")[0] == here else line.url,
+            next((url for url in (line.url, line.entry_url) if url.partition("#")[0] != here), ""),
             after=after,
             name=True,
             fold=line.grouped,
@@ -572,9 +576,9 @@ def entries(
 
     ``events`` is one row per event (``heads``), newest first; each chain's
     other rows are read from ``within``, in one query, so it lists what the
-    event changed. Without ``within`` each row is a line of its own. A chain
-    read as ``steps`` opens each step where a chain of several does, even
-    a chain of one.
+    event changed. Without ``within`` each row is a line of its own, which
+    opens its entry. A chain read as ``steps`` opens each step where a chain
+    of several does, even a chain of one.
     """
 
     chains: dict[str, dict[str, list[Any]]] = {}
@@ -585,7 +589,7 @@ def entries(
             chains.setdefault(row.trace, {}).setdefault(row.operation_id, []).append(row)
             if not row.own_row:
                 kinds.setdefault(row.operation_id, {}).setdefault(row.object_type, row.of_kind)
-    opens = _step_pages(chains.values(), fewest=1 if steps else 2)
+    opens = _step_pages(chains.values(), alone=steps)
     lines: list[HistoryLine] = [
         _chain(event, chains.get(event.trace) or {event.operation_id: [event]}, kinds, opens, steps_alone=steps)
         for event in events
@@ -607,20 +611,22 @@ def _chain(
     operation a step beneath it, oldest first."""
 
     lines = [
-        HistoryLine(rows[0].created_at, events=tuple(rows), kinds=tuple(kinds.get(operation, {}).items()))
+        HistoryLine(
+            rows[0].created_at,
+            events=tuple(rows),
+            kinds=tuple(kinds.get(operation, {}).items()),
+            opens=opens.get(operation, ""),
+        )
         for operation, rows in steps.items()
     ]
     if len(lines) == 1 and not steps_alone:
         return lines[0]
-    ordered = tuple(
-        replace(line, opens=opens.get(line.page.operation_id, ""))
-        for line in sorted(lines, key=lambda line: (line.events[-1].created_at, line.events[-1].pk))
-    )
-    ordered = (ordered[0], *(replace(line, began=ordered[0].at) for line in ordered[1:]))
+    ordered = sorted(lines, key=lambda line: (line.events[-1].created_at, line.events[-1].pk))
+    ordered[1:] = [replace(line, began=ordered[0].at) for line in ordered[1:]]
     if len(ordered) == 1:
         return ordered[0]
     every = tuple(sorted((row for line in lines for row in line.events), key=_newest))
-    return HistoryLine(event.created_at, events=every, steps=ordered)
+    return HistoryLine(event.created_at, events=every, steps=tuple(ordered))
 
 
 def chain(trace: str, among: QuerySet | None = None) -> tuple[HistoryLine, ...]:
@@ -630,24 +636,24 @@ def chain(trace: str, among: QuerySet | None = None) -> tuple[HistoryLine, ...]:
     return _chain_of((AuditLog.objects.all() if among is None else among).filter(trace=trace))
 
 
-def chain_made(model: type, record_id: object) -> tuple[HistoryLine, ...]:
-    """``chain`` of the chain the record ``record_id`` of ``model`` was made
-    in: a run's page draws the press, the approval and the merge that set it
-    going, and what it set going itself. Empty for a record no row made."""
+def chains_made(*work: ApprovalRequest | OperationRequest) -> tuple[HistoryLine, ...]:
+    """``chain`` of each chain ``work`` was made in, once, oldest first: a run's
+    page draws the press, the approval and the merge that set it going, and
+    what it set going itself. Empty for work no row made."""
 
+    labels = audited_labels()
     made = AuditLog.objects.filter(
-        object_type=audited_labels()[model], object_id=str(record_id), action=AuditLog.Action.CREATED
-    ).order_by("created_at", "pk")
-    return _chain_of(AuditLog.objects.filter(trace=Subquery(made.values("trace")[:1])))
+        object_type__in={labels[type(each)] for each in work},
+        object_id__in=[str(each.pk) for each in work],
+        action=AuditLog.Action.CREATED,
+    ).exclude(trace="")
+    return _chain_of(AuditLog.objects.filter(trace__in=made.values("trace")))
 
 
 def _chain_of(rows: QuerySet) -> tuple[HistoryLine, ...]:
     rows = rows.select_related("user")
-    head = list(heads(rows)[:1])
-    if not head:
-        return ()
-    (line,) = entries(head, within=rows, steps=True)
-    return line.steps or (line,)
+    found = entries(list(heads(rows)), within=rows, steps=True)
+    return tuple(step for line in reversed(found) for step in line.steps or (line,))
 
 
 def chain_url(trace: str) -> str:
@@ -660,36 +666,47 @@ def _newest(row: Any) -> tuple[float, int]:
     return (-row.created_at.timestamp(), -row.pk)
 
 
-def _step_pages(chains: Iterable[dict[str, list[Any]]], *, fewest: int = 2) -> dict[str, str]:
-    """The one page that holds the whole of each step of a chain of ``fewest``
-    steps or more, by its operation: a run's or a scan's page, read in one query, or the
-    entry of the approval its rows ask for or decide. Any other step opens
-    its record (``_record_page``)."""
+def _step_pages(chains: Iterable[dict[str, list[Any]]], *, alone: bool) -> dict[str, str]:
+    """The page each operation of ``chains`` opens, by its id: that of the
+    workflow the work it asked for, decided or did is filed in
+    (``workflow_of``). Filed in none, a step of several, or one read ``alone``,
+    opens that work's own page (``_work_page``), else its record's (``_record_page``)."""
 
-    several = [steps for steps in chains if len(steps) >= fewest]
-    approval = audited_labels()[ApprovalRequest]
-    # A step that asked for or decided a held change: its rows about it name it.
+    asked, held = (audited_labels()[model] for model in (OperationRequest, ApprovalRequest))
+    names = {
+        operation: [*(row.object_id for row in rows if row.object_type == held), operation]
+        + [row.object_id for row in rows if row.object_type == asked]
+        for steps in chains
+        for operation, rows in steps.items()
+        if operation
+    }
+    ids = _uuids({name for each in names.values() for name in each})
+    work = {
+        str(each.pk): each
+        for model in (ApprovalRequest, OperationRequest)
+        for each in (model._default_manager.filter(pk__in=ids).select_related("instance") if ids else ())
+    }
+    about = {operation: [work[name] for name in each if name in work] for operation, each in names.items()}
     pages = {
-        operation: reverse("approvals:request", args=[held])
-        for steps in several
-        for operation, rows in steps.items()
-        if (held := next((row.object_id for row in rows if row.object_type == approval), ""))
+        operation: link.url
+        for operation, found in about.items()
+        if (link := next(filter(None, map(workflow_of, found)), None)) is not None
     }
-    steps = {operation for steps in several for operation in steps if operation and operation not in pages}
-    found = (
-        OperationRequest.objects.filter(pk__in=_uuids(steps), action__in=AUTOMATION_WORK).values_list("pk", flat=True)
-        if steps
-        else ()
-    )
-    pages |= {str(pk): run_url(str(pk)) for pk in found}
+    several = [steps for steps in chains if alone or len(steps) > 1]
     kept = _kept(several)
-    records = {
-        operation: page
-        for steps in several
-        for operation, rows in steps.items()
-        if operation not in pages and (page := _record_page(rows, kept))
-    }
-    return {**records, **pages}
+    for operation, rows in (step for steps in several for step in steps.items()):
+        if operation and operation not in pages:
+            own = next(filter(None, map(_work_page, about[operation])), "")
+            pages[operation] = own or _record_page(rows, kept)
+    return pages
+
+
+def _work_page(work: ApprovalRequest | OperationRequest) -> str:
+    """The page that holds the whole of ``work``: a held request's entry, a run's or a scan's; "" for any other."""
+
+    if isinstance(work, ApprovalRequest):
+        return reverse("approvals:request", args=[work.pk])
+    return run_url(str(work.pk)) if work.action in AUTOMATION_WORK else ""
 
 
 def _kept(chains: Iterable[dict[str, list[Any]]]) -> frozenset[str]:

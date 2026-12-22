@@ -32,24 +32,21 @@ lazy from .command_routes import command_reach, command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .finding_flow import said_of
-lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens, records_by_part
+lazy from .findings import model as finding_model
 lazy from .held_answer import holds_of
 lazy from .infrastructure import enabled_resources
 lazy from .instance_rows import open_rows
 lazy from .moments import Span, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
-lazy from .references import Kind
 lazy from .resource_operations import serialize_operation
 lazy from .routes import reverse
-lazy from .security import cli_principal
-lazy from .topology import derive_topology
 lazy from .url_query import with_query
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, WorkflowInstance
 
-    from .findings.model import Finding as Raised
+    from .findings.model import Finding, FindingEstate, FindingRule, Held
     from .instance_rows import Carried
     from .integration_specs import Named, Offer
     from .security import Principal
@@ -122,6 +119,8 @@ class Finds:
     under_way: str
     failed: str
     notice: Callable[[Any], str] | None = None
+    # What raises it, where its subjects are no records.
+    detects: Callable[[FindingEstate], tuple[Finding, ...]] | None = None
     # Whether it is raised while the step waits for its moment (``Read.until``).
     waiting: bool = True
     # The rules whose findings on the same record it says more of (``FindingRule.subsumes``).
@@ -272,9 +271,6 @@ class SequenceSpec[Subject]:
     # subjects (a finding a run is started from): the one a key names alone
     # where one does; None to read it from each subject's ``press``.
     offering: Callable[[str, Principal, str], Mapping[str, tuple[Offer, ...]]] | None = None
-    # The key of the instance a finding another module raises is the row of,
-    # "" for none; None for a workflow of records, whose own findings are its rows.
-    row_of: Callable[[Raised], str] | None = None
     # The subject an open instance is, by its row and the held request its
     # reader may read, whatever the readings list now; None to find it among
     # the subjects by its key.
@@ -310,8 +306,8 @@ class SequenceSpec[Subject]:
             raise ValueError(f"{self.name} declares its subjects, or its record and the subject each one is.")
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
             raise ValueError(f"The examples {strays} of {self.name} stand at a step it does not declare.")
-        declares = self.finds or any(step.finds for step in self.steps) or self.explains
-        if not self.record and declares:
+        declares = any(finds is not None for finds in self._finds if not getattr(finds, "detects", None))
+        if not self.record and (declares or self.explains):
             raise ValueError(f"{self.name} raises a finding, which is about a record it names none of.")
         if self.record and not self.finds and (bare := [step.title for step in self.steps if not step.finds]):
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
@@ -518,19 +514,6 @@ class SequenceSpec[Subject]:
             if moving is not None and not self._yours(self.of(subject, key), capability):
                 raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
 
-    def row_key(self, finding: Finding) -> str:
-        """The key of the instance ``finding`` is the row of (``row_of``), ""
-        where it is none's: of a workflow of records, a finding it raises
-        itself about one of them."""
-
-        if self.row_of is not None:
-            return self.row_of(finding)
-        own = {each.rule for each in (self.finds, *(step.finds for step in self.steps)) if isinstance(each, Finds)}
-        record = _held_records().get((finding.subject, finding.part)) if finding.rule in own else None
-        key = Kind.RESOURCE.identity_in(record.id) if record is not None else None
-        subject = self.now().get(key) if key else None
-        return self.instance(key, subject) if key and subject is not None else ""
-
     def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
         """The one link to the form of ``capability`` pressed for the instance
         ``key``: it names that instance, which the form opens holding and
@@ -559,11 +542,14 @@ class SequenceSpec[Subject]:
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
 
-        found = dict.fromkeys((self.finds, *(step.finds for step in self.steps)))
-        return tuple(self._rule(finds) for finds in found if isinstance(finds, Finds))
+        return tuple(self._rule(finds) for finds in self._finds if isinstance(finds, Finds))
+
+    @property
+    def _finds(self) -> tuple[Found | None, ...]:
+        return tuple(dict.fromkeys((self.finds, *(step.finds for step in self.steps))))
 
     def _rule(self, finds: Finds) -> FindingRule:
-        def detect(estate: FindingEstate) -> tuple[Finding, ...]:
+        def detect(estate: finding_model.FindingEstate) -> tuple[finding_model.Finding, ...]:
             records = estate.by_key()
             found = (
                 self._found(key, subject, held, finds)
@@ -572,13 +558,13 @@ class SequenceSpec[Subject]:
             )
             return tuple(finding for finding in found if finding is not None)
 
-        return FindingRule(
+        return finding_model.FindingRule(
             finds.rule,
             finds.title,
             Tone.ATTENTION,
-            detect,
+            finds.detects or detect,
             remedy=finds.remedy,
-            bars={Tone.ATTENTION: finds.under_way, Tone.SERIOUS: finds.failed},
+            bars={Tone.ATTENTION: finds.under_way, **({Tone.SERIOUS: finds.failed} if finds.failed else {})},
             clears=finds.clears,
             subsumes=finds.subsumes,
             gathered=True,
@@ -602,8 +588,8 @@ class SequenceSpec[Subject]:
         waits = at.by == PERSON and own is None
         lead = self.opens(self.instance(key, subject))
         if waits and at.standing.url and isinstance(finds.remedy, Yours):
-            lead = opens(finds.remedy.step.label, at.standing.url)
-        return Finding(
+            lead = finding_model.opens(finds.remedy.step.label, at.standing.url)
+        return finding_model.Finding(
             rule=finds.rule,
             **held.placed,
             claim=lines.claim,
@@ -614,15 +600,14 @@ class SequenceSpec[Subject]:
             fixes=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
             held=waits,
             since=since,
-            under_way=lines.under_way,
-            says_its_work=True,
-            notice=Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
+            instance=f"{self.name}:{self.instance(key, subject)}",
+            notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 
     def opens(self, instance: str | WorkflowInstance) -> ActionLink:
         """What opens ``instance``, the one way anything does: its page (``url``)."""
 
-        return opens(OPEN, self.url(instance))
+        return finding_model.opens(OPEN, self.url(instance))
 
     def url(self, instance: str | WorkflowInstance) -> str:
         """The one page of ``instance``, its row or its key: its row's, by the
@@ -683,18 +668,6 @@ def _ids(holds: Holds) -> str:
     return "".join(f":{held.pk}" for held in holds.values())
 
 
-def _held_records() -> dict[tuple[str, str], Any]:
-    """Each record by where a finding about it stands (``Held.placed``): on
-    its own node, or as a part of the real thing it is a record of, read once
-    in a projection scope."""
-
-    def held() -> dict[tuple[str, str], Any]:
-        topology = derive_topology(principal=cli_principal())
-        return {(node.id, ""): node for node in topology.nodes} | records_by_part(topology)
-
-    return read_once("sequences.held_records", held)
-
-
 def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> FollowOn | None:
     """The step the workflow ``then`` names (``SequenceSpec.then``) follows an
     operation of ``action`` with, or asks for as it starts where ``started``."""
@@ -710,6 +683,15 @@ def named(name: str) -> SequenceSpec[Any] | None:
     if len(found) > 1:
         raise ValueError(f"Two workflows are named {name!r}; one is.")
     return found[0] if found else None
+
+
+def lines_of(instance: str) -> Lines | None:
+    """What the way of the subject ``instance`` names, as ``<workflow>:<key>``, says now; None for none."""
+
+    name, _, key = instance.partition(":")
+    spec = named(name)
+    found = spec.subject_of(key) if spec is not None else None
+    return spec.lines(spec.of(found[1], found[0])) if spec is not None and found is not None else None
 
 
 def own_flow(work: OperationRequest | ApprovalRequest) -> Flow | None:

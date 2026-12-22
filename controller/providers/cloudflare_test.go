@@ -290,20 +290,20 @@ func TestDNSRecordReconcile(t *testing.T) {
 	cases := []struct {
 		name    string
 		records []any
-		spec    CloudflareDNSRecordSpec
+		spec    runtime.CloudflareDNSRecordSpec
 		apply   bool
 		changed bool
 		writes  string
 		err     bool
 	}{
-		{"absent is created", []any{}, CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1"}, true, true, "POST /zones/zone000/dns_records", false},
-		{"a plan writes nothing", []any{}, CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1"}, false, true, "", false},
-		{"current is unchanged", []any{live}, CloudflareDNSRecordSpec{Zone: "z000.example", Name: "App.Example.", RecordType: "a", Content: "192.0.2.1", TTL: 1}, true, false, "", false},
-		{"proxied differs is updated", []any{live}, CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1", Proxied: true}, true, true, "PUT /zones/zone000/dns_records/r1", false},
+		{"absent is created", []any{}, runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1"}, true, true, "POST /zones/zone000/dns_records", false},
+		{"a plan writes nothing", []any{}, runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1"}, false, true, "", false},
+		{"current is unchanged", []any{live}, runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "App.Example.", RecordType: "a", Content: "192.0.2.1", TTL: 1}, true, false, "", false},
+		{"proxied differs is updated", []any{live}, runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example", RecordType: "A", Content: "192.0.2.1", Proxied: true}, true, true, "PUT /zones/zone000/dns_records/r1", false},
 		{"a CAA value compares by its parts", []any{map[string]any{"id": "c1", "type": "CAA", "name": "z000.example", "ttl": 1, "content": `0 issue "letsencrypt.org"`, "data": map[string]any{"flags": 0, "tag": "issue", "value": "letsencrypt.org"}}},
-			CloudflareDNSRecordSpec{Zone: "z000.example", Name: "z000.example", RecordType: "CAA", Content: `0  issue "letsencrypt.org"`}, true, false, "", false},
-		{"an MX record needs a priority", []any{}, CloudflareDNSRecordSpec{Zone: "z000.example", Name: "z000.example", RecordType: "MX", Content: "mx.example"}, true, false, "", true},
-		{"an unknown zone is refused", []any{}, CloudflareDNSRecordSpec{Zone: "elsewhere.example", Name: "a.elsewhere.example", RecordType: "A", Content: "192.0.2.1"}, true, false, "", true},
+			runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "z000.example", RecordType: "CAA", Content: `0  issue "letsencrypt.org"`}, true, false, "", false},
+		{"an MX record needs a priority", []any{}, runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "z000.example", RecordType: "MX", Content: "mx.example"}, true, false, "", true},
+		{"an unknown zone is refused", []any{}, runtime.CloudflareDNSRecordSpec{Zone: "elsewhere.example", Name: "a.elsewhere.example", RecordType: "A", Content: "192.0.2.1"}, true, false, "", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -314,7 +314,7 @@ func TestDNSRecordReconcile(t *testing.T) {
 				"POST /zones/zone000/dns_records":   written,
 				"PUT /zones/zone000/dns_records/r1": written,
 			})
-			res, err := r.cloudflareRecordReconcile(t.Context(), c.spec, CloudflareDNSRecordObserved{}, c.apply)
+			res, err := r.cloudflareRecordReconcile(t.Context(), c.spec, runtime.CloudflareDNSRecordRecord{}, c.apply)
 			if (err != nil) != c.err || res.Changed != c.changed {
 				t.Fatalf("%v %+v", err, res)
 			}
@@ -552,13 +552,9 @@ func TestRedirectsRefusedEverywhereIsARefusedRead(t *testing.T) {
 		"GET /zones/zone000/pagerules": denied,
 		"GET /user/tokens/verify":      answer(map[string]any{"status": "active"}),
 	})
-	ledger := &refusals{}
-	_, err := r.cloudflareRedirects(context.WithValue(t.Context(), refusalKey{}, ledger))
+	_, err := r.cloudflareRedirects(t.Context())
 	if failure, _, _ := runtime.Classify(err); failure != runtime.FailureClassPermission || !errors.As(err, new(*ProviderError)) {
 		t.Fatalf("%v: %q", err, failure)
-	}
-	if len(ledger.entries) != 2 || ledger.entries[0].Part != "rules" || ledger.entries[1].Part != "page_rules" || ledger.entries[0].Refusal != runtime.FailureClassPermission {
-		t.Fatalf("%+v", ledger.entries)
 	}
 }
 
@@ -626,7 +622,7 @@ func TestCloudflareAccountModelsAndDetailCalls(t *testing.T) {
 			}
 		})
 	}
-	sites, err := r.cloudflareAccountSites(ctx, "acct", "example-api")
+	sites, err := cloudflareAccountSites(ctx, cloudflareAt{account: "acct", client: r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "example-api")})
 	if err != nil || len(sites) != 1 || sites[0].Host != "example.com" {
 		t.Fatalf("sites %v: %v", sites, err)
 	}
@@ -697,7 +693,7 @@ func TestCloudflareDeleteAppliesOnlyWhenRequested(t *testing.T) {
 				"GET /zones/zone000/dns_records":           answer([]any{map[string]any{"id": "record", "name": "app.example.com", "type": "A", "content": "192.0.2.1"}}),
 				"DELETE /zones/zone000/dns_records/record": answer(map[string]any{"id": "record"}),
 			})
-			result, err := r.cloudflareRecordDelete(t.Context(), CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example.com", RecordType: "A"}, CloudflareDNSRecordObserved{RecordID: "record"}, apply)
+			result, err := r.cloudflareRecordDelete(t.Context(), runtime.CloudflareDNSRecordSpec{Zone: "z000.example", Name: "app.example.com", RecordType: "A"}, runtime.CloudflareDNSRecordRecord{RecordID: "record"}, apply)
 			if err != nil || !result.Changed {
 				t.Fatalf("result %+v: %v", result, err)
 			}

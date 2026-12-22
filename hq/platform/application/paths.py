@@ -9,7 +9,7 @@ when HQ cannot see it: docs/Derived-Facts.md#request-paths.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
@@ -30,6 +30,7 @@ from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_lab
 from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
 lazy from . import machines, services
+lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
 lazy from .containers.state import ContainerState
 lazy from .expiry import days_until
@@ -694,7 +695,7 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
                 issuer=served.issuer,
                 expiry=expiry_phrase(str(certificate.get("expires_on", "") or "")),
                 source=row.source,
-                left=_days_left(str(certificate.get("expires_on", "") or "")),
+                left=_days_left(moment(str(certificate.get("expires_on", "") or ""))),
             )
     reason = (
         f"{row.source.label} does not report the certificate it serves"
@@ -704,8 +705,7 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     return Certificate(role, unread=f"not read: {role} certificate, because {reason}")
 
 
-def _days_left(stamp: str) -> str:
-    when = moment(stamp) if stamp else None
+def _days_left(when: datetime | None) -> str:
     if when is None:
         return ""
     days = days_until(when)
@@ -725,18 +725,14 @@ def _declared_served(name: str, role: str) -> Certificate | None:
     resource = next((item for item in enabled_resources() if keys and item.key == keys[0]), None)
     if resource is None:
         return None
-    status = resource.status or {}
+    held, expires = served(resource), certificate_expires(resource)
     source = HopSource(resource.kind, observed_at=resource.last_observed_at)
     checked = next(
-        (
-            check
-            for check in status.get("consumers") or ()
-            if isinstance(check, dict) and normalized_hostname(check.get("domain", "")) == name
-        ),
+        (check for check in (held.consumers if held else ()) if normalized_hostname(check.domain) == name),
         None,
     )
     named = record_name(resource.kind, resource.spec or {}, resource.key)
-    if checked is not None and checked.get("matches_expected") is False:
+    if checked is not None and checked.matches_expected is False:
         return Certificate(
             role,
             source=source,
@@ -746,17 +742,13 @@ def _declared_served(name: str, role: str) -> Certificate | None:
     return Certificate(
         role,
         name=named,
-        issuer=str(status.get("issuer", "") or ""),
-        expiry=expiry_phrase(str(status.get("not_after", "") or "")),
+        issuer=held.issuer if held else "",
+        expiry=expiry_phrase(expires) if expires else "",
         source=source,
         record=resource.key,
         serves=name,
-        left=_days_left(str(status.get("not_after", "") or "")),
-        verified_fingerprint=(
-            str(checked.get("fingerprint_sha256", "") or "")
-            if checked is not None and checked.get("matches_expected") is True
-            else ""
-        ),
+        left=_days_left(expires),
+        verified_fingerprint=checked.fingerprint_sha256 if checked is not None and checked.matches_expected else "",
     )
 
 

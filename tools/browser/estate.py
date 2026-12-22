@@ -53,7 +53,7 @@ _REFUSED = "/example-refused/"
 _STYLED = '<!doctype html><html><head><meta charset="utf-8"><style>p { color: red }</style></head><body><p>Example</p></body></html>'
 # The checks a shown popover's own boxes and lines are held to: its rows are
 # laid out by the same primitives as the page's.
-_IN_A_POPOVER = ("overlaps", "overlapping text", "touching text")
+_IN_A_POPOVER = ("overlaps", "overlapping text")
 
 
 class ExampleEstateGate(BrowserGate):

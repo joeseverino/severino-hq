@@ -2,7 +2,7 @@ from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFU
 from hq.platform.core.testing import connection, declare
 
 from ....findings.steps import Do
-from ....report_testing import report_connections
+from ....report_testing import certificate_served, report_connections
 from .. import Example, Examples, Raised, Says, managed, on, stored
 
 OPERATOR = "someone@example.test"
@@ -57,7 +57,7 @@ def certificate(*consumers: dict, claim: str = "", presses=(RECONCILE,), reading
 
     def given() -> None:
         managed("tls.certificate")
-        declare("a-certificate", "tls.certificate", status={"unreachable_consumers": list(consumers)})
+        declare("a-certificate", "tls.certificate", status=certificate_served(unreachable=consumers))
 
     return Example(
         readings=readings or {},

@@ -3,8 +3,8 @@ from hq.platform.core.testing import declare
 from ....findings.steps import ByHand, Do, Why
 from ....tone import Tone
 from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
+from ..restart_flow import edge
 from .health import EDGE, KIND as HEALTH, health, on_edge
-from .reboot import edge
 from .render_status import KIND as RENDERED, read
 
 KIND = "host.unit"

@@ -89,6 +89,30 @@ class TailnetPolicySpec(ProviderModel):
     )
 
 
+class TailnetDeviceStatus(ProviderModel):
+    """A device as its reconcile left it."""
+
+    name: str
+    online: bool
+    key_expires: str
+    key_expiry_disabled: bool
+
+
+class TailnetRoutes(ProviderModel):
+    """The routes a device advertises, and those approved."""
+
+    name: str
+    advertised_routes: list[str]
+    enabled_routes: list[str]
+
+
+class TailnetPolicyStatus(ProviderModel):
+    """The access policy as its reconcile left it."""
+
+    applied: bool
+    document: str
+
+
 def _tailnet_device_identity(spec: dict[str, Any]) -> tuple[str, ...]:
     name = str(spec.get("name", ""))
     return (name,) if name else ()
@@ -156,6 +180,7 @@ DEVICE = ProviderSpec(
         ),
         "approve-routes": applies(),
     },
+    reports={"reconcile": TailnetDeviceStatus, "approve-routes": TailnetRoutes},
     label="Tailnet device",
     # Each device with its advertised and approved routes.
     requires=(Tailscale.DEVICES_CORE_READ, Tailscale.DEVICES_ROUTES_READ),
@@ -317,6 +342,7 @@ POLICY = ProviderSpec(
             )
         ),
     },
+    reports={"reconcile": TailnetPolicyStatus},
     label="Tailnet policy",
     connection_providers=("tailscale",),
     # The policy file, which the scopes table says needs posture attributes beside it.

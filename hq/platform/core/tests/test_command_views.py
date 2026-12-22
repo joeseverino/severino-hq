@@ -17,6 +17,7 @@ from hq.platform.application.command_routes import command_url
 from hq.platform.application.command_targets import capability_target_options, record_options
 from hq.platform.application.integration_specs import capability_schema
 from hq.platform.application.markup_testing import elements, links, select, text, texts, with_class, within
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
@@ -181,7 +182,7 @@ class CommandViewTests(SignedInTestCase):
 
         # Inside its renewal window, so its renewal is the person's to press.
         expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        declare("example-certificate", "tls.certificate", status={"not_after": expires})
+        declare("example-certificate", "tls.certificate", status=certificate_served(not_after=expires))
         renew = RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate")
 
         opened = self.client.get(renew)

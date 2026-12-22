@@ -2,7 +2,6 @@ package providers
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -197,38 +196,27 @@ func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, re
 
 // cloudflareRedirects is every redirect on every zone each credential sees. A
 // part refused on one zone is a refused part on that zone; every part refused
-// on every zone is a refused read.
+// on every zone is that connection refused.
 func (r *Registry) cloudflareRedirects(ctx context.Context) ([]runtime.CloudflareRedirectRecord, error) {
-	parts := []struct {
-		name runtime.ReadingPartName
+	type source struct {
+		part runtime.ReadingPartName
 		read func(context.Context, string, string, string) ([]runtime.CloudflareRedirectRecord, error)
-	}{{runtime.PartRules, r.cloudflareRedirectRules}, {runtime.PartPageRules, r.cloudflarePageRedirects}}
-	found := []runtime.CloudflareRedirectRecord{}
-	for _, ref := range r.cloudflareAPIRefs() {
+		zone cfapi.ZonesZone
+	}
+	return eachConnection(ctx, r.refs(runtime.ConnectionProviderCloudflareAPI), func(ref string) ([]runtime.CloudflareRedirectRecord, error) {
 		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
-		named := namedZones(zones)
-		var refused []error
-		for _, zone := range named {
-			name := hostname(zone.Name)
-			for _, part := range parts {
-				records, err := part.read(ctx, zone.ID, name, ref)
-				if err != nil {
-					refuse(ctx, part.name, ref, name, err)
-					refused = append(refused, err)
-					continue
-				}
-				for _, record := range records {
-					record.ConnectionRef, record.AccountID = ref, zone.Account.ID
-					found = append(found, record)
-				}
-			}
+		sources := []source{}
+		for _, zone := range namedZones(zones) {
+			sources = append(sources, source{runtime.PartRules, r.cloudflareRedirectRules, zone}, source{runtime.PartPageRules, r.cloudflarePageRedirects, zone})
 		}
-		if len(named) > 0 && len(refused) == len(parts)*len(named) {
-			return nil, fmt.Errorf("every zone refused its redirects: %w", refused[0])
-		}
-	}
-	return found, nil
+		return gather(sources, "every zone refused its redirects", eachItem(ctx, func(ctx context.Context, from source) ([]runtime.CloudflareRedirectRecord, error) {
+			return from.read(ctx, from.zone.ID, hostname(from.zone.Name), ref)
+		}, func(from source, record runtime.CloudflareRedirectRecord) runtime.CloudflareRedirectRecord {
+			record.ConnectionRef, record.AccountID = ref, from.zone.Account.ID
+			return record
+		}), func(from source, err error) { refuse(ctx, from.part, ref, hostname(from.zone.Name), err) })
+	})
 }

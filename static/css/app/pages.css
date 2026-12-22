@@ -88,7 +88,7 @@
 
 /* A row is its label and number on one line over a bar of its share: the
    bar stands under the words, never behind them, so it never ends inside a
-   word and reads as a highlight cut short (`words across a fill`). */
+   word and reads as a highlight cut short. */
 .bar-list { display: flex; flex-direction: column; gap: var(--space-3); }
 .bar-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2) var(--space-5);

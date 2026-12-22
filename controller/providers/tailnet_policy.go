@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/joeseverino/severino-hq/controller/providers/tailscaleapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
-	tsapi "tailscale.com/client/tailscale/v2"
 )
 
 // tailnetPolicyDocument is the tailnet policy file, an operator-authored JSON
@@ -39,15 +39,26 @@ func policyDocument(raw []byte) (tailnetPolicyDocument, error) {
 	return tailnetPolicyDocument(raw), nil
 }
 
-// appConnectorsAttr is the nodeAttrs app capability that declares app
-// connectors.
-const appConnectorsAttr = "tailscale.com/app-connectors"
+// tailnetPolicyView is the parts of the policy file HQ looks at, which
+// Tailscale's description leaves as any object.
+type tailnetPolicyView struct {
+	Hosts     map[string]string       `json:"hosts"`
+	Groups    map[string][]string     `json:"groups"`
+	TagOwners map[string][]string     `json:"tagOwners"`
+	Grants    []runtime.PolicyGrant   `json:"grants"`
+	SSH       []runtime.PolicySSHRule `json:"ssh"`
+	NodeAttrs []struct {
+		Target []string `json:"target"`
+		Attr   []string `json:"attr"`
+		App    struct {
+			Connectors []runtime.PolicyAppConnector `json:"tailscale.com/app-connectors"`
+		} `json:"app"`
+	} `json:"nodeAttrs"`
+}
 
-// view reads the document as the official client's policy type, the one its
-// own PolicyFile.Get decodes the same answer into; a part of the wrong shape
-// is an error.
-func (d tailnetPolicyDocument) view() (tsapi.ACL, error) {
-	return decodeAs[tsapi.ACL](d, "the policy does not have the shape HQ reads")
+// view reads those parts of the document; one of the wrong shape is an error.
+func (d tailnetPolicyDocument) view() (tailnetPolicyView, error) {
+	return decodeAs[tailnetPolicyView](d, "the policy does not have the shape HQ reads")
 }
 
 // tests is the document's tests verbatim, or [] when it has none.
@@ -105,38 +116,28 @@ func (c tailnetClient) tailnetPolicy(ctx context.Context) (tailnetPolicyDocument
 
 // tailnetPolicyVersion is the policy file and its ETag, from one read.
 func (c tailnetClient) tailnetPolicyVersion(ctx context.Context) (tailnetPolicyDocument, string, error) {
-	raw, etag, err := c.callHeader(ctx, tailnet("acl"), map[string]string{"Accept": "application/json"}, "etag")
-	if code := httpStatus(err); code != 0 {
-		return nil, "", tailnetRefused("the policy read", runtime.TailscaleScopePolicyFileRead, code)
-	}
+	reply, err := c.GetPolicyFileWithResponse(ctx, ownTailnet)
 	if err != nil {
-		return nil, etag, fmt.Errorf("read the tailnet policy: %w", err)
+		return nil, "", tailnetRefused("the tailnet policy", runtime.TailscaleScopePolicyFileRead, err)
 	}
-	document, err := policyDocument(raw)
-	return document, etag, err
+	document, err := policyDocument(reply.Body)
+	return document, reply.HTTPResponse.Header.Get("ETag"), err
 }
 
 // policyPassesItsTests asks Tailscale to run the document's tests without
 // writing it, for a plan. An empty answer passes.
 func (c tailnetClient) policyPassesItsTests(ctx context.Context, document tailnetPolicyDocument) error {
-	raw, err := c.call(ctx, "POST", tailnet("acl/validate"), jsonBody, json.RawMessage(document))
+	verdict, err := json200(c.ValidateAndTestPolicyFileWithResponse(ctx, ownTailnet, json.RawMessage(document)))
 	if err != nil {
 		return fmt.Errorf("check the policy: %w", err)
 	}
-	return policyVerdict(raw)
+	return policyVerdict(verdict)
 }
 
 // policyVerdict is Tailscale's account of a policy it would not take, from
 // the validate endpoint's answer or a refused write's body; nil when it says
 // nothing failed.
-func policyVerdict(raw []byte) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	var verdict tsapi.APIError
-	if err := json.Unmarshal(raw, &verdict); err != nil {
-		return &ProviderError{Message: "tailscale's policy check is unreadable", Err: err}
-	}
+func policyVerdict(verdict tailscaleapi.PolicyVerdict) error {
 	if verdict.Message == "" && len(verdict.Data) == 0 {
 		return nil
 	}
@@ -158,15 +159,19 @@ func (c tailnetClient) writeTailnetPolicy(ctx context.Context, document tailnetP
 	if etag == "" {
 		return errNoPolicyVersion
 	}
-	headers := map[string]string{"Content-Type": "application/json", "If-Match": etag}
-	_, err := c.call(ctx, "POST", tailnet("acl"), headers, json.RawMessage(document))
+	_, err := c.SetPolicyFileWithResponse(ctx, ownTailnet, json.RawMessage(document), func(_ context.Context, req *http.Request) error {
+		req.Header.Set("If-Match", etag)
+		return nil
+	})
 	switch code := httpStatus(err); {
 	case code == 412:
 		return errPolicyChanged
 	case code == 400:
 		answered, _ := errors.AsType[*ProviderError](err)
-		if refused := policyVerdict(answered.Body); refused != nil {
-			return refused
+		if verdict, err := decodeAs[tailscaleapi.PolicyVerdict](answered.Body, ""); err == nil {
+			if refused := policyVerdict(verdict); refused != nil {
+				return refused
+			}
 		}
 		return &ProviderError{Message: "tailscale refused the policy (400)", HTTPStatus: code}
 	case code == 401 || code == 403:
@@ -187,7 +192,7 @@ var (
 )
 
 func currentPolicy(document tailnetPolicyDocument) Result {
-	status := TailnetPolicyStatus{Applied: true, Document: document.pretty()}
+	status := runtime.TailscalePolicyStatus{Applied: true, Document: document.pretty()}
 	if !document.tested() {
 		return Result{
 			Status: status,
@@ -203,7 +208,7 @@ func currentPolicy(document tailnetPolicyDocument) Result {
 	return Result{Status: status, Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "The policy is as HQ set it.")}, Message: "Tailnet policy is current."}
 }
 
-func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec TailnetPolicySpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.TailscalePolicySpec, _ struct{}, apply bool) (Result, error) {
 	wanted := strings.TrimSpace(spec.Document)
 	if wanted == "" {
 		return Result{Status: struct{}{}, Message: "HQ holds no policy, so there is nothing to apply."}, nil
@@ -241,55 +246,16 @@ func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec TailnetPolic
 	}
 	return Result{
 		Changed:    true,
-		Status:     TailnetPolicyStatus{Applied: true, Document: applied.pretty()},
+		Status:     runtime.TailscalePolicyStatus{Applied: true, Document: applied.pretty()},
 		Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "The policy is as HQ set it.")},
 		Message:    "Tailnet policy applied after its own tests passed.",
 	}, nil
 }
 
-type tailnetServices struct {
-	VIPServices []struct {
-		Name    string   `json:"name"`
-		Addrs   []string `json:"addrs"`
-		Comment string   `json:"comment"`
-		Ports   []string `json:"ports"`
-	} `json:"vipServices"`
-}
-
-// tailnetPart is one tailnet read for a declared part of the policy record:
-// an object, kept verbatim.
-func (c tailnetClient) tailnetPart(ctx context.Context, path string) (map[string]json.RawMessage, error) {
-	raw, err := c.call(ctx, "GET", tailnet(path), nil, nil)
-	if code := httpStatus(err); code != 0 {
-		return nil, &ProviderError{Message: fmt.Sprintf("/%s answered %d", path, code), Failure: runtime.StatusFailure(code), HTTPStatus: code}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read /%s: %w", path, err)
-	}
-	return decodeTailnet[map[string]json.RawMessage](raw, "/"+path)
-}
-
-// policyPart is one part of the policy record as its type, nil when it
-// was refused; an answer of another shape is the part refused.
-func policyPart[T any](ctx context.Context, part runtime.ReadingPartName, read map[runtime.ReadingPartName]map[string]json.RawMessage) *T {
-	if len(read[part]) == 0 {
-		return nil
-	}
-	found, err := recast[T](read[part])
-	if err != nil {
-		refuse(ctx, part, "", "", &ProviderError{Message: "the " + string(part) + " answer is unreadable", Err: err})
-		return nil
-	}
-	return &found
-}
-
-func appConnectors(policy tsapi.ACL) []runtime.PolicyAppConnector {
+func appConnectors(policy tailnetPolicyView) []runtime.PolicyAppConnector {
 	found := []runtime.PolicyAppConnector{}
 	for _, attr := range policy.NodeAttrs {
-		for _, declared := range attr.App[appConnectorsAttr] {
-			if declared == nil {
-				continue
-			}
+		for _, declared := range attr.App.Connectors {
 			found = append(found, runtime.PolicyAppConnector{Name: declared.Name, Connectors: sortedCopy(declared.Connectors), Domains: sortedCopy(declared.Domains)})
 		}
 	}
@@ -302,7 +268,7 @@ const funnelAttr = "funnel"
 
 // funnelTargets is every target a nodeAttrs entry gives the funnel attribute,
 // sorted. None is the answer that keeps the tailnet off the internet.
-func funnelTargets(policy tsapi.ACL) []string {
+func funnelTargets(policy tailnetPolicyView) []string {
 	found := map[string]bool{}
 	for _, attr := range policy.NodeAttrs {
 		if slices.Contains(attr.Attr, funnelAttr) {
@@ -334,26 +300,39 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.Tailsc
 		return nil, err
 	}
 
-	// Each part keeps what was read before a refusal stopped it.
-	read := map[runtime.ReadingPartName]map[string]json.RawMessage{}
-	for _, part := range []struct {
-		name  runtime.ReadingPartName
-		paths []string
-	}{
-		{runtime.PartSettings, []string{"settings"}},
-		{runtime.PartDNS, []string{"dns/preferences", "dns/nameservers", "dns/searchpaths"}},
-		{runtime.PartServices, []string{"services"}},
-	} {
-		merged := map[string]json.RawMessage{}
-		for _, path := range part.paths {
-			fields, err := client.tailnetPart(ctx, path)
-			if err != nil {
-				refuse(ctx, part.name, "", "", err)
-				break
-			}
-			maps.Copy(merged, fields)
+	record := runtime.TailscalePolicyRecord{
+		Record:        "policy",
+		Document:      document.pretty(),
+		Tests:         document.tests(),
+		AppConnectors: appConnectors(policy),
+		Funnel:        new(funnelTargets(policy)),
+	}
+	if settings, err := tailnetJSON(client.GetTailnetSettingsWithResponse(ctx, ownTailnet)); err != nil {
+		refuse(ctx, runtime.PartSettings, "", "", tailnetRefused("the settings", runtime.TailscaleScopeFeatureSettingsRead, err))
+	} else {
+		record.Settings = &runtime.PolicySettings{
+			AclsExternallyManagedOn: settings.AclsExternallyManagedOn,
+			DevicesApprovalOn:       settings.DevicesApprovalOn,
+			DevicesAutoUpdatesOn:    settings.DevicesAutoUpdatesOn,
+			DevicesKeyDurationDays:  settings.DevicesKeyDurationDays,
+			UsersApprovalOn:         settings.UsersApprovalOn,
 		}
-		read[part.name] = merged
+	}
+	// The nameservers' refusal leaves what the preferences said.
+	preferences, err := tailnetJSON(client.GetDNSPreferencesWithResponse(ctx, ownTailnet))
+	if err == nil {
+		record.DNS = &runtime.PolicyDNS{MagicDNS: &preferences.MagicDNS}
+		nameservers, unread := tailnetJSON(client.ListDNSNameserversWithResponse(ctx, ownTailnet))
+		if err = unread; err == nil {
+			record.DNS.DNS = &nameservers.DNS
+		}
+	}
+	if err != nil {
+		refuse(ctx, runtime.PartDNS, "", "", tailnetRefused("the DNS settings", runtime.TailscaleScopeDNSRead, err))
+	}
+	services, err := tailnetJSON(client.ListServicesWithResponse(ctx, ownTailnet))
+	if err != nil {
+		refuse(ctx, runtime.PartServices, "", "", tailnetRefused("the services", runtime.TailscaleScopeServicesRead, err))
 	}
 	hosts := map[string]string{}
 	maps.Copy(hosts, policy.Hosts)
@@ -367,40 +346,20 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.Tailsc
 	}
 	grants := []runtime.PolicyGrant{}
 	for _, grant := range policy.Grants {
-		grants = append(grants, runtime.PolicyGrant{Src: sortedCopy(grant.Source), Dst: sortedCopy(grant.Destination), IP: sortedCopy(grant.IP)})
+		grants = append(grants, runtime.PolicyGrant{Src: sortedCopy(grant.Src), Dst: sortedCopy(grant.Dst), IP: sortedCopy(grant.IP)})
 	}
 	serviceRecords := []runtime.PolicyService{}
-	for _, service := range deref(policyPart[tailnetServices](ctx, runtime.PartServices, read)).VIPServices {
+	for _, service := range services.VipServices {
 		serviceRecords = append(serviceRecords, runtime.PolicyService{Name: service.Name, Addresses: sortedCopy(service.Addrs), Comment: service.Comment, Ports: sortedCopy(service.Ports)})
 	}
 	sshRules := []runtime.PolicySSHRule{}
 	for _, rule := range policy.SSH {
-		sshRules = append(sshRules, runtime.PolicySSHRule{Action: rule.Action, Src: sortedCopy(rule.Source), Dst: sortedCopy(rule.Destination), Users: sortedCopy(rule.Users)})
+		sshRules = append(sshRules, runtime.PolicySSHRule{Action: rule.Action, Src: sortedCopy(rule.Src), Dst: sortedCopy(rule.Dst), Users: sortedCopy(rule.Users)})
 	}
 
-	return []runtime.TailscalePolicyRecord{{
-		Record:        "policy",
-		Document:      document.pretty(),
-		Hosts:         hosts,
-		Settings:      policyPart[runtime.PolicySettings](ctx, runtime.PartSettings, read),
-		DNS:           policyPart[runtime.PolicyDNS](ctx, runtime.PartDNS, read),
-		Groups:        groups,
-		Tags:          tags,
-		Grants:        grants,
-		Tests:         document.tests(),
-		Services:      serviceRecords,
-		AppConnectors: appConnectors(policy),
-		SSHRules:      sshRules,
-		Funnel:        new(funnelTargets(policy)),
-	}}, nil
-}
-
-type tailnetPreview struct {
-	Matches []struct {
-		Users      []string `json:"users"`
-		Ports      []string `json:"ports"`
-		LineNumber *int     `json:"lineNumber"`
-	} `json:"matches"`
+	record.Hosts, record.Groups, record.Tags, record.Grants = hosts, groups, tags, grants
+	record.Services, record.SSHRules = serviceRecords, sshRules
+	return []runtime.TailscalePolicyRecord{record}, nil
 }
 
 // reachByDevice asks Tailscale who may reach each device's IPv4 address on
@@ -448,11 +407,7 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.Tailscal
 		}
 		for _, port := range asking {
 			target := fmt.Sprintf("%s:%d", address, port)
-			raw, err := client.call(ctx, "POST", tailnet("acl/preview?type=ipport&previewFor="+url.QueryEscape(target)), jsonBody, json.RawMessage(document))
-			if err != nil {
-				continue
-			}
-			preview, err := decodeTailnet[tailnetPreview](raw, "the policy preview")
+			preview, err := tailnetJSON(client.PreviewRuleMatchesWithResponse(ctx, ownTailnet, &tailscaleapi.PreviewRuleMatchesParams{Type: "ipport", PreviewFor: target}, json.RawMessage(document)))
 			if err != nil {
 				continue
 			}
@@ -462,7 +417,7 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.Tailscal
 				for _, user := range match.Users {
 					who[user] = true
 				}
-				rules = append(rules, runtime.TailnetReachRule{Who: sortedCopy(match.Users), To: sortedCopy(match.Ports), Line: match.LineNumber})
+				rules = append(rules, runtime.TailnetReachRule{Who: sortedCopy(match.Users), To: sortedCopy(match.Ports), Line: &match.LineNumber})
 			}
 			if len(who) > 0 {
 				found[device.Name] = append(found[device.Name], runtime.TailnetReach{Port: port, Who: flatten(sortedKeys(who)), Rules: rules})

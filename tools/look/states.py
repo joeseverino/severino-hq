@@ -18,6 +18,7 @@ from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools.browser.estate import ExampleEstateBrowserTests
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.popovers import SET_ASIDE
+from tools.browser.probes import Example
 from tools.browser.shots import TALLEST, extent_of, shoot_page
 from tools.browser.survey import (
     BUSY,
@@ -294,6 +295,8 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
     shooting = True
     # The catalog entries asked, judged as the catalog's gate judges them (``judged_as``).
     entries: frozenset[str] = frozenset()
+    # The checks' own examples asked, each judged at the width it is declared at (``judged_as``).
+    examples: dict[str, Example]
     # The lists asked, filled with the longest values their models hold (``judged_as``).
     lists: tuple[str, ...] = ()
     base: Found | None
@@ -669,10 +672,12 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
 
     def judged_as(self, name) -> Judged:
         """How the gate that reads ``name`` judges it, as drawn here, with
-        script unless ``--no-script``: a catalog entry, a page without script,
+        script unless ``--no-script``: a check's own example, a catalog entry, a page without script,
         a list filled with its longest values, a crowded estate's page once its
         script has run, or an estate page once its script has run."""
 
+        if example := self.examples.get(name):
+            return Judged((example.width,))
         if name in self.entries:
             return SCRIPTED_ENTRY if self.runs_script else ENTRY
         if not self.runs_script:

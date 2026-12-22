@@ -204,8 +204,9 @@ class HeldRunCardTests(RunTestCase):
     def can_be_set_aside(self, card):
         from ..action_items import sortable
         from ..dashboard import finding_rows
+        from ..instances import rows_of
 
-        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,), {})
+        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,), rows_of((card,), queued=True))
         return sortable(dict(row))
 
     def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):
@@ -214,6 +215,7 @@ class HeldRunCardTests(RunTestCase):
         from django.urls import reverse
         from django.utils import timezone
 
+        from ..instances import stands
         from .test_approval_staleness import decided
 
         (asked,) = self.card()
@@ -222,7 +224,7 @@ class HeldRunCardTests(RunTestCase):
         decided(self.held)
 
         (card,) = self.card()
-        self.assertTrue(card.under_way.live)
+        self.assertTrue(stands(card).under_way.live)
         self.assertFalse(self.can_be_set_aside(card))
         # Approve and Reject are gone from it, so its own button opens the change.
         workflow = reverse("jobs:workflow", kwargs={"key": self.held.instance_id})
@@ -230,7 +232,7 @@ class HeldRunCardTests(RunTestCase):
 
         OperationRequest.objects.update(state="failed", completed_at=timezone.now())
         (card,) = self.card()
-        self.assertIsNone(card.under_way)
+        self.assertIsNone(stands(card).under_way)
         self.assertEqual(card.severity, "serious")
         self.assertTrue(self.can_be_set_aside(card))
 

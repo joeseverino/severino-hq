@@ -86,6 +86,36 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CloudflareDNSRecordSpecRecordType.
+const (
+	A     CloudflareDNSRecordSpecRecordType = "A"
+	AAAA  CloudflareDNSRecordSpecRecordType = "AAAA"
+	CAA   CloudflareDNSRecordSpecRecordType = "CAA"
+	CNAME CloudflareDNSRecordSpecRecordType = "CNAME"
+	MX    CloudflareDNSRecordSpecRecordType = "MX"
+	TXT   CloudflareDNSRecordSpecRecordType = "TXT"
+)
+
+// Valid indicates whether the value is a known member of the CloudflareDNSRecordSpecRecordType enum.
+func (e CloudflareDNSRecordSpecRecordType) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case AAAA:
+		return true
+	case CAA:
+		return true
+	case CNAME:
+		return true
+	case MX:
+		return true
+	case TXT:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudflareZoneTLSSpecMinTLSVersion.
 const (
 	N10 CloudflareZoneTLSSpecMinTLSVersion = "1.0"
@@ -209,6 +239,33 @@ const (
 func (e ConnectionsVersion) Valid() bool {
 	switch e {
 	case ConnectionsVersionN2:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContactReviewStatus.
+const (
+	ContactReviewStatusArchived ContactReviewStatus = "archived"
+	ContactReviewStatusRead     ContactReviewStatus = "read"
+	ContactReviewStatusReplied  ContactReviewStatus = "replied"
+	ContactReviewStatusSpam     ContactReviewStatus = "spam"
+	ContactReviewStatusUnread   ContactReviewStatus = "unread"
+)
+
+// Valid indicates whether the value is a known member of the ContactReviewStatus enum.
+func (e ContactReviewStatus) Valid() bool {
+	switch e {
+	case ContactReviewStatusArchived:
+		return true
+	case ContactReviewStatusRead:
+		return true
+	case ContactReviewStatusReplied:
+		return true
+	case ContactReviewStatusSpam:
+		return true
+	case ContactReviewStatusUnread:
 		return true
 	default:
 		return false
@@ -557,6 +614,21 @@ func (e HostService) Valid() bool {
 	}
 }
 
+// Defines values for HostUnitSpecFailure.
+const (
+	HostUnitSpecFailureEmpty HostUnitSpecFailure = ""
+)
+
+// Valid indicates whether the value is a known member of the HostUnitSpecFailure enum.
+func (e HostUnitSpecFailure) Valid() bool {
+	switch e {
+	case HostUnitSpecFailureEmpty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InboundProvider.
 const (
 	InboundProviderCloudflareAPI InboundProvider = "cloudflare_api"
@@ -629,6 +701,39 @@ func (e JobState) Valid() bool {
 	}
 }
 
+// Defines values for NPMProxyHostSpecForwardScheme.
+const (
+	HTTP  NPMProxyHostSpecForwardScheme = "http"
+	HTTPS NPMProxyHostSpecForwardScheme = "https"
+)
+
+// Valid indicates whether the value is a known member of the NPMProxyHostSpecForwardScheme enum.
+func (e NPMProxyHostSpecForwardScheme) Valid() bool {
+	switch e {
+	case HTTP:
+		return true
+	case HTTPS:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OnePasswordPublicationKind.
+const (
+	Onepassword OnePasswordPublicationKind = "onepassword"
+)
+
+// Valid indicates whether the value is a known member of the OnePasswordPublicationKind enum.
+func (e OnePasswordPublicationKind) Valid() bool {
+	switch e {
+	case Onepassword:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PassMode.
 const (
 	PassModeApply PassMode = "apply"
@@ -647,16 +752,16 @@ func (e PassMode) Valid() bool {
 	}
 }
 
-// Defines values for PocketIDAPISpecSigningAlgorithm.
+// Defines values for PocketIDAPISpecSigning.
 const (
-	ES256 PocketIDAPISpecSigningAlgorithm = "ES256"
-	ES384 PocketIDAPISpecSigningAlgorithm = "ES384"
-	PS256 PocketIDAPISpecSigningAlgorithm = "PS256"
-	RS256 PocketIDAPISpecSigningAlgorithm = "RS256"
+	ES256 PocketIDAPISpecSigning = "ES256"
+	ES384 PocketIDAPISpecSigning = "ES384"
+	PS256 PocketIDAPISpecSigning = "PS256"
+	RS256 PocketIDAPISpecSigning = "RS256"
 )
 
-// Valid indicates whether the value is a known member of the PocketIDAPISpecSigningAlgorithm enum.
-func (e PocketIDAPISpecSigningAlgorithm) Valid() bool {
+// Valid indicates whether the value is a known member of the PocketIDAPISpecSigning enum.
+func (e PocketIDAPISpecSigning) Valid() bool {
 	switch e {
 	case ES256:
 		return true
@@ -1004,6 +1109,108 @@ func (e RepositoryAccessToken) Valid() bool {
 	case RepositoryAccessTokenRead:
 		return true
 	case RepositoryAccessTokenWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResourceAction.
+const (
+	ActionAdGuardRewriteDelete            ResourceAction = "adguard.rewrite:delete"
+	ActionAdGuardRewriteReconcile         ResourceAction = "adguard.rewrite:reconcile"
+	ActionCaddyRouteReconcile             ResourceAction = "caddy.route:reconcile"
+	ActionCloudflareAccessNamesReconcile  ResourceAction = "cloudflare.access_names:reconcile"
+	ActionCloudflareContactInboxReconcile ResourceAction = "cloudflare.contact_inbox:reconcile"
+	ActionCloudflareDNSRecordDelete       ResourceAction = "cloudflare.dns_record:delete"
+	ActionCloudflareDNSRecordReconcile    ResourceAction = "cloudflare.dns_record:reconcile"
+	ActionCloudflareWorkersDevReconcile   ResourceAction = "cloudflare.workers_dev:reconcile"
+	ActionCloudflareZoneTLSReconcile      ResourceAction = "cloudflare.zone_tls:reconcile"
+	ActionGitHubDeliveryReconcile         ResourceAction = "github.delivery:reconcile"
+	ActionGitHubDeploymentReconcile       ResourceAction = "github.deployment:reconcile"
+	ActionGitHubProposalPropose           ResourceAction = "github.proposal:propose"
+	ActionGitHubPullRequestMerge          ResourceAction = "github.pull_request:merge"
+	ActionHostUnitEnable                  ResourceAction = "host.unit:enable"
+	ActionHostUnitResetFailed             ResourceAction = "host.unit:reset-failed"
+	ActionHostUnitRestart                 ResourceAction = "host.unit:restart"
+	ActionHostUnitStart                   ResourceAction = "host.unit:start"
+	ActionNPMProxyHostDelete              ResourceAction = "npm.proxy_host:delete"
+	ActionNPMProxyHostReconcile           ResourceAction = "npm.proxy_host:reconcile"
+	ActionPocketIDAPIReconcile            ResourceAction = "pocket_id.api:reconcile"
+	ActionPortainerContainerRestart       ResourceAction = "portainer.container:restart"
+	ActionPortainerContainerStart         ResourceAction = "portainer.container:start"
+	ActionPortainerContainerStop          ResourceAction = "portainer.container:stop"
+	ActionTLSCertificateReconcile         ResourceAction = "tls.certificate:reconcile"
+	ActionTLSCertificateRenew             ResourceAction = "tls.certificate:renew"
+	ActionTLSUploadedCertificateDelete    ResourceAction = "tls.uploaded_certificate:delete"
+	ActionTLSUploadedCertificateReconcile ResourceAction = "tls.uploaded_certificate:reconcile"
+	ActionTailscaleDeviceApproveRoutes    ResourceAction = "tailscale.device:approve-routes"
+	ActionTailscaleDeviceReconcile        ResourceAction = "tailscale.device:reconcile"
+	ActionTailscalePolicyReconcile        ResourceAction = "tailscale.policy:reconcile"
+)
+
+// Valid indicates whether the value is a known member of the ResourceAction enum.
+func (e ResourceAction) Valid() bool {
+	switch e {
+	case ActionAdGuardRewriteDelete:
+		return true
+	case ActionAdGuardRewriteReconcile:
+		return true
+	case ActionCaddyRouteReconcile:
+		return true
+	case ActionCloudflareAccessNamesReconcile:
+		return true
+	case ActionCloudflareContactInboxReconcile:
+		return true
+	case ActionCloudflareDNSRecordDelete:
+		return true
+	case ActionCloudflareDNSRecordReconcile:
+		return true
+	case ActionCloudflareWorkersDevReconcile:
+		return true
+	case ActionCloudflareZoneTLSReconcile:
+		return true
+	case ActionGitHubDeliveryReconcile:
+		return true
+	case ActionGitHubDeploymentReconcile:
+		return true
+	case ActionGitHubProposalPropose:
+		return true
+	case ActionGitHubPullRequestMerge:
+		return true
+	case ActionHostUnitEnable:
+		return true
+	case ActionHostUnitResetFailed:
+		return true
+	case ActionHostUnitRestart:
+		return true
+	case ActionHostUnitStart:
+		return true
+	case ActionNPMProxyHostDelete:
+		return true
+	case ActionNPMProxyHostReconcile:
+		return true
+	case ActionPocketIDAPIReconcile:
+		return true
+	case ActionPortainerContainerRestart:
+		return true
+	case ActionPortainerContainerStart:
+		return true
+	case ActionPortainerContainerStop:
+		return true
+	case ActionTLSCertificateReconcile:
+		return true
+	case ActionTLSCertificateRenew:
+		return true
+	case ActionTLSUploadedCertificateDelete:
+		return true
+	case ActionTLSUploadedCertificateReconcile:
+		return true
+	case ActionTailscaleDeviceApproveRoutes:
+		return true
+	case ActionTailscaleDeviceReconcile:
+		return true
+	case ActionTailscalePolicyReconcile:
 		return true
 	default:
 		return false
@@ -1963,12 +2170,34 @@ type AdGuardQuerySummaryRecord struct {
 	WindowHours   float64              `json:"window_hours"`
 }
 
+// AdGuardRewriteDeleteStatus The name AdGuard no longer answers.
+type AdGuardRewriteDeleteStatus struct {
+	Domain  string `json:"domain"`
+	Removed bool   `json:"removed"`
+}
+
 // AdGuardRewriteRecord One name AdGuard answers with an address.
 type AdGuardRewriteRecord struct {
 	Answer        string `json:"answer"`
 	ConnectionRef string `json:"connection_ref"`
 	Domain        string `json:"domain"`
 	Enabled       bool   `json:"enabled"`
+}
+
+// AdGuardRewriteSpec A name AdGuard answers on your network with an address of HQ's choosing.
+type AdGuardRewriteSpec struct {
+	// Answer The IP address this hostname resolves to.
+	Answer string `json:"answer"`
+
+	// Domain The name that should resolve on your network.
+	Domain string `json:"domain"`
+}
+
+// AdGuardRewriteStatus A rewrite as its reconcile left it in AdGuard.
+type AdGuardRewriteStatus struct {
+	Answer  string `json:"answer"`
+	Domain  string `json:"domain"`
+	Enabled bool   `json:"enabled"`
 }
 
 // AdmittedExtension One admitted extension's source, from the plugin lock the image carries.
@@ -2131,7 +2360,7 @@ type CaddyCertificateDirectory = string
 // CaddyRequestedHost An upstream that names the host each request names, with an optional fixed port (the captured group).
 type CaddyRequestedHost = string
 
-// CaddyRouteInFile One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token: a hostname (a wildcard allowed) and an upstream as host:port or scheme://host:port. HQ validates a declaration with these patterns and the controller checks them again on the line that writes the file.
+// CaddyRouteInFile One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token, which the controller checks again on the line that writes it.
 type CaddyRouteInFile struct {
 	Domain   string `json:"domain"`
 	Upstream string `json:"upstream"`
@@ -2145,6 +2374,26 @@ type CaddyRouteRecord struct {
 	Domain            string             `json:"domain"`
 	ToRequestedHost   bool               `json:"to_requested_host"`
 	Upstream          string             `json:"upstream"`
+}
+
+// CaddyRouteSpec defines model for CaddyRouteSpec.
+type CaddyRouteSpec struct {
+	CertificateDirectory string `json:"certificate_directory"`
+
+	// ConnectionRef The connection to the host that serves this route.
+	ConnectionRef string `json:"connection_ref"`
+
+	// Domain The hostname this route serves.
+	Domain string             `json:"domain"`
+	Routes []CaddyRouteInFile `json:"routes"`
+
+	// Upstream Where Caddy sends the request, usually a container and port.
+	Upstream string `json:"upstream"`
+}
+
+// CaddyRouteStatus How many routes the file HQ wrote on the edge holds.
+type CaddyRouteStatus struct {
+	Routes int `json:"routes"`
 }
 
 // CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.
@@ -2237,7 +2486,7 @@ type CloudflareAccessAppRecord struct {
 	Type            string               `json:"type"`
 }
 
-// CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names taken off an Access application.
+// CloudflareAccessNamesSpec Names HQ takes off one Access application, each one nothing answers at.
 type CloudflareAccessNamesSpec struct {
 	// AccountID The Cloudflare account the application is in.
 	AccountID string `json:"account_id"`
@@ -2249,7 +2498,7 @@ type CloudflareAccessNamesSpec struct {
 	Removed []string `json:"removed"`
 }
 
-// CloudflareAccessNamesStatus What a cloudflare.access_names apply leaves.
+// CloudflareAccessNamesStatus The names the application's destinations hold, as its apply left them.
 type CloudflareAccessNamesStatus struct {
 	// Names The hostnames its destinations name after the apply.
 	Names []string `json:"names,omitempty"`
@@ -2280,6 +2529,21 @@ type CloudflareAlertRecord struct {
 
 // CloudflareCAAValue A CAA record's content as flags, tag and quoted value (the three groups). HQ validates a declared CAA record with it and both sides take the content apart with it.
 type CloudflareCAAValue = string
+
+// CloudflareContactInboxSpec Changes to a site's contact messages that the controller has yet to apply. The messages live in a D1 database the public site writes to. HQ holds no credential for it: the cloudflare_api connection reads them and applies these changes, each one idempotent, so applying the list again changes nothing.
+type CloudflareContactInboxSpec struct {
+	AccountID     string          `json:"account_id"`
+	ConnectionRef string          `json:"connection_ref"`
+	DatabaseID    string          `json:"database_id"`
+	Deletions     []int           `json:"deletions"`
+	Reviews       []ContactReview `json:"reviews"`
+}
+
+// CloudflareContactInboxStatus What the last apply did: how many changes it was given, and how many messages they changed.
+type CloudflareContactInboxStatus struct {
+	Changed int `json:"changed"`
+	Given   int `json:"given"`
+}
 
 // CloudflareContactSubmissionRecord One message from a site's contact form, a row of its D1 table. The database is named on each row because the reader reads every database that holds the table, and HQ picks the inbox among them.
 type CloudflareContactSubmissionRecord struct {
@@ -2316,6 +2580,13 @@ type CloudflareD1DatabaseRecord struct {
 	Version       string `json:"version"`
 }
 
+// CloudflareDNSRecordDeleteStatus The record Cloudflare no longer holds.
+type CloudflareDNSRecordDeleteStatus struct {
+	Name    string `json:"name"`
+	Removed bool   `json:"removed"`
+	Zone    string `json:"zone"`
+}
+
 // CloudflareDNSRecordRecord One DNS record as Cloudflare holds it.
 type CloudflareDNSRecordRecord struct {
 	Content    string `json:"content"`
@@ -2327,6 +2598,33 @@ type CloudflareDNSRecordRecord struct {
 	TTL        int    `json:"ttl"`
 	Zone       string `json:"zone"`
 }
+
+// CloudflareDNSRecordSpec One DNS record in a Cloudflare zone, as HQ keeps it.
+type CloudflareDNSRecordSpec struct {
+	// Content An IP address for A and AAAA, a hostname for CNAME and MX, quoted text for TXT. For CAA, a value such as 0 issue "letsencrypt.org".
+	Content string `json:"content"`
+
+	// Name The full name, e.g. app.example.com.
+	Name string `json:"name"`
+
+	// Priority MX only. Lower numbers are tried first.
+	Priority *int `json:"priority,omitempty"`
+
+	// Proxied A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.
+	Proxied bool `json:"proxied"`
+
+	// RecordType The record's DNS type.
+	RecordType CloudflareDNSRecordSpecRecordType `json:"record_type"`
+
+	// TTL Seconds resolvers may cache this. 1 is automatic.
+	TTL int `json:"ttl"`
+
+	// Zone The record's domain, e.g. example.com.
+	Zone string `json:"zone"`
+}
+
+// CloudflareDNSRecordSpecRecordType The record's DNS type.
+type CloudflareDNSRecordSpecRecordType string
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.
 type CloudflareEdgeCertificateRecord struct {
@@ -2392,7 +2690,7 @@ type CloudflareWorkerRecord struct {
 	Traces        bool                     `json:"traces"`
 }
 
-// CloudflareWorkersDevSpec A cloudflare.workers_dev declaration: the Worker kept off workers.dev.
+// CloudflareWorkersDevSpec A Worker HQ keeps off its workers.dev address and Preview URLs, so it answers only at its custom domains.
 type CloudflareWorkersDevSpec struct {
 	// AccountID The Cloudflare account the Worker runs in.
 	AccountID string `json:"account_id"`
@@ -2401,7 +2699,7 @@ type CloudflareWorkersDevSpec struct {
 	Worker string `json:"worker"`
 }
 
-// CloudflareWorkersDevStatus What a cloudflare.workers_dev apply leaves.
+// CloudflareWorkersDevStatus Whether the Worker answers at its workers.dev address and at Preview URLs, as its apply left it.
 type CloudflareWorkersDevStatus struct {
 	// Enabled Whether it answers at its workers.dev address.
 	Enabled bool `json:"enabled,omitempty"`
@@ -2421,7 +2719,7 @@ type CloudflareZoneRecord struct {
 	Zone          string              `json:"zone"`
 }
 
-// CloudflareZoneTLSSpec A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.
+// CloudflareZoneTLSSpec The TLS settings HQ holds a domain to.
 type CloudflareZoneTLSSpec struct {
 	// MinTLSVersion The lowest TLS version HQ sets the domain to accept.
 	MinTLSVersion CloudflareZoneTLSSpecMinTLSVersion `json:"min_tls_version"`
@@ -2438,6 +2736,12 @@ type CloudflareZoneTLSSpecMinTLSVersion string
 
 // CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
 type CloudflareZoneTLSSpecSsl string
+
+// CloudflareZoneTLSStatus Each declared TLS setting as the domain's apply left it.
+type CloudflareZoneTLSStatus struct {
+	MinTLSVersion string `json:"min_tls_version,omitempty"`
+	Ssl           string `json:"ssl,omitempty"`
+}
 
 // Collaborator defines model for Collaborator.
 type Collaborator struct {
@@ -2520,6 +2824,17 @@ type ConnectionsDocument = string
 
 // ConnectionsVersion The only connections document version either side accepts.
 type ConnectionsVersion int
+
+// ContactReview defines model for ContactReview.
+type ContactReview struct {
+	AdminNotes string              `json:"admin_notes"`
+	AssignedTo string              `json:"assigned_to"`
+	ID         int                 `json:"id"`
+	Status     ContactReviewStatus `json:"status"`
+}
+
+// ContactReviewStatus defines model for ContactReview.Status.
+type ContactReviewStatus string
 
 // Contract The desired-only contract for one resource (export).
 type Contract struct {
@@ -2736,12 +3051,12 @@ type GitHubDeliveryRecord struct {
 	Workflow   string               `json:"workflow"`
 }
 
-// GitHubDeliverySpec A github.delivery declaration. The defaults are the declaration a sweep reports and HQ adopts.
+// GitHubDeliverySpec The repository and workflow that deploy HQ, which HQ checks production against.
 type GitHubDeliverySpec struct {
 	// Branch The branch the workflow deploys from.
 	Branch string `json:"branch"`
 
-	// Production What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
+	// Production What production must match.
 	Production GitHubDeliveryProduction `json:"production"`
 
 	// Repository The repository whose deploy workflow deploys HQ.
@@ -2762,7 +3077,7 @@ type GitHubDependencyRunRecord struct {
 	StartedAt    string   `json:"started_at"`
 }
 
-// GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.
+// GitHubDeploymentSpec The newest apply of a repository's commit on one machine, as a GitHub deployment to the environment named for the machine: one deployment per run, named by its payload, so asking again reuses it.
 type GitHubDeploymentSpec struct {
 	// Environment The environment, named for the machine the apply runs on.
 	Environment string `json:"environment"`
@@ -2771,7 +3086,7 @@ type GitHubDeploymentSpec struct {
 	LogURL string `json:"log_url"`
 
 	// Repository The repository, as owner/name.
-	Repository GitHubDeploymentSpecRepository `json:"repository"`
+	Repository Repository `json:"repository"`
 
 	// Run The apply's run, by its ID, which its deployment's payload names.
 	Run string `json:"run"`
@@ -2779,12 +3094,9 @@ type GitHubDeploymentSpec struct {
 	// Sha The commit the apply runs.
 	Sha string `json:"sha"`
 
-	// State The state HQ asks a github.deployment's newest status to say.
+	// State The state its newest status is to say.
 	State GitHubDeploymentState `json:"state"`
 }
-
-// GitHubDeploymentSpecRepository The repository, as owner/name.
-type GitHubDeploymentSpecRepository = string
 
 // GitHubDeploymentState The state HQ asks a github.deployment's newest status to say.
 type GitHubDeploymentState string
@@ -2809,14 +3121,6 @@ type GitHubInstallationRecordSelection string
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
-
-// GitHubMergeStatus What a github.pull_request merge reports: the commit it made, or why GitHub refused it.
-type GitHubMergeStatus struct {
-	MergeSha string `json:"merge_sha,omitempty"`
-
-	// Refused Why GitHub refused a merge, as a refused merge's status says it.
-	Refused GitHubMergeRefusal `json:"refused,omitempty"`
-}
 
 // GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
@@ -2878,7 +3182,7 @@ type GitHubProfileRecord struct {
 // GitHubProposalRefusal Why a proposal opened no pull request, as its status says it.
 type GitHubProposalRefusal string
 
-// GitHubProposalSpec A github.proposal declaration: the one Compose file edit its pull request proposes.
+// GitHubProposalSpec One edit of one service in one app's Compose file, proposed as a pull request from a branch of HQ's own: one per branch, so asking again answers the pull request already open.
 type GitHubProposalSpec struct {
 	// Body The pull request's description: what the change can break.
 	Body string `json:"body"`
@@ -2893,7 +3197,7 @@ type GitHubProposalSpec struct {
 	Remove []string `json:"remove"`
 
 	// Repository The repository, as owner/name.
-	Repository GitHubProposalSpecRepository `json:"repository"`
+	Repository Repository `json:"repository"`
 
 	// Service The service of the file it edits.
 	Service string `json:"service"`
@@ -2905,18 +3209,13 @@ type GitHubProposalSpec struct {
 	Title string `json:"title"`
 }
 
-// GitHubProposalSpecRepository The repository, as owner/name.
-type GitHubProposalSpecRepository = string
-
-// GitHubProposalStatus What a github.proposal reports: the pull request it opened or found open, or why none.
+// GitHubProposalStatus What a proposal reports: the pull request it opened or found open, or why none.
 type GitHubProposalStatus struct {
-	Committed string `json:"committed,omitempty"`
-	HeadSha   string `json:"head_sha,omitempty"`
-	Number    int    `json:"number,omitempty"`
-
-	// Refused Why a proposal opened no pull request, as its status says it.
-	Refused GitHubProposalRefusal `json:"refused,omitempty"`
-	URL     string                `json:"url,omitempty"`
+	Committed string                 `json:"committed,omitempty"`
+	HeadSha   string                 `json:"head_sha,omitempty"`
+	Number    int                    `json:"number,omitempty"`
+	Refused   *GitHubProposalRefusal `json:"refused,omitempty"`
+	URL       string                 `json:"url,omitempty"`
 }
 
 // GitHubPullBranch The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.
@@ -2930,7 +3229,7 @@ type GitHubPullHeld struct {
 	Number       int            `json:"number"`
 }
 
-// GitHubPullRequestSpec A github.pull_request declaration: what a merge merges.
+// GitHubPullRequestSpec One pull request, at the head commit a person approved merging.
 type GitHubPullRequestSpec struct {
 	// HeadSha The head commit approved; GitHub refuses the merge once it moves.
 	HeadSha string `json:"head_sha"`
@@ -2939,11 +3238,14 @@ type GitHubPullRequestSpec struct {
 	Number int `json:"number"`
 
 	// Repository The repository, as owner/name.
-	Repository GitHubPullRequestSpecRepository `json:"repository"`
+	Repository Repository `json:"repository"`
 }
 
-// GitHubPullRequestSpecRepository The repository, as owner/name.
-type GitHubPullRequestSpecRepository = string
+// GitHubPullRequestStatus What a merge reports: the commit it made, or why GitHub refused it.
+type GitHubPullRequestStatus struct {
+	MergeSha string              `json:"merge_sha,omitempty"`
+	Refused  *GitHubMergeRefusal `json:"refused,omitempty"`
+}
 
 // GitHubReleaseHeld One release as HQ holds it: its commit's subject and the pull request that merged it, which that commit fixes, and who approved the run its log “url“ names, empty for none, which is decided once the release's status has left the waiting standing: “approved_by“ is None while it waits, and asked again.
 type GitHubReleaseHeld struct {
@@ -3392,6 +3694,23 @@ type HostUnitRecord struct {
 	Unit string `json:"unit"`
 }
 
+// HostUnitSpec One unit HQ's release installs, by name, asked only not to have failed, since its unit file is the release's and HQ does not edit it.
+type HostUnitSpec struct {
+	// Failure The failed state systemd reports for the unit, with its result. A declaration leaves it empty.
+	Failure HostUnitSpecFailure `json:"failure"`
+
+	// Unit The unit's name, as systemd knows it.
+	Unit string `json:"unit"`
+}
+
+// HostUnitSpecFailure The failed state systemd reports for the unit, with its result. A declaration leaves it empty.
+type HostUnitSpecFailure string
+
+// HostUnitStatus The unit systemd was asked to act on.
+type HostUnitStatus struct {
+	Unit string `json:"unit"`
+}
+
 // IdlePassOutput The line an apply pass prints when it found nothing to claim.
 type IdlePassOutput struct {
 	Claimed bool `json:"claimed"`
@@ -3576,6 +3895,11 @@ type NPMAccessPolicy struct {
 	SatisfyAny         bool         `json:"satisfy_any"`
 }
 
+// NPMCertificateIdentity The certificate HQ installed in Nginx Proxy Manager, by its name there.
+type NPMCertificateIdentity struct {
+	NiceName string `json:"nice_name"`
+}
+
 // NPMCertificateRecord One npm.certificate record: NPM certificate.
 type NPMCertificateRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
@@ -3605,6 +3929,12 @@ type NPMDeadHostRecord struct {
 	SslForced     bool     `json:"ssl_forced"`
 }
 
+// NPMProxyHostDeleteStatus The names Nginx Proxy Manager no longer serves.
+type NPMProxyHostDeleteStatus struct {
+	DomainNames []string `json:"domain_names"`
+	Removed     bool     `json:"removed"`
+}
+
 // NPMProxyHostRecord One proxy host, by the names NPM gives its settings.
 type NPMProxyHostRecord struct {
 	AccessListID          int                    `json:"access_list_id"`
@@ -3625,6 +3955,70 @@ type NPMProxyHostRecord struct {
 	Http2Support          bool                   `json:"http2_support"`
 	SslForced             bool                   `json:"ssl_forced"`
 	TrustForwardedProto   bool                   `json:"trust_forwarded_proto"`
+}
+
+// NPMProxyHostSpec defines model for NPMProxyHostSpec.
+type NPMProxyHostSpec struct {
+	// AccessListID An Nginx Proxy Manager access list id. 0 means none.
+	AccessListID int `json:"access_list_id"`
+
+	// AdvancedConfig Passed through as-is. Usually blank.
+	AdvancedConfig string `json:"advanced_config"`
+
+	// BlockExploits Nginx Proxy Manager's built-in request filtering.
+	BlockExploits bool `json:"block_exploits"`
+
+	// CachingEnabled Whether the proxy caches static assets.
+	CachingEnabled bool `json:"caching_enabled"`
+	CertificateID  *int `json:"certificate_id,omitempty"`
+
+	// CertificateResource Required when Force HTTPS is on. The certificate for these names.
+	CertificateResource string `json:"certificate_resource"`
+
+	// ClientMaxBodySize In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.
+	ClientMaxBodySize *int `json:"client_max_body_size,omitempty"`
+
+	// DomainNames One per line.
+	DomainNames []string `json:"domain_names"`
+
+	// ForceSsl Redirect HTTP to HTTPS.
+	ForceSsl bool `json:"force_ssl"`
+
+	// ForwardHost The service's address, usually an internal IP.
+	ForwardHost string `json:"forward_host"`
+
+	// ForwardPort The port the service listens on at that address.
+	ForwardPort int `json:"forward_port"`
+
+	// ForwardScheme How the proxy connects to your service.
+	ForwardScheme NPMProxyHostSpecForwardScheme `json:"forward_scheme"`
+
+	// HstsEnabled Whether the proxy sends Strict-Transport-Security.
+	HstsEnabled bool `json:"hsts_enabled"`
+
+	// HstsSubdomains Whether that header covers every subdomain.
+	HstsSubdomains bool `json:"hsts_subdomains"`
+
+	// Http2 Whether the proxy serves these names over HTTP/2.
+	Http2 bool `json:"http2"`
+
+	// Serving Whether Nginx Proxy Manager has the host switched on.
+	Serving bool `json:"serving"`
+
+	// TrustForwardedProto Whether the proxy trusts the X-Forwarded-Proto header sent to it.
+	TrustForwardedProto bool `json:"trust_forwarded_proto"`
+
+	// Websocket Needed for live updates, terminals and chat.
+	Websocket bool `json:"websocket"`
+}
+
+// NPMProxyHostSpecForwardScheme How the proxy connects to your service.
+type NPMProxyHostSpecForwardScheme string
+
+// NPMProxyHostStatus A proxy host as its reconcile left it: its names, and where it forwards them.
+type NPMProxyHostStatus struct {
+	DomainNames []string `json:"domain_names"`
+	Forward     string   `json:"forward"`
 }
 
 // NPMRedirectRecord One npm.redirect record: NPM redirect.
@@ -3652,6 +4046,18 @@ type NPMStreamRecord struct {
 	TCP            bool   `json:"tcp"`
 	UDP            bool   `json:"udp"`
 }
+
+// OnePasswordPublication Where one certificate's facts get written, and nothing about what. The item and the vault are the whole of it. Which facts are published is decided by the adapter that publishes them and cannot be stated here: a declaration that could name a field could name a field worth stealing, and this is the one target reached with a credential that can write.
+type OnePasswordPublication struct {
+	ConnectionRef string                     `json:"connection_ref"`
+	Item          string                     `json:"item"`
+	Kind          OnePasswordPublicationKind `json:"kind"`
+	Name          string                     `json:"name"`
+	Vault         string                     `json:"vault"`
+}
+
+// OnePasswordPublicationKind defines model for OnePasswordPublication.Kind.
+type OnePasswordPublicationKind string
 
 // Operation The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action.
 type Operation struct {
@@ -3726,13 +4132,13 @@ type PlannedOperation struct {
 	WouldChange bool   `json:"would_change"`
 }
 
-// PocketIDAPISpec A pocket_id.api declaration: HQ's API, its permissions and grants.
+// PocketIDAPISpec HQ's API in Pocket ID: where, its permissions, and its agents' grants.
 type PocketIDAPISpec struct {
 	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
-	Device PocketIDAPISpecPocketIDPermission `json:"device"`
+	Device PocketIDPermission `json:"device"`
 
 	// Grants What each agent's client may ask for, by its client id.
-	Grants map[string]PocketIDAPISpecPocketIDGrant `json:"grants"`
+	Grants map[string]PocketIDGrant `json:"grants"`
 
 	// Issuer The Pocket ID HQ signs in through, by its issuer.
 	Issuer string `json:"issuer"`
@@ -3747,10 +4153,10 @@ type PocketIDAPISpec struct {
 	Origin string `json:"origin"`
 
 	// Permissions Every other permission the API lists, by its key.
-	Permissions map[string]PocketIDAPISpecPocketIDPermission `json:"permissions"`
+	Permissions map[string]PocketIDPermission `json:"permissions"`
 
 	// Reads What each apply reads of Pocket ID's own settings beside HQ's API.
-	Reads PocketIDAPISpecPocketIDReads `json:"reads"`
+	Reads PocketIDReads `json:"reads"`
 
 	// Resource HQ's API there, by its resource: the audience HQ checks each token for.
 	Resource string `json:"resource"`
@@ -3759,49 +4165,19 @@ type PocketIDAPISpec struct {
 	SignIn string `json:"sign_in"`
 
 	// Signing The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by.
-	Signing PocketIDAPISpecSigningAlgorithm `json:"signing"`
+	Signing PocketIDAPISpecSigning `json:"signing"`
 }
 
-// PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
-type PocketIDAPISpecPocketIDGrant struct {
-	// Delegated Whether it may ask for every permission but own_device on a signed-in person's behalf.
-	Delegated bool `json:"delegated"`
+// PocketIDAPISpecSigning The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by.
+type PocketIDAPISpecSigning string
 
-	// Machine The permissions it holds as itself, each by its key.
-	Machine []string `json:"machine"`
-}
-
-// PocketIDAPISpecPocketIDPermission One permission on HQ's API, in the words Pocket ID lists it by.
-type PocketIDAPISpecPocketIDPermission struct {
-	// Description The commands it permits, as Pocket ID lists them.
-	Description string `json:"description"`
-
-	// Name The permission in words, as Pocket ID lists it.
-	Name string `json:"name"`
-}
-
-// PocketIDAPISpecPocketIDReads What an apply checks Pocket ID's policies for and which settings it reads.
-type PocketIDAPISpecPocketIDReads struct {
-	// Claims The claims an agent carries its operator's role in, in its access token.
-	Claims []string `json:"claims"`
-
-	// Scopes The standard scopes an agent's sign-in asks for so Pocket ID releases them.
-	Scopes []string `json:"scopes"`
-
-	// Settings Pocket ID's settings HQ shows, by their API names.
-	Settings []string `json:"settings"`
-}
-
-// PocketIDAPISpecSigningAlgorithm defines model for PocketIDAPISpecSigningAlgorithm.
-type PocketIDAPISpecSigningAlgorithm string
-
-// PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.
+// PocketIDAPIStatus What the last apply left in Pocket ID, the key HQ's manager client signs with, and what it read of Pocket ID's own settings. A “held“ field is carried from one apply to the next, as “registered“ is: once an apply reads a thing right it stays true, so a thing read wrong after it was right reads apart from one never set up.
 type PocketIDAPIStatus struct {
 	// Accepted The permission keys Pocket ID lists for the API.
 	Accepted []string `json:"accepted"`
 
 	// Agents Each client HQ granted that Pocket ID lists, as the last read found it.
-	Agents []PocketIDAPIStatusPocketIDClient `json:"agents"`
+	Agents []PocketIDClient `json:"agents"`
 
 	// Allowlisted The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.
 	Allowlisted []string `json:"allowlisted"`
@@ -3822,13 +4198,13 @@ type PocketIDAPIStatus struct {
 	KeyID string `json:"key_id"`
 
 	// ManagerClient HQ's manager client, as the last read found it.
-	ManagerClient PocketIDAPIStatusPocketIDClient `json:"manager_client"`
+	ManagerClient PocketIDClient `json:"manager_client"`
 
 	// Names The name each agent named by a metadata document gives itself there, by its client id.
 	Names map[string]string `json:"names"`
 
 	// Policy Pocket ID's default claim-mapping policy.
-	Policy PocketIDAPIStatusPocketIDPolicy `json:"policy"`
+	Policy PocketIDPolicy `json:"policy"`
 
 	// Public The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.
 	Public []string `json:"public"`
@@ -3846,10 +4222,10 @@ type PocketIDAPIStatus struct {
 	Registered bool `json:"registered"`
 
 	// Settings The settings HQ shows, as Pocket ID gives them.
-	Settings []PocketIDAPIStatusPocketIDSetting `json:"settings"`
+	Settings []PocketIDSetting `json:"settings"`
 
 	// SignInClient HQ's sign-in client, as the last read found it.
-	SignInClient PocketIDAPIStatusPocketIDClient `json:"sign_in_client"`
+	SignInClient PocketIDClient `json:"sign_in_client"`
 
 	// SignedBefore The algorithm it signed them with before an apply changed it; empty for its default key.
 	SignedBefore string `json:"signed_before"`
@@ -3864,10 +4240,8 @@ type PocketIDAPIStatus struct {
 	Unusable string `json:"unusable"`
 }
 
-// PocketIDAPIStatusPocketIDClient One client in Pocket ID as an apply read it: how it proves itself, who
-// may sign in through it and what it holds, and, for HQ's own two, what HQ
-// has read right on it before.
-type PocketIDAPIStatusPocketIDClient struct {
+// PocketIDClient One client in Pocket ID as an apply read it: how it proves itself, who may sign in through it and what it holds, and, for HQ's own two, what HQ has read right on it before.
+type PocketIDClient struct {
 	// Addresses Each key set address a federated credential names in place of keys.
 	Addresses []string `json:"addresses"`
 
@@ -3899,7 +4273,7 @@ type PocketIDAPIStatusPocketIDClient struct {
 	OwnDevice bool `json:"own_device"`
 
 	// Policy Its own claim-mapping policy, where it has one; else no name.
-	Policy PocketIDAPIStatusPocketIDPolicy `json:"policy"`
+	Policy PocketIDPolicy `json:"policy"`
 
 	// Replay Whether every federated credential has Replay protection on; false with none.
 	Replay bool `json:"replay"`
@@ -3908,13 +4282,32 @@ type PocketIDAPIStatusPocketIDClient struct {
 	Restricted bool `json:"restricted"`
 
 	// Secrets Each of its secrets, never the secret itself.
-	Secrets []PocketIDAPIStatusPocketIDSecret `json:"secrets"`
+	Secrets []PocketIDSecret `json:"secrets"`
 }
 
-// PocketIDAPIStatusPocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role
-// claims it keeps out of access tokens, and whether HQ has read it keeping
-// none out before.
-type PocketIDAPIStatusPocketIDPolicy struct {
+// PocketIDDevice The key of the permission that marks a client as its owner's own device.
+type PocketIDDevice string
+
+// PocketIDGrant What one agent's client may ask HQ's API for.
+type PocketIDGrant struct {
+	// Delegated Whether it may ask for every permission but own_device on a signed-in person's behalf.
+	Delegated bool `json:"delegated"`
+
+	// Machine The permissions it holds as itself, each by its key.
+	Machine []string `json:"machine"`
+}
+
+// PocketIDPermission One permission on HQ's API, in the words Pocket ID lists it by.
+type PocketIDPermission struct {
+	// Description The commands it permits, as Pocket ID lists them.
+	Description string `json:"description"`
+
+	// Name The permission in words, as Pocket ID lists it.
+	Name string `json:"name"`
+}
+
+// PocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role claims it keeps out of access tokens, and whether HQ has read it keeping none out before.
+type PocketIDPolicy struct {
 	// Held Whether an apply has read it putting every role claim there.
 	Held bool `json:"held"`
 
@@ -3925,9 +4318,23 @@ type PocketIDAPIStatusPocketIDPolicy struct {
 	Name string `json:"name"`
 }
 
-// PocketIDAPIStatusPocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it
-// apart: its first characters, and when it was made.
-type PocketIDAPIStatusPocketIDSecret struct {
+// PocketIDReads What an apply checks Pocket ID's policies for and which settings it reads.
+type PocketIDReads struct {
+	// Claims The claims an agent carries its operator's role in, in its access token.
+	Claims []string `json:"claims"`
+
+	// Scopes The standard scopes an agent's sign-in asks for so Pocket ID releases them.
+	Scopes []string `json:"scopes"`
+
+	// Settings Pocket ID's settings HQ shows, by their API names.
+	Settings []string `json:"settings"`
+}
+
+// PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
+type PocketIDScope string
+
+// PocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it apart: its first characters, and when it was made.
+type PocketIDSecret struct {
 	// Created When Pocket ID made it, as its API gives it.
 	Created string `json:"created"`
 
@@ -3935,8 +4342,8 @@ type PocketIDAPIStatusPocketIDSecret struct {
 	Prefix string `json:"prefix"`
 }
 
-// PocketIDAPIStatusPocketIDSetting One of Pocket ID's settings HQ shows, as an apply read it.
-type PocketIDAPIStatusPocketIDSetting struct {
+// PocketIDSetting One of Pocket ID's settings HQ shows, as an apply read it.
+type PocketIDSetting struct {
 	// Environment Whether Pocket ID's environment sets it, so its screens cannot change it.
 	Environment bool `json:"environment"`
 
@@ -3946,12 +4353,6 @@ type PocketIDAPIStatusPocketIDSetting struct {
 	// Value Its value, as Pocket ID's API gives it.
 	Value string `json:"value"`
 }
-
-// PocketIDDevice The key of the permission that marks a client as its owner's own device.
-type PocketIDDevice string
-
-// PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
-type PocketIDScope string
 
 // PolicyAppConnector defines model for PolicyAppConnector.
 type PolicyAppConnector struct {
@@ -4065,6 +4466,44 @@ type PortainerContainerRecord struct {
 	WorkingDir       string  `json:"working_dir"`
 }
 
+// PortainerContainerSpec One container HQ is responsible for keeping up, not for defining. Identity and nothing else: its definition lives in whatever compose file created it, which HQ does not see, so declaring one says "this is mine to watch and to cycle", and reconciliation is locked with nothing to converge.
+type PortainerContainerSpec struct {
+	// ByDesign Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.
+	ByDesign map[string]string `json:"by_design"`
+
+	// ConnectionRef The Portainer that manages this machine.
+	ConnectionRef string `json:"connection_ref"`
+
+	// Hidden HQ still watches and controls it. Collapse it on the machine's page.
+	Hidden bool `json:"hidden"`
+
+	// HoldsDockerSocket A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.
+	HoldsDockerSocket bool `json:"holds_docker_socket"`
+
+	// Host The machine the container runs on.
+	Host string `json:"host"`
+
+	// Name The container name, as Docker reports it.
+	Name string `json:"name"`
+
+	// OnDemand Usually stopped and removed, so HQ does not flag it as missing.
+	OnDemand bool `json:"on_demand"`
+
+	// ServesPorts Host-network containers only. Docker reports no ports for them, so list the ports here to link a proxy to it.
+	ServesPorts []int `json:"serves_ports"`
+
+	// Source The GitHub repository its image is built from, for an image that does not say. HQ reads its releases and advisories.
+	Source string `json:"source"`
+}
+
+// PortainerContainerStatus A container as an action left it, and each container it then answered as.
+type PortainerContainerStatus struct {
+	Container  string                     `json:"container"`
+	Containers []PortainerContainerRecord `json:"containers"`
+	Host       string                     `json:"host"`
+	State      string                     `json:"state"`
+}
+
 // PortainerEnvironmentRecord One portainer.environment record: Docker environment.
 type PortainerEnvironmentRecord struct {
 	Address       string `json:"address"`
@@ -4173,6 +4612,16 @@ type Problem struct {
 	Status int    `json:"status"`
 	Title  string `json:"title"`
 	Type   string `json:"type,omitempty"`
+}
+
+// PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.
+type PublishedFact struct {
+	Detail   string    `json:"detail,omitempty"`
+	Fields   *[]string `json:"fields,omitempty"`
+	Material string    `json:"material,omitempty"`
+	Tagged   *bool     `json:"tagged,omitempty"`
+	Target   string    `json:"target"`
+	Written  bool      `json:"written"`
 }
 
 // PublishedRelease defines model for PublishedRelease.
@@ -4325,6 +4774,9 @@ type Renewal struct {
 // RenewalReason Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while it goes on.
 type RenewalReason string
 
+// Repository The repository, as owner/name.
+type Repository = string
+
 // RepositoryAccess Who and what can reach a repository, and how its Actions may run.
 type RepositoryAccess struct {
 	AllowedActions       string                `json:"allowed_actions"`
@@ -4356,6 +4808,9 @@ type Resource struct {
 	// Spec Desired state, resolved for the kind. Each provider decodes it into its own type.
 	Spec map[string]any `json:"spec"`
 }
+
+// ResourceAction An action the controller may run on a kind, as the kind and the action.
+type ResourceAction string
 
 // ResourceKind Every kind of resource or reading HQ's provider registry declares.
 type ResourceKind string
@@ -4677,8 +5132,109 @@ type TLSCertificateDomain = string
 // TLSCertificateName A certificate's lineage name: the directory under live/ its certificate and key are kept in. HQ's tls.certificate declaration validates with it and the controller checks it again where it becomes a path.
 type TLSCertificateName = string
 
-// TLSConsumerKind Where a certificate is served from: the kinds of TLS consumer a certificate spec declares.
+// TLSCertificateSpec defines model for TLSCertificateSpec.
+type TLSCertificateSpec struct {
+	CertificateName   string                   `json:"certificate_name"`
+	Consumers         []TLSConsumer            `json:"consumers"`
+	Domains           []string                 `json:"domains"`
+	PublishTo         []OnePasswordPublication `json:"publish_to"`
+	RenewalWindowDays int                      `json:"renewal_window_days"`
+}
+
+// TLSCertificateStatus What every consumer of a certificate HQ issues served when last read.
+type TLSCertificateStatus struct {
+	ArtifactNotAfter          string                  `json:"artifact_not_after"`
+	ArtifactSource            string                  `json:"artifact_source,omitempty"`
+	CertificatePem            string                  `json:"certificate_pem"`
+	Consumers                 []TLSObservation        `json:"consumers"`
+	CpanelSites               map[string][]string     `json:"cpanel_sites,omitempty"`
+	ExpectedFingerprintSha256 string                  `json:"expected_fingerprint_sha256,omitempty"`
+	Issuer                    string                  `json:"issuer"`
+	NotAfter                  string                  `json:"not_after"`
+	NotBefore                 string                  `json:"not_before,omitempty"`
+	NpmCertificateID          *int                    `json:"npm_certificate_id,omitempty"`
+	NpmCertificateIdentity    *NPMCertificateIdentity `json:"npm_certificate_identity,omitempty"`
+	NpmCertificateIds         map[string]int          `json:"npm_certificate_ids,omitempty"`
+	PublishedFacts            []PublishedFact         `json:"published_facts,omitempty"`
+	RenewedFingerprintSha256  string                  `json:"renewed_fingerprint_sha256,omitempty"`
+	UnreachableConsumers      []TLSUnreachable        `json:"unreachable_consumers"`
+	VerifiedDomains           []string                `json:"verified_domains"`
+}
+
+// TLSConsumer defines model for TLSConsumer.
+type TLSConsumer struct {
+	CertificateDirectory string   `json:"certificate_directory,omitempty"`
+	ConnectionRef        string   `json:"connection_ref"`
+	DiscoverCoveredHosts bool     `json:"discover_covered_hosts,omitempty"`
+	InstallDomains       []string `json:"install_domains,omitempty"`
+
+	// Kind Which TLSConsumer it is.
+	Kind          TLSConsumerKind `json:"kind"`
+	Name          string          `json:"name"`
+	VerifyDomains []string        `json:"verify_domains"`
+}
+
+// TLSConsumerKind Which TLSConsumer it is.
 type TLSConsumerKind string
+
+// TLSObservation The certificate one consumer served for one name.
+type TLSObservation struct {
+	Consumer          string   `json:"consumer"`
+	ConsumerKind      string   `json:"consumer_kind"`
+	Domain            string   `json:"domain"`
+	FingerprintSha256 string   `json:"fingerprint_sha256"`
+	Issuer            string   `json:"issuer"`
+	MatchesExpected   *bool    `json:"matches_expected,omitempty"`
+	NotAfter          string   `json:"not_after"`
+	Sans              []string `json:"sans"`
+}
+
+// TLSUnreachable A consumer that could not be read, and where the reading was tried.
+type TLSUnreachable struct {
+	Consumer string `json:"consumer"`
+	Domain   string `json:"domain"`
+	Endpoint string `json:"endpoint"`
+	Port     string `json:"port"`
+	Reason   string `json:"reason"`
+}
+
+// TLSUploadedCertificateDeleteStatus That Nginx Proxy Manager no longer holds it.
+type TLSUploadedCertificateDeleteStatus struct {
+	Removed bool `json:"removed"`
+}
+
+// TLSUploadedCertificateSpec defines model for TLSUploadedCertificateSpec.
+type TLSUploadedCertificateSpec struct {
+	CertificateName string        `json:"certificate_name"`
+	Consumers       []TLSConsumer `json:"consumers"`
+	Domains         []string      `json:"domains"`
+	InstallOn       []string      `json:"install_on"`
+}
+
+// TLSUploadedCertificateStatus An uploaded certificate as installed: its name, and the names it covers.
+type TLSUploadedCertificateStatus struct {
+	CertificateName        string                  `json:"certificate_name"`
+	CpanelSites            map[string][]string     `json:"cpanel_sites,omitempty"`
+	Domains                []string                `json:"domains"`
+	NpmCertificateID       *int                    `json:"npm_certificate_id,omitempty"`
+	NpmCertificateIdentity *NPMCertificateIdentity `json:"npm_certificate_identity,omitempty"`
+	NpmCertificateIds      map[string]int          `json:"npm_certificate_ids,omitempty"`
+}
+
+// TLSVerificationEvidence What each consumer served when a certificate was installed and not every one took it up, as the failed action's status.
+type TLSVerificationEvidence struct {
+	Consumers                 []TLSVerificationEvidenceServedInstead `json:"consumers"`
+	ExpectedFingerprintSha256 string                                 `json:"expected_fingerprint_sha256"`
+}
+
+// TLSVerificationEvidenceServedInstead defines model for TLSVerificationEvidenceServedInstead.
+type TLSVerificationEvidenceServedInstead struct {
+	Consumer          string `json:"consumer"`
+	Domain            string `json:"domain"`
+	FingerprintSha256 string `json:"fingerprint_sha256"`
+	Kind              string `json:"kind"`
+	MatchesExpected   bool   `json:"matches_expected"`
+}
 
 // TailnetLockSigner One key tailnet lock trusts to sign: the public half a device holds, the kind of key it is, its votes and the labels it was added with.
 type TailnetLockSigner struct {
@@ -4713,6 +5269,13 @@ type TailscaleDNSRecord struct {
 	Record           string              `json:"record"`
 	SearchPaths      []string            `json:"search_paths"`
 	SplitDNS         map[string][]string `json:"split_dns"`
+}
+
+// TailscaleDeviceApproveRoutesStatus The routes a device advertises, and those approved.
+type TailscaleDeviceApproveRoutesStatus struct {
+	AdvertisedRoutes []string `json:"advertised_routes"`
+	EnabledRoutes    []string `json:"enabled_routes"`
+	Name             string   `json:"name"`
 }
 
 // TailscaleDeviceRecord One machine on the tailnet, as this machine's daemon or the API lists it. None is what neither said of it.
@@ -4752,6 +5315,26 @@ type TailscaleDeviceRecord struct {
 	User              *string         `json:"user,omitempty"`
 }
 
+// TailscaleDeviceSpec A machine on the tailnet whose settings HQ keeps, not one it created. Like a watched container, it joined by somebody running `tailscale up` on it. HQ holds the few decisions about it that are made once, then forgotten, and have no symptom until the day they matter.
+type TailscaleDeviceSpec struct {
+	// ConnectionRef The connection HQ uses to change this device.
+	ConnectionRef string `json:"connection_ref"`
+
+	// KeyExpiryDisabled Otherwise the device goes offline when its key expires.
+	KeyExpiryDisabled bool `json:"key_expiry_disabled"`
+
+	// Name The device name, as the tailnet reports it.
+	Name string `json:"name"`
+}
+
+// TailscaleDeviceStatus A device as its reconcile left it.
+type TailscaleDeviceStatus struct {
+	KeyExpires        string `json:"key_expires"`
+	KeyExpiryDisabled bool   `json:"key_expiry_disabled"`
+	Name              string `json:"name"`
+	Online            bool   `json:"online"`
+}
+
 // TailscaleOAuthClientRecord The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.
 type TailscaleOAuthClientRecord struct {
 	ConnectionRef string    `json:"connection_ref"`
@@ -4776,6 +5359,21 @@ type TailscalePolicyRecord struct {
 	SSHRules      []PolicySSHRule      `json:"ssh_rules"`
 	Tags          []PolicyTag          `json:"tags"`
 	Tests         []PolicyTest         `json:"tests"`
+}
+
+// TailscalePolicySpec The tailnet's access policy, as HQ last read it. Not something an operator adds here: it exists because a tailnet does. “created_from“ keeps it out of the "add a resource" picker for that reason: there is exactly one, and it arrived with the credential.
+type TailscalePolicySpec struct {
+	// ConnectionRef The Tailscale connection the policy is read through.
+	ConnectionRef string `json:"connection_ref"`
+
+	// Document The tailnet's access policy.
+	Document string `json:"document"`
+}
+
+// TailscalePolicyStatus The access policy as its reconcile left it.
+type TailscalePolicyStatus struct {
+	Applied  bool   `json:"applied"`
+	Document string `json:"document"`
 }
 
 // TailscaleScope A scope a Tailscale credential is granted, which a refused read or change names.

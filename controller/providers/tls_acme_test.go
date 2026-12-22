@@ -21,7 +21,7 @@ import (
 
 // issuanceSpec covers a name and its wildcard: two authorizations, one
 // challenge record name.
-var issuanceSpec = TLSCertificateSpec{CertificateName: "a", Domains: []string{"a.example", "*.a.example"}}
+var issuanceSpec = runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"a.example", "*.a.example"}}
 
 type issuance struct {
 	r       *Registry
@@ -189,13 +189,13 @@ func TestIssuanceRegistersANewAccountOnce(t *testing.T) {
 // A failure at any step leaves the lineage that was there, or none, and no
 // challenge record behind.
 func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
-	refused := TLSCertificateSpec{CertificateName: "a", Domains: []string{"refused.example"}}
+	refused := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"refused.example"}}
 	if err := validating.store.AddBlockedDomain(refused.Domains[0]); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
 		name    string
-		spec    TLSCertificateSpec
+		spec    runtime.TLSCertificateSpec
 		prepare func(*issuance)
 		want    string
 		records int

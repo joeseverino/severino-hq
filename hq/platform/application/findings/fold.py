@@ -8,7 +8,7 @@ One rule saying the same of several things of one kind is one cause, said
 once for them all with each beneath it (``one_per_cause``).
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import replace
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
@@ -146,17 +146,18 @@ def _name(finding: Finding) -> str:
     return finding.subject_link.label if finding.subject_link else finding.subject
 
 
-def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
+def one_per_cause(findings: Iterable[Finding], moving: Container[str] = ()) -> tuple[Finding, ...]:
     """``findings`` with those one rule says alike of several things of one
     kind as one finding, where the first stood: one release or one setting is
     one item naming how many it reaches, each beneath it as it says itself.
 
     Alike is the same claim at the same tone, told to the same readers: a
-    claim never names its subject, so the same words of two are one fact."""
+    claim never names its subject, so the same words of two are one fact. One
+    whose workflow instance is among ``moving``, its work under way, stands alone."""
 
     alike: dict[object, list[Finding]] = {}
     for place, finding in enumerate(findings):
-        alike.setdefault(_cause(finding) or place, []).append(finding)
+        alike.setdefault((finding.instance not in moving and _cause(finding)) or place, []).append(finding)
     return tuple(_one(members) for members in alike.values())
 
 
@@ -170,11 +171,11 @@ def _kind(finding: Finding) -> str:
 
 def _cause(finding: Finding) -> tuple[object, ...] | None:
     """What ``finding`` is alike with others in, None where it stands alone:
-    about one part of its subject, a request a person decides, work under
-    way, or the cause of others already. Two settled different ways (one a
+    about one part of its subject, a request a person decides, or the cause
+    of others already. Two settled different ways (one a
     playbook's, one its operator's) are two items, each asking its own."""
 
-    if not _kind(finding) or finding.part or finding.held or finding.under_way or finding.consequences:
+    if not _kind(finding) or finding.part or finding.held or finding.consequences:
         return None
     return (
         finding.rule,

@@ -39,6 +39,7 @@ from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
 from hq.platform.application.references import Kind
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.security import API_INTERFACE, CONTROLLER_INTERFACE, WEB_INTERFACE, Principal
 from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
@@ -623,7 +624,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                 f"certificate-{index}",
                 {"certificate_name": f"example-cert-{index}", "domains": [f"*.{zone}"], "install_on": ["example-npm"]},
                 now,
-                status={"not_after": (now + timedelta(days=20 + 30 * index)).isoformat()},
+                status=certificate_served(not_after=(now + timedelta(days=20 + 30 * index)).isoformat()),
             )
         )
     ManagedResource.objects.bulk_create(resources, batch_size=500)
@@ -761,6 +762,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             OperationRequest(
                 resource=resources[index % len(resources)],
                 action="reconcile",
+                title=f"Apply HQ's config: {resources[index % len(resources)].key}",
                 state="succeeded" if index % 9 else "failed",
                 requested_actor="example-controller" if index % 3 == 0 else "bench",
                 requested_interface=CONTROLLER_INTERFACE if index % 3 == 0 else WEB_INTERFACE,
@@ -947,13 +949,14 @@ def _busy_jobs(user, count: int) -> None:
 def _busy_runs(count: int) -> None:
     """Runs and applies like those already queued, asked again over a year, a few failed."""
 
-    shapes = list(OperationRequest.objects.values_list("resource_id", "action", "input", "requested_actor"))
+    shapes = list(OperationRequest.objects.values_list("resource_id", "action", "title", "input", "requested_actor"))
     now = timezone.now()
     operations = OperationRequest.objects.bulk_create(
         [
             OperationRequest(
                 resource_id=resource,
                 action=action,
+                title=title,
                 input=asked,
                 state="failed" if index % 17 == 0 else "succeeded",
                 requested_actor=actor,
@@ -962,7 +965,7 @@ def _busy_runs(count: int) -> None:
                 result={"changed": False},
                 completed_at=now,
             )
-            for index, (resource, action, asked, actor) in enumerate(
+            for index, (resource, action, title, asked, actor) in enumerate(
                 shapes[index % len(shapes)] for index in range(count)
             )
         ],

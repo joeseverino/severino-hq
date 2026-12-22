@@ -26,7 +26,7 @@ from hq.platform.application.automation_runs import capability_name, operation_r
 from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing
 from hq.platform.application.held_answer import pending
-from hq.platform.application.instances import instances, row
+from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_ways import way_here
@@ -166,16 +166,15 @@ class BuiltTests(TestCase):
                         self.assertEqual(held, [row["key"] for row in rows], f"{name}: the page of {example.key}")
                     # Where its row is its step's (``instances.row``), its latest word is one
                     # unclosed phrase saying nothing its title or mark says.
-                    each = instances().get(instance)
-                    if (own := row(each) if each is not None else None) is not None:
-                        said, mark = own.gist, own.standing.label if own.standing else ""
-                        place = own.claim.rpartition(" on ")[2] if " on " in own.claim else ""
+                    for own in (item for item in rows if f":finding:{instance}" in item["key"] and not item["held"]):
+                        said, mark = own["detail"], own["standing"]["label"] if own["standing"] else ""
+                        place = own["claim"].rpartition(" on ")[2] if " on " in own["claim"] else ""
                         self.assertFalse(
                             said.endswith(".")
                             or "·" in said
                             or (mark and restates(said, mark, opening=True))
                             or (place and restates(said, place, inside=True)),
-                            f"{name}: {own.claim!r} says {said!r}",
+                            f"{name}: {own['claim']!r} says {said!r}",
                         )
                     # An agent reads the same row in the workflow's answer.
                     self.assertEqual(read["row"], example.row, f"{name}: the answer of {instance}")

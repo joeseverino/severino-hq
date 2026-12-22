@@ -9,7 +9,7 @@ from django.urls import path, reverse
 
 from hq.platform.core import revisions, speculation
 from hq.platform.core.bench import seed
-from hq.platform.core.bench_requests import pages
+from hq.platform.core.bench_requests import page_routes, pages
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
@@ -79,7 +79,8 @@ class SpeculativeRequestTests(TestCase):
         seeded = seed(0.05)
         self.client.force_login(seeded.user)
         walked = pages(seeded)
-        self.assertGreater(len(walked), 50)
+        bare = {name for name, route in page_routes().items() if not route.pattern.pattern.converters}
+        self.assertLessEqual(bare, walked.keys())
         refused = []
         for name, url in walked.items():
             if "?" in name:

@@ -42,14 +42,14 @@ see break: content past the page's edge, cut or out of reach, one thing drawn
 over another, an accessibility or focus failure, a color too faint to read, a
 control too small or unlabeled, the page jumping under a press, a page error.
 What looks imperfect and loses nothing (where a line wraps, a stray word, a
-frame short of its box) is a report: listed with its page's picture beside
-the verdict, failing nothing. Alignment, evenness, placement and proportion
-are taste, held by review and by looking (`mise run dev:look`), never by a
-number; [Held by eye](#held-by-eye) collects the ones a gate is most tempted
-to measure. So each check of the layout survey (`CHECKS` in
-`tools/browser/probes/`) says in its `reader_sees` what a reader sees when it
-fails, and in its `role` whether that is a gate or a report, the one
-declaration the browser verdict and `dev:look` read.
+frame short of its box) has no check: the Browser changes job draws every
+page and catalog entry before and after a change, and a person reads what
+moved. Alignment, evenness, placement and proportion are taste, held by
+review and by looking (`mise run dev:look`), never by a number;
+[Held by eye](#held-by-eye) collects the ones a gate is most tempted to
+measure. So each check of the layout survey (`CHECKS` in
+`tools/browser/probes/`) fails what it finds, and says in its `reader_sees`
+what a reader sees when it does.
 
 ## Rules
 
@@ -185,7 +185,7 @@ styled in one place. Every other text wraps. A box that
 clips something other than text (a frame's corners, a scroll region) says why
 beside its declaration.
 *Gate:* `lint:css` (`cutText` in `tools/lint/stylelint.config.mjs`), and the
-layout survey's `cut and closed`, `cut when open` and `cut beside room`.
+layout survey's `cut and closed` and `cut when open`.
 
 Where a line breaks is the browser's: text wraps as CSS wraps it, a name at its
 hyphens, and a word only where it alone is longer than its line
@@ -450,7 +450,7 @@ there once: no page draws it again as a line, a paragraph or a control.
 `refused presses saying why`.
 
 **A frame is filled.** A frame across the page is filled by what it holds,
-or narrowed to it. *Gate:* `frames filled` in the layout survey.
+or narrowed to it.
 
 A value goes under its label only where the box cannot hold both on one line.
 The same holds for a node key beside its machine and a piece of evidence beside

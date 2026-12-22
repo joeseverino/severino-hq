@@ -22,6 +22,7 @@ from ..references import Kind
 from ..tone import Phrase, Tone, TonedChoices
 lazy from ..automation_logins import refusing_machines
 lazy from ..cadence import heard
+lazy from ..certificates import served
 lazy from ..inbound_events import channel
 lazy from ..locate import host_of, machines_index
 lazy from .credential_sight import credential_refusals, sight_by_connection, stale_readings, unread
@@ -101,8 +102,8 @@ def _use(provider: str) -> Use | None:
 
     issues = [kind for kind, spec in PROVIDERS.items() if spec.issued_by == provider]
     if issues:
-        statuses = ManagedResource.objects.filter(kind__in=issues).values_list("status", flat=True)
-        issued = (moment(str((status or {}).get("not_before") or "")) for status in statuses)
+        records = ManagedResource.objects.filter(kind__in=issues)
+        issued = (moment(report.not_before) for record in records if (report := served(record)))
         newest = max(filter(None, issued), default=None)
         return Use(newest, "issued") if newest else None
     held = CONNECTION_KINDS.get(provider)

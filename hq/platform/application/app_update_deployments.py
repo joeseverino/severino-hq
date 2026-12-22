@@ -18,8 +18,8 @@ from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationR
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
-    DeploymentState,
     GitHubDeploymentSpec,
+    GitHubDeploymentState,
     deployments_page,
 )
 lazy from hq.platform.core.audit import made_under
@@ -63,7 +63,7 @@ def run_started(run: OperationRequest, _then: dict[str, Any]) -> dict[str, Any]:
     return asked(run, "in_progress")
 
 
-def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
+def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]:
     """Write each machine's deployment of the apply ``run`` at ``state`` and
     queue its reconcile as the run's own next step, once per change: what was
     asked, by each declaration's key."""

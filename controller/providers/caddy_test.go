@@ -179,8 +179,8 @@ func TestCaddySkippedHostIsAFailedStep(t *testing.T) {
 		"down": {exits: map[string]int{"routes": 255}},
 		"odd":  {answers: map[string]string{"routes": `[]`}},
 	})
-	if _, err := r.caddyRoutes(t.Context()); err != nil {
-		t.Fatal(err)
+	if records, err := r.caddyRoutes(t.Context()); err == nil {
+		t.Fatalf("no edge answered, and the routes read %+v", records)
 	}
 	steps := []string{}
 	for _, failure := range r.Commands.StepFailures() {
@@ -237,7 +237,7 @@ func TestCaddyRouteCertificates(t *testing.T) {
 		{"a target that answers with no certificate says it must be redeployed", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com"), "certificates": ""}},
 			"app.example.com", "", caddyNoCertificateOperation, false},
 		{"a target that could not be asked says why", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com")}, exits: map[string]int{"certificates": 255, "certificate": 255}},
-			"app.example.com", "", "its certificates were not read: SSH certificate for edge: exit 255: refused", false},
+			"app.example.com", "", "its certificates were not read: SSH certificates for edge: exit 255: refused", false},
 		{"one of two reported names the other unread", &sshHost{answers: map[string]string{"routes": caddyLoading(2, "app.example.com", "other.example.org"), "certificate": exact}, exits: map[string]int{"certificates": 127}},
 			"other.example.org", "", "the edge loads 2 certificates from files and its target reports 1; " + edge.Redeploy, false},
 		{"a certificate that does not parse is said so", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com"), "certificates": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"}},
@@ -267,7 +267,7 @@ func TestCaddyRouteCertificates(t *testing.T) {
 }
 
 func TestRenderCaddyRoutes(t *testing.T) {
-	rendered, err := renderCaddyRoutes([]CaddyRouteInFile{
+	rendered, err := renderCaddyRoutes([]runtime.CaddyRouteInFile{
 		{Domain: "b.example.com", Upstream: "app:8080"},
 		{Domain: "a.example.com", Upstream: "https://backend.example.com:8443"},
 		{Domain: "nowhere.example.com"},
@@ -281,27 +281,27 @@ func TestRenderCaddyRoutes(t *testing.T) {
 	if rendered != want {
 		t.Fatalf("rendered\n%s\nwant\n%s", rendered, want)
 	}
-	plain, err := renderCaddyRoutes([]CaddyRouteInFile{{Domain: "*.example.com", Upstream: "h2c://app:80"}}, "")
+	plain, err := renderCaddyRoutes([]runtime.CaddyRouteInFile{{Domain: "*.example.com", Upstream: "h2c://app:80"}}, "")
 	if err != nil || !strings.Contains(plain, "*.example.com {\n\treverse_proxy h2c://app:80\n}") || strings.Contains(plain, "tls ") {
 		t.Fatalf("%v\n%s", err, plain)
 	}
 
 	for _, test := range []struct {
 		name      string
-		route     CaddyRouteInFile
+		route     runtime.CaddyRouteInFile
 		directory string
 	}{
-		{"an upstream that would write directives", CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:80\n}\nevil.example.com {\n\tfile_server"}, ""},
-		{"a domain that would write directives", CaddyRouteInFile{Domain: "a.example.com {\n\timport /etc/passwd\n}\nb.example.com", Upstream: "app:80"}, ""},
-		{"a placeholder never reaches the file", CaddyRouteInFile{Domain: "a.example.com", Upstream: "{http.request.host}:443"}, ""},
-		{"a second directive on the line", CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:8080\r\nimport /etc/passwd"}, ""},
-		{"two upstreams", CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:8080 app:9090"}, ""},
-		{"a quoted upstream", CaddyRouteInFile{Domain: "a.example.com", Upstream: `"app:8080"`}, ""},
-		{"two hostnames", CaddyRouteInFile{Domain: "a.example.com, b.example.com", Upstream: "app:8080"}, ""},
-		{"a directory that is not one plain path", CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:80"}, "/certs\n\troot *"},
+		{"an upstream that would write directives", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:80\n}\nevil.example.com {\n\tfile_server"}, ""},
+		{"a domain that would write directives", runtime.CaddyRouteInFile{Domain: "a.example.com {\n\timport /etc/passwd\n}\nb.example.com", Upstream: "app:80"}, ""},
+		{"a placeholder never reaches the file", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: "{http.request.host}:443"}, ""},
+		{"a second directive on the line", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:8080\r\nimport /etc/passwd"}, ""},
+		{"two upstreams", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:8080 app:9090"}, ""},
+		{"a quoted upstream", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: `"app:8080"`}, ""},
+		{"two hostnames", runtime.CaddyRouteInFile{Domain: "a.example.com, b.example.com", Upstream: "app:8080"}, ""},
+		{"a directory that is not one plain path", runtime.CaddyRouteInFile{Domain: "a.example.com", Upstream: "app:80"}, "/certs\n\troot *"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := renderCaddyRoutes([]CaddyRouteInFile{test.route}, test.directory); err == nil {
+			if _, err := renderCaddyRoutes([]runtime.CaddyRouteInFile{test.route}, test.directory); err == nil {
 				t.Fatal("rendered")
 			}
 		})
@@ -319,7 +319,7 @@ func TestCaddyReconcile(t *testing.T) {
 		"routes": []any{Object{"domain": "a.example.com", "upstream": "app:80"}}}
 
 	plan, err := r.runAction(t.Context(), runtime.ResourceKindCaddyRoute, "reconcile", spec, nil, false)
-	if err != nil || plan.Changed || plan.Status.(CaddyRouteStatus).Routes != 1 || len(target.asked) != 0 {
+	if err != nil || plan.Changed || plan.Status.(runtime.CaddyRouteStatus).Routes != 1 || len(target.asked) != 0 {
 		t.Fatalf("a plan writes nothing: %v %+v %v", err, plan, target.asked)
 	}
 	applied, err := r.runAction(t.Context(), runtime.ResourceKindCaddyRoute, "reconcile", spec, nil, true)

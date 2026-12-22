@@ -5,37 +5,42 @@ check of how it came back. One waiting period is one restart, keyed by the
 machine's node and when its flag was written (``since``); only the
 ``host.boot`` reading of a start after that moment says it restarted, since
 a flag removed by hand looks the same. Its row is the ``reboot-pending``
-finding (``findings.reboot``)."""
+finding, which says beside it what restarts and since when it waits, before
+either surprises anyone (docs/Derived-Facts.md says how they are read)."""
 
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
+
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import BOOT_KIND, EDGE_REBOOT_KIND, PROVIDER as HOST, REBOOT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
-from .findings.reboot import RebootState, states
-from .findings.steps import Do, Does, Yours
+from .findings.model import Finding, FindingEstate, opens
+from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
 from .integration_specs import Offer
-from .labels import dotted, lower_first
-from .moments import moment
+from .labels import dotted, lower_first, say
+from .moments import moment, since_when, when_at
 from .projection import projected
 from .quoted import Quoted
+from .reading_facts import OnEachMachine, ReadingRow, placed
 from .references import Kind
 from .sequence_steps import PERSON, UNLESS_STALLED
-from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
+from .sequences import Example, Finds, Holds, Read, SequenceSpec, StepSpec
 from .tone import Tone
+from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
 lazy from .automation_sources import HEAD
-lazy from .facts import stored_snapshots
+lazy from .facts import snapshots_of, stored_snapshots
 lazy from .findings.derived import read_gate
-lazy from .findings.model import Finding, opens
 lazy from .playbook_reach import reachable
 lazy from .topology import derive_topology
+lazy from .topology_estate import machine_nodes
 lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
 
@@ -47,7 +52,150 @@ if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
 
 NAME = "restart"
+# The rule a machine's waiting restart is raised by.
 RULE = "reboot-pending"
+
+# What logind's scheduled action does, as a sentence says it.
+_ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
+
+
+@dataclass(frozen=True, slots=True)
+class RebootState(ReadingRow):
+    """A machine's restart state as its record says it."""
+
+    KIND = REBOOT_KIND
+
+    pending: bool = False
+    since: str = ""
+    packages: tuple[str, ...] = ()
+    scheduled_action: str = ""
+    scheduled_at: str = ""
+    read_at: str = ""
+
+    @property
+    def scheduled(self) -> str:
+        """When logind will act, as HQ writes a moment; "" when nothing is scheduled."""
+
+        at = moment(self.scheduled_at) if self.scheduled_action else None
+        return when_at(at) if at else ""
+
+    @property
+    def action(self) -> str:
+        return _ACTIONS.get(self.scheduled_action, self.scheduled_action)
+
+
+@dataclass(frozen=True, slots=True)
+class EdgeRebootState(RebootState):
+    """An edge's restart state, with the connection its receiver answered through."""
+
+    KIND = EDGE_REBOOT_KIND
+
+    connection_ref: str = ""
+
+    @property
+    @override
+    def through(self) -> str:
+        return self.connection_ref
+
+
+def _claim(rows: tuple[RebootState, ...]) -> str:
+    (row, *_) = rows
+    if not row.pending:
+        return f"Scheduled to {row.action} at {row.scheduled}"
+    if row.scheduled:
+        return f"Needs a restart, scheduled for {row.scheduled}"
+    return "Needs a restart"
+
+
+def _waited(rows: tuple[RebootState, ...]) -> str:
+    """Since when it has waited, and what updated, where the reading says."""
+
+    (row, *_) = rows
+    since = moment(row.since)
+    waited = say(t"Waiting {since_when(since)}") if row.pending and since else ""
+    packages = (
+        f"for {get_text_list(list(row.packages[:3]) + ([counted(len(row.packages) - 3, 'more', 'more')] if len(row.packages) > 3 else []), 'and')}"
+        if row.packages
+        else ""
+    )
+    return ended(" ".join(part for part in (waited, packages) if part)) if waited or packages else ""
+
+
+def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
+    since = moment(row.since)
+    return (
+        *((("Waiting", since_when(since)),) if row.pending and since else ()),
+        *((("Packages", ", ".join(row.packages)),) if row.packages else ()),
+        *((("Scheduled", f"To {row.action} at {row.scheduled}"),) if row.scheduled else ()),
+    )
+
+
+def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
+    # What waits on it and when it is due are its evidence already.
+    if row.scheduled:
+        return ByHand.on(node.label, "Cancel restart", "shutdown -c", Why.NOT_GRANTED)
+    return ByHand.on(
+        node.label,
+        "Schedule restart",
+        "shutdown -r 03:00",
+        Why.NOT_GRANTED,
+        ("HQ reads the time back and shows it here.",),
+    )
+
+
+# A scheduled restart happens on its own, so nothing offers to schedule another.
+_ON_ITS_OWN = Yours(
+    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel restart"),
+    "It restarts on its own at the time scheduled.",
+)
+
+
+# A machine that waits on a restart, or has one scheduled, when it was read.
+_flagged = OnEachMachine(
+    rule=RULE,
+    row=RebootState,
+    picked=lambda row: row.pending or bool(row.scheduled),
+    severity=lambda _rows: Tone.ATTENTION,
+    claim=_claim,
+    gist=_waited,
+    evidence=_evidence,
+    fixes=_steps,
+    remedy=lambda rows: _ON_ITS_OWN if rows[0].scheduled else None,
+    until=lambda rows: moment(rows[0].scheduled_at) if rows[0].scheduled else None,
+)
+# The same, of each edge.
+_edge_flagged = replace(_flagged, row=EdgeRebootState)
+
+
+@projected
+def states() -> dict[str, RebootState]:
+    """Each machine's restart state by its node. A controller can run on an
+    edge of its own, so one machine can hold both readings: the newer says it."""
+
+    machine = machine_nodes()
+    found: dict[str, RebootState] = {}
+    for row in (RebootState, EdgeRebootState):
+        for snapshot in snapshots_of(row.KIND):
+            for item in row.rows(snapshot):
+                node = placed({}, machine, snapshot.controller_id, item.through).id
+                if (held := found.get(node)) is None or item.read_at > held.read_at:
+                    found[node] = item
+    return found
+
+
+def _waiting(estate: FindingEstate) -> dict[str, Finding]:
+    """One finding per machine, by its node, from its newer reading, under the
+    controller's reading's scope, so its identity holds while the two are
+    read in turn."""
+
+    newest = states()
+    return {
+        finding.subject: replace(finding, scope=REBOOT_KIND)
+        for finding in (*_flagged(estate), *_edge_flagged(estate))
+        if (row := newest.get(finding.subject)) is not None and finding.scope == row.KIND
+    }
+
+
 # How a check of logind's locks words those that refuse a shutdown, as its
 # run's result says it: "0 blocking and 1 delaying shutdown locks".
 _BLOCKING = re.compile(r"\b(\d+) blocking\b")
@@ -148,11 +296,6 @@ class Restart:
         """Whether its flag is gone and HQ has yet to see how the machine came back."""
 
         return not self.waiting and RESTART.of(self, self.key).at is not None
-
-    def speaks(self, finding: Finding) -> Finding:
-        """``finding``, the machine's that waits on it, as it stands (``findings.reboot``)."""
-
-        return _speaks(self, finding)
 
 
 @projected
@@ -335,45 +478,9 @@ def _sees(reader: Principal, node_id: str) -> bool:
     return node is not None and (gate := read_gate(told, node)) is not None and reader.permits(*gate)
 
 
-def _row_of(finding: Finding) -> str:
-    return (
-        next((key for key, each in RESTART.now().items() if each.node == finding.subject), "")
-        if finding.rule == RULE
-        else ""
-    )
-
-
 def _about(restart: Restart) -> str:
     return f"Restart {restart.host}"
 
-
-# The example estate's machine, waiting since the moment its restart sets (``example_estate.automation``).
-_WAITING = "machine:docker-host-01@2026-12-01T03:00:00Z"
-
-RESTART = SequenceSpec(
-    NAME,
-    (READY, SCHEDULE, SCHEDULED, BACK, VERIFIED),
-    about=_about,
-    subjects=_subjects,
-    reads=lambda row, held: _restart(row.key, row, held),
-    offering=_offering,
-    row_of=_row_of,
-    # A schedule asked for waits only while its machine waits on a restart none has scheduled.
-    needs=lambda restart, _held: restart.waiting and restart.scheduled_at is None,
-    examples={
-        "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
-        "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
-        "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="run"),
-        "asked": Example("restart-asked", _WAITING, SCHEDULE, IDLE, row="approve"),
-        # The flag went while an agent's schedule waited: nothing needs it, and HQ checks the machine came back.
-        "cleared": Example("restart-cleared", _WAITING, BACK, QUEUED, row="waiting"),
-        "refused": Example("restart-refused", _WAITING, SCHEDULE, FAILED, SCHEDULE, row="run"),
-        "scheduled": Example("restart-scheduled", _WAITING, SCHEDULED, IDLE, row="waiting"),
-        "cancelled": Example("restart-cancelled", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
-        "verifying": Example("restart-verifying", _WAITING, BACK, RUNNING, row="waiting"),
-        "verified": Example("restart-verified", _WAITING, row="yours"),
-    },
-)
 
 # Why HQ checks a restart, and what the person does while that is under way, once one failed, or once asked.
 _WHY = "A restart takes down everything on the machine, so HQ checks it before and after."
@@ -381,28 +488,39 @@ _UNDER_WAY = Yours(UNLESS_STALLED, _WHY)
 _FAILED = Yours(Do("Read what its check said, then run the check again.", label="Refresh"), _WHY)
 
 
-def _speaks(restart: Restart, finding: Finding) -> Finding:
+def _pending(estate: FindingEstate) -> tuple[Finding, ...]:
+    """The finding of each machine that waits on a restart, as that restart
+    stands, and of each whose restart HQ has yet to see it come back from, so
+    none is left unchecked unsaid."""
+
+    found = _waiting(estate)
+    restarts: dict[str, Restart] = {}
+    for restart in RESTART.now().values():
+        restarts.setdefault(node := restart.node, restart)
+        if node not in found and restart.unchecked:
+            found[node] = Finding(
+                rule=RULE, subject=node, scope=REBOOT_KIND, claim="Restart flag cleared", severity=Tone.ATTENTION
+            )
+    return tuple(_said(restarts[node], each) if node in restarts else each for node, each in found.items())
+
+
+def _said(restart: Restart, finding: Finding) -> Finding:
     """``finding`` as ``restart`` stands: the press of the step that is the
-    person's, the work moving it while HQ's is under way, and what failed
-    where a step did, in the words its work said. It opens the restart's page."""
+    person's, none while HQ's is under way, and what failed where a step did,
+    in the words its work said. It opens the restart's page."""
 
     way = RESTART.of(restart, restart.key)
-    finding = replace(finding, primary=RESTART.opens(restart.key))
+    finding = replace(finding, primary=RESTART.opens(restart.key), instance=way.key)
     if (at := way.at) is None or at.title == SCHEDULED.title:
         return finding
     if at.standing.state == FAILED:
         lead = _host_change(restart.host) if at.title == SCHEDULE.title else None
-        again = () if way.yours else _again(restart, boot=at.title != READY.title)
-        return replace(
-            finding,
-            gist=ended(dotted(at.said, at.detail)),
-            primary=lead or finding.primary,
-            remedy=None if way.yours else _FAILED,
-            fixes=finding.fixes if way.yours else again,
-        )
+        finding = replace(finding, gist=ended(dotted(at.said, at.detail)), primary=lead or finding.primary, remedy=None)
     if way.yours:
         return finding
-    return replace(finding, under_way=at.standing, remedy=_UNDER_WAY, fixes=())
+    if at.standing.state == FAILED:
+        return replace(finding, remedy=_FAILED, fixes=_again(restart, boot=at.title != READY.title))
+    return replace(finding, remedy=_UNDER_WAY, fixes=())
 
 
 def _again(restart: Restart, *, boot: bool) -> tuple[Does, ...]:
@@ -421,6 +539,46 @@ def _host_change(host: str) -> ActionLink | None:
         if (yours := HEAD.of(way, key).yours) is not None and yours.standing.url:
             return opens(f"Open {lower_first(yours.title)}", yours.standing.url)
     return None
+
+
+# The example estate's machine, waiting since the moment its restart sets (``example_estate.automation``).
+_WAITING = "machine:docker-host-01@2026-12-01T03:00:00Z"
+
+PENDING = Finds(
+    RULE,
+    "Waiting on a restart",
+    Plays(Do("Schedule the restart for a quiet hour.", label="Schedule restart")),
+    clears="",
+    under_way="an update waits on a restart to take effect",
+    failed="",
+    detects=_pending,
+)
+RESTART = SequenceSpec(
+    NAME,
+    (READY, SCHEDULE, SCHEDULED, BACK, VERIFIED),
+    about=_about,
+    subjects=_subjects,
+    reads=lambda row, held: _restart(row.key, row, held),
+    offering=_offering,
+    finds=PENDING,
+    # A schedule asked for waits only while its machine waits on a restart none has scheduled.
+    needs=lambda restart, _held: restart.waiting and restart.scheduled_at is None,
+    examples={
+        "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
+        "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
+        "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="run"),
+        "asked": Example("restart-asked", _WAITING, SCHEDULE, IDLE, row="approve"),
+        # The flag went while an agent's schedule waited: nothing needs it, and HQ checks the machine came back.
+        "cleared": Example("restart-cleared", _WAITING, BACK, QUEUED, row="waiting"),
+        "refused": Example("restart-refused", _WAITING, SCHEDULE, FAILED, SCHEDULE, row="run"),
+        "scheduled": Example("restart-scheduled", _WAITING, SCHEDULED, IDLE, row="waiting"),
+        "cancelled": Example("restart-cancelled", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
+        "verifying": Example("restart-verifying", _WAITING, BACK, RUNNING, row="waiting"),
+        "verified": Example("restart-verified", _WAITING, row="yours"),
+    },
+)
+
+RULES = RESTART.rules()
 
 
 def ask_due(kinds: Iterable[str], *, principal: Principal) -> None:

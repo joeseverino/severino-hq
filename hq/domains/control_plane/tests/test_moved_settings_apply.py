@@ -22,7 +22,7 @@ from hq.platform.application.certificates import UploadCertificateCommand, store
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
-from hq.platform.application.report_testing import bridged, report_connections
+from hq.platform.application.report_testing import bridged, certificate_served, report_connections
 from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
 from hq.platform.application.sweep_verdict import SweepStep, begin
@@ -172,7 +172,7 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
         )
         self.settle()
         certificate = ManagedResource.objects.get(key="example-wildcard")
-        certificate.status = {"not_after": (timezone.now() + timedelta(days=10)).isoformat()}
+        certificate.status = certificate_served(not_after=(timezone.now() + timedelta(days=10)).isoformat())
         certificate.generation += 1
         certificate.save(update_fields=("status", "generation"))
 

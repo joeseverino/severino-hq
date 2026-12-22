@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.infrastructure import resolved_spec
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import connection, declare
 
 from ..models import ManagedResource, OperationRequest
@@ -104,8 +105,8 @@ class DeliveryTargetConfirmationTests(TestCase):
     confirms the target, or its "last confirmed" says *never* forever.
     """
 
-    def _report(self, consumers):
-        certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
+    def _report(self, status, certificate=None):
+        certificate = certificate or declare("example-wildcard", "tls.certificate", certificate_spec())
         operation = OperationRequest.objects.create(
             resource=certificate,
             action=OperationRequest.Action.RECONCILE,
@@ -120,7 +121,7 @@ class DeliveryTargetConfirmationTests(TestCase):
             ControllerReport(
                 success=True,
                 observed_generation=certificate.generation,
-                status={"consumers": consumers},
+                status=status,
             ),
             controller_id="example-controller",
         )
@@ -133,7 +134,18 @@ class DeliveryTargetConfirmationTests(TestCase):
 
         declare_targets()
 
-        self._report([{"consumer": "edge-caddy", "domain": "health.example.com"}])
+        self._report(certificate_served(consumers=[{"consumer": "edge-caddy", "domain": "health.example.com"}]))
+
+        self.assertIsNotNone(self._confirmed("edge"))
+        self.assertIsNone(self._confirmed("a-shared-host"))
+
+    def test_an_uploaded_certificate_confirms_every_place_it_was_installed(self):
+        declare_targets()
+
+        self._report(
+            {"certificate_name": "uploaded", "domains": []},
+            declare("uploaded", "tls.uploaded_certificate", {"certificate_name": "uploaded", "install_on": ["edge"]}),
+        )
 
         self.assertIsNotNone(self._confirmed("edge"))
         self.assertIsNone(self._confirmed("a-shared-host"))
@@ -141,7 +153,7 @@ class DeliveryTargetConfirmationTests(TestCase):
     def test_a_report_with_no_observations_confirms_nothing(self):
         declare_targets()
 
-        self._report([])
+        self._report(certificate_served())
 
         self.assertIsNone(self._confirmed("edge"))
 

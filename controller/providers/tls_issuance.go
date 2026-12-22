@@ -85,7 +85,7 @@ var (
 
 // lineagePath is where this certificate's lineage is kept, for a name that is
 // one: certificate/<name>, beside the account keys.
-func (r *Registry) lineagePath(spec TLSCertificateSpec) (string, error) {
+func (r *Registry) lineagePath(spec runtime.TLSCertificateSpec) (string, error) {
 	if len([]rune(spec.CertificateName)) > certificateNameLength || !certificateName.MatchString(spec.CertificateName) {
 		return "", &ProviderError{Message: "the certificate name is not a name HQ can keep a certificate under"}
 	}
@@ -97,7 +97,7 @@ func (r *Registry) lineagePath(spec TLSCertificateSpec) (string, error) {
 }
 
 // checkedDomains is the names an order asks for, each a domain name.
-func checkedDomains(spec TLSCertificateSpec) ([]string, error) {
+func checkedDomains(spec runtime.TLSCertificateSpec) ([]string, error) {
 	for _, domain := range spec.Domains {
 		if !certificateDomain.MatchString(domain) {
 			return nil, &ProviderError{Message: "a certificate domain is not a domain name"}
@@ -119,7 +119,7 @@ func readLineage(dir string) ([]byte, []byte, error) {
 }
 
 // lineage is the certificate last saved for this spec.
-func (r *Registry) lineage(spec TLSCertificateSpec) ([]byte, []byte, error) {
+func (r *Registry) lineage(spec runtime.TLSCertificateSpec) ([]byte, []byte, error) {
 	dir, err := r.lineagePath(spec)
 	if err != nil {
 		return nil, nil, err
@@ -132,7 +132,7 @@ func (r *Registry) lineage(spec TLSCertificateSpec) ([]byte, []byte, error) {
 }
 
 // lineageMaterial reads the lineage only when called, so an unchanged pass never opens the key.
-func (r *Registry) lineageMaterial(spec TLSCertificateSpec) func() ([]byte, []byte, error) {
+func (r *Registry) lineageMaterial(spec runtime.TLSCertificateSpec) func() ([]byte, []byte, error) {
 	return func() ([]byte, []byte, error) {
 		dir, err := r.lineagePath(spec)
 		if err != nil {
@@ -143,7 +143,7 @@ func (r *Registry) lineageMaterial(spec TLSCertificateSpec) func() ([]byte, []by
 }
 
 // resumableLineage reuses a newer artifact a failed transaction left, instead of issuing again.
-func (r *Registry) resumableLineage(spec TLSCertificateSpec, deployedFingerprint string) ([]byte, []byte, bool, error) {
+func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, deployedFingerprint string) ([]byte, []byte, bool, error) {
 	dir, err := r.lineagePath(spec)
 	if err != nil {
 		return nil, nil, false, err
@@ -299,7 +299,7 @@ func writeNew(path string, data []byte, mode os.FileMode) error {
 // spec's lineage. Nothing is saved unless the whole order succeeded and the
 // certificate covers the spec's names with the key beside it; the challenge
 // records are removed either way, after the save.
-func (r *Registry) issueCertificate(ctx context.Context, spec TLSCertificateSpec) ([]byte, []byte, error) {
+func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertificateSpec) ([]byte, []byte, error) {
 	lineage, err := r.lineagePath(spec)
 	if err != nil {
 		return nil, nil, err

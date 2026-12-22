@@ -2,29 +2,6 @@ package providers
 
 import "encoding/json"
 
-// Cloudflare kind payloads: spec and observed arrive opaque in the bridge
-// contract; statuses and records are what HQ stores for the kind.
-
-type CloudflareDNSRecordSpec struct {
-	Zone       string `json:"zone"`
-	Name       string `json:"name"`
-	RecordType string `json:"record_type"`
-	Content    string `json:"content"`
-	TTL        int    `json:"ttl"` // 1 is automatic
-	Priority   *int   `json:"priority"`
-	Proxied    bool   `json:"proxied"`
-}
-
-type CloudflareDNSRecordObserved struct {
-	RecordID string `json:"record_id"`
-}
-
-type CloudflareDNSDeleteStatus struct {
-	Zone    string `json:"zone"`
-	Name    string `json:"name"`
-	Removed bool   `json:"removed"`
-}
-
 type CloudflareAnalyticsSite struct {
 	SiteTag       string `json:"site_tag"`
 	Host          string `json:"host"`

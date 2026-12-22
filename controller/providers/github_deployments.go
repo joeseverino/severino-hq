@@ -164,11 +164,10 @@ func payloadOf(payload json.RawMessage) deploymentPayload {
 var githubDeploymentWrite = githubapi.AppPermissions{Deployments: githubapi.AppPermissionsDeploymentsWrite}
 
 // GitHubDeploymentSpec is a github.deployment declaration.
-type GitHubDeploymentSpec = runtime.GitHubDeploymentSpec
 
 // githubDeploy makes the run's deployment where none is yet, then posts its
 // declared state unless its newest status says it already.
-func (r *Registry) githubDeploy(ctx context.Context, spec GitHubDeploymentSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubDeploy(ctx context.Context, spec runtime.GitHubDeploymentSpec, _ Object, apply bool) (Result, error) {
 	which := short(spec.Sha, 7) + " of " + spec.Repository + " to " + spec.Environment
 	if !apply {
 		return Result{Changed: true, Message: "Would mark the deployment of " + which + " " + string(spec.State) + "."}, nil
@@ -222,7 +221,7 @@ func (r *Registry) githubDeploy(ctx context.Context, spec GitHubDeploymentSpec, 
 
 // deploymentOfRun is the ID of the deployment of spec's commit to its
 // environment whose payload names its run, 0 where none does.
-func (g *githubRepository) deploymentOfRun(ctx context.Context, spec GitHubDeploymentSpec) (int, error) {
+func (g *githubRepository) deploymentOfRun(ctx context.Context, spec runtime.GitHubDeploymentSpec) (int, error) {
 	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{Sha: new(spec.Sha), Environment: new(spec.Environment), PerPage: new(githubDeploymentsPage)}))
 	if err != nil {
 		return 0, err

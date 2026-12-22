@@ -143,7 +143,7 @@ func TestGitHubProposeWritesOnlyWhereItMay(t *testing.T) {
 			if !ok {
 				t.Fatalf("err %v", err)
 			}
-			if status, _ := refusal.Status.(runtime.GitHubProposalStatus); status.Refused != test.why {
+			if status, _ := refusal.Status.(runtime.GitHubProposalStatus); deref(status.Refused) != test.why {
 				t.Errorf("status %+v, want %q", refusal.Status, test.why)
 			}
 			if len(h.writes()) != 0 {

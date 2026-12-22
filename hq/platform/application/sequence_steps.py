@@ -251,9 +251,11 @@ class Lines:
 
     @property
     def under_way(self) -> Standing | None:
-        """How the work moving it stands while that is under way, which its card asks again on until it ends."""
+        """How the work moving it stands while that is under way, a step HQ has yet to
+        start and stalls on among it, which its card asks again on until it ends."""
 
-        return self.step.standing if self.step.live and self.sequence.at_work else None
+        awaited = self.stalls_after is not None and self.step.standing.state == IDLE and self.step.until is None
+        return self.step.standing if (self.step.live or awaited) and self.sequence.at_work else None
 
     @property
     def stopped(self) -> tuple[tuple[str, Any], ...]:

@@ -85,7 +85,6 @@ func (r *Registry) composition() Composition {
 }
 
 // GitHubDeliverySpec is a github.delivery declaration.
-type GitHubDeliverySpec = runtime.GitHubDeliverySpec
 
 // extensionDelivery is how far one extension's latest admission is from production.
 type extensionDelivery struct {
@@ -216,7 +215,7 @@ func runAfter(runs []githubapi.WorkflowRun, since string) *githubapi.WorkflowRun
 }
 
 // delivery is every extension, with how far its latest admission is from production.
-func (r *Registry) delivery(ctx context.Context, c githubConnection, spec GitHubDeliverySpec) ([]extensionDelivery, error) {
+func (r *Registry) delivery(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]extensionDelivery, error) {
 	composed := r.composition()
 	if len(composed.Extensions) == 0 {
 		return []extensionDelivery{}, nil
@@ -263,7 +262,7 @@ func (r *Registry) delivery(ctx context.Context, c githubConnection, spec GitHub
 
 // pipelineRuns is Compose's and Deploy's recent runs on the branch: a
 // composition is one until it publishes, then the other until it is live.
-func (r *Registry) pipelineRuns(ctx context.Context, c githubConnection, spec GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
+func (r *Registry) pipelineRuns(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
 	found := []githubapi.WorkflowRun{}
 	for _, workflow := range []string{spec.Workflow, githubDeploy} {
 		runs, err := r.workflowRuns(ctx, c, spec.Repository, workflow,
@@ -291,7 +290,7 @@ func production(extensions []extensionDelivery) string {
 	return strings.Join(pending, " ")
 }
 
-func deliveryRecord(spec GitHubDeliverySpec, extensions []extensionDelivery) runtime.GitHubDeliveryRecord {
+func deliveryRecord(spec runtime.GitHubDeliverySpec, extensions []extensionDelivery) runtime.GitHubDeliveryRecord {
 	record := runtime.GitHubDeliveryRecord{Repository: spec.Repository, Workflow: spec.Workflow, Branch: spec.Branch, Production: production(extensions), Extensions: []runtime.DeliveredExtension{}}
 	for _, extension := range extensions {
 		stage, state := "live", ""
@@ -320,7 +319,7 @@ func (r *Registry) githubDeliveryInventory(ctx context.Context) ([]runtime.GitHu
 	if err != nil {
 		return nil, err
 	}
-	spec := GitHubDeliverySpec{Repository: repository, Workflow: githubCompose, Branch: githubMainBranch, Production: runtime.GitHubDeliveryProductionCurrent}
+	spec := runtime.GitHubDeliverySpec{Repository: repository, Workflow: githubCompose, Branch: githubMainBranch, Production: runtime.GitHubDeliveryProductionCurrent}
 	extensions, err := r.delivery(ctx, c, spec)
 	if err != nil {
 		return nil, err
@@ -333,7 +332,7 @@ type githubCheckReport struct {
 	Status, Conclusion, Title, Summary, DetailsURL, ExternalID string
 }
 
-func checkReport(extension extensionDelivery, spec GitHubDeliverySpec, image string) githubCheckReport {
+func checkReport(extension extensionDelivery, spec runtime.GitHubDeliverySpec, image string) githubCheckReport {
 	if !extension.behind() {
 		return githubCheckReport{Status: "completed", Conclusion: "success", Title: "Live in production",
 			Summary: "Production runs `" + short(extension.running, 12) + "` in `" + cmp.Or(image, githubComposedImage) + "`."}
@@ -437,7 +436,7 @@ func (r *Registry) announce(ctx context.Context, c githubConnection, extension e
 // githubDeliveryReconcile reports each pending extension's stage on its
 // commit, and announces a newly live one. A composition that ended without
 // deploying is degraded and never retried here.
-func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec GitHubDeliverySpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.GitHubDeliverySpec, _ Object, apply bool) (Result, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
 		return Result{}, err

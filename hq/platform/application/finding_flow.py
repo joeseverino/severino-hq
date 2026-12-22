@@ -138,11 +138,11 @@ def _carried() -> dict[str, WorkflowInstance]:
     return {row.finding: row for row in recent_rows() if row.finding}
 
 
-def carried_as(finding: Finding) -> str:
-    """The instance of another workflow opened from ``finding``, by name, whose row the finding is; "" for none."""
+def opened_from(finding: Finding) -> tuple[WorkflowInstance, ...]:
+    """The instance of each workflow work was started in from ``finding``: its own run's, then the other's."""
 
-    row = _carried().get(finding_key(finding))
-    return row.name if row is not None else ""
+    key = finding_key(finding)
+    return tuple(rows[key] for rows in (_started(), _carried()) if key in rows)
 
 
 def unread(finding: Finding) -> Standing | None:
@@ -252,12 +252,6 @@ def _reads(row: WorkflowInstance, held: ApprovalRequest | None) -> FindingRun:
     return FindingRun(row.key, next(iter(row.runs), None), held)
 
 
-def _row_of(finding: Finding) -> str:
-    """The key of ``finding`` while anything is filed under it, an ask or a run."""
-
-    return key if (key := finding_key(finding)) in _started() else ""
-
-
 def _about(way: FindingRun) -> str:
     found = rule_for(rule_of(way.key))
     return found.title if found else "Finding"
@@ -276,8 +270,6 @@ FINDING_RUN = SequenceSpec(
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
     needs=_asks_still,
-    # A finding is the row of the runs started from it.
-    row_of=_row_of,
     examples={
         "still-found": Example(
             "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="run"

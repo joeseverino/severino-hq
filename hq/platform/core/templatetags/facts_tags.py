@@ -189,9 +189,8 @@ FACTS = Part(
     floor and the gaps between them. A band holding an
     identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
     to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
-    on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
-    stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
-    across cells is better than a gap inside one.
+    on its line and no word breaks. Each cell is its own stack, top-aligned, its value right under its
+    label, no taller than what it holds; a ragged line across cells is better than a gap inside one.
 
     A band draws no box of its own: a box is the card around it, so a band outside a card draws none.
     Anywhere but a card holding it alone (a section's body, a card holding more, the page's ground)
@@ -237,7 +236,7 @@ FACTS = Part(
     A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
     the title while its facts fit there, and on a line of its own under it, from the page's edge,
     where not. Fewer than four readings take a column each as wide as four would, so two stand
-    together rather than at the far ends of the head. *Gate:* `readings apart` in the survey.
+    together rather than at the far ends of the head.
 
     A list, the default, is the facts about one thing, each label beside its value. It lays as many
     pairs to a row as keep each a short label and a short value wide, so a few short facts fill a

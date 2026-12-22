@@ -445,9 +445,9 @@ class ApproveUpdateTests(TestCase):
         (steps,) = page.context["entries"]
         merging = [step for step in steps.lines if step.page.operation_id == str(merge.pk)]
         self.assertEqual(len(merging), 1)
-        # The pull request's record only anchored the merge, so it is gone and the step opens the merge's own entry.
+        # The pull request's record only anchored the merge, so it is gone and the step opens the update.
         self.assertFalse(ManagedResource.objects.filter(kind="github.pull_request").exists())
-        self.assertEqual(merging[0].url, reverse("core:audit_detail", args=[merging[0].page.pk]))
+        self.assertEqual(merging[0].url, update.url)
 
     def merged_on_main(self):
         """Its pull request closed, and the default branch's head pinning what it merged."""
@@ -475,6 +475,7 @@ class ApproveUpdateTests(TestCase):
         )
         from ..app_update_flow import UPDATE
         from ..attention import rows
+        from ..instances import stands
         from .test_containers import named, queued
 
         # Its card keeps how it went, the run's page named by its standing.
@@ -492,7 +493,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIsNone(self.act(page.context["container"]))
         self.assertFalse([item for item in queued() if "app" in named(item, "Container")])
         (row,) = [item for item in rows() if item.rule == UPDATE.name]
-        self.assertTrue(row.under_way.live)
+        self.assertTrue(stands(row).under_way.live)
 
     def test_a_second_apply_while_one_runs_is_refused_with_that_run(self):
         from ..app_update_approval import APPLY as APPLY_UPDATE

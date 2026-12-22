@@ -1,0 +1,1081 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Tailscale API",
+  "version": "v2"
+ },
+ "servers": [
+  {
+   "url": "https://api.tailscale.com/api/v2"
+  }
+ ],
+ "paths": {
+  "/device/{deviceId}/attributes": {
+   "get": {
+    "operationId": "getDevicePostureAttributes",
+    "parameters": [
+     {
+      "name": "deviceId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DevicePostureAttributes"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/device/{deviceId}/key": {
+   "post": {
+    "operationId": "updateDeviceKey",
+    "parameters": [
+     {
+      "name": "deviceId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation."
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "keyExpiryDisabled": {
+          "type": "boolean",
+          "description": "- If `true`, disable the device's key expiry. The original key expiry time is still maintained. Upon re-enabling, the key will expire at that original time.\n- If `false`, enable the device's key expiry. Sets the key to expire at the original expiry time prior to disabling. The key may already have expired. In that case, the device must be re-authenticated.\n"
+         }
+        },
+        "required": [
+         "keyExpiryDisabled"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/device/{deviceId}/routes": {
+   "get": {
+    "operationId": "listDeviceRoutes",
+    "parameters": [
+     {
+      "name": "deviceId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeviceRoutes"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "setDeviceRoutes",
+    "parameters": [
+     {
+      "name": "deviceId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeviceRoutes"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "routes": {
+          "type": "array",
+          "description": "The new list of enabled subnet routes.\n",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/acl": {
+   "get": {
+    "operationId": "getPolicyFile",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "setPolicyFile",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/acl/preview": {
+   "post": {
+    "operationId": "previewRuleMatches",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "type",
+      "in": "query",
+      "description": "Specify for which type of resource (user or IP port) matching rules are to be fetched.\nRead about [previewing changes in the admin console](https://tailscale.com/docs/features/tailnet-policy-file/manage-tailnet-policies#preview-changes).\n\nOAuth Scope: `policy_file:read`.\n",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "x-enumDescriptions": {
+        "user": "Specify `user` if the `previewFor` value is a user's email.\nNote that `user` remains in the API for compatibility purposes,\nbut has been replaced by `src` in policy files.\n",
+        "ipport": "Specify `ipport` if the `previewFor` value is an IP address and port.\nNote that `ipport` remains in the API for compatibility purposes,\nbut has been replaced by `dst` in policy files.\n"
+       },
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "name": "previewFor",
+      "in": "query",
+      "description": "- If `type` is `user`, provide the email of a valid user with registered machines.\n- If `type` is `ipport`, provide an IP address + port: `10.0.0.1:80`.\n\nThe supplied policy file is queried with this parameter to determine which rules match.\n",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The list of rules that apply to the resource.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "matches": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "users": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              },
+              "description": "Source entities affected by the rule.\n"
+             },
+             "ports": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              },
+              "description": "Destinations that can be accessed.\n"
+             },
+             "lineNumber": {
+              "type": "integer",
+              "description": "The rule's location in the policy file.\n"
+             }
+            },
+            "required": [
+             "users",
+             "ports",
+             "lineNumber"
+            ]
+           }
+          },
+          "type": {
+           "type": "string",
+           "description": "Echoes the `type` provided in the request.\n"
+          },
+          "previewFor": {
+           "type": "string",
+           "description": "Echoes the `previewFor` provided in the request.\n"
+          }
+         },
+         "required": [
+          "matches",
+          "type",
+          "previewFor"
+         ]
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/acl/validate": {
+   "post": {
+    "operationId": "validateAndTestPolicyFile",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Validation or tests have run. An empty response body implies passing validation or tests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "message": {
+           "type": "string"
+          },
+          "data": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/devices": {
+   "get": {
+    "operationId": "listTailnetDevices",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "fields",
+      "description": "Optionally controls whether the response returns **all** fields or only a predefined subset of fields.\nCurrently, there are two supported options:\n\n- **`all`:** return all fields in the response\n- **`default`:** return the following fields\n  - `addresses`\n  - `id`\n  - `nodeId`\n  - `user`\n  - `name`\n  - `hostname`\n  - `clientVersion`\n  - `updateAvailable`\n  - `os`\n  - `created`\n  - `connectedToControl`\n  - `lastSeen`\n  - `keyExpiryDisabled`\n  - `expires`\n  - `authorized`\n  - `isExternal`\n  - `machineKey`\n  - `nodeKey`\n  - `blocksIncomingConnections`\n  - `tailnetLockKey`\n  - `tailnetLockError`\n  - `tags`\n  - `isEphemeral`\n\nIf the `fields` parameter is not supplied, then the default (limited fields) option is used.\n",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "devices": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Device"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/dns/configuration": {
+   "get": {
+    "operationId": "getDnsConfiguration",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DnsConfiguration"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/dns/nameservers": {
+   "get": {
+    "operationId": "listDnsNameservers",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "dns": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "DNS nameservers.\n"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/dns/preferences": {
+   "get": {
+    "operationId": "getDnsPreferences",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succesful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DnsPreferences"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/keys/{keyId}": {
+   "get": {
+    "operationId": "getKey",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "keyId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.\n\nResponse for a revoked (deleted) or expired key will have an `invalid` field set to true.\n",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Key"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/services": {
+   "get": {
+    "operationId": "listServices",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "vipServices": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/VIPServiceInfo"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/settings": {
+   "get": {
+    "operationId": "getTailnetSettings",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TailnetSettings"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tailnet/{tailnet}/users": {
+   "get": {
+    "operationId": "listUsers",
+    "parameters": [
+     {
+      "name": "tailnet",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful operation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "users": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/User"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Device": {
+    "type": "object",
+    "description": "A Tailscale device (sometimes referred to as *node* or *machine*), is any computer or mobile device that joins a tailnet.\n\nEach device has a unique ID (`nodeId` in the schema below) that is used to identify the device in API calls.\nThis ID can be found by going to the [Machines](https://login.tailscale.com/admin/machines) page in the admin console,\nselecting the relevant device, then finding the ID in the Machine Details section.\nYou can also [list all devices](#tag/devices/get/tailnet/{tailnet}/devices) in the tailnet to get their `nodeId` values.\n",
+    "properties": {
+     "addresses": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "A list of Tailscale IP addresses for the device,\nincluding both IPv4 (formatted as 100.x.y.z)\nand IPv6 (formatted as fd7a:115c:a1e0:a:b:c:d:e) addresses.\n"
+     },
+     "nodeId": {
+      "type": "string",
+      "description": "The preferred identifier for a device;\nsupply this value wherever {deviceId} is indicated in the endpoint.\n"
+     },
+     "user": {
+      "type": "string",
+      "description": "The user who registered the node. For untagged nodes,\n this user is the device owner.\n"
+     },
+     "name": {
+      "type": "string",
+      "description": "The MagicDNS name of the device.\nLearn more about MagicDNS at https://tailscale.com/docs/features/magicdns.\n"
+     },
+     "hostname": {
+      "type": "string",
+      "description": "The machine name in the admin console.\nLearn more about machine names at https://tailscale.com/docs/concepts/machine-names.\n"
+     },
+     "clientVersion": {
+      "type": "string",
+      "description": "The version of the Tailscale client\nsoftware; this is empty for external devices.\n"
+     },
+     "updateAvailable": {
+      "type": "boolean",
+      "description": "'true' if a Tailscale client version\nupgrade is available. This value is empty for external devices.\n"
+     },
+     "os": {
+      "type": "string",
+      "description": "The operating system that the device is running.\n"
+     },
+     "connectedToControl": {
+      "type": "boolean",
+      "description": "Indicates if the device recently maintained a TCP connection to the Tailscale control server.\n"
+     },
+     "lastSeen": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the device was last connected to the Tailscale control server. Omitted if the device has never been online or `connectedToControl` is true.\n"
+     },
+     "keyExpiryDisabled": {
+      "type": "boolean",
+      "description": "'true' if the keys for the device will not expire.\nLearn more at https://tailscale.com/docs/features/access-control/key-expiry.\n"
+     },
+     "expires": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The expiration date of the device's auth key.\nLearn more about key expiry at https://tailscale.com/docs/features/access-control/key-expiry.\n"
+     },
+     "authorized": {
+      "type": "boolean",
+      "description": "'true' if the device has been authorized to join the tailnet; otherwise, 'false'.\nLearn more about device authorization at https://tailscale.com/docs/features/access-control/device-management/device-approval.\n"
+     },
+     "isExternal": {
+      "type": "boolean",
+      "description": "'true', indicates that a device is not a member of the tailnet, but is shared in to the tailnet;\nif 'false', the device is a member of the tailnet.\nLearn more about node sharing at https://tailscale.com/docs/features/sharing.\n"
+     },
+     "nodeKey": {
+      "type": "string",
+      "description": "Mostly for internal use, required for select operations, such as adding a node to a locked tailnet.\nLearn about tailnet locks at https://tailscale.com/docs/features/tailnet-lock.\n"
+     },
+     "blocksIncomingConnections": {
+      "type": "boolean",
+      "description": "'true' if the device is not allowed to accept any connections over Tailscale, including pings.\nLearn more in the \"Allow incoming connections\" section of https://tailscale.com/docs/features/client/manage-preferences.\n"
+     },
+     "enabledRoutes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The subnet routes for this device that have been approved by a tailnet admin.\nLearn more about subnet routes at https://tailscale.com/docs/features/subnet-routers.\n"
+     },
+     "advertisedRoutes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The subnets this device requests to expose.\nLearn more about subnet routes at https://tailscale.com/docs/features/subnet-routers.\n"
+     },
+     "clientConnectivity": {
+      "type": "object",
+      "description": "clientConnectivity provides a report on the device's current physical network conditions.\n",
+      "properties": {
+       "endpoints": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Client's magicsock UDP IP:port endpoints (IPv4 or IPv6).\n"
+       }
+      },
+      "example": {
+       "endpoints": [
+        "199.9.14.201:59128",
+        "192.68.0.21:59128"
+       ],
+       "latency": {
+        "Dallas": {
+         "latencyMs": 60.463043
+        },
+        "New York City": {
+         "preferred": true,
+         "latencyMs": 31.323811
+        }
+       },
+       "mappingVariesByDestIP": false,
+       "clientSupports": {
+        "hairPinning": null,
+        "ipv6": false,
+        "pcp": false,
+        "pmp": false,
+        "udp": false,
+        "upnp": false
+       }
+      }
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Lets you assign an identity to a device that is separate from human users, and use it as part of an ACL to restrict access.\nOnce a device is tagged, the tag is the owner of that device.\nA single node can have multiple tags assigned.\nThis value is empty for external devices.\nLearn more about tags at https://tailscale.com/docs/features/tags.\n"
+     },
+     "tailnetLockError": {
+      "type": "string",
+      "description": "Indicates an issue with the tailnet lock node-key signature on this device.\nThis field is only populated when tailnet lock is enabled.\n"
+     },
+     "tailnetLockKey": {
+      "type": "string",
+      "description": "The node's tailnet lock key.\nEvery node generates a tailnet lock key (so the value will be present) even if tailnet lock is not enabled.\nLearn more about tailnet lock at https://tailscale.com/docs/features/tailnet-lock.\n"
+     },
+     "sshEnabled": {
+      "type": "boolean",
+      "description": "'true' if Tailscale SSH is enabled on this device.\nLearn more about Tailscale SSH at https://tailscale.com/docs/features/tailscale-ssh.\n"
+     }
+    }
+   },
+   "DevicePostureAttributes": {
+    "type": "object",
+    "properties": {
+     "attributes": {
+      "type": "object",
+      "description": "Contains all the posture attributes assigned to a node.\nAttribute values can be strings, numbers or booleans.\n",
+      "additionalProperties": {
+       "x-additionalPropertiesName": "Posture attributes",
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "boolean"
+        }
+       ]
+      }
+     }
+    },
+    "example": {
+     "attributes": {
+      "custom:myScore": 80,
+      "custom:diskEncryption": true,
+      "custom:myAttribute": "my_value",
+      "node:os": "linux",
+      "node:osVersion": "5.19.0-42-generic",
+      "node:tsReleaseTrack": "stable",
+      "node:tsVersion": "1.40.0",
+      "node:tsAutoUpdate": false,
+      "node:tsStateEncrypted": false
+     },
+     "expiries": {
+      "custom:myScore": "2024-04-23T18:25:43.511Z"
+     }
+    }
+   },
+   "DeviceRoutes": {
+    "type": "object",
+    "properties": {
+     "advertisedRoutes": {
+      "type": "array",
+      "description": "The subnets this device requests to expose.\n",
+      "items": {
+       "type": "string"
+      }
+     },
+     "enabledRoutes": {
+      "type": "array",
+      "description": "The subnet routes for this device that have been approved by a tailnet admin.\n",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "DnsConfiguration": {
+    "type": "object",
+    "properties": {
+     "nameservers": {
+      "type": "array",
+      "description": "Global DNS resolvers to use. If `preferences.overrideLocalDNS` is true, these override the local OS configuration; otherwise they are used as fallback resolvers.\n",
+      "items": {
+       "$ref": "#/components/schemas/DnsConfigurationResolver"
+      }
+     },
+     "splitDNS": {
+      "type": "object",
+      "description": "Map of DNS name suffixes (domains) to lists of resolvers for Split DNS and advanced routing overlays.\n",
+      "additionalProperties": {
+       "x-additionalPropertiesName": "Domain names to DNS resolvers",
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "$ref": "#/components/schemas/DnsConfigurationResolver"
+       }
+      },
+      "example": {
+       "corp.example.com": [
+        {
+         "address": "10.0.0.53",
+         "useWithExitNode": true
+        },
+        {
+         "address": "10.0.1.53",
+         "useWithExitNode": true
+        }
+       ],
+       "other.internal": [
+        {
+         "address": "10.0.2.53",
+         "useWithExitNode": false
+        }
+       ]
+      }
+     },
+     "searchPaths": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Search domain paths to apply.\n"
+     },
+     "preferences": {
+      "$ref": "#/components/schemas/DnsConfigurationPreferences"
+     }
+    }
+   },
+   "DnsConfigurationPreferences": {
+    "type": "object",
+    "properties": {
+     "overrideLocalDNS": {
+      "type": "boolean",
+      "description": "If true, resolvers in `nameservers` override the local OS DNS configuration; if false, local resolvers are used.\n"
+     },
+     "magicDNS": {
+      "type": "boolean",
+      "description": "Whether MagicDNS is enabled for this tailnet.\n"
+     }
+    }
+   },
+   "DnsConfigurationResolver": {
+    "type": "object",
+    "properties": {
+     "address": {
+      "type": "string",
+      "description": "IPv4 or IPv6 address of the DNS resolver.\n"
+     },
+     "useWithExitNode": {
+      "type": "boolean",
+      "description": "If true, this resolver should still be used when a device is configured to use a Tailscale exit node. Requires Tailscale v1.88.1 or later.\n"
+     }
+    }
+   },
+   "DnsPreferences": {
+    "type": "object",
+    "properties": {
+     "magicDNS": {
+      "type": "boolean",
+      "description": "Whether MagicDNS is active for this tailnet.\n"
+     }
+    },
+    "required": [
+     "magicDNS"
+    ]
+   },
+   "Key": {
+    "type": "object",
+    "description": "An API access token or Auth Key.\n",
+    "properties": {
+     "keyType": {
+      "type": "string",
+      "description": "The type of key. Can be one of \"auth\", \"client\", \"federated\", or \"api\".\n- \"auth\" refers to machine auth keys.\n- \"client\" refers to OAuth clients.\n- \"federated\" refers to federated identities.\n- \"api\" refers to personal API access tokens or tokens generated using an OAuth client or federated identity.\n"
+     },
+     "scopes": {
+      "type": "array",
+      "description": "A list of scopes granted to the key.\n\nOnly applies to OAuth clients, API access tokens, and federated identities.\n",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "array",
+      "description": "A list of tags associated to the trust credential. \nAuth keys created with this client must have these exact tags, or tags owned by the client's tags. \nMandatory if the scopes include \"devices:core\" or \"auth_keys\". \n\nOnly applies to OAuth clients and federated identities.\n",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "TailnetSettings": {
+    "type": "object",
+    "description": "Settings for a tailnet.\n",
+    "properties": {
+     "aclsExternallyManagedOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Prevents users from editing policies in the admin console to avoid conflicts with external management workflows like GitOps or Terraform.\n"
+     },
+     "devicesApprovalOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Whether [device approval](/docs/features/access-control/device-management/device-approval) is enabled for the tailnet.\n"
+     },
+     "devicesAutoUpdatesOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Whether [auto updates](/docs/features/client/update#auto-updates) are enabled for devices that belong to this tailnet.\n"
+     },
+     "devicesKeyDurationDays": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 180,
+      "description": "The [key expiry](/docs/features/access-control/key-expiry) duration for devices on this tailnet.\n"
+     },
+     "usersApprovalOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Whether [user approval](/docs/features/access-control/user-approval) is enabled for this tailnet.\n"
+     },
+     "regionalRoutingOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "readOnly": true,
+      "description": "Whether [regional routing](/docs/features/route-selection#regional-routing) is enabled for the tailnet.\nA PATCH request should prefer setting `routeSelection`.\nA PATCH request must not specify both the `regionalRoutingOn` and `routeSelection` fields.\n"
+     },
+     "postureIdentityCollectionOn": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Whether [identity collection](/docs/features/access-control/device-management/how-to/manage-identity) is enabled for [device posture](/docs/features/device-posture) integrations for the tailnet.\n"
+     },
+     "httpsEnabled": {
+      "type": [
+       "boolean",
+       "null"
+      ],
+      "description": "Whether provisioning of [HTTPS certificates](/docs/how-to/set-up-https-certificates) is enabled for this tailnet.\n"
+     }
+    }
+   },
+   "User": {
+    "type": "object",
+    "description": "Representation of a user within a tailnet.\n",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The unique identifier for the user.\nSupply this value wherever {userId} is indicated in an endpoint.\n"
+     },
+     "displayName": {
+      "type": "string",
+      "description": "The name of the user.\n"
+     },
+     "loginName": {
+      "type": "string",
+      "description": "The emailish login name of the user.\n"
+     },
+     "created": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The time the user joined their tailnet.\n"
+     },
+     "role": {
+      "type": "string",
+      "description": "The role of the user. Learn more about [user roles](/docs/reference/user-roles).\n"
+     },
+     "status": {
+      "type": "string",
+      "x-enumDescriptions": {
+       "active": "Last seen within 28 days.",
+       "idle": "Last seen longer than 28 days.",
+       "suspended": "Suspended from accessing the tailnet.",
+       "needs-approval": "Unable to join tailnet until approved.",
+       "over-billing-limit": "Unable to join tailnet until billing count increased."
+      },
+      "description": "The status of the user.\n"
+     },
+     "lastSeen": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The later of either:\n- The last time any of the user's nodes were connected to the network.\n- The last time the user authenticated to any tailscale service, including the admin panel.\n"
+     }
+    }
+   },
+   "VIPServiceInfo": {
+    "type": "object",
+    "description": "An information summary for a Service.\n\nEach Service has a unique name within the tailnet, one IPv4 and one IPv6 address, optional comment, list of ports, \nand optional tags.\n",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The unique name of the Service."
+     },
+     "addrs": {
+      "type": "array",
+      "description": "The IP addresses assigned to the Service: the IPv4 followed by the IPv6.\n",
+      "items": {
+       "type": "string"
+      }
+     },
+     "comment": {
+      "type": "string",
+      "description": "An optional comment for the Service."
+     },
+     "ports": {
+      "type": "array",
+      "description": "A list of protocol:port pairs to be exposed by the Service.\n\nThe only supported protocol is \"tcp\" at this time. \"do-not-validate\" can be used to skip validation.\n",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -38,7 +38,7 @@ from .tone import Phrase, words_and_tone
 lazy from .derivations import as_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
 lazy from .moments import today
-lazy from .work_runs import operation_name, standing as work_standing
+lazy from .work_runs import standing as work_standing
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -361,6 +361,6 @@ def _ending(spec: SequenceSpec[Any], row: WorkflowInstance) -> tuple[tuple[Step,
         return tuple(asked if step is at else step for step in steps) or (asked,), asked
     if sequence is None or not sequence.steps:
         # Nothing HQ reads says it any more (its record is gone), so its work alone does.
-        steps = tuple(Step(operation_name(each), work_standing(each), by=HOST) for each in reversed(row.runs))
+        steps = tuple(Step(each.title, work_standing(each), by=HOST) for each in reversed(row.runs))
         return steps, next((step for step in steps if not step.done), None)
     return (sequence.steps, sequence.at) if over(sequence) else (None, None)

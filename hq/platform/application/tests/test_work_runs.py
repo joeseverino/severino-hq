@@ -61,21 +61,17 @@ class OrderTests(WorkRunsTestCase):
         type(record).objects.filter(pk=record.pk).update(created_at=timezone.now() - timedelta(hours=hours))
         return record
 
-    def test_a_run_is_called_by_its_playbook_s_title_and_found_by_it(self):
-        """The title the playbook was adopted with, on every list of work; a
-        run of a playbook no longer adopted keeps its id."""
-
-        restarted = self.run_of(APP)
+    def test_a_run_keeps_the_title_its_playbook_had_when_asked_and_is_found_by_it(self):
         titles = "hq.platform.application.automation_adoption.playbook_titles"
         with mock.patch(titles, return_value={RESTART: "Restart a service"}):
+            restarted = self.run_of(APP)
+        # Renamed since, or no longer adopted, it is still the run that was asked.
+        with mock.patch(titles, return_value={RESTART: "Example renamed"}):
             (row,) = self.listed()
             (found,) = self.read(query="restart a serv")
             (machine_row,) = runs_on(APP)
         self.assertEqual((row.id, row.title, found["id"]), (str(restarted.pk), "Restart a service", str(restarted.pk)))
         self.assertEqual(machine_row.title, "Restart a service")
-        with mock.patch(titles, return_value={}):
-            (row,) = self.listed()
-        self.assertIn(RESTART, row.title)
 
 
 class KindFilterTests(WorkRunsTestCase):

@@ -17,6 +17,8 @@ from cryptography.x509.oid import ExtensionOID, NameOID
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from hq.domains.control_plane.models import ApprovalRequest, CertificateMaterial, SealedSecret
+from hq.domains.control_plane.provider_spec import expiry_phrase
+from hq.domains.control_plane.providers import readout_rows
 from hq.platform.application.markup_testing import all_elements
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core import secrets
@@ -325,6 +327,16 @@ class CoverageTests(TestCase):
 
         self.assertEqual(self.resource.observed_generation, 0)
         self.assertEqual(self.covered(), ("grafana.example",))
+
+    def test_it_expires_when_the_uploaded_certificate_does(self):
+        """An install reports no expiry: the one HQ read from the file is shown."""
+
+        self.assertEqual([row.observed for row in readout_rows(self.resource)], [""])
+
+        self.upload()
+
+        expires = CertificateMaterial.objects.get().not_after
+        self.assertEqual([row.observed for row in readout_rows(self.resource)], [expiry_phrase(expires)])
 
     def test_one_HQ_has_not_been_given_yet_covers_nothing(self):
         self.assertEqual(self.covered(), ())

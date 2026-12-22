@@ -24,6 +24,7 @@ from ..infrastructure import managed
 from ..inventory_testing import store
 from ..policy_fixes import amend, empty_groups, policy_without_empty_groups
 from ..record_errors import PolicyError, RecordNotFound
+from ..report_testing import certificate_served
 from ..security import cli_principal, mcp_principal
 from ..tone import Tone
 from .finding_examples.connections.findings import TAILNET
@@ -165,7 +166,7 @@ class PolicyAmendmentCapabilityTests(TestCase):
         for kind, devices in TAILNET.items():
             store(kind, *devices)
         consumer = {"domain": "app.example.com", "endpoint": "100.64.0.2", "port": "443"}
-        declare("a-certificate", "tls.certificate", status={"unreachable_consumers": [consumer]})
+        declare("a-certificate", "tls.certificate", status=certificate_served(unreachable=[consumer]))
 
         for asker in (mcp_principal(), cli_principal()):
             with self.subTest(asker=asker.interface):

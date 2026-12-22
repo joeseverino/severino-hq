@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -256,8 +255,8 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 			pass.pulls = append(pass.pulls, records[i].pulls...)
 		}
 	}
-	if len(names) > 0 && len(refused) == len(names) {
-		return githubPass{err: fmt.Errorf("every repository refused its reading: %w", refused[0])}
+	if err := everyRefused("every repository refused its reading", refused, len(names)); err != nil {
+		return githubPass{err: err}
 	}
 	return pass
 }

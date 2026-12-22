@@ -2,42 +2,34 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/providers/tailscaleapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
-	tsapi "tailscale.com/client/tailscale/v2"
 )
 
-// tailnetAPI is the default control server; a connection's <PREFIX>_URL
-// replaces it. Tailscale publishes no description to vendor and the official
-// client keeps its default unexported, so this is its one statement here.
-const tailnetAPI = "https://api.tailscale.com/api/v2"
+// ownTailnet names the tailnet a credential belongs to, in every path that
+// takes one.
+const ownTailnet = "-"
 
-// tailnetClient is one connection's access to the Tailscale API: its base URL
-// and the token exchanged for it. Every tailnet request goes through call.
+// tailnetClient is one connection's access to the Tailscale API.
 type tailnetClient struct {
-	r     *Registry
-	base  string
-	token string
+	*tailscaleapi.ClientWithResponses
 }
 
 // tailnetBase is where the tailnet API lives: TailnetURL, else the public one.
 func (r *Registry) tailnetBase() string {
-	if base := strings.TrimRight(strings.TrimSpace(r.TailnetURL), "/"); base != "" {
-		return base
-	}
-	return tailnetAPI
+	return cmp.Or(strings.TrimRight(strings.TrimSpace(r.TailnetURL), "/"), tailscaleapi.ServerURL)
 }
 
 // defaultEndpoints is where each provider's API lives when its connection
@@ -52,39 +44,12 @@ func (r *Registry) tailnetClient(ctx context.Context, connectionRef string) (tai
 	if err != nil {
 		return tailnetClient{}, err
 	}
-	return tailnetClient{r: r, base: r.tailnetBase(), token: token}, nil
-}
-
-// call sends one request to the tailnet API: base URL and bearer auth are set
-// here, extra carries the headers that differ per call.
-func (c tailnetClient) call(ctx context.Context, method, path string, extra map[string]string, body any) (json.RawMessage, error) {
-	return c.r.HTTP.Request(ctx, c.base+path, method, c.headers(extra), body)
-}
-
-// callHeader is a GET that also returns one response header.
-func (c tailnetClient) callHeader(ctx context.Context, path string, extra map[string]string, name string) (json.RawMessage, string, error) {
-	answer, err := c.r.HTTP.Exchange(ctx, c.base+path, "GET", c.headers(extra), nil)
-	return answer.Body, answer.Header.Get(name), err
-}
-
-func (c tailnetClient) headers(extra map[string]string) map[string]string {
-	headers := map[string]string{"Authorization": "Bearer " + c.token}
-	maps.Copy(headers, extra)
-	return headers
-}
-
-var jsonBody = map[string]string{"Content-Type": "application/json"}
-
-// tailnet is a path under the tailnet this credential belongs to.
-func tailnet(path string) string { return "/tailnet/-/" + path }
-
-// tailnetDevicePath is a path under one device.
-func tailnetDevicePath(identifier, tail string) string {
-	return "/device/" + url.PathEscape(identifier) + "/" + tail
+	doer := vendorDoer{r: r, headers: map[string]string{"Authorization": "Bearer " + token}, cache: "tailscale:" + connectionRef}
+	return tailnetClient{&tailscaleapi.ClientWithResponses{ClientInterface: &tailscaleapi.API{Server: r.tailnetBase() + "/", Client: doer}}}, nil
 }
 
 // tailnetNode is one node of the local daemon's status (Self, or a Peer). The
-// official API client does not model the daemon's local API.
+// published API does not describe the daemon's local one.
 type tailnetNode struct {
 	ID             string   `json:"ID"`
 	HostName       string   `json:"HostName"`
@@ -110,29 +75,7 @@ type tailnetNode struct {
 	Login string `json:"-"`
 }
 
-type tailnetToken struct {
-	AccessToken string `json:"access_token"`
-}
-
-// tailnetResolver is one nameserver: Tailscale writes it as an address string
-// or as the official resolver object.
-type tailnetResolver tsapi.DNSConfigurationResolver
-
-func (r *tailnetResolver) UnmarshalJSON(data []byte) error {
-	var address string
-	if json.Unmarshal(data, &address) == nil {
-		*r = tailnetResolver{Address: address}
-		return nil
-	}
-	var resolver tsapi.DNSConfigurationResolver
-	if err := json.Unmarshal(data, &resolver); err != nil {
-		return fmt.Errorf("a resolver is an address or an object: %w", err)
-	}
-	*r = tailnetResolver(resolver)
-	return nil
-}
-
-func resolverAddresses(list []tailnetResolver) []string {
+func resolverAddresses(list []tailscaleapi.DNSConfigurationResolver) []string {
 	found := []string{}
 	for _, resolver := range list {
 		if resolver.Address != "" {
@@ -142,35 +85,13 @@ func resolverAddresses(list []tailnetResolver) []string {
 	return found
 }
 
-// tailnetDNSConfiguration is tsapi.DNSConfiguration with resolvers that accept
-// either shape.
-type tailnetDNSConfiguration struct {
-	Nameservers []tailnetResolver                 `json:"nameservers"`
-	Preferences tsapi.DNSConfigurationPreferences `json:"preferences"`
-	SearchPaths []string                          `json:"searchPaths"`
-	SplitDNS    map[string][]tailnetResolver      `json:"splitDNS"`
-}
-
-// tailnetSettings is tsapi.TailnetSettings with every field optional: a
-// setting the credential may not see is withheld (null or absent), not false.
-type tailnetSettings struct {
-	DevicesApprovalOn           *bool `json:"devicesApprovalOn"`
-	DevicesKeyDurationDays      *int  `json:"devicesKeyDurationDays"`
-	DevicesAutoUpdatesOn        *bool `json:"devicesAutoUpdatesOn"`
-	UsersApprovalOn             *bool `json:"usersApprovalOn"`
-	RegionalRoutingOn           *bool `json:"regionalRoutingOn"`
-	PostureIdentityCollectionOn *bool `json:"postureIdentityCollectionOn"`
-	HTTPSEnabled                *bool `json:"httpsEnabled"`
-	ACLsExternallyManagedOn     *bool `json:"aclsExternallyManagedOn"`
-}
-
 func (r *Registry) admitTailscale() {
-	act(r, runtime.ResourceKindTailscaleDevice, "reconcile", r.tailscaleDeviceReconcile)
-	act(r, runtime.ResourceKindTailscaleDevice, "approve-routes", r.tailscaleApproveRoutes)
+	act(r, runtime.ActionTailscaleDeviceReconcile, r.tailscaleDeviceReconcile)
+	act(r, runtime.ActionTailscaleDeviceApproveRoutes, r.tailscaleApproveRoutes)
 	read(r, runtime.ResourceKindTailscaleDevice, r.tailscaleDeviceInventory)
 	r.readsHeld(runtime.ResourceKindTailscaleDevice, func() bool { return r.Env.TailnetStatus != "" })
 
-	act(r, runtime.ResourceKindTailscalePolicy, "reconcile", r.tailnetPolicyReconcile)
+	act(r, runtime.ActionTailscalePolicyReconcile, r.tailnetPolicyReconcile)
 	read(r, runtime.ResourceKindTailscalePolicy, r.tailnetPolicyInventory)
 
 	read(r, runtime.ResourceKindTailscaleDNS, r.tailscaleDNS)
@@ -190,36 +111,12 @@ func (r *Registry) tailnetToken(ctx context.Context, connectionRef string) (stri
 	if err != nil {
 		return "", err
 	}
-	raw, err := cached(ctx, "tailscale-token:"+connection.Ref, func() (json.RawMessage, error) {
-		data := url.Values{"client_id": {client.ClientID}, "client_secret": {client.ClientSecret.Reveal()}}
-		answer, err := r.HTTP.Request(ctx, r.tailnetBase()+"/oauth/token", "POST", map[string]string{
-			"Content-Type": "application/x-www-form-urlencoded",
-		}, data)
-		if code := httpStatus(err); code != 0 {
-			reason := fmt.Sprintf("tailscale refused the credential for %s (%d): it must be an OAuth client, not an API key", connectionRef, code)
-			return nil, &ProviderError{Message: reason, Failure: runtime.FailureClassCredential, Reason: reason, HTTPStatus: code}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("tailscale token request: %w", err)
-		}
-		token, err := decodeTailnet[tailnetToken](answer, "tailscale token answer")
-		if err != nil {
-			return nil, err
-		}
-		if token.AccessToken == "" {
-			return nil, &ProviderError{Message: "tailscale returned no access token"}
-		}
-		return json.Marshal(token.AccessToken)
+	return r.clientCredentials(ctx, "tailscale", connection.Ref, r.tailnetBase()+"/oauth/token", func() (url.Values, error) {
+		return url.Values{"client_id": {client.ClientID}, "client_secret": {client.ClientSecret.Reveal()}}, nil
+	}, func(code int) error {
+		reason := fmt.Sprintf("tailscale refused the credential for %s (%d): it must be an OAuth client, not an API key", connectionRef, code)
+		return &ProviderError{Message: reason, Failure: runtime.FailureClassCredential, Reason: reason, HTTPStatus: code}
 	})
-	if err != nil {
-		return "", err
-	}
-	var token string
-	if err := json.Unmarshal(raw, &token); err != nil {
-		return "", err
-	}
-	mask.Learn(token)
-	return token, nil
 }
 
 // httpStatus is the provider's non-2xx status behind err, or 0.
@@ -230,21 +127,27 @@ func httpStatus(err error) int {
 	return 0
 }
 
-// decodeTailnet decodes one answer strictly: an empty answer or one of the
-// wrong shape is an error naming what was read.
-func decodeTailnet[T any](raw json.RawMessage, what string) (T, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		var empty T
-		return empty, &ProviderError{Message: what + " is empty"}
+// tailnetJSON is a reply's answer. An empty one is an error: read as nothing
+// held, it would clear what HQ knows.
+func tailnetJSON[T any](reply interface {
+	vendorReply
+	GetJSON200() *T
+}, err error) (T, error) {
+	found, err := json200(reply, err)
+	if err == nil && (len(reply.GetBody()) == 0 || string(reply.GetBody()) == "null") {
+		err = &ProviderError{Message: "tailscale's answer is empty"}
 	}
-	return decodeAs[T](raw, what+" is unreadable")
+	return found, err
 }
 
-// tailnetRefused classifies one refused tailnet request. The token was just
+// tailnetRefused classifies one tailnet read that failed. The token was just
 // exchanged, so 403, and 404 on some endpoints, is a missing scope; 401 is the
 // token refused.
-func tailnetRefused(what string, scope runtime.TailscaleScope, code int) error {
+func tailnetRefused(what string, scope runtime.TailscaleScope, err error) error {
+	code := httpStatus(err)
 	switch code {
+	case 0:
+		return fmt.Errorf("read %s: %w", what, err)
 	case 403, 404:
 		return &ProviderError{
 			Message:    fmt.Sprintf("tailscale refused %s (%d): the credential needs the %s scope", what, code, scope),
@@ -262,37 +165,10 @@ func tailnetRefused(what string, scope runtime.TailscaleScope, code int) error {
 	return &ProviderError{Message: fmt.Sprintf("tailscale refused %s (%d)", what, code), HTTPStatus: code}
 }
 
-// tailnetGet reads one endpoint of the client's tailnet into its response
-// type. A refusal names the scope the read needs.
-func tailnetGet[T any](ctx context.Context, c tailnetClient, path, what string, scope runtime.TailscaleScope) (T, error) {
-	raw, err := c.call(ctx, "GET", tailnet(path), map[string]string{"Accept": "application/json"}, nil)
-	if code := httpStatus(err); code != 0 {
-		var zero T
-		return zero, tailnetRefused(what, scope, code)
-	}
+func (c tailnetClient) tailnetAPIDevices(ctx context.Context) ([]tailscaleapi.Device, error) {
+	answer, err := tailnetJSON(c.ListTailnetDevicesWithResponse(ctx, ownTailnet, &tailscaleapi.ListTailnetDevicesParams{Fields: new("all")}))
 	if err != nil {
-		var zero T
-		return zero, fmt.Errorf("read %s: %w", what, err)
-	}
-	return decodeTailnet[T](raw, what)
-}
-
-// tailnetRead is tailnetGet through the default tailscale connection.
-func tailnetRead[T any](ctx context.Context, r *Registry, path, what string, scope runtime.TailscaleScope) (T, error) {
-	client, err := r.tailnetClient(ctx, "")
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return tailnetGet[T](ctx, client, path, what, scope)
-}
-
-func (c tailnetClient) tailnetAPIDevices(ctx context.Context) ([]tsapi.Device, error) {
-	answer, err := tailnetGet[struct {
-		Devices []tsapi.Device `json:"devices"`
-	}](ctx, c, "devices?fields=all", "the tailnet device list", runtime.TailscaleScopeDevicesCoreRead)
-	if err != nil {
-		return nil, err
+		return nil, tailnetRefused("the tailnet device list", runtime.TailscaleScopeDevicesCoreRead, err)
 	}
 	return answer.Devices, nil
 }
@@ -306,14 +182,8 @@ func (c tailnetClient) tailnetAutoUpdate(ctx context.Context, nodeID string) *bo
 	if nodeID == "" {
 		return nil
 	}
-	raw, err := c.call(ctx, "GET", tailnetDevicePath(nodeID, "attributes"), map[string]string{"Accept": "application/json"}, nil)
+	answer, err := json200(c.GetDevicePostureAttributesWithResponse(ctx, nodeID))
 	if err != nil {
-		return nil
-	}
-	var answer struct {
-		Attributes map[string]any `json:"attributes"`
-	}
-	if json.Unmarshal(raw, &answer) != nil {
 		return nil
 	}
 	if on, ok := answer.Attributes["node:tsAutoUpdate"].(bool); ok {
@@ -478,22 +348,14 @@ func tailnetRecord(node tailnetNode) (runtime.TailscaleDeviceRecord, bool) {
 	}, true
 }
 
-func apiDeviceRecord(device tsapi.Device) (runtime.TailscaleDeviceRecord, bool) {
+func apiDeviceRecord(device tailscaleapi.Device) (runtime.TailscaleDeviceRecord, bool) {
 	name := strings.TrimSpace(device.Hostname)
 	if name == "" {
 		return runtime.TailscaleDeviceRecord{}, false
 	}
-	keyExpires := stamp(device.Expires.Time)
+	keyExpires := stampText(device.Expires)
 	if device.KeyExpiryDisabled {
 		keyExpires = ""
-	}
-	lastSeen := ""
-	if device.LastSeen != nil {
-		lastSeen = stamp(device.LastSeen.Time)
-	}
-	endpoints := []string{}
-	if device.ClientConnectivity != nil {
-		endpoints = nonNil(device.ClientConnectivity.Endpoints)
 	}
 	return runtime.TailscaleDeviceRecord{
 		Name:       name,
@@ -501,19 +363,19 @@ func apiDeviceRecord(device tsapi.Device) (runtime.TailscaleDeviceRecord, bool) 
 		PublicKey:  device.NodeKey,
 		DNSName:    strings.TrimRight(device.Name, "."),
 		Online:     device.ConnectedToControl,
-		LastSeen:   lastSeen,
+		LastSeen:   stampText(device.LastSeen),
 		KeyExpires: keyExpires,
 		Addresses:  nonNil(device.Addresses),
-		Os:         device.OS,
-		Endpoints:  endpoints,
+		Os:         device.Os,
+		Endpoints:  nonNil(device.ClientConnectivity.Endpoints),
 	}, true
 }
 
 // exitRoutes make a device an exit node, in order: both default routes.
 var exitRoutes = []string{"0.0.0.0/0", "::/0"}
 
-func identitiesFrom(devices []tsapi.Device) map[string]tsapi.Device {
-	found := map[string]tsapi.Device{}
+func identitiesFrom(devices []tailscaleapi.Device) map[string]tailscaleapi.Device {
+	found := map[string]tailscaleapi.Device{}
 	for _, device := range devices {
 		if device.Hostname != "" {
 			found[device.Hostname] = device
@@ -542,7 +404,7 @@ func (r *Registry) localTailnetDevices() ([]runtime.TailscaleDeviceRecord, error
 }
 
 // tailnetIdentities is each device the API lists, and the client that read them.
-func (r *Registry) tailnetIdentities(ctx context.Context) (tailnetClient, []tsapi.Device, error) {
+func (r *Registry) tailnetIdentities(ctx context.Context) (tailnetClient, []tailscaleapi.Device, error) {
 	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
 		return client, nil, err
@@ -629,17 +491,17 @@ func (r *Registry) tailnetDeviceID(name string) (string, error) {
 }
 
 // tailnetDeviceState is what the local reading says about one device now.
-func (r *Registry) tailnetDeviceState(name string) (TailnetDeviceStatus, error) {
+func (r *Registry) tailnetDeviceState(name string) (runtime.TailscaleDeviceStatus, error) {
 	devices, err := r.localTailnetDevices()
 	if err != nil {
-		return TailnetDeviceStatus{}, err
+		return runtime.TailscaleDeviceStatus{}, err
 	}
 	for _, record := range devices {
 		if record.Name == name {
-			return TailnetDeviceStatus{Name: name, Online: record.Online, KeyExpires: record.KeyExpires, KeyExpiryDisabled: record.KeyExpires == ""}, nil
+			return runtime.TailscaleDeviceStatus{Name: name, Online: record.Online, KeyExpires: record.KeyExpires, KeyExpiryDisabled: record.KeyExpires == ""}, nil
 		}
 	}
-	return TailnetDeviceStatus{}, noDevice(name)
+	return runtime.TailscaleDeviceStatus{}, noDevice(name)
 }
 
 // tailnetWriteFailed classifies a refused or unanswered device change.
@@ -657,7 +519,7 @@ func tailnetWriteFailed(what string, scope runtime.TailscaleScope, err error) er
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec TailnetDeviceSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}, apply bool) (Result, error) {
 	name, wanted := spec.Name, spec.KeyExpiryDisabled
 	current, err := r.tailnetDeviceState(name)
 	if err != nil {
@@ -681,10 +543,10 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec TailnetDev
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err := client.call(ctx, "POST", tailnetDevicePath(identifier, "key"), jsonBody, tsapi.DeviceKey{KeyExpiryDisabled: wanted}); err != nil {
+	if _, err := client.UpdateDeviceKeyWithResponse(ctx, identifier, tailscaleapi.UpdateDeviceKeyJSONRequestBody{KeyExpiryDisabled: wanted}); err != nil {
 		return Result{}, tailnetWriteFailed("the key change for "+name, runtime.TailscaleScopeDevicesCore, err)
 	}
-	status := TailnetDeviceStatus{Name: name, Online: current.Online, KeyExpiryDisabled: wanted}
+	status := runtime.TailscaleDeviceStatus{Name: name, Online: current.Online, KeyExpiryDisabled: wanted}
 	message := name + " has an expiry date again."
 	if wanted {
 		message = name + " now stays on the tailnet."
@@ -692,7 +554,7 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec TailnetDev
 	return result(true, status, "Reconciled", "The device is as declared.", message), nil
 }
 
-func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDeviceSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}, apply bool) (Result, error) {
 	name := spec.Name
 	identifier, err := r.tailnetDeviceID(name)
 	if err != nil {
@@ -702,17 +564,12 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDevic
 	if err != nil {
 		return Result{}, err
 	}
-	routesPath := tailnetDevicePath(identifier, "routes")
-	raw, err := client.call(ctx, "GET", routesPath, nil, nil)
+	current, err := tailnetJSON(client.ListDeviceRoutesWithResponse(ctx, identifier))
 	if err != nil {
 		return Result{}, tailnetWriteFailed("the route read for "+name, runtime.TailscaleScopeDevicesRoutesRead, err)
 	}
-	current, err := decodeTailnet[tsapi.DeviceRoutes](raw, "the routes of "+name)
-	if err != nil {
-		return Result{}, err
-	}
-	advertised := sortedCopy(current.Advertised)
-	enabled := sortedCopy(current.Enabled)
+	advertised := sortedCopy(current.AdvertisedRoutes)
+	enabled := sortedCopy(current.EnabledRoutes)
 	enabledSet := map[string]bool{}
 	for _, route := range enabled {
 		enabledSet[route] = true
@@ -723,7 +580,7 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDevic
 			pending = append(pending, route)
 		}
 	}
-	status := TailnetRouteStatus{Name: name, AdvertisedRoutes: advertised, EnabledRoutes: enabled}
+	status := runtime.TailscaleDeviceApproveRoutesStatus{Name: name, AdvertisedRoutes: advertised, EnabledRoutes: enabled}
 	if len(pending) == 0 {
 		msg := "Nothing to approve."
 		if len(advertised) == 0 {
@@ -734,26 +591,26 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDevic
 	if !apply {
 		return Result{Changed: true, Status: status, Message: fmt.Sprintf("Would approve %s for %s.", strings.Join(pending, ", "), name)}, nil
 	}
-	answer, err := client.call(ctx, "POST", routesPath, jsonBody, map[string][]string{"routes": advertised})
+	approved, err := tailnetJSON(client.SetDeviceRoutesWithResponse(ctx, identifier, tailscaleapi.SetDeviceRoutesJSONRequestBody{Routes: advertised}))
 	if err != nil {
 		return Result{}, tailnetWriteFailed("the route approval for "+name, runtime.TailscaleScopeDevicesRoutes, err)
 	}
-	approved, err := decodeTailnet[tsapi.DeviceRoutes](answer, "the approved routes of "+name)
-	if err != nil {
-		return Result{}, err
-	}
-	status.EnabledRoutes = sortedCopy(approved.Enabled)
+	status.EnabledRoutes = sortedCopy(approved.EnabledRoutes)
 	return result(true, status, "Reconciled", "The advertised routes are approved.", fmt.Sprintf("Approved %s for %s.", strings.Join(pending, ", "), name)), nil
 }
 
 func (r *Registry) tailscaleDNS(ctx context.Context) ([]runtime.TailscaleDNSRecord, error) {
-	found, err := tailnetRead[tailnetDNSConfiguration](ctx, r, "dns/configuration", "the DNS configuration", runtime.TailscaleScopeDNSRead)
+	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
 		return nil, err
 	}
+	found, err := tailnetJSON(client.GetDNSConfigurationWithResponse(ctx, ownTailnet))
+	if err != nil {
+		return nil, tailnetRefused("the DNS configuration", runtime.TailscaleScopeDNSRead, err)
+	}
 	splitDNS := map[string][]string{}
 	for domain, resolvers := range found.SplitDNS {
-		splitDNS[domain] = resolverAddresses(resolvers)
+		splitDNS[domain] = resolverAddresses(deref(resolvers))
 	}
 	return []runtime.TailscaleDNSRecord{{
 		Record:           "dns",
@@ -766,15 +623,19 @@ func (r *Registry) tailscaleDNS(ctx context.Context) ([]runtime.TailscaleDNSReco
 }
 
 func (r *Registry) tailscaleSettings(ctx context.Context) ([]runtime.TailscaleSettingsRecord, error) {
-	found, err := tailnetRead[tailnetSettings](ctx, r, "settings", "the settings", runtime.TailscaleScopeFeatureSettingsRead)
+	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
 		return nil, err
+	}
+	found, err := tailnetJSON(client.GetTailnetSettingsWithResponse(ctx, ownTailnet))
+	if err != nil {
+		return nil, tailnetRefused("the settings", runtime.TailscaleScopeFeatureSettingsRead, err)
 	}
 	for _, part := range []struct {
 		key   string
 		name  runtime.ReadingPartName
 		value *bool
-	}{{"httpsEnabled", runtime.PartHTTPS, found.HTTPSEnabled}, {"aclsExternallyManagedOn", runtime.PartACLManagement, found.ACLsExternallyManagedOn}} {
+	}{{"httpsEnabled", runtime.PartHTTPS, found.HTTPSEnabled}, {"aclsExternallyManagedOn", runtime.PartACLManagement, found.AclsExternallyManagedOn}} {
 		if part.value == nil {
 			refuse(ctx, part.name, "", "", &ProviderError{Message: "tailscale withheld " + part.key, Failure: runtime.FailureClassPermission})
 		}
@@ -788,16 +649,18 @@ func (r *Registry) tailscaleSettings(ctx context.Context) ([]runtime.TailscaleSe
 		RegionalRoutingOn:           found.RegionalRoutingOn,
 		PostureIdentityCollectionOn: found.PostureIdentityCollectionOn,
 		HTTPSEnabled:                found.HTTPSEnabled,
-		AclsExternallyManagedOn:     found.ACLsExternallyManagedOn,
+		AclsExternallyManagedOn:     found.AclsExternallyManagedOn,
 	}}, nil
 }
 
 func (r *Registry) tailscaleUsers(ctx context.Context) ([]runtime.TailscaleUserRecord, error) {
-	found, err := tailnetRead[struct {
-		Users []tsapi.User `json:"users"`
-	}](ctx, r, "users", "the users", runtime.TailscaleScopeUsersRead)
+	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
 		return nil, err
+	}
+	found, err := tailnetJSON(client.ListUsersWithResponse(ctx, ownTailnet))
+	if err != nil {
+		return nil, tailnetRefused("the users", runtime.TailscaleScopeUsersRead, err)
 	}
 	out := []runtime.TailscaleUserRecord{}
 	for _, user := range found.Users {
@@ -806,7 +669,7 @@ func (r *Registry) tailscaleUsers(ctx context.Context) ([]runtime.TailscaleUserR
 		}
 		out = append(out, runtime.TailscaleUserRecord{
 			ID: user.ID, DisplayName: user.DisplayName, LoginName: user.LoginName,
-			Role: string(user.Role), Status: string(user.Status),
+			Role: user.Role, Status: user.Status,
 			Created: stamp(user.Created), LastSeen: stamp(user.LastSeen),
 		})
 	}
@@ -816,7 +679,7 @@ func (r *Registry) tailscaleUsers(ctx context.Context) ([]runtime.TailscaleUserR
 // tailnetOwnKey is the connection's own OAuth client, read through itself:
 // the key its client ID names, which Tailscale lets every scope read for the
 // key in use (https://tailscale.com/kb/1623/trust-credentials#scopes),
-// answering its key type and scopes (tsapi.Key). HQ judges the credential by
+// answering its key type and scopes. HQ judges the credential by
 // those scopes. A key read refused leaves them nil: not read, which HQ never
 // takes for granted nothing.
 func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.TailscaleOAuthClientRecord, error) {
@@ -833,18 +696,12 @@ func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.Tails
 		return runtime.TailscaleOAuthClientRecord{}, err
 	}
 	read := runtime.TailscaleOAuthClientRecord{ConnectionRef: connection.Ref, ID: held.ClientID}
-	raw, err := client.call(ctx, "GET", tailnet("keys/"+url.PathEscape(held.ClientID)), map[string]string{"Accept": "application/json"}, nil)
-	switch code := httpStatus(err); {
-	case code == 403 || code == 404:
+	key, err := tailnetJSON(client.GetKeyWithResponse(ctx, ownTailnet, held.ClientID))
+	if code := httpStatus(err); code == 403 || code == 404 {
 		return read, nil
-	case code != 0:
-		return runtime.TailscaleOAuthClientRecord{}, tailnetRefused("the client's own key", "", code)
-	case err != nil:
-		return runtime.TailscaleOAuthClientRecord{}, fmt.Errorf("read the client's own key: %w", err)
 	}
-	key, err := decodeTailnet[tsapi.Key](raw, "the client's own key")
 	if err != nil {
-		return runtime.TailscaleOAuthClientRecord{}, err
+		return runtime.TailscaleOAuthClientRecord{}, tailnetRefused("the client's own key", "", err)
 	}
 	// A credential that may not read OAuth keys (oauth_keys:read) is answered
 	// the key without its scopes and tags: its grants were not read.

@@ -25,6 +25,7 @@ lazy from . import tailnet
 lazy from .approval_subjects import COMPARED, ApprovalSubject
 lazy from .approvals import baseline_of
 lazy from .capabilities import Consented
+lazy from .certificates import served
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource
 lazy from .resource_operations import OperationCommand, refuse_while_drifted
 lazy from .tailnet import POLICY_KIND
@@ -233,12 +234,10 @@ def paths_shut_for(resource: ManagedResource) -> Derivation:
             "HQ does not know which tailnet device the controller runs on, so there is nothing to allow access from."
         )
     shut: set[tuple[str, int]] = set()
-    for item in (resource.status or {}).get("unreachable_consumers") or []:
-        if not isinstance(item, dict):
-            continue
-        target = tailnet.device_at(str(item.get("endpoint", "")), known)
+    for item in found.unreachable_consumers if (found := served(resource)) else ():
+        target = tailnet.device_at(item.endpoint, known)
         try:
-            port = int(str(item.get("port", "")) or 0)
+            port = int(item.port or 0)
         except ValueError:  # noqa: S112 - a consumer with no port number has no port to open
             continue
         if target is None or not port:

@@ -479,12 +479,11 @@ a record's page name which page they are as `page_visit` (`visit_refresh.page_vi
 only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
 whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
 ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-its note ends the head's first line, in room of its own; a line whose longest word or date leaves
-it none hides it. Nobody pressed the ask, so its note says nothing while the readings are under
-way or once they land, which the page drawn again shows: it says only a failure, and the offer of
-a newer reading it could not draw in place. An unseen strut of that offer, word for word, sizes
-its slot (`asks.NEWER_READING` and `SHOW_NEWER`, which the script writes from the page), so the
-trail beside it never moves whatever the note says. Only a failure's sentence is cut, whole in its
+its note ends the head's first line, in the room the trail leaves. Nobody pressed the ask, so its
+note says nothing while the readings are under way or once they land, which the page drawn again
+shows: it says only a failure, and the offer of a newer reading it could not draw in place
+(`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
+never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
 title. The dashboard names itself only when a reading its queue is drawn from is due
 (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
 readings it shows are due. The panel asks once its dialog is open, and names itself as the part
@@ -613,7 +612,8 @@ of its own. No template writes a `<br>`: the `line-break` shape refuses one, in 
 #### dot
 
 A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
-written after its part, and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+written against its part with no space before it, since it draws its own that no line breaks at,
+and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; any other mark is
 the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
 (`hq_sdk.ui`), and markup built in Python joins with `dotted_html(...)`.
 
@@ -709,9 +709,8 @@ two or one to a row, never three over one, and N stand in a row once the band ho
 floor and the gaps between them. A band holding an
 identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
 to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
-on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
-stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
-across cells is better than a gap inside one.
+on its line and no word breaks. Each cell is its own stack, top-aligned, its value right under its
+label, no taller than what it holds; a ragged line across cells is better than a gap inside one.
 
 A band draws no box of its own: a box is the card around it, so a band outside a card draws none.
 Anywhere but a card holding it alone (a section's body, a card holding more, the page's ground)
@@ -757,7 +756,7 @@ when space permits; empty contributors take no space.
 A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
 the title while its facts fit there, and on a line of its own under it, from the page's edge,
 where not. Fewer than four readings take a column each as wide as four would, so two stand
-together rather than at the far ends of the head. *Gate:* `readings apart` in the survey.
+together rather than at the far ends of the head.
 
 A list, the default, is the facts about one thing, each label beside its value. It lays as many
 pairs to a row as keep each a short label and a short value wide, so a few short facts fill a
@@ -833,8 +832,7 @@ own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.
 A sentence of names that grows with what HQ reads (connections it could not read, records left
 unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
 are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
-panel opens over the page, so nothing on the line moves. Each link in a sentence is held whole on
-its line, so one never wraps over another's press.
+panel opens over the page, so nothing on the line moves.
 
 #### muted
 
@@ -970,8 +968,6 @@ share more where no row's controls need it, since a cut value loses what a wrapp
 headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
 the region's width and a `wide-only` one in a narrow box, so together they never start wider than
 the region, and a value wraps, or a chip is cut, only where the table has no room for it.
-*Gate:* the survey's `room unshared`, which fails a cell or a heading squeezed below what it
-needs while another column holds the room it lacks.
 
 A run of short parts in a cell (a project's technologies, what a connection reads) is
 `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
@@ -1032,7 +1028,6 @@ Every row is ruled from the next, a row group's heading included; only the table
 row whose open line follows it draw no rule, since the card's edge or the open line ends them. A
 row's open line holds what left the row: its list of columns (`.row-columns`) is drawn only while
 one of its entries is, so a row with nothing gone opens to its controls alone and no empty box.
-*Gates:* the survey's `rows unruled` and `empty panels`.
 
 **A narrow box keeps its rows under their headings.** Below 36rem of its region (the
 `table-region` container query in tables.css) every column a row can spare has left for the row's
@@ -1061,9 +1056,8 @@ gives them a line of their own: a row's labeled controls take its last line, on
 a line of their own from where its name starts, in every row alike, the row's pad under them,
 wrapping only between whole controls. A row of icon controls (a star, the order arrows) keeps them
 at its end on its first line. *Gates:* the survey's `tables` (each cell a row shows stands under
-its column's heading, and no row draws a column's label), `rows unruled` (a row's bottom edge is
-ruled, whichever cell draws it), `overlaps` (what two boxes draw never crosses) and `row state
-kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
+its column's heading, and no row draws a column's label), `overlaps` (what two boxes draw never
+crosses) and `row state kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
 
 **Opening a row moves no column.** An open row keeps its cells as they were, but for a clamp,
 which it releases in place, and, in a narrow box, its `narrow-more` parts, which it shows in
@@ -1170,8 +1164,8 @@ its bottom edge as its baseline, so its words ride above the line's. So it is se
 (`vertical-align: top`).
 
 A pill is as wide as its words wherever it stands, in a cell alone or beside words, and is one
-box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:* the
-survey's `pills in pieces`, `a_table_fits_its_box_at_every_width`,
+box: a pill longer than its column wraps inside its own paint, never into two pills. *Gates:*
+`a_table_fits_its_box_at_every_width`,
 `test_a_blank_column_is_not_drawn_and_a_short_word_is_not_split`, the survey's `sideways`, and the
 page crawl, which fails any `.data-table` outside `.table-scroll`.
 
@@ -1293,7 +1287,6 @@ line, all one size. A label keeps one line, uncut. A field a reader fills in (a 
 row's value, so a column holding one never leaves, and in a cell it fills its cell and gives way
 with its column. The reader's way to set a row aside (`Row(put_away=)`, the queue's Dismiss) is the
 last of its buttons, drawn quiet; alone on a row's line its words start at the name's edge.
-*Gate:* the survey's `row actions beside squeezed words`.
 
 A row's own arrangement (a favorite's star, the pair that moves it) is no part of the cell that
 names the row: `Row(mark=)` and `Row(order=)` draw it first in the row's controls column, the star last of
@@ -1967,7 +1960,7 @@ tick. It runs across its box, one equal column a stop, while no stop is open and
 and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
 to the last one's, with any stop opened. A check names what it was read from right after its
 statement, or under it where the line is full, and that evidence is shown at every width.
-*Gates:* the survey's `evidence apart` and `summaries hiding`.
+*Gate:* the survey's `summaries hiding`.
 
 #### control_plane/_connection_ability.html (host only)
 

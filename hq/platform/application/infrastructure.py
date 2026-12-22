@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
 lazy from django.utils.text import slugify
+lazy from pydantic import BaseModel
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
@@ -30,6 +31,7 @@ from hq.domains.control_plane.providers import (
 )
 from hq.platform.application.json_schemas import MESSAGE, Int64
 lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
+lazy from hq.domains.control_plane.providers import last_reported
 
 from .adoption import Live, live_read, require_writable
 from .approval_subjects import DECLARATIONS
@@ -394,8 +396,9 @@ def _health(state: ResourceState, label: str, reason: str = "", message: str = "
 def controller_contract(resource: ManagedResource) -> dict[str, Any]:
     """Return the minimal desired-only contract consumed by a controller."""
 
-    def resource_status(key: str, kinds: tuple[str, ...]) -> dict[str, Any] | None:
-        return ManagedResource.objects.filter(key=key, kind__in=kinds).values_list("status", flat=True).first()
+    def resource_status(key: str, kinds: tuple[str, ...]) -> BaseModel | None:
+        found = ManagedResource.objects.filter(key=key, kind__in=kinds).first()
+        return last_reported(found) if found else None
 
     spec = resolve_provider_spec(
         resource.kind,

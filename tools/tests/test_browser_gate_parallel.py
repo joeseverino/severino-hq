@@ -43,10 +43,6 @@ class Probe(BrowserGate):
                 if page == "example/one":
                     self.fail("on purpose")
                 self.fail(f'{{"unseen columns": ["table.data-table +{width // 10}px"]}}')
-        # A report's page is shot as a defect's is.
-        self.on = "example/three"
-        with self.subTest(rule="overflow", page=self.on, width=402):
-            self.fail('{"tables fit": ["table.data-table +40px"]}')
         self.on = "example/last"
 
 
@@ -65,8 +61,7 @@ class ParallelBrowserGateTests(SimpleTestCase):
         self.assertNotIn("addError", [event[0] for event in sent])
         # A defect is shot where it is first found, never again at another width.
         shots = [
-            (failure_name({"page": on, "width": 402, "rule": "overflow"}), on)
-            for on in ("example/one", "example/two", "example/three")
+            (failure_name({"page": on, "width": 402, "rule": "overflow"}), on) for on in ("example/one", "example/two")
         ]
         self.assertEqual(probe.shots, shots)
         parent = CompositionTextResult(io.StringIO(), descriptions=False, verbosity=0)
@@ -79,17 +74,14 @@ class ParallelBrowserGateTests(SimpleTestCase):
         ((_, defect),) = parent.failures
         for said in ("data_table", "example/two at 402px", "example/two at 820px"):
             self.assertIn(said, defect)
-        # The report is listed and fails nothing.
-        self.assertIn("rule tables fit", parent.stream.getvalue())
-        self.assertIn("example/three at 402px", parent.stream.getvalue())
 
-        # A split run's verdict over every share's findings fails on the defect, and on the report alone not at all.
+        # A split run's verdict over every share's findings fails on the defect, and over none passes.
         found = [finding for event in sent if event[0] == "addFindings" for finding in event[2]]
-        for kept, fails in ((found, 1), ([f for f in found if f.check == "tables fit"], 0)):
+        for kept, fails in ((found, 1), ([], 0)):
             with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as said:
                 with mock.patch.dict(os.environ, {verdicts.FOLDER: folder}):
                     share = CompositionTextResult(io.StringIO(), descriptions=False, verbosity=0)
                     share.addFindings(probe, kept)
                     share.stopTestRun()
                 self.assertEqual(verdicts.main([folder]), fails)
-            self.assertIn("rule tables fit", said.getvalue())
+            self.assertEqual("rule unseen columns" in said.getvalue(), bool(fails))

@@ -337,12 +337,12 @@ class OperationStandingTests(TestCase):
         from hq.platform.application.work_runs import (
             NOT_STARTED,
             run_rows,
-            seen_as_runs,
+            run_seen_state,
             standing_of,
         )
 
         expected = {JobState.QUEUED: QUEUED, JobState.RUNNING: RUNNING, JobState.SUCCEEDED: DONE}
-        runs = list(seen_as_runs(OperationRequest.objects.select_related("resource"), timezone.now()))
+        runs = list(OperationRequest.objects.select_related("resource").annotate(seen=run_seen_state(timezone.now())))
         seen = set()
         for run, row in zip(runs, run_rows(runs), strict=True):
             standing = standing_of(row)

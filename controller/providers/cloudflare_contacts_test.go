@@ -127,7 +127,7 @@ func TestContactInboxReconcileAppliesEachChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Changed || result.Status.(CloudflareContactInboxStatus) != (CloudflareContactInboxStatus{Given: 2, Changed: 2}) {
+	if !result.Changed || result.Status.(runtime.CloudflareContactInboxStatus) != (runtime.CloudflareContactInboxStatus{Given: 2, Changed: 2}) {
 		t.Errorf("result %+v", result)
 	}
 	if len(fake.statements) != 2 {

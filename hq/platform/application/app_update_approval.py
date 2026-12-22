@@ -704,7 +704,7 @@ def _unapprovable(update: AppUpdate) -> _Refused:
     return _APPROVABLE
 
 
-# Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
+# Why GitHub refused a merge (``github.GitHubMergeRefusal``), as the update says it.
 REFUSED = {
     "head_moved": ("Merge refused", "GitHub says the head moved after the approval"),
     "not_mergeable": ("Merge refused", "GitHub says it cannot merge it as it stands"),

@@ -184,6 +184,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .switch p { margin: var(--space-3) 0 0; }
 /* A row's controls (`{% row_actions %}`, or a cell of a column of kind `control`) stand side by side on one line, so their column is as wide as they are and the words beside them wrap first. They end at the row's end, in every row whatever its set, centered on the row's first line. A control stands taller than a line of words by twice the row's `--control-rise`, which its cell takes out of its padding, so a row holding one is as tall as a row of words. */
 .data-table > tbody > tr { --control-rise: max(0px, (var(--control-compact) - 1lh) / 2); }
+/* The sentence that stands for a control (`_write_gap.html`) has no box to rise, so it stands on its line. */
+.data-table > tbody > tr:has(> [data-kind="control"] > [data-write-gap]:only-child) { --control-rise: 0px; }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) {
   white-space: nowrap; text-align: end;
 }

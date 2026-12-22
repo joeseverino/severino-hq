@@ -15,7 +15,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
-lazy from hq.platform.application.asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Ask, Held, Standing
+lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
     CalendarEvent,
@@ -32,9 +32,11 @@ lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
+lazy from hq.platform.application.findings.fold import finding_key
 lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
+lazy from hq.platform.application.instances import Stands
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
@@ -997,6 +999,14 @@ def opened_problems() -> list[QueueItem]:
     )
 
 
+def _stands(row: Finding, standing: Standing, asked_by: str = "") -> dict[str, Stands]:
+    """How the work ``row`` is of stands, as a page reads it."""
+
+    return {
+        finding_key(row): Stands(under_way=standing if standing.live else None, standing=standing, asked_by=asked_by)
+    }
+
+
 def _on_its_page() -> tuple[QueueItem, ...]:
     """A record's own page's rows, whose titles link nowhere: work whose latest
     word is said whole there, and a finding whose title says it all."""
@@ -1008,11 +1018,14 @@ def _on_its_page() -> tuple[QueueItem, ...]:
         severity=Tone.ATTENTION,
         gist="Restart example.service and read its health",
         primary=opens("Open run", "/jobs/runs/example-here/"),
-        standing=Standing(RUNNING, url="/jobs/runs/example-here/"),
-        asked_by="operator",
     )
     alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
-    return finding_rows("example", "Example", (work, alone), {})
+    return finding_rows(
+        "example",
+        "Example",
+        (work, alone),
+        _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"),
+    )
 
 
 def _wrapping() -> dict[str, Any]:
@@ -1092,8 +1105,6 @@ def _glance() -> dict[str, Any]:
             said,
             primary=opens("", page),
             held=True,
-            standing=Standing(IDLE, word=Held.NEEDS_APPROVAL, url=page),
-            asked_by="example-agent",
         )
         for request, title, said in (
             (held, "Edit a record on photos.example.com", "2 changes: answer, managed by HQ"),
@@ -1109,10 +1120,6 @@ def _glance() -> dict[str, Any]:
             Tone.SERIOUS if state == FAILED else Tone.ATTENTION,
             said,
             primary=opens("Open run", f"/jobs/runs/example-{state}/"),
-            under_way=Standing(state, url=f"/jobs/runs/example-{state}/") if state in LIVE else None,
-            standing=Standing(state, url=f"/jobs/runs/example-{state}/"),
-            # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
-            asked_by="operator",
         )
         for at, state, said in (
             (2, QUEUED, "Approved by example-operator"),
@@ -1124,10 +1131,17 @@ def _glance() -> dict[str, Any]:
     run = opens("Open run", "https://github.example/runs/1")
     again = Standing(RUNNING, "Running the failing job again", url="/jobs/runs/example-again/")
     failing = [
-        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run, under_way=standing)
-        for n, standing in (("example-app", again), ("example-site", None))
+        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
+        for n in ("example-app", "example-site")
     ]
-    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), {})
+    stands = _stands(failing[0], again)
+    for each in (asked, waiting):
+        waits = Standing(IDLE, word=Held.NEEDS_APPROVAL, url=each.primary.url if each.primary else "")
+        stands |= _stands(each, waits, "example-agent")
+    for each, state in zip(approved, (QUEUED, RUNNING, DONE, FAILED), strict=True):
+        # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
+        stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
+    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
     blocked = Refusal(RUN_IN_THE_WAY, now=True)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},

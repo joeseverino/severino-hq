@@ -15,9 +15,9 @@ from tools.browser.gate import BrowserGate
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.widths import ENTRY, SCRIPTED_ENTRY, WIDE
 
-# The topology map's own entry, and an entry that draws no map.
-_MAP_ENTRY = "part/topology-map"
-_NO_MAP = "part/modal"
+# The dialog's own entry, and an entry that draws none.
+_DIALOG_ENTRY = "part/modal"
+_NO_DIALOG = "part/topology-map"
 
 
 # The catalog's two walks, each run in one engine: scripted in WebKit on macOS
@@ -78,21 +78,21 @@ class MeasuredPartTests(BrowserGate):
     @classmethod
     @override
     def render(cls):
-        return {name: page(name) for name in (_MAP_ENTRY, _NO_MAP)}
+        return {name: page(name) for name in (_DIALOG_ENTRY, _NO_DIALOG)}
 
     def test_a_check_that_reads_none_of_the_part_its_entry_draws_finds_that(self):
-        """The map check, its map matched by nothing, reads none of the map
-        its entry draws, which is a finding naming that page; on a page that
-        draws no map it reads none and finds nothing, as it does on the
-        map's entry when it reads the map."""
+        """The dialogs check, its dialog matched by nothing, reads none of the
+        dialog its entry draws, which is a finding naming that page; on a page
+        that draws none it finds nothing, as it does on the dialog's entry
+        when it reads the dialog."""
 
-        source, selectors = survey.CHECKS["map"].probe
-        blind = replace(survey.CHECKS["map"], probe=(source, ["[data-matches-nothing]", *selectors[1:]]))
-        self.open(_MAP_ENTRY, WIDE)
-        self.assertEqual(self.geometry(_MAP_ENTRY, WIDE)["map"], [])
-        with mock.patch.dict(survey.CHECKS, {"map": blind}):
-            found = self.geometry(_MAP_ENTRY, WIDE)["map"]
+        source, selectors = survey.CHECKS["dialogs"].probe
+        blind = replace(survey.CHECKS["dialogs"], probe=(source, ["[data-matches-nothing]", *selectors[1:]]))
+        self.open(_DIALOG_ENTRY, WIDE)
+        self.assertEqual(self.geometry(_DIALOG_ENTRY, WIDE)["dialogs"], [])
+        with mock.patch.dict(survey.CHECKS, {"dialogs": blind}):
+            found = self.geometry(_DIALOG_ENTRY, WIDE)["dialogs"]
             self.assertEqual(len(found), 1)
-            self.assertIn(_MAP_ENTRY, found[0])
-            self.open(_NO_MAP, WIDE)
-            self.assertEqual(self.geometry(_NO_MAP, WIDE)["map"], [])
+            self.assertIn(_DIALOG_ENTRY, found[0])
+            self.open(_NO_DIALOG, WIDE)
+            self.assertEqual(self.geometry(_NO_DIALOG, WIDE)["dialogs"], [])

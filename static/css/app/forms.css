@@ -469,9 +469,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   min-block-size: var(--head-room);
 }
 .ask.ask-quiet[hidden] { display: none; }
-/* The dot's size, which a page's note keeps room for beside its words (cuts.css). */
-.visit-status, .visit-slot { --mark-size: 6px; }
-.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
+.visit-status { --mark-size: 6px; margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 /* A dot before what it says, in the tone its note carries (ask.js): moving
    while it is read, the way a live reading does (connection.css). A page's
    note stands apart from its ask, so it reads whether the read is under way

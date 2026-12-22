@@ -59,16 +59,12 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
 .page-head-copy > :not(.page-trail-row, .page-name) { order: 1; }
 /* The head's first line: the trail, then at its end the note of a page about
-   one thing (partials/_visit_refresh.html) in the room it keeps (cuts.css).
-   The trail takes the line first, up to its whole length, and the note's slot
-   the rest. A trail longer than the line wraps between its steps inside it,
-   leaving the note its room, and a step longer than that room is one line,
-   cut at its end (cuts.css). Its gap gives way first; a note a word or date
-   leaves no room wraps to a line of no height (cuts.css), so neither runs
-   past the edge. */
-.page-trail-row { display: flex; flex-wrap: wrap; align-items: baseline; }
-.page-trail-row:has(> .visit-slot)::after { content: ""; flex: 1000 0 0; inline-size: var(--space-6); max-inline-size: var(--space-6); }
-.page-trail-row > :not(.visit-slot) { flex: 1000 1 0; min-inline-size: 5rem; max-inline-size: max-content; }
+   one thing (partials/_visit_refresh.html).
+   The trail keeps its words, and the note takes the room they leave. A trail
+   longer than the line wraps between its steps, and a step longer than the
+   line is cut at its end (cuts.css). */
+.page-trail-row { display: flex; align-items: baseline; }
+.page-trail-row > * { min-inline-size: 0; }
 .page-head-copy > .page-trail-row { margin-bottom: calc(-1 * var(--space-2)); }
 /* The name and what it is: a long name wraps in its own column beside the
    controls. */
@@ -370,12 +366,8 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
 [data-menu] > [popover]:not(:popover-open) { display: none; }
 /* A sentence's names past its first few (`listed counted=`): their count is
    set as the words around it, underlined as a link is, and opens the menu's
-   panel that says them, held whole on its line as a link is. */
+   panel that says them, held whole on its line. */
 .names-more { white-space: nowrap; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
-/* A link among a sentence's names is held whole on its line, as an
-   identifier is (base.css): one that wrapped onto the line of the next would
-   spread its box over that one's press. */
-.names > a { display: inline-block; max-inline-size: 100%; baseline-source: first; }
 .names-panel:popover-open { display: block; inline-size: min(340px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; }
 
 /* ── Site header ──────────────────────────────────────────────────

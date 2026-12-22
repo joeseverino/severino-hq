@@ -85,6 +85,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "instance",
               "notice",
               "observed_at",
               "facts",
@@ -5230,6 +5231,9 @@
             },
             "type": "array"
           },
+          "instance": {
+            "$ref": "#/components/schemas/RowOf"
+          },
           "key": {
             "description": "The item's key, which setting it aside names it by.",
             "type": "string"
@@ -5304,6 +5308,7 @@
           "no_help_reason",
           "actions",
           "subject",
+          "instance",
           "notice",
           "observed_at",
           "facts",
@@ -5373,6 +5378,9 @@
               "$ref": "#/components/schemas/FindingEvidencePartial"
             },
             "type": "array"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/RowOf"
           },
           "key": {
             "$ref": "#/components/schemas/ActionItem/properties/key"
@@ -16707,15 +16715,7 @@
             "type": "string"
           },
           "instance": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none."
+            "$ref": "#/components/schemas/RowOf"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
@@ -16795,7 +16795,7 @@
             "$ref": "#/components/schemas/FindingFacts/properties/id"
           },
           "instance": {
-            "$ref": "#/components/schemas/FindingFacts/properties/instance"
+            "$ref": "#/components/schemas/RowOf"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
@@ -16967,6 +16967,10 @@
         ],
         "type": "object"
       },
+      "GitHubDeliveryProduction": {
+        "const": "Every extension's latest admission, confirmed on GitHub",
+        "type": "string"
+      },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
         "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
@@ -16979,11 +16983,10 @@
             "type": "string"
           },
           "production": {
-            "const": "Every extension's latest admission, confirmed on GitHub",
+            "$ref": "#/components/schemas/GitHubDeliveryProduction",
             "default": "Every extension's latest admission, confirmed on GitHub",
             "description": "What production must match.",
-            "title": "Production",
-            "type": "string"
+            "title": "Production"
           },
           "repository": {
             "description": "The repository whose deploy workflow deploys HQ.",
@@ -17038,14 +17041,9 @@
             "type": "string"
           },
           "state": {
+            "$ref": "#/components/schemas/GitHubDeploymentState",
             "description": "The state its newest status is to say.",
-            "enum": [
-              "in_progress",
-              "success",
-              "failure"
-            ],
-            "title": "State",
-            "type": "string"
+            "title": "State"
           }
         },
         "required": [
@@ -17057,6 +17055,14 @@
           "log_url"
         ],
         "type": "object"
+      },
+      "GitHubDeploymentState": {
+        "enum": [
+          "in_progress",
+          "success",
+          "failure"
+        ],
+        "type": "string"
       },
       "GitHubProposalSpec": {
         "additionalProperties": false,
@@ -30643,6 +30649,18 @@
         "maxLength": 200,
         "minLength": 1,
         "type": "string"
+      },
+      "RowOf": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none.",
+        "title": "Row of"
       },
       "RowRevision": {
         "description": "The row's revision when the queue showed it.",

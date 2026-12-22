@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, 
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import select, text
-from hq.platform.application.report_testing import refused_part
+from hq.platform.application.report_testing import certificate_served, refused_part
 from hq.platform.core.testing import READER, connection, declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 from hq_sdk.testing import plain
@@ -525,7 +525,7 @@ class ZoneFactsTests(TestCase):
             "example-certificate",
             "tls.certificate",
             {"domains": ["example.com"]},
-            status={"unreachable_consumers": [{"domain": "app.example.com"}]},
+            status=certificate_served(unreachable=[{"domain": "app.example.com"}]),
         )
         with host_only():
             records = {record.id: record for node in derive_topology(principal=READER).nodes for record in node.held}

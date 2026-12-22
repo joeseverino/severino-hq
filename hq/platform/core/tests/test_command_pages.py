@@ -26,7 +26,7 @@ from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS,
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
-from hq.platform.application.instances import taken_by
+from hq.platform.application.instances import stands, taken_by
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
@@ -178,7 +178,7 @@ class EveryHeldRequestTests(TestCase):
                 # The page is titled as its row is, and both name who asked beside the title.
                 self.assertEqual(title, bell.claim)
                 self.assertIn("example-agent", page)
-                self.assertEqual(bell.asked_by, "example-agent")
+                self.assertEqual(stands(bell).asked_by, "example-agent")
                 for said in (title, bell.said):
                     if target:
                         self.assertIn(target, said.split(), said)

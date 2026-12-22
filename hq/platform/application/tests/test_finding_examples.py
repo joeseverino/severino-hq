@@ -30,13 +30,14 @@ from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import Press
 from ..host_sections import HOST_DOMAINS
+from ..instances import rows_of
 from ..inventory_testing import store
-from ..plugin_testing import installed
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
 from ..topology_model import Topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
+from .host_only import host_only
 
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
@@ -173,7 +174,9 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
         finding.notice.written if finding.notice else None,
-        doing(finding_rows("example", "Example", (finding,), {})[0]) if raised and raised.asks else None,
+        doing(finding_rows("example", "Example", (finding,), rows_of((finding,)))[0])
+        if raised and raised.asks
+        else None,
     )
 
 
@@ -210,7 +213,7 @@ class EveryRuleTests(TestCase):
         self.enterContext(frozen(AT))
         # An example states its whole estate, so no extension the suite
         # composes adds to what a rule reads.
-        self.enterContext(installed(alone=True))
+        self.enterContext(host_only())
         # Where HQ answers, set by each walk: one patch for them all, since
         # ending one reads every module for a copy of it.
         self.enterContext(mock.patch.object(hq_self, "host_addresses"))

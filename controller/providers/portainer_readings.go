@@ -59,21 +59,13 @@ func (r *Registry) portainerListed(ctx context.Context, ref string) ([]Portainer
 
 func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]runtime.PortainerEnvironmentRecord, error) {
 	local := r.controllerID()
-	found := []runtime.PortainerEnvironmentRecord{}
-	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
-		environments, err := r.portainerListed(ctx, ref)
-		if err != nil {
-			return nil, err
+	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), eachItem(ctx, r.portainerListed, func(ref string, item PortainerEnvironment) runtime.PortainerEnvironmentRecord {
+		return runtime.PortainerEnvironmentRecord{
+			ConnectionRef: ref, Host: machineName(item, local), ID: int(item.ID), Name: item.Name,
+			Address: item.Address, Local: item.Local, Type: item.Type, Status: item.Status,
+			AgentVersion: item.AgentVersion, DockerVersion: item.DockerVersion, SnapshotAt: item.SnapshotAt,
 		}
-		for _, item := range environments {
-			found = append(found, runtime.PortainerEnvironmentRecord{
-				ConnectionRef: ref, Host: machineName(item, local), ID: int(item.ID), Name: item.Name,
-				Address: item.Address, Local: item.Local, Type: item.Type, Status: item.Status,
-				AgentVersion: item.AgentVersion, DockerVersion: item.DockerVersion, SnapshotAt: item.SnapshotAt,
-			})
-		}
-	}
-	return found, nil
+	}))
 }
 
 // portainerBuild reads one environment's records. It returns what it read
@@ -81,37 +73,26 @@ func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]runtime.P
 type portainerBuild[T any] func(context.Context, portainerSite) ([]T, error)
 
 // portainerEach reads every reachable environment. One that cannot be read is
-// that machine refused; every environment refusing is the reading refused.
+// that machine refused; every environment refusing is that connection refused.
 func portainerEach[T any](r *Registry, what string, build portainerBuild[T]) func(context.Context) ([]T, error) {
 	return func(ctx context.Context) ([]T, error) {
 		local := r.controllerID()
-		reachable := []portainerSite{}
-		for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
+		return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), func(ref string) ([]T, error) {
 			environments, err := r.portainerListed(ctx, ref)
 			if err != nil {
 				return nil, err
 			}
-			for _, item := range environments {
-				if item.Reachable {
-					reachable = append(reachable, portainerSite{ConnectionRef: ref, EnvironmentID: item.ID, Host: machineName(item, local), HostAddress: item.Address})
+			reachable := slices.DeleteFunc(slices.Clone(environments), func(item PortainerEnvironment) bool { return !item.Reachable })
+			return gather(reachable, "", func(item PortainerEnvironment) ([]T, error) {
+				records, err := build(ctx, portainerSite{ConnectionRef: ref, EnvironmentID: item.ID, Host: machineName(item, local), HostAddress: item.Address})
+				if err != nil {
+					err = portainerRefused(err, what)
 				}
-			}
-		}
-		found := []T{}
-		var failures []error
-		for _, at := range reachable {
-			records, err := build(ctx, at)
-			found = append(found, records...)
-			if err != nil {
-				refusal := portainerRefused(err, what)
-				failures = append(failures, refusal)
-				refuseAt(ctx, runtime.PartWhole, at.ConnectionRef, at.Host, at.HostAddress, refusal)
-			}
-		}
-		if len(reachable) > 0 && len(failures) == len(reachable) {
-			return nil, failures[0]
-		}
-		return found, nil
+				return records, err
+			}, func(item PortainerEnvironment, err error) {
+				refuseAt(ctx, runtime.PartWhole, ref, machineName(item, local), item.Address, err)
+			})
+		})
 	}
 }
 

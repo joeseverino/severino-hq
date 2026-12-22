@@ -26,6 +26,7 @@ from ..approval_review import asked
 from ..approvals import ApproveCommand, RejectCommand, approve, lapse_expired, reject
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, run_capability
+from ..dashboard import readable_queue
 from ..instance_rows import close_ended
 from ..record_errors import RecordNotFound
 from ..security import MCP_INTERFACE, Capability, Principal, web_principal
@@ -81,6 +82,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
 
         from ..attention import rows as queued_rows
         from ..held_reads import list_held
+        from ..instances import stands
         from ..linked_accounts import SIGN_IN
 
         LinkedAccount.objects.create(user=operator(), provider=SIGN_IN, login="example-key")
@@ -99,7 +101,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
         # The card names the one that asked beside what is asked, which its title says
         # alone; whose authority it asked under is the request's own words above.
-        self.assertEqual(card.asked_by, "example-agent")
+        self.assertEqual(stands(card).asked_by, "example-agent")
 
     def test_another_credential_learns_nothing_of_a_request_in_an_instance_before_its_work_or_after(self):
         other, person = Principal("other-agent", "mcp", GRANT), web_principal(operator())
@@ -179,3 +181,22 @@ class AFindingsAskTests(TestCase):
                 held.refresh_from_db()
                 self.assertEqual(held.state, "stale")
                 transaction.set_rollback(True)
+
+    def test_a_findings_item_names_the_workflow_it_was_asked_in_to_a_reader_of_the_ask_alone(self):
+        with throwaway_media(), seeds.built("fix-from-finding") as owner:
+            capability = capability_name("homelab.disk_cleanup")
+            ruled(owner, capability, CapabilityRule.Rule.APPROVE)
+            row = WorkflowInstance.objects.filter(workflow="finding_run").latest("opened_at")
+            # Of the instance's work, only the ask is left.
+            row.operations.update(instance=None)
+            fields = {"hosts": [MACHINE], "correlation": "", IDEMPOTENCY_FIELD: "example-ask"}
+            with doors.mcp():
+                asker = token_principal(CLAIMS, MCP_INTERFACE)
+                held = run_capability(capability, fields, principal=asker, instance=row.name).answer
+            self.assertEqual(held["status"], "awaiting_approval")
+
+            def told(reader: Principal) -> list[str]:
+                return [item["instance"] for item in readable_queue(reader)]
+
+            self.assertIn(row.name, told(web_principal(owner)))
+            self.assertNotIn(row.name, told(Principal("other-agent", "mcp", GRANT)))

@@ -2,8 +2,8 @@ from datetime import timedelta
 
 from hq.platform.core.testing import connection
 
-from ....freshness import stale_after
-from .. import NOW, Ago, Example, Examples, Raised, ago, on, played, stored
+from ...freshness import stale_after
+from . import NOW, Ago, Example, Examples, Raised, ago, on, played, stored
 
 KIND = "host.reboot"
 EDGE_KIND = "host.edge_reboot"

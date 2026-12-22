@@ -584,6 +584,10 @@ sets).
 and leaves out a file that reaches every entry: that look is the whole
 catalog, CI's Browser job, as is any look of a Python-only change.
 
+A change to a browser check (`tools/browser/probes/`, or the survey that runs
+them) selects `fast:plants`, which runs there too: every check's own examples
+in WebKit, each plant found and each clear passed.
+
 A change to what the extensions' contract check reads (a template under
 `templates/partials/`, the template contract and its tag libraries, plugin
 validation, the file rules, `hq_sdk`, the check itself and the pins) or to
@@ -814,7 +818,12 @@ the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
 stamped and only the runtime dependencies (`.venv-image`). A test that reads a
 file the image leaves out, or loads a development tool, fails here.
 
-Without a set it runs the host alone and says so.
+Beside the extensions' own tests it runs the host tests whose class names a
+registry reader, a public function that asks for nothing and answers a
+collection drawn from the installed set (`hq/platform/core/tests/composed.py`),
+and the Test job runs every host test.
+
+Without a set it runs the host alone, whole, and says so.
 
 That copy is read from the two files by `tools/lib/image-tree.sh`.
 `image:verify:tree`, one of the checks `mise run build` runs, holds it to the
@@ -1165,12 +1174,11 @@ JavaScript off and on.
 It checks what a reader would lose:
 
 - nothing escapes the page sideways;
-- a table fits its region at every width, and keeps every table check there
-  with its rows open;
+- a table fits its region at each width its page is read at, and keeps every
+  table check at every width, its rows open;
 - no text runs out of its box or over other text;
 - nothing is out of reach;
 - text and controls keep their contrast;
-- the unwanted-scrollbar rule of `hq/platform/core/browser_audit.js` holds;
 - [axe-core](https://github.com/dequelabs/axe-core)'s WCAG A and AA rules and
   its best practices hold, text contrast in each palette, run as every probe
   is so a page's policy never meets it
@@ -1206,12 +1214,9 @@ finding with every place, and the `dev:look` that finds it again on one page
 at one width in one engine, a catalog entry's where one of its places is one,
 run as printed. That look is a way to work on the defect; the full run stays
 the judge. CI's shares write their findings to `HQ_BROWSER_FINDINGS` instead, and its
-Browser verdict job fails once per defect over every leg's. A finding of a
-report check (`Check.role`) fails nothing: it is listed after the defects,
-its page shot as any finding's is. A `dev:look` says its findings the same
-way, its look again drawn as it was asked (`--css` included), each report
-with its page's shot. After the slowest classes, the
-run prints two ledgers: each check's time in the page, and each rule's time
+Browser verdict job fails once per defect over every leg's. A `dev:look` says
+its findings the same way, its look again drawn as it was asked (`--css`
+included). After the slowest classes, the run prints two ledgers: each check's time in the page, and each rule's time
 per subtest, each row with where it was slowest. They fail nothing.
 
 A check is declared once, beside its probe: an entry of its probe module's
@@ -1221,7 +1226,8 @@ its `CHECKS` entry, never an edit to `survey.py`. The entry carries its own
 examples, markup it must find (`plants`, each with the findings it expects)
 and markup it must pass (`clear`), and one test walks them all in each engine
 (`tools/browser/plants.py`), so a check needs no test of its
-own.
+own. `dev:look` draws an example by the name that test gives it
+(`plant/cells/1`), which a failure prints.
 
 A check selects markup only through `SELECTORS`, handing a selector to the
 page through `css` (`hq/platform/core/tests/browser/selectors.py`), which
@@ -1288,7 +1294,7 @@ host name outside the reserved and shared ranges it names.
 | --- | --- |
 | both estates in another engine | `HQ_BROWSER_ENGINE=chromium` or `firefox` |
 | the legs named | `mise run browser <leg>...` (`webkit`, `catalog`, `demo`) |
-| one CI share of a leg | `HQ_SHARD=2/7 mise run browser:webkit` |
+| one CI share of a leg | `HQ_SHARD=2/4 mise run browser:webkit` |
 | one browser test | `mise run test <label>`, which installs the engine first |
 | a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 

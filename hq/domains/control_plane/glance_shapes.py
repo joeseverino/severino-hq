@@ -93,15 +93,6 @@ class Weather(_Shape):
     refresh_failed: Failure = ""
 
 
-class GlanceObservation(_Shape):
-    """One panel the controller read for a glance plan."""
-
-    panel_id: PanelID
-    as_of: str
-    machines: list[Machine] = []
-    weather: Annotated[Weather | MISSING, POINTER] = MISSING
-
-
 type GlancePanelID = Annotated[
     PanelID,
     Field(
@@ -109,6 +100,15 @@ type GlancePanelID = Annotated[
         json_schema_extra={"x-enum-varnames": ["GlancePanelIDInfrastructure", "GlancePanelIDWeather"]},
     ),
 ]
+
+
+class GlanceObservation(_Shape):
+    """One panel the controller read for a glance plan."""
+
+    panel_id: GlancePanelID
+    as_of: str
+    machines: list[Machine] = []
+    weather: Annotated[Weather | MISSING, POINTER] = MISSING
 
 
 @MESSAGE

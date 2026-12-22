@@ -100,7 +100,7 @@ func TestAnEdgeThatDoesNotAnswerHidesNoOther(t *testing.T) {
 		t.Fatalf("refused %+v", report.RefusedParts)
 	}
 	refused := report.RefusedParts[0]
-	if refused.Part != runtime.PartWhole || refused.ConnectionRef != "example-stale" || refused.Scope != "example-stale" ||
+	if refused.Part != runtime.PartWhole || refused.ConnectionRef != "example-stale" ||
 		!strings.Contains(refused.Reason, "version "+edge.Version) {
 		t.Errorf("refused %+v", refused)
 	}

@@ -84,7 +84,7 @@ func issuingHarness(t *testing.T, env runtime.Environment) *tlsHarness {
 	}
 	h.http.routes["/zones?page=1&per_page=50"] = envelope(zones)
 	h.dialer.issued = func() []byte {
-		lineage, _ := h.r.lineagePath(TLSCertificateSpec{CertificateName: "a"})
+		lineage, _ := h.r.lineagePath(runtime.TLSCertificateSpec{CertificateName: "a"})
 		chain, _, _ := readLineage(lineage)
 		leaf, _ := pem.Decode(chain)
 		return leaf.Bytes
@@ -186,9 +186,12 @@ func TestReconcileTLSReadsEveryConsumer(t *testing.T) {
 	if strings.Join(reasons, ",") != "ConsumerMismatch,ExpiringSoon,ConsumerUnverified,ConsumerUnreachable" {
 		t.Fatalf("conditions: %v", reasons)
 	}
-	status := result.Status.(*TLSCertificateStatus)
+	status := result.Status.(*runtime.TLSCertificateStatus)
 	if len(status.UnreachableConsumers) != 1 || status.UnreachableConsumers[0].Reason != "TLS read of b.example: connection refused" {
 		t.Fatalf("unreachable: %+v", status.UnreachableConsumers)
+	}
+	if status.NotBefore != "1970-01-01T00:00:00Z" {
+		t.Errorf("issued %q", status.NotBefore)
 	}
 	data, _ := json.Marshal(status)
 	if strings.Contains(string(data), "matches_expected") || !strings.Contains(string(data), `"certificate_pem":"-----BEGIN CERTIFICATE-----`) {
@@ -216,7 +219,7 @@ func TestRenewalDeploysVerifiesAndRollsBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		status := result.Status.(*TLSCertificateStatus)
+		status := result.Status.(*runtime.TLSCertificateStatus)
 		if status.ArtifactSource != "new_issuance" || !*status.Consumers[0].MatchesExpected || result.Message != "Certificate renewed, deployed, and verified." {
 			t.Fatalf("renewal: %+v", status)
 		}
@@ -241,7 +244,7 @@ func TestCPanelPlanRefusesUnservedNames(t *testing.T) {
 	host := sshConnection("cpanel", connections.SSHTransport{Host: "cp.example", User: "acct", Port: "22", HostKey: "ssh-ed25519 AAAA"})
 	h := newTLSHarness(t, tlsEnv(t), append(tlsConsumers(), host)...)
 	h.command.outcomes["ssh sites"] = fakeOutcome{Stdout: `{"sites":{"a.example":["www.a.example"],"b.example":null}}`}
-	consumer := TLSConsumer{Kind: "cpanel", Name: "host", ConnectionRef: "cpanel", VerifyDomains: []string{"WWW.a.example", "b.example"}, InstallDomains: []string{"a.example"}}
+	consumer := runtime.TLSConsumer{Kind: "cpanel", Name: "host", ConnectionRef: "cpanel", VerifyDomains: []string{"WWW.a.example", "b.example"}, InstallDomains: []string{"a.example"}}
 	_, err := h.r.cpanelSitesFor(t.Context(), consumer)
 	want := "host would be checked at b.example but installs only on a.example; add them to the target's install list, or leave it empty"
 	if err == nil || err.Error() != want {
@@ -254,39 +257,34 @@ func TestCPanelPlanRefusesUnservedNames(t *testing.T) {
 	}
 }
 
-func observedOf(raw Object) TLSCertificateObserved {
-	observed, _ := decodePayload[TLSCertificateObserved](raw)
-	return observed
-}
-
 func TestNPMCertificateIDs(t *testing.T) {
-	spec := TLSCertificateSpec{Consumers: []TLSConsumer{{Kind: "npm", Name: "one"}, {Kind: "caddy", Name: "edge"}, {Kind: "npm", Name: "two"}}}
-	known := npmCertificateIDsOf(spec, observedOf(Object{"npm_certificate_ids": Object{"two": json.Number("7"), "one": json.Number("5"), "bogus": true}}))
+	spec := runtime.TLSCertificateSpec{Consumers: []runtime.TLSConsumer{{Kind: "npm", Name: "one"}, {Kind: "caddy", Name: "edge"}, {Kind: "npm", Name: "two"}}}
+	known := npmCertificateIDsOf(spec, lastSeen[runtime.TLSCertificateStatus](Object{"npm_certificate_ids": Object{"two": json.Number("7"), "one": json.Number("5"), "bogus": true}}))
 	data, _ := json.Marshal(known)
 	if string(data) != `{"one":5,"two":7}` {
 		t.Fatalf("ids: %s", data)
 	}
-	single := npmCertificateIDsOf(TLSCertificateSpec{Consumers: []TLSConsumer{{Kind: "npm", Name: "one"}}}, observedOf(Object{"npm_certificate_id": float64(9)}))
-	if len(single) != 1 || single[0].ID != 9 {
+	single := npmCertificateIDsOf(runtime.TLSCertificateSpec{Consumers: []runtime.TLSConsumer{{Kind: "npm", Name: "one"}}}, lastSeen[runtime.TLSCertificateStatus](Object{"npm_certificate_id": float64(9)}))
+	if len(single) != 1 || single["one"] != 9 {
 		t.Fatalf("single: %+v", single)
 	}
-	if got := npmCertificateIDsOf(spec, observedOf(Object{"npm_certificate_id": 9.5})); len(got) != 0 {
+	if got := npmCertificateIDsOf(spec, lastSeen[runtime.TLSCertificateStatus](Object{"npm_certificate_id": 9.5})); len(got) != 0 {
 		t.Fatalf("a float is not an id: %+v", got)
 	}
 }
 
 func TestCertificateNamesAreCheckedBeforeTheyReachAnOrderOrAPath(t *testing.T) {
 	for _, domains := range [][]string{{"a.example", "--server=x"}, {"-d"}, {"a.example\n"}} {
-		if _, err := checkedDomains(TLSCertificateSpec{Domains: domains}); err == nil {
+		if _, err := checkedDomains(runtime.TLSCertificateSpec{Domains: domains}); err == nil {
 			t.Fatalf("accepted %q", domains)
 		}
 	}
-	if got, err := checkedDomains(TLSCertificateSpec{Domains: []string{"a.example", "*.a.example"}}); err != nil || len(got) != 2 {
+	if got, err := checkedDomains(runtime.TLSCertificateSpec{Domains: []string{"a.example", "*.a.example"}}); err != nil || len(got) != 2 {
 		t.Fatalf("%v %v", got, err)
 	}
 	r := New(runtime.Environment{ACMEDir: "/acme"}, supplied(), &fakeHTTP{})
 	for _, name := range []string{"../escape", "-x", "A", ""} {
-		if _, err := r.lineagePath(TLSCertificateSpec{CertificateName: name}); err == nil {
+		if _, err := r.lineagePath(runtime.TLSCertificateSpec{CertificateName: name}); err == nil {
 			t.Fatalf("accepted %q", name)
 		}
 	}
@@ -333,20 +331,20 @@ func TestRenewalNotVerifiedWhileAConsumerIsUnreadOrUnchecked(t *testing.T) {
 }
 
 func TestConsumersServe(t *testing.T) {
-	spec := TLSCertificateSpec{Consumers: []TLSConsumer{{Name: "edge"}, {Name: "mirror"}}}
-	read := func(consumer, fingerprint string) TLSObservation {
-		return TLSObservation{Consumer: consumer, FingerprintSHA256: fingerprint}
+	spec := runtime.TLSCertificateSpec{Consumers: []runtime.TLSConsumer{{Name: "edge"}, {Name: "mirror"}}}
+	read := func(consumer, fingerprint string) runtime.TLSObservation {
+		return runtime.TLSObservation{Consumer: consumer, FingerprintSha256: fingerprint}
 	}
 	cases := []struct {
 		name   string
-		status TLSCertificateStatus
+		status runtime.TLSCertificateStatus
 		want   bool
 	}{
-		{"every consumer serves it", TLSCertificateStatus{Consumers: []TLSObservation{read("edge", "new"), read("mirror", "new")}}, true},
-		{"one unread", TLSCertificateStatus{Consumers: []TLSObservation{read("edge", "new")}}, false},
-		{"one unreachable", TLSCertificateStatus{Consumers: []TLSObservation{read("edge", "new"), read("mirror", "new")}, UnreachableConsumers: []TLSUnreachable{{Consumer: "mirror", Domain: "c.example"}}}, false},
-		{"one stale", TLSCertificateStatus{Consumers: []TLSObservation{read("edge", "new"), read("mirror", "old")}}, false},
-		{"all serve another", TLSCertificateStatus{Consumers: []TLSObservation{read("edge", "old"), read("mirror", "old")}}, false},
+		{"every consumer serves it", runtime.TLSCertificateStatus{Consumers: []runtime.TLSObservation{read("edge", "new"), read("mirror", "new")}}, true},
+		{"one unread", runtime.TLSCertificateStatus{Consumers: []runtime.TLSObservation{read("edge", "new")}}, false},
+		{"one unreachable", runtime.TLSCertificateStatus{Consumers: []runtime.TLSObservation{read("edge", "new"), read("mirror", "new")}, UnreachableConsumers: []runtime.TLSUnreachable{{Consumer: "mirror", Domain: "c.example"}}}, false},
+		{"one stale", runtime.TLSCertificateStatus{Consumers: []runtime.TLSObservation{read("edge", "new"), read("mirror", "old")}}, false},
+		{"all serve another", runtime.TLSCertificateStatus{Consumers: []runtime.TLSObservation{read("edge", "old"), read("mirror", "old")}}, false},
 	}
 	for _, c := range cases {
 		if got := consumersServe(spec, &c.status, "new"); got != c.want {
@@ -486,7 +484,7 @@ func TestTLSConditionsWordAnExpiryAsHQDoes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		// A window as long as the count, so every case raises the condition.
-		spec := TLSCertificateSpec{RenewalWindowDays: max(tc.Days, 0)}
+		spec := runtime.TLSCertificateSpec{RenewalWindowDays: max(tc.Days, 0)}
 		conditions := tlsConditions(spec, nil, nil, nil, tc.Days)
 		if len(conditions) != 1 || conditions[0].Reason != "ExpiringSoon" {
 			t.Fatalf("%d days: conditions %+v", tc.Days, conditions)

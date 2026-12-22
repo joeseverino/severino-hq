@@ -5,6 +5,8 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -72,19 +74,23 @@ type Transport interface {
 // decodes once, here at the boundary.
 type Action func(context.Context, Object, Object, bool) (Result, error)
 
-// act registers handler for kind and name. The spec decodes into S and the
-// observed payload into O (a payload that does not decode is read as far as it
-// goes, as an unobserved resource is). A spec that does not decode is refused
-// with the decoder's own error.
-func act[S, O any](r *Registry, kind runtime.ResourceKind, name string, handler func(context.Context, S, O, bool) (Result, error)) {
-	actRefusing(r, kind, name, handler, "", false)
+// act registers handler for one of the actions the contract names. The spec
+// decodes into S, the contract's type for the kind's, and the observed payload
+// into O. A spec that does not decode is refused with the decoder's own error.
+// An observed payload is what HQ stored of an earlier read, so one that does
+// not decode is read as far as it goes, as an unobserved resource is.
+func act[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O, bool) (Result, error)) {
+	actRefusing(r, action, handler, "", false)
 }
 
 // actRefusing is act with a spec that does not decode refused in invalid's
 // words, and, when planReadsNoSpec, refused only when applying, for an action
 // whose plan answers without reading the spec.
-func actRefusing[S, O any](r *Registry, kind runtime.ResourceKind, name string, handler func(context.Context, S, O, bool) (Result, error), invalid string, planReadsNoSpec bool) {
-	r.action(kind, name, func(ctx context.Context, rawSpec, rawObserved Object, apply bool) (Result, error) {
+func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O, bool) (Result, error), invalid string, planReadsNoSpec bool) {
+	name, verb, _ := strings.Cut(string(action), ":")
+	kind := runtime.ResourceKind(name)
+	contracted(kind, "spec", reflect.TypeFor[S]())
+	r.action(kind, verb, func(ctx context.Context, rawSpec, rawObserved Object, apply bool) (Result, error) {
 		spec, err := decodePayload[S](rawSpec)
 		if err != nil && (apply || !planReadsNoSpec) {
 			if invalid != "" {
@@ -92,8 +98,7 @@ func actRefusing[S, O any](r *Registry, kind runtime.ResourceKind, name string, 
 			}
 			return Result{}, err
 		}
-		observed, _ := decodePayload[O](rawObserved)
-		return handler(ctx, spec, observed, apply)
+		return handler(ctx, spec, lastSeen[O](rawObserved), apply)
 	})
 }
 
@@ -216,13 +221,22 @@ func (r *Registry) action(kind runtime.ResourceKind, action string, handler Acti
 	r.actions[key] = handler
 }
 
+// contracted refuses at start a type that is not the contract's for this part
+// of the kind, or one that embeds it first.
+func contracted(kind runtime.ResourceKind, part string, held reflect.Type) {
+	if held.Name() != "" && held.NumField() > 0 && held.Field(0).Anonymous {
+		held = held.Field(0).Type
+	}
+	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + part
+	if strings.ToLower(held.Name()) != name || held.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
+		panic(held.String() + " is not the contract's " + part + " of " + string(kind))
+	}
+}
+
 // read declares the kind's reader by the type its records are, which is the
 // one the contract names for the kind: HQ drops what any other holds beside it.
 func read[T any](r *Registry, kind runtime.ResourceKind, records func(context.Context) ([]T, error)) {
-	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "record"
-	if record := reflect.TypeFor[T](); strings.ToLower(record.Name()) != name || record.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
-		panic(string(kind) + " is not read as " + record.String())
-	}
+	contracted(kind, "record", reflect.TypeFor[T]())
 	if _, exists := r.readers[string(kind)]; exists {
 		panic("duplicate native controller reader: " + string(kind))
 	}
@@ -355,6 +369,76 @@ func cached[T any](ctx context.Context, key string, load func() (T, error)) (T, 
 	return value, err
 }
 
+// everyRefused is a reading's own refusal when each of the parts asked refused:
+// the first one's reason, led by all unless it is empty. Fewer is none.
+func everyRefused(all string, failures []error, asked int) error {
+	switch {
+	case asked == 0 || len(failures) < asked:
+		return nil
+	case all == "":
+		return failures[0]
+	}
+	return fmt.Errorf("%s: %w", all, failures[0])
+}
+
+// gather reads each of parts in turn, keeping what each read, one that refused
+// included. Each refusal is handed to refused, unless every part refused: that
+// is the reading refused, said once by its error (everyRefused).
+func gather[P, T any](parts []P, all string, read func(P) ([]T, error), refused func(P, error)) ([]T, error) {
+	found := []T{}
+	failures, failed := []error{}, []P{}
+	for _, part := range parts {
+		records, err := read(part)
+		found = append(found, records...)
+		if err != nil {
+			failures, failed = append(failures, err), append(failed, part)
+		}
+	}
+	if err := everyRefused(all, failures, len(parts)); err != nil {
+		return nil, err
+	}
+	for i, part := range failed {
+		refused(part, failures[i])
+	}
+	return found, nil
+}
+
+// eachConnection is one kind read through each connection of refs. A refused
+// connection is the whole kind refused to it, whose last records HQ keeps.
+func eachConnection[T any](ctx context.Context, refs []string, read func(ref string) ([]T, error)) ([]T, error) {
+	return gather(refs, "", func(ref string) ([]T, error) {
+		records, err := read(ref)
+		if err != nil {
+			return nil, err
+		}
+		return records, nil
+	}, func(ref string, err error) { refuse(ctx, runtime.PartWhole, ref, "", err) })
+}
+
+// eachItem reads one part, a connection or a piece of one, as what it lists: a
+// record of each item.
+func eachItem[P, I, T any](ctx context.Context, list func(context.Context, P) ([]I, error), record func(P, I) T) func(P) ([]T, error) {
+	return func(part P) ([]T, error) {
+		items, err := list(ctx, part)
+		found := make([]T, len(items))
+		for i, item := range items {
+			found[i] = record(part, item)
+		}
+		return found, err
+	}
+}
+
+// oneRecord reads one part as the single record it is.
+func oneRecord[P, T any](ctx context.Context, read func(context.Context, P) (T, error)) func(P) ([]T, error) {
+	return func(part P) ([]T, error) {
+		record, err := read(ctx, part)
+		if err != nil {
+			return nil, err
+		}
+		return []T{record}, nil
+	}
+}
+
 type refusalKey struct{}
 
 // refusals is one kind's ledger of refused parts. A reader may refuse from
@@ -394,7 +478,8 @@ func said[T comparable](value T) *T {
 	return &value
 }
 
-// decodePayload decodes a resource's opaque spec or observed payload into its kind's type.
+// decodePayload decodes a resource's opaque spec into its kind's type. A member
+// the type does not name is an error.
 func decodePayload[T any](src Object) (T, error) {
 	var target T
 	if src == nil {
@@ -404,8 +489,18 @@ func decodePayload[T any](src Object) (T, error) {
 	if err != nil {
 		return target, err
 	}
-	err = json.Unmarshal(data, &target)
+	err = jsonv2.Unmarshal(data, &target, jsonv2.RejectUnknownMembers(true))
 	return target, err
+}
+
+// lastSeen is a resource's observed payload in its kind's type, holding every
+// member that decodes and nothing of one that does not.
+func lastSeen[T any](src Object) T {
+	var target T
+	if data, err := json.Marshal(src); err == nil {
+		_ = json.Unmarshal(data, &target)
+	}
+	return target
 }
 
 // deref reads an optional field, or the zero value when it is absent.
@@ -441,6 +536,9 @@ func condition(kind runtime.ConditionType, reason, message string) Condition {
 func result(changed bool, status any, reason, detail, message string) Result {
 	return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionReady, reason, detail)}, Message: message}
 }
+
+// refs is every connection of provider, or one that names none, whose read
+// says what is missing.
 func (r *Registry) refs(provider runtime.ConnectionProvider) []string {
 	refs := r.Supplied.Refs(provider)
 	if len(refs) == 0 {

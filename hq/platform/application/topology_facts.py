@@ -8,6 +8,7 @@ from typing import Any
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
+from hq.domains.control_plane.provider_adapters.tls import TLSUnreachable
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 lazy from hq.platform.core.network import parse_ip
@@ -18,6 +19,7 @@ from .quoted import Quoted
 from .references import Kind
 from .topology_model import TopologyNode
 lazy from . import tailnet
+lazy from .certificates import served
 lazy from .conditions import DRIFTED, held_since
 lazy from .connections.credential_findings import ENDPOINT, FAILURE, UNREPORTED, credential_facts
 lazy from .connections.credential_mint import credential_fixes
@@ -128,7 +130,7 @@ def _resolvers_off(addresses: set[str]) -> list[str]:
 
 def _policy_verdicts(
     found: dict[str, tuple[tuple[str, str], ...]],
-    blocked: list[tuple[str, dict[str, str]]],
+    blocked: list[tuple[str, TLSUnreachable]],
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """Add, for each unreachable address, whether the tailnet is what refused.
 
@@ -143,11 +145,11 @@ def _policy_verdicts(
     if watcher is None:
         return found
     for node_id, item in blocked:
-        target = device_at(str(item.get("endpoint", "")), known)
+        target = device_at(item.endpoint, known)
         if target is None:
             continue
         try:
-            port = int(str(item.get("port", "")) or 0)
+            port = int(item.port or 0)
         except ValueError:  # noqa: S112 - a consumer with no port number has no port to open
             continue
         if not port:
@@ -178,7 +180,7 @@ def add_observed_facts(
 
     # Already in hand, so this costs nothing: the sweep wrote it into the
     # status this function was handed.
-    blocked: list[tuple[str, dict[str, str]]] = []
+    blocked: list[tuple[str, TLSUnreachable]] = []
     for resource in resources:
         entries, endpoints = unreachable_consumers(resource)
         if entries:
@@ -218,20 +220,14 @@ def add_observed_facts(
     return found
 
 
-def unreachable_consumers(resource) -> tuple[tuple[tuple[str, str], ...], tuple[dict[str, str], ...]]:
-    """The consumers a sweep could not reach, as ``unreachable`` facts, and
-    those of them that name the endpoint it tried."""
+def unreachable_consumers(resource) -> tuple[tuple[tuple[str, str], ...], tuple[TLSUnreachable, ...]]:
+    """The consumers a certificate's last apply could not reach, as
+    ``unreachable`` facts, and those of them that name the endpoint it tried."""
 
-    unreachable = (resource.status or {}).get("unreachable_consumers") or []
-    if not isinstance(unreachable, list):
-        return (), ()
-    consumers = [item for item in unreachable if isinstance(item, dict)]
-    entries = tuple(
-        (UNREACHABLE, name)
-        for name in (str(item.get("domain") or item.get("consumer") or "").strip() for item in consumers)
-        if name
-    )
-    return entries, tuple(item for item in consumers if str(item.get("endpoint", "")).strip())
+    held = served(resource)
+    consumers = held.unreachable_consumers if held else ()
+    entries = tuple((UNREACHABLE, name) for item in consumers if (name := (item.domain or item.consumer).strip()))
+    return entries, tuple(item for item in consumers if item.endpoint.strip())
 
 
 def _registration_facts(zone) -> tuple[tuple[str, str], ...]:

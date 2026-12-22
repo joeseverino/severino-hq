@@ -618,6 +618,9 @@ class OperationRequest(TimestampedModel):
         ManagedResource, on_delete=models.SET_NULL, null=True, blank=True, related_name="operations"
     )
     action = models.CharField(max_length=20, choices=Action.choices)
+    # What it is called on every page, in the words it was asked under
+    # (``work_runs.operation_name``). Case-blind, so a list sorts by it as it reads.
+    title = models.TextField(blank=True, editable=False, db_collation="NOCASE")
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     # The held change whose approval queued it (``Principal.approval``), so an
     # approval knows its work by key; null for work nobody held.
@@ -697,7 +700,13 @@ class OperationRequest(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return operation_name(self)
+        return self.title
+
+    @override
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if self._state.adding and not self.title:
+            self.title = operation_name(self)
+        super().save(*args, **kwargs)
 
 
 class OperationHost(models.Model):

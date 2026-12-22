@@ -51,15 +51,12 @@ from .sequences import Example, Holds, Read, SequenceSpec, StepSpec
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, waits_on
-lazy from .containers.findings import UPDATE as IMAGE_UPDATE
 lazy from .findings.steps import Does
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
-lazy from .topology_estate import machine_nodes
 lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:
-    from .findings.model import Finding
     from .upgrades import Plan
     from .work_runs import WorkRun
 
@@ -467,26 +464,6 @@ def _reads(row: WorkflowInstance, _held: object = None) -> UpdateState:
     return UpdateState(UpdateKind.MERGED, "", managed=managed, row=row)
 
 
-def _row_of(finding: Finding) -> str:
-    """The update a container's ``Update available`` finding is the row of,
-    by the identity its work is filed under: the update of the container
-    the finding leads with, on the machine it is about."""
-
-    return _moving().get((finding.subject, finding.part), "") if finding.rule == IMAGE_UPDATE else ""
-
-
-@projected
-def _moving() -> dict[tuple[str, str], str]:
-    """The way of each update HQ moves, by its container's machine node and name."""
-
-    machine = machine_nodes()
-    return {
-        (machine(item.machine.name), item.running.name): state.way
-        for item in containers()
-        if (state := update_state(item)) is not None and _moved(state)
-    }
-
-
 def moves_of(state: UpdateState) -> tuple[Move, ...]:
     """Everything the change moves, from what to what: every pin of its pull
     request, or of its app where the default branch moved it."""
@@ -620,7 +597,6 @@ UPDATE = SequenceSpec(
     },
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
-    row_of=_row_of,
     reads=_reads,
     carries=_carries,
     # An approval asked for waits only while the update still offers that press.

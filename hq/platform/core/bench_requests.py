@@ -27,7 +27,7 @@ from jwt.algorithms import RSAAlgorithm
 from hq.domains.projects.services import REFRESH
 from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.outbound_work import SUBJECT_FIELD
-from hq.platform.application.routes import reverse, routed
+from hq.platform.application.routes import RoutedView, reverse, routed
 from hq.platform.application.security import host_capabilities
 from hq.platform.application.tokens import KEYS
 from hq.platform.application.url_query import with_query
@@ -159,20 +159,26 @@ def _answers_get(pattern: URLPattern) -> bool:
     return view is None or hasattr(view, "get")
 
 
+def page_routes() -> dict[str, RoutedView]:
+    """The route of each page an operator loads, by its name."""
+
+    return {
+        route.name: route
+        for route in routed()
+        if route.name
+        and route.name not in SKIPPED
+        and not any(mount.namespace == "djdt" for mount in route.mounts)
+        and _answers_get(route.pattern)
+    }
+
+
 def pages(seeded: Seeded) -> dict[str, str]:
     """The address of each page an operator loads, by its route's name; one
     whose route takes arguments ``SAMPLES`` gives none for is left out."""
 
     found: dict[str, str] = {}
-    for route in routed():
-        name, pattern = route.name, route.pattern
-        if (
-            not name
-            or name in SKIPPED
-            or any(mount.namespace == "djdt" for mount in route.mounts)
-            or not _answers_get(pattern)
-            or (pattern.pattern.converters and name not in SAMPLES)
-        ):
+    for name, route in page_routes().items():
+        if route.pattern.pattern.converters and name not in SAMPLES:
             continue
         found[name] = url = reverse(name, kwargs=SAMPLES[name](seeded) if name in SAMPLES else None)
         # A variant is named as its address reads.

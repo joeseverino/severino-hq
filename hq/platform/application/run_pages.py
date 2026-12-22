@@ -15,7 +15,7 @@ from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
 from .entity_links import EntityLink
-from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
+from .history import ENTRIES, HistoryGroup, asked_by, chain_url, chains_made
 from .instance_rows import may_read
 from .moments import moment
 from .pages import offered
@@ -37,7 +37,7 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
 
     capability = record["kind"]
     operation = record["id"]
-    steps = chain_made(OperationRequest, operation) if offered(user, reverse("core:audit_list")) else ()
+    steps = chains_made(OperationRequest(pk=operation)) if offered(user, reverse("core:audit_list")) else ()
     return {
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         "asked_by": asked_by(OperationRequest, (OperationRequest(pk=operation),)).get(str(operation), NOBODY),

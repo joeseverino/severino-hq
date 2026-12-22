@@ -225,7 +225,7 @@ func registered(t *testing.T) (*Registry, *pocketIDFake, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.pin(t, first.Status.(PocketIDAPIStatus).PublicKey)
+	fake.pin(t, first.Status.(runtime.PocketIDAPIStatus).PublicKey)
 	return r, fake, issuer
 }
 
@@ -244,14 +244,14 @@ func pocketIDSpec(issuer string) Object {
 func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
 	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, false)
-	if err != nil || plan.Status.(PocketIDAPIStatus).KeyID != "" {
+	if err != nil || plan.Status.(runtime.PocketIDAPIStatus).KeyID != "" {
 		t.Fatalf("a plan made a key: %v %+v", err, plan)
 	}
 	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := first.Status.(PocketIDAPIStatus)
+	status := first.Status.(runtime.PocketIDAPIStatus)
 	if status.Registered || status.KeyID == "" || len(first.Conditions) != 1 || first.Conditions[0].Type != runtime.ConditionReady || len(fake.writes) != 0 {
 		t.Fatalf("unregistered apply %+v wrote %v", first, fake.writes)
 	}
@@ -260,7 +260,7 @@ func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after := result.Status.(PocketIDAPIStatus); !after.Registered || after.KeyID != status.KeyID || !result.Changed {
+	if after := result.Status.(runtime.PocketIDAPIStatus); !after.Registered || after.KeyID != status.KeyID || !result.Changed {
 		t.Fatalf("registered apply %+v", result)
 	}
 	if fake.token["client_id"] != pocketIDManager || fake.token["client_secret"] != "" {
@@ -338,7 +338,7 @@ func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
 	signer.subject = "example-sign-in"
 	signer.mu.Unlock()
 	if other, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true); err != nil ||
-		!strings.Contains(other.Status.(PocketIDAPIStatus).Unusable, "example-sign-in") {
+		!strings.Contains(other.Status.(runtime.PocketIDAPIStatus).Unusable, "example-sign-in") {
 		t.Errorf("a signer signing as another client: %+v, %v", other, err)
 	}
 	signer.mu.Lock()
@@ -348,7 +348,7 @@ func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if held := unusable.Status.(PocketIDAPIStatus); held.KeyCommand != "hq-host sign --renew controller" || held.Registered || unusable.Conditions[0].Type != runtime.ConditionDegraded || len(fake.writes) != 0 {
+	if held := unusable.Status.(runtime.PocketIDAPIStatus); held.KeyCommand != "hq-host sign --renew controller" || held.Registered || unusable.Conditions[0].Type != runtime.ConditionDegraded || len(fake.writes) != 0 {
 		t.Errorf("a key the TPM no longer loads: %+v", unusable)
 	}
 
@@ -412,7 +412,7 @@ func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := result.Status.(PocketIDAPIStatus)
+	status := result.Status.(runtime.PocketIDAPIStatus)
 	if admitted, on := admittedForDocuments(fake); !on || !slices.Equal(admitted, []string{"id-view_infrastructure"}) || !status.Documents {
 		t.Fatalf("metadata-document agents admitted %v (%v), reported %v", admitted, on, status.Documents)
 	}

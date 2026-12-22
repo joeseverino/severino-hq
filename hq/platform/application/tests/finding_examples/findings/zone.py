@@ -39,7 +39,6 @@ def certificate(kind: str = "tls.certificate"):
                 "domains": ["example.com", "*.example.com"],
                 "install_on": ["edge"],
             },
-            status={"not_after": "2099-01-01T00:00:00+00:00"},
             enabled=True,
         )
 

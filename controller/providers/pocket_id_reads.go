@@ -22,8 +22,8 @@ import (
 // it carries registered, so a thing read wrong after it was read right reads
 // apart from one never set up.
 
-type pocketIDClient = runtime.PocketIDAPIStatusPocketIDClient
-type pocketIDPolicy = runtime.PocketIDAPIStatusPocketIDPolicy
+type pocketIDClient = runtime.PocketIDClient
+type pocketIDPolicy = runtime.PocketIDPolicy
 
 // pocketIDUnreadableKey stands for a pinned key HQ cannot read as a JWK, so
 // it never reads as HQ's own.
@@ -34,7 +34,7 @@ type pocketIDReading struct {
 	signIn, manager pocketIDClient
 	agents          []pocketIDClient
 	policy          pocketIDPolicy
-	settings        []runtime.PocketIDAPIStatusPocketIDSetting
+	settings        []runtime.PocketIDSetting
 }
 
 // pocketIDThumbprint is a pinned key's RFC 7638 thumbprint, as HQ names its
@@ -81,7 +81,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 	}
 	slices.Sort(read.Keys)
 	for _, secret := range deref(found.Credentials.Secrets) {
-		read.Secrets = append(read.Secrets, runtime.PocketIDAPIStatusPocketIDSecret{Prefix: deref(secret.Prefix), Created: deref(secret.CreatedAt)})
+		read.Secrets = append(read.Secrets, runtime.PocketIDSecret{Prefix: deref(secret.Prefix), Created: deref(secret.CreatedAt)})
 	}
 	for _, group := range deref(found.AllowedUserGroups) {
 		read.Groups = append(read.Groups, group.Name)
@@ -99,7 +99,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 // (claimmappingpolicy/models.go, UserField, at v3.3.0) into access tokens,
 // under a scope an agent's sign-in asks for (oidc/claims_service.go,
 // isScopeMatching).
-func pocketIDMissing(policy pocketidapi.ClaimMappingPolicyDto, reads runtime.PocketIDAPISpecPocketIDReads) []string {
+func pocketIDMissing(policy pocketidapi.ClaimMappingPolicyDto, reads runtime.PocketIDReads) []string {
 	var missing []string
 	for _, claim := range reads.Claims {
 		released := slices.ContainsFunc(deref(policy.ClaimMappings), func(mapping pocketidapi.ClaimMappingDto) bool {
@@ -117,7 +117,7 @@ func pocketIDMissing(policy pocketidapi.ClaimMappingPolicyDto, reads runtime.Poc
 // policy by id is judged, reading each one once.
 type pocketIDPolicies struct {
 	client *pocketidapi.ClientWithResponses
-	reads  runtime.PocketIDAPISpecPocketIDReads
+	reads  runtime.PocketIDReads
 	read   map[string]pocketIDPolicy
 }
 
@@ -148,12 +148,12 @@ func pocketIDDefault(ctx context.Context, client *pocketidapi.ClientWithResponse
 }
 
 // pocketIDSettings is each setting the spec's reads name, in their order.
-func pocketIDSettings(settings []pocketidapi.AppConfigVariableDto, reads runtime.PocketIDAPISpecPocketIDReads) []runtime.PocketIDAPIStatusPocketIDSetting {
-	var shown []runtime.PocketIDAPIStatusPocketIDSetting
+func pocketIDSettings(settings []pocketidapi.AppConfigVariableDto, reads runtime.PocketIDReads) []runtime.PocketIDSetting {
+	var shown []runtime.PocketIDSetting
 	for _, key := range reads.Settings {
 		for _, setting := range settings {
 			if setting.Key == key {
-				shown = append(shown, runtime.PocketIDAPIStatusPocketIDSetting{Key: key, Value: setting.Value, Environment: setting.EnvOverride})
+				shown = append(shown, runtime.PocketIDSetting{Key: key, Value: setting.Value, Environment: setting.EnvOverride})
 			}
 		}
 	}
@@ -173,7 +173,7 @@ func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponse
 // default policy and each agent's own, and the settings shown. It costs a
 // read of the policy list, one of the default policy, and one of each other
 // policy an agent holds.
-func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec PocketIDAPISpec, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last PocketIDAPIStatus) (pocketIDReading, error) {
+func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec runtime.PocketIDAPISpec, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last runtime.PocketIDAPIStatus) (pocketIDReading, error) {
 	defaultID, err := pocketIDDefault(ctx, client)
 	if err != nil {
 		return pocketIDReading{}, err
@@ -219,7 +219,7 @@ func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 }
 
 // into is the status with this reading in it.
-func (reading pocketIDReading) into(status PocketIDAPIStatus) PocketIDAPIStatus {
+func (reading pocketIDReading) into(status runtime.PocketIDAPIStatus) runtime.PocketIDAPIStatus {
 	status.Read = true
 	status.SignInClient, status.ManagerClient, status.Agents = reading.signIn, reading.manager, reading.agents
 	status.Policy, status.Settings = reading.policy, reading.settings
@@ -228,7 +228,7 @@ func (reading pocketIDReading) into(status PocketIDAPIStatus) PocketIDAPIStatus 
 
 // pocketIDCarried is the status with the last apply's reading kept, for a pass
 // that could not read Pocket ID again.
-func pocketIDCarried(status, last PocketIDAPIStatus) PocketIDAPIStatus {
+func pocketIDCarried(status, last runtime.PocketIDAPIStatus) runtime.PocketIDAPIStatus {
 	status.Read = last.Read
 	status.SignInClient, status.ManagerClient, status.Agents = last.SignInClient, last.ManagerClient, last.Agents
 	status.Policy, status.Settings = last.Policy, last.Settings

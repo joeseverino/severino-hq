@@ -7,12 +7,15 @@ from dataclasses import dataclass
 from functools import cache, lru_cache
 from typing import Any, Literal
 
+from pydantic import BaseModel
+
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import human_label
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.core.digests import digest
 lazy from hq.platform.application.default_hold import needs_approval
 lazy from hq.platform.application.entity_links import page_url
+lazy from hq.platform.application.plugins import import_reference
 lazy from hq.platform.application.references import Kind
 
 from .attribution import logging_in, unattributed_kinds
@@ -25,11 +28,11 @@ from .provider_spec import (
     SERVICE_FACETS,
     ControllerCapabilityRegistry,
     ControllerProviderCapability,
-    ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
     ReadoutRow,
     adapter,
+    expiry_phrase,
 )
 
 logger = logging.getLogger("severino.providers")
@@ -134,10 +137,15 @@ def readout_rows(resource: Any) -> tuple[ReadoutRow, ...]:
     """``(label, desired, observed)`` as the resource's provider describes it."""
 
     provider = PROVIDERS.get(resource.kind)
-    if provider is None or provider.readout is None:
+    if provider is None:
         return ()
     try:
-        return tuple(provider.readout(resource.spec, resource.status or {}))
+        held = last_reported(resource) if provider.status_type else resource.status or {}
+        rows = provider.readout(resource.spec, held) if provider.readout else ()
+        if not provider.expires:
+            return tuple(rows)
+        expires = import_reference(provider.expires)(resource)
+        return (*rows, ReadoutRow("Expiry", "", expiry_phrase(expires) if expires else ""))
     except KeyError, TypeError, ValueError:
         return ()
 
@@ -175,7 +183,7 @@ def observed_spec(resource: Any) -> dict[str, Any] | None:
     return spec
 
 
-def reported[S: ProviderModel](resource: Any, status_type: type[S]) -> S:
+def reported[S: BaseModel](resource: Any, status_type: type[S]) -> S:
     """What ``resource``'s last apply reported, read through the type its kind
     declares (``ProviderSpec.status_type``): a ValueError for a status that
     type refuses, a TypeError for a reader that names another."""
@@ -185,14 +193,21 @@ def reported[S: ProviderModel](resource: Any, status_type: type[S]) -> S:
     return status_type.model_validate(resource.status)
 
 
-def stored_status(resource: Any) -> ProviderModel | dict[str, Any] | None:
-    """``ManagedResource.status`` read through its kind's shape: what its apply
-    reported (``reported``), else what its sweep observed (``observed_spec``)."""
+def last_reported(resource: Any) -> BaseModel | None:
+    """What ``resource``'s last apply reported (``reported``), or None before
+    the first and for a kind that reports none."""
 
     provider = PROVIDERS.get(resource.kind)
-    if provider is not None and provider.status_type is not None:
-        return reported(resource, provider.status_type)
-    return observed_spec(resource)
+    if provider is None or provider.status_type is None or not resource.status:
+        return None
+    return reported(resource, provider.status_type)
+
+
+def stored_status(resource: Any) -> BaseModel | dict[str, Any] | None:
+    """``ManagedResource.status`` read through its kind's shape: what its apply
+    reported (``last_reported``), else what its sweep observed (``observed_spec``)."""
+
+    return last_reported(resource) or observed_spec(resource)
 
 
 def read_record[T](kind: str, record: Mapping[str, Any], read: Callable[[dict[str, Any]], T]) -> T | None:

@@ -158,9 +158,10 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
     lines = state.lines
-    under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
-    said = _way_said(state) if asked and not under_way else str(dotted(_moves_said(running, state), state.words))
+    said = (
+        _way_said(state) if asked and state.working is None else str(dotted(_moves_said(running, state), state.words))
+    )
     # A merge not yet applied is looked into at the commit its host is asked to apply.
     merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
     return _found(
@@ -171,7 +172,7 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
         claim=UPDATE_FLOW.about(state) if state.workflow else f"Update {_names(running)}",
         names_itself=True,
         gist=said,
-        under_way=under_way,
+        instance=f"{UPDATE_FLOW.name}:{state.way}" if state.workflow else "",
         look_into=LookInto(revision=merged),
         **upgrade,
     )

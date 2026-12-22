@@ -107,11 +107,11 @@ def _answering() -> str:
 
 
 # A page script that squeezes the phrase in a cell whose content changed
-# until each word breaks, which the survey would find.
+# until its words spill out of its box, which the survey would find.
 _SQUEEZE_WHAT_CHANGES = """() => new MutationObserver((changes) => changes.forEach(({ target }) => {
   const phrase = target.closest?.('td')?.querySelector('span');
   if (!phrase) return;
-  phrase.style.cssText = 'display: inline-block; inline-size: 1ch; white-space: normal; word-break: break-all';
+  phrase.style.cssText = 'display: inline-block; inline-size: 1ch; white-space: nowrap; overflow: visible';
 })).observe(document.querySelector('main'), { childList: true, subtree: true })"""
 
 
@@ -678,4 +678,4 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.assertEqual(self.findings("answering-probe", PHONE_SCREEN[0]), first)
         self.page.evaluate("() => document.querySelector('td').append(' ')")
         self.settle()
-        self.assertIn("broken words", self.findings("answering-probe", PHONE_SCREEN[0]))
+        self.assertIn("cell labels", self.findings("answering-probe", PHONE_SCREEN[0]))

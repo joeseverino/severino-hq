@@ -105,17 +105,10 @@ type workerSettings struct {
 
 // cloudflareWorkers reads every Worker on each account the API credential
 // sees. A Worker whose reading is refused is a refused part on that Worker;
-// every Worker on every account refused is a refused read.
+// every Worker on an account refused is that connection refused.
 func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareWorkerRecord, error) {
-	found := []runtime.CloudflareWorkerRecord{}
-	named := 0
-	var refused []error
-	for _, ref := range r.cloudflareAPIRefs() {
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
+	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), func(at cloudflareAt) ([]runtime.CloudflareWorkerRecord, error) {
+		ref, account, client := at.ref, at.account, at.client
 		scripts, err := cloudflareOptional[[]cfapi.WorkersScriptResponse](cloudflareResult(client.WorkerScriptListWorkersWithResponse(ctx, account)))
 		if err != nil {
 			return nil, err
@@ -128,16 +121,11 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareW
 		if invocationsErr != nil {
 			refuse(ctx, runtime.PartInvocations, ref, "", invocationsErr)
 		}
-		for _, script := range scripts {
-			if script.ID == "" {
-				continue
-			}
-			named++
+		named := slices.DeleteFunc(scripts, func(script cfapi.WorkersScriptResponse) bool { return script.ID == "" })
+		return gather(named, "every Worker refused its reading", oneRecord(ctx, func(ctx context.Context, script cfapi.WorkersScriptResponse) (runtime.CloudflareWorkerRecord, error) {
 			record, counted, err := r.cloudflareWorker(ctx, client, account, script.ID)
 			if err != nil {
-				refused = append(refused, err)
-				refuse(ctx, runtime.PartWhole, ref, script.ID, err)
-				continue
+				return record, err
 			}
 			record.ConnectionRef = ref
 			record.Domains = []string{}
@@ -161,13 +149,11 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]runtime.CloudflareW
 					record.CPUTimeP50Us, record.CPUTimeP99Us = &counted.Quantiles.CPUTimeP50, &counted.Quantiles.CPUTimeP99
 				}
 			}
-			found = append(found, record)
-		}
-	}
-	if named > 0 && len(refused) == named {
-		return nil, fmt.Errorf("every Worker refused its reading: %w", refused[0])
-	}
-	return found, nil
+			return record, nil
+		}), func(script cfapi.WorkersScriptResponse, err error) {
+			refuse(ctx, runtime.PartWhole, ref, script.ID, err)
+		})
+	})
 }
 
 // cloudflareWorker is one Worker: its latest deployments, newest first, with

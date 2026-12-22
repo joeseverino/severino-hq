@@ -44,9 +44,7 @@ from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, add_css, fin
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
-from tools.browser.survey import (
-    survey_checks,
-)
+from tools.browser.survey import example_page, examples, survey_checks
 from tools.look import changed, shares
 from tools.look.asked import (
     _ASKED,
@@ -90,10 +88,8 @@ from tools.look.report import (
     defects,
     drawn_only_here,
     failed_pages,
-    failing,
     found_lines,
     looked,
-    reported,
 )
 from tools.look.states import VIEWER, States, _address, _shot
 from tools.look.tables import TABLES
@@ -380,7 +376,9 @@ class Look(States):
         entries = catalog_pages(pages)
         cls.entries = frozenset(entries)
         cls.lists = tuple(name for name in derived_pages() if name in pages)
+        cls.examples = {name: example for name, (_, example, _) in examples().items() if name in pages}
         rendered = stress_pages(pages) | entries
+        rendered |= {name: example_page(example) for name, example in cls.examples.items()}
         if set(pages) & set(REFERENCE_PAGES):
             rendered |= render_reference()
         # Last: the stress estates are rolled back, the example estate is
@@ -514,6 +512,8 @@ class Look(States):
         else:
             self.on_estate = False
             super().open(name, width)
+            if example := self.examples.get(name):
+                self.set_up_example(example)
         # The viewer mounts on its root wherever a page carries one: the
         # reference HQ serves and the gate's copy in the operator's dark theme.
         reference = self.page.locator(self.css(SELECTORS["reference"])).count() > 0
@@ -602,7 +602,7 @@ class Look(States):
             head += f"\n{self.base_unfit}" if self.base_unfit else ""
             kept = this_run() / REPORT
             kept.write_text(f"{head}\n{judged}\n{report}\n", encoding="utf-8")
-            printed = [f"Page by page: {_shown(kept)}", *self.reports(rule, found), *said, *printed]
+            printed = [f"Page by page: {_shown(kept)}", *said, *printed]
             if self.base is not None and (alone := drawn_only_here(self.base, found)):
                 printed.append(f"{', '.join(alone)}: {DRAWN_ONLY_HERE.format(ref)}")
             # A line for each new finding, or each defect with every page and
@@ -636,13 +636,13 @@ class Look(States):
         changed = [tree_changed(self.tree, moved)] if moved else []
         print(*printed, *unanswered, *self.unlooked, *unfit, processes, shots, *changed, sep="\n", flush=True)
         if rule:
-            again = [*failed_pages(failing(rule, found)), *(name for (name, _), heard in self.errors.items() if heard)]
+            again = [*failed_pages(found), *(name for (name, _), heard in self.errors.items() if heard)]
             self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
         return [*failed, *unanswered, *self.unlooked]
 
     def drew_differently(self, found, ref) -> list[str]:
         """A line for each shot drawn differently at ``ref``, then where the
-        pairs are kept side by side (`changed.write`); a report, failing nothing."""
+        pairs are kept side by side (`changed.write`), failing nothing."""
 
         looked = [(name, width, _shot(name, width)) for name, width in found]
         moved = changed.changed(looked, this_run() / BASE_OUT)
@@ -651,17 +651,6 @@ class Look(States):
         folder = changed.write(moved, len(looked), this_run(), f"{said}; {alike}")
         drew = f"{len(moved)} of {len(looked)} shots drew differently ({alike}): {_shown(folder)}/"
         return [*map(changed.line, moved), drew]
-
-    def reports(self, rule, found) -> list[str]:
-        """Each report the look found, which fails nothing (`Check.role`),
-        with the shot of the page it was found on."""
-
-        lines = []
-        for name, width, line in reported(rule, found):
-            lines.append(f"report: {name} at {width}: {line}")
-            if self.shooting:
-                lines.append(f"  shot {_shown(_shot(name, width))}")
-        return lines
 
     def tell_the_gate(self, rule, verdict, blamed):
         """What the rule judged, under its verdict, and the look that runs it
