@@ -2,7 +2,7 @@
 request HQ commits, then merges and applies it once its checks pass, as an
 approved app update is (``test_app_update_approval``)."""
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -140,8 +140,6 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.propose(key="example-propose-2")["ok"])
         self.assertFalse(self.proposals().exists())
 
-    # A site host, so the apply asks GitHub for its deployment as well.
-    @override_settings(SEVERINO_SITE_HOST="hq.example.com")
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
         self.opened()

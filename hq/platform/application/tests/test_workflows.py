@@ -26,11 +26,13 @@ from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
+from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.testing import run_ended
 
-from .. import automation_sources, first_seen
+from .. import automation_sources
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -192,6 +194,7 @@ if HYPOTHESIS:
             self._ids = numbered()
             self._ids.__enter__()
             self._manifests = test.supply.manifests, test.supply.generation
+            forget_this_process()
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
@@ -204,8 +207,6 @@ if HYPOTHESIS:
             self.head, self.scanned = "", set()
             self._head = mock.patch(f"{automation_sources.__name__}.source_head", lambda: self.head)
             self._head.start()
-            # HQ's process keeps when it last looked at what is open, which the rollback does not undo.
-            first_seen._looked.clear()
             # Each reader's Needs you as the last step left it, by reader.
             self.queues: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
@@ -751,9 +752,12 @@ if HYPOTHESIS:
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
 
         def _asked_work(self) -> list[OperationRequest]:
-            """The work a person or an agent asked that has not ended, or ended within ``OUTCOME_SHOWN``."""
+            """The work a person or an agent asked that has not ended, or ended
+            within ``OUTCOME_SHOWN``. An apply's own ask of its deployment on
+            GitHub is a part of the apply's step, filed in nothing."""
 
             asked = OperationRequest.objects.filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
+            asked = asked.exclude(resource__kind=DEPLOYMENT_KIND)
             return [
                 work
                 for work in asked

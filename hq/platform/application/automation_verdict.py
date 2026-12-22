@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.utils import timezone
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, ManagedResource, OperationRequest
@@ -34,6 +33,7 @@ lazy from .automation_runs import (
     run_title,
 )
 lazy from .cadence import automation_standing
+lazy from .derivations import as_of
 lazy from .display_words import Code
 lazy from .labels import lower_first, say, short_run
 lazy from .moments import moment, since_when
@@ -133,16 +133,17 @@ def _active() -> tuple[OperationRequest, ...]:
     page weighs; one whose lease ran out holds nothing, since the next ask ends
     it first (``controller.release_lapsed``)."""
 
-    return tuple(
+    unended = tuple(
         OperationRequest.objects.select_related("resource")
         .prefetch_related("hosts")
         .filter(
             action=OperationRequest.Action.RUN,
             state__in=UNENDED,
         )
-        .exclude(OPERATION_LAPSE.q(timezone.now()))
         .order_by("created_at", "pk")
     )
+    now = as_of(OPERATION_LAPSE, unended)
+    return tuple(run for run in unended if not OPERATION_LAPSE.holds(run, now))
 
 
 @projected

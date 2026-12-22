@@ -40,7 +40,7 @@ lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
 from . import derived_flight
-from .answer_clock import FRAME, Frame, reached
+from .answer_clock import FRAME, Frame, alone, note_asked, reached, within
 from .projection import answering, projection_scope, read_once, seeded, shared_reads
 from .request import context as request_context
 lazy from .request.identity import signed_in
@@ -361,7 +361,7 @@ def _computing(frame: Frame) -> Iterator[None]:
     """Run the block as the derivation in ``frame``, failed by any refusal made in it."""
 
     try:
-        with FRAME.set(frame):
+        with within(frame):
             yield
     finally:
         if frame.refused is not None:
@@ -372,6 +372,7 @@ def _tell(declared: Derivation, until: datetime | None, *, refreshed: bool) -> N
     """Pass what one derivation reads, how long it stands, and whether it was
     served while refreshed, to the one asking."""
 
+    note_asked(declared.name, until, refreshed=refreshed)
     parent = FRAME.get()
     if parent is not None and refreshed:
         parent.refreshed = True
@@ -522,7 +523,7 @@ def _answered(declared: Derivation) -> tuple[str, ...]:
 
     # Asked as a key is read, outside whatever derivation asks ``declared``:
     # the answers that key it are its own reads, never the asker's.
-    with _KEYING.set(True), FRAME.set(None):
+    with _KEYING.set(True), within(None):
         return tuple(_compared(each) for each in declared.answers)
 
 
@@ -770,7 +771,7 @@ def _remember(
         context = copy_context()
         # The projection it was asked in is not kept: it is asked again in one
         # of its own, from the same seed.
-        context.run(FRAME.set, None)
+        context.run(alone)
         derived_flight.untimed(context)
         asks[variant] = _Ask(answer, args, kwargs, context, seeded(), now, until)
         # The most recently asked are kept; ``ahead`` 0 keeps none.
@@ -918,7 +919,7 @@ def tables_read() -> Iterator[set[str]]:
     it read standing."""
 
     frame = Frame(frozenset(), learns=True)
-    with FRAME.set(frame), _apart(), connection.execute_wrapper(partial(_note, frame)):
+    with within(frame), _apart(), connection.execute_wrapper(partial(_note, frame)):
         try:
             yield frame.undeclared
         finally:

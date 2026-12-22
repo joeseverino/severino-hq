@@ -45,6 +45,7 @@ lazy from .automation_runs import claimant, run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
+lazy from .derivations import as_of
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
@@ -558,7 +559,7 @@ def standing(operation: OperationRequest) -> Standing:
 
 
 def _built(found: list[OperationRequest], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
-    now = now or timezone.now()
+    now = now or as_of(OPERATION_LAPSE, found)
     return [_run_row(operation, now, who.get(str(operation.pk), NOBODY)) for operation in found]
 
 

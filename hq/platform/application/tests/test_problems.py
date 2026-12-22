@@ -15,9 +15,6 @@ REWRITE = "adguard.rewrite"
 
 
 class FirstSeenTests(TestCase):
-    def setUp(self):
-        first_seen._looked.clear()
-
     def test_a_report_is_followed_by_a_look_only_when_one_is_due(self):
         with host_only():
             self.assertTrue(note_open_problems())

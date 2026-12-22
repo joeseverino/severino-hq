@@ -17,7 +17,7 @@ lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
 from .tone import Phrase
-lazy from .answer_clock import FRAME, holding_nothing, reached, unstored
+lazy from .answer_clock import FRAME, holding_nothing, kept, reached, unstored
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:
@@ -244,12 +244,12 @@ class Reworded(Fresh, Phrase):
 
 def rewords[**P, R: str](words: Callable[P, R]) -> Callable[P, R]:
     """A text helper (``say``, ``ended``, ``capfirst``) that, handed
-    ``Fresh`` words inside a derivation, answers a ``Reworded`` of itself, so
-    the text it makes of them is worded afresh as well."""
+    ``Fresh`` words where the text may be kept (``answer_clock.kept``),
+    answers a ``Reworded`` of itself, so it is worded afresh as well."""
 
     @wraps(words)
     def said(*args: P.args, **kwargs: P.kwargs) -> R:
-        if not kwargs and FRAME.get() is not None and any(map(_fresh, args)):
+        if not kwargs and kept() and any(map(_fresh, args)):
             return cast(R, Reworded(said, *args))
         return words(*args, **kwargs)
 

@@ -21,14 +21,14 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
+from hq.platform.application import answer_clock, automation_verdict, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.conditions import stamped
 from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
 from hq.platform.application.expiry import days_until
 from hq.platform.application.history import asked_by
-from hq.platform.application.projection import projection_scope
+from hq.platform.application.projection import projected, projection_scope
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
@@ -428,6 +428,27 @@ class DerivationTests(TestCase):
             with frozen(deadline):
                 self.assertEqual((both(), len(calls)), ((True,), 3))
 
+    def test_a_derivation_holds_no_longer_than_a_read_it_shares_however_that_was_first_made(self):
+        from ..labels import say
+
+        deadline = MOMENT + timedelta(minutes=5)
+        with (
+            declared("test.asked", reads=("core.UpstreamReading",)) as (inner, _),
+            declared("test.shares", reads=("core.UpstreamReading",)) as (outer, calls),
+        ):
+            due = inner(lambda: answer_clock.reached(deadline))
+            seen = projected(lambda: (answer_clock.reached(deadline), say(t"Seen {moments.when(MOMENT)}")))
+            shares = {"itself": seen, "another": projected(seen), "asks": projected(lambda: (due(), ""))}
+            both = outer(lambda name: shares[name]())
+            for name, made in shares.items():
+                with self.subTest(name), frozen(MOMENT), projection_scope():
+                    made()
+                    self.assertFalse(both(name)[0])
+                with self.subTest(name), frozen(deadline):
+                    self.assertEqual(both(name), made())
+                    self.assertTrue(both(name)[0])
+            self.assertEqual(len(calls), 6)
+
     def test_a_reader_keyed_on_an_answer_is_derived_again_only_when_that_answer_changes(self):
         with declared("test.any", reads=("core.UpstreamReading",), compared=True) as (light, _):
             held = light(lambda: UpstreamReading.objects.exists())  # noqa: PLW0108 - a function of its own, so it registers apart from the manager
@@ -798,6 +819,9 @@ class DeclaredDerivationTests(TestCase):
         with mock.patch.object(timezone, "now", read):
             for name in SAMPLES:
                 self._run(name)
+            # What a refused press says of the runs in its way, which no sample presses.
+            with declared("test.busy", reads=(), learns=True) as (busy, _):
+                self.assertTrue(busy(automation_verdict._active_rows)())
 
         self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 
