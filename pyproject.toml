@@ -738,45 +738,6 @@ module = [
 ]
 enable_error_code = ["explicit-override"]
 
-# These modules are not yet held to their own types: the override goes once
-# the change that holds them has landed.
-[[tool.mypy.overrides]]
-module = [
-    "hq.platform.application.app_update_approval",
-    "hq.platform.application.app_update_flow",
-    "hq.platform.application.app_updates",
-    "hq.platform.application.containers.findings",
-    "hq.platform.application.instance_rows",
-    "hq.platform.application.instances",
-    "hq.platform.core.bench",
-    "hq.platform.core.example_estate.automation",
-]
-disable_error_code = [
-    "arg-type",
-    "assignment",
-    "call-arg",
-    "call-overload",
-    "dict-item",
-    "func-returns-value",
-    "has-type",
-    "index",
-    "list-item",
-    "misc",
-    "no-redef",
-    "operator",
-    "override",
-    "return-value",
-    "type-var",
-    "union-attr",
-    "valid-type",
-    "var-annotated",
-]
-
-# Of those, one names Sentence: each value it returns or binds is one.
-[[tool.mypy.overrides]]
-module = ["hq.platform.application.app_update_approval"]
-enable_error_code = ["return-value", "assignment"]
-
 # Playwright and ansible-runner are in optional groups, which lint:mypy does not
 # install; each reads as Any whether or not it is installed, so one result
 # holds. ansible-runner ships no types.

@@ -715,7 +715,7 @@ def _connections(now: datetime, scale: float) -> None:
     """The connections the declarations name, and portainers on the machines,
     a few more at each scale."""
 
-    endpoints = [
+    endpoints: list[tuple[str, str, str, list[str]]] = [
         ("example-cloudflare_api", "cloudflare_api", "https://api.example.com", []),
         ("example-tailscale", "tailscale", "https://api.example.net", []),
         ("example-npm", "npm", "https://npm.example.com", []),
@@ -798,7 +798,8 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         if each.state == "pending":
             with own_operation(each, operation=REQUEST, principal=asker):
                 each.save(force_insert=True)
-    for work in (*operations, *held):
+    filed: tuple[OperationRequest | ApprovalRequest, ...] = (*operations, *held)
+    for work in filed:
         file_in(work, None)
     # Everything that ended is closed as a sweep closes it, so only what waits stays open.
     close_ended()

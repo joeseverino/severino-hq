@@ -17,7 +17,6 @@ from demo.examples import examples, own
 from demo.serve import serving
 from hq.platform.core.source import REPOSITORY, in_repository
 from tools import demo_pages
-from tools.browser.in_flight import InFlight
 from tools.browser.uncaught import Uncaught
 from tools.browser.widths import PHONE_SCREEN, WIDTHS
 
@@ -329,11 +328,11 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 900})
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 900})
             filtered, typed = [], []
             for path in sorted(lists):
                 with self.subTest(path=path):
-                    page.goto(self.origin + path, wait_until="networkidle")
+                    waiting.goto(self.origin + path)
                     choice = page.locator("[data-table-toolbar] input[type=checkbox]").first
                     # A list that offers no filter (a log read newest first) is searched only.
                     if choice.count():
@@ -352,7 +351,7 @@ class DemoSiteTests(unittest.TestCase):
                     # own search (q) and each typed filter (its filter's name).
                     fields = page.locator("[data-table-toolbar] input[type=search][name]")
                     for name in [fields.nth(at).get_attribute("name") for at in range(fields.count())]:
-                        page.goto(self.origin + path, wait_until="networkidle")
+                        waiting.goto(self.origin + path)
                         field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
                         field.press_sequentially("example", delay=40)
                         page.wait_for_timeout(400)
@@ -397,14 +396,14 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 900})
-            page.goto(self.origin + "/infrastructure/connections/", wait_until="networkidle")
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 900})
+            waiting.goto(self.origin + "/infrastructure/connections/")
             # A locator, found again once the press is answered with the control drawn again.
             row = page.locator("tbody [data-ask]").first
             row.locator("[data-ask-button]").click()
             expect(row.locator("[data-ask-note]")).to_contain_text("demo")
             self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, in the row")
-            page.goto(self.origin + "/", wait_until="networkidle")
+            waiting.goto(self.origin + "/")
             refresh = page.locator("[data-glance] [data-ask]").first
             panel = refresh.locator("xpath=ancestor::*[@popover][1]")
             page.locator(f'[popovertarget="{panel.get_attribute("id")}"]').click()
@@ -524,14 +523,13 @@ class DemoSiteTests(unittest.TestCase):
 
             page.on("request", asked)
             page.on("requestfailed", lambda r: cut.append((made[r], f"{at[0]}: {r.url} {r.failure}")))
-            waiting = InFlight(page)
+            waiting = demo_pages.Visit(page)
             # Every address with a query is opened through the one saved-copy
             # lookup in demo-theme.js, so one of them stands for all.
             queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
             for path in dict.fromkeys([*_VISITED, *sample(), queried]):
                 at[0] = path
-                page.goto(self.origin + path, wait_until="load")
-                waiting.settle(path)
+                waiting.goto(self.origin + path)
                 errors += [line for document, line in cut if document == documents[0]]
                 cut.clear()
                 if path not in _VISITED:
@@ -658,8 +656,8 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 800})
-            page.goto(self.origin + "/", wait_until="networkidle")
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
+            waiting.goto(self.origin + "/")
             names: list[str] = []
             for opening in ("about", "keys"):
                 with self.subTest(opening=opening):
@@ -686,8 +684,9 @@ class DemoSiteTests(unittest.TestCase):
                     self.assertTrue(found, f"typing {word[:4]} finds something")
             self._answer_to(page, lambda: box.fill("xyzzy"))
             self._assert_no_search_for("xyzzy", page.locator("[data-command-center-empty]"))
-            with page.expect_navigation(wait_until="networkidle"):
-                box.press("Enter")
+            box.press("Enter")
+            page.wait_for_function("() => document.readyState === 'complete' && window.hqDemo?.answeredAs")
+            waiting.settle("the search page")
             self.assertEqual(page.locator('main input[name="q"]').input_value(), "xyzzy")
             self._assert_no_search_for("xyzzy", page.locator("[data-empty-state]"))
             self.assertNotIn(self._nothing(), page.locator("body").inner_text())
@@ -709,10 +708,10 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 800})
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
             for start in ("/reports/", "/action-items/"):
                 with self.subTest(start=start):
-                    page.goto(self.origin + start, wait_until="networkidle")
+                    waiting.goto(self.origin + start)
                     asked: list[str] = []
                     opened: list[str] = []
 
@@ -737,10 +736,10 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 800})
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
             for path, said in (("/commands/lookup.name.read/", "can't run"), ("/commands/project.create/", "nothing")):
                 with self.subTest(path=path):
-                    page.goto(self.origin + path, wait_until="networkidle")
+                    waiting.goto(self.origin + path)
                     form = page.locator("main form[method=post]").first
                     form.evaluate("form => { form.noValidate = true; form.requestSubmit(); }")
                     page.locator("#content > .messages").wait_for()
@@ -755,8 +754,8 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page(viewport={"width": 1360, "height": 800})
-            page.goto(self.origin + "/reports/", wait_until="networkidle")
+            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
+            waiting.goto(self.origin + "/reports/")
             exports = page.locator("main a[download]")
             self.assertTrue(exports.count(), "Reports offers exports")
             for at in range(exports.count()):
@@ -810,8 +809,8 @@ class DemoSiteTests(unittest.TestCase):
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
-            page = browser.new_page()
-            page.goto(self.origin + "/", wait_until="networkidle")
+            page, waiting = demo_pages.Visit.opened(browser)
+            waiting.goto(self.origin + "/")
             homelab = page.locator('[data-glance] .fact[data-fragment-part^="machine-"]')
             self.assertTrue(homelab.first.is_visible(), "the homelab's reading is on the dashboard")
             self.assertTrue(homelab.first.locator('a[href="/infrastructure/containers/"]').count())

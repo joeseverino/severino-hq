@@ -81,7 +81,8 @@ def walk(pages: list[str]) -> dict[str, Any]:
 
 def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     """Ask each listed page once, while ``between``, run before each, says to go on; how many
-    were asked. A starting process does, so no reader's visit is its first (ahead.keeping)."""
+    were asked. A starting process does, so no reader's visit is its first (ahead.keeping), and
+    a release's rehearsal waits for what it logs at the end (rehearse.go, rehearsalVisited)."""
 
     started, visited = time.monotonic(), 0
     try:
@@ -90,7 +91,7 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
                 _answer(client, page)
                 visited += 1
     except _NoOperator:
-        return 0
+        logger.debug("ahead.first_visits_no_operator")
     logger.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
     return visited
 

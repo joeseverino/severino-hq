@@ -105,7 +105,7 @@ def _found(key: str) -> Finding | None:
     return next((finding for finding in every if finding_key(finding) == key), None)
 
 
-def _asks_still(way: FindingRun, _held: ApprovalRequest) -> bool:
+def _asks_still(way: FindingRun, _capability: str) -> bool:
     """Whether a run asked from a finding is still wanted: the finding
     stands, or its check could not run and so says nothing of it."""
 

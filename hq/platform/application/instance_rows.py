@@ -27,7 +27,7 @@ from hq.platform.core.database import ROWS, serialized
 from .asks import DONE, FAILED, IDLE, Standing, decided
 from .card_items import Answer
 from .display_words import Code
-from .entity_links import declared_link
+from .entity_links import EntityLink, declared_link
 from .labels import dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
@@ -38,6 +38,7 @@ lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
 lazy from .moments import today
+lazy from .tables import Cell
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -128,9 +129,9 @@ class Weighed(_Stored):
     @classmethod
     def of(cls, label: str, answer: Answer) -> Weighed:
         each = [
-            Place(name=one)
-            if isinstance(one, str)
-            else Place(name=one.label, url=one.url, detail=getattr(one, "detail", ""))
+            Place(name=one.label, url=one.url, detail=one.detail)
+            if isinstance(one, EntityLink)
+            else Place(name=str(Cell.saying(one).text))
             for one in answer.each
         ]
         because = str(dotted(*answer.worded))
@@ -348,6 +349,8 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
 
     waiting = rows().filter(ended_at=None)
     if work is not None:
+        if work.instance_id is None:
+            return
         waiting = waiting.filter(pk=work.instance_id)
     with projection_scope(apart=True):
         closing = [(row, steps) for row in waiting if (steps := _last_said(row)) is not None]

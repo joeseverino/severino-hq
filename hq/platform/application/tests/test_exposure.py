@@ -4,6 +4,7 @@ from django.test import TestCase
 
 from ..exposure import GATED, OPEN, PRIVATE, UNKNOWN, UNROUTED, exposure_of_name, status_at
 from ..projection import projection_scope
+from ..tone import Tone
 from .test_paths import CLOUDFLARE, PUBLIC_RANGE, estate, store
 
 
@@ -39,11 +40,11 @@ class ExposureTests(TestCase):
 class RankingTests(TestCase):
     def test_exposure_only_ever_lowers_urgency(self):
         self.assertEqual(
-            [status_at("serious", level) for level in (OPEN, UNKNOWN, GATED, PRIVATE, UNROUTED)],
+            [status_at(Tone.SERIOUS, level) for level in (OPEN, UNKNOWN, GATED, PRIVATE, UNROUTED)],
             ["serious", "serious", "attention", "attention", "neutral"],
         )
         self.assertEqual(
-            [status_at("attention", level) for level in (OPEN, GATED, PRIVATE, UNROUTED)],
+            [status_at(Tone.ATTENTION, level) for level in (OPEN, GATED, PRIVATE, UNROUTED)],
             ["attention", "attention", "attention", "neutral"],
         )
-        self.assertEqual(status_at("good", OPEN), "good")
+        self.assertEqual(status_at(Tone.GOOD, OPEN), "good")

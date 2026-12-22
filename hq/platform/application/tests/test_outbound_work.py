@@ -35,7 +35,7 @@ from hq.domains.control_plane.bridge_actions import ACTIONS
 from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
-from hq.domains.jobs.models import Job
+from hq.domains.jobs.models import HEARTBEAT_GRACE, Job
 from hq.platform.application import host_work, outbound_work
 from hq.platform.application.capabilities import capability_spec, command_spec, execute_capability
 from hq.platform.application.contracts import Effect
@@ -43,7 +43,7 @@ from hq.platform.application.integration_specs import requested
 from hq.platform.application.markup_testing import elements, followed
 from hq.platform.application.outbound_work import OutboundWork, capability_for, validate
 from hq.platform.application.plugin_testing import form_keyed, installed, sibling
-from hq.platform.application.security import Principal, cli_principal, internal_principal
+from hq.platform.application.security import JOB_INTERFACE, Principal, cli_principal, internal_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
@@ -594,32 +594,49 @@ class StartForHostTests(TransactionTestCase):
             self.assertFalse(outbound_work.start_for_host("example.work"))
 
 
-class StartingToServeTests(TransactionTestCase):
-    """HQ's start asks for what a new image reads, and serves whether or not it can."""
+class LeftByTheStartTests(TransactionTestCase):
+    """What a boot leaves is done on jobs of its own, each started until it is done."""
 
-    def test_a_read_that_cannot_be_asked_still_starts_the_due_work(self):
-        due = replace(own(), due_at_start=lambda: True)
+    def test_one_that_cannot_be_asked_leaves_the_rest_to_start(self):
+        broken = replace(
+            own(), name="example.broken", due_at_start=mock.Mock(side_effect=RuntimeError("no such table"))
+        )
         with (
-            host_declares(due),
-            mock.patch("hq.domains.jobs.runner.threading.Thread"),
-            mock.patch.object(outbound_work, "request_boot_reads", side_effect=RuntimeError("no such table")),
+            host_declares(broken, replace(own(), due_at_start=lambda: True)),
+            held_jobs(),
             self.assertLogs("severino.outbound_work", "ERROR"),
         ):
-            self.assertEqual(outbound_work.start_due_at_start(), ("example.work",))
+            self.assertIsNone(outbound_work.start_due_at_start())
+        self.assertEqual(Job.objects.get().kind, "example.work")
 
-    def test_hqs_start_asks_again_as_hq_with_nothing_bound(self):
-        """A read asked before is asked again, its row HQ's start in words."""
+    def test_one_the_last_process_left_running_starts_once_its_job_lapses(self):
+        left = Job.objects.create(
+            kind="example.work", label="Example work", state=Job.State.RUNNING, heartbeat_at=timezone.now()
+        )
+        with host_declares(replace(own(), due_at_start=lambda: True)), held_jobs():
+            again = outbound_work.start_due_at_start()
+            self.assertGreater(again, timezone.now())
+            Job.objects.filter(pk=left.pk).update(heartbeat_at=timezone.now() - HEARTBEAT_GRACE)
+
+            self.assertIsNone(outbound_work.start_due_at_start())
+        self.assertEqual(set(Job.objects.values_list("state", flat=True)), {Job.State.LOST, Job.State.QUEUED})
+
+    def test_the_reads_a_release_moved_are_asked_once_as_hq(self):
+        """A read asked before is asked again, its row the job's in words."""
 
         ProviderInventory.objects.create(kind="github.delivery", records=[], reachable=True, observed_at=timezone.now())
         before = timezone.now() - timedelta(hours=1)
         asked = ReadRequest.objects.create(kind="github.delivery", requested_at=before)
-        with host_declares(), outside_every_door(), self.assertNoLogs("severino.outbound_work", "ERROR"):
+        with outside_every_door(), held_jobs() as jobs:
+            outbound_work.start_due_at_start()
+            jobs.run()
             outbound_work.start_due_at_start()
 
+        self.assertEqual(Job.objects.get(kind="hq.start").state, Job.State.SUCCEEDED)
         asked.refresh_from_db()
         self.assertGreater(asked.requested_at, before)
         row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
-        self.assertEqual(who(row).interface, internal_principal(runner.SCHEDULER).interface)
+        self.assertEqual(who(row).interface, JOB_INTERFACE)
         self.assertIsNotNone(title_of(row.metadata["operation"]))
 
 

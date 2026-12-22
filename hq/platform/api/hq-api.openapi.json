@@ -28981,7 +28981,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where the date was read from.",
+            "description": "Where the date was read from: the registrar by name, or `the public registry`.",
             "type": "string"
           }
         },
@@ -48596,7 +48596,8 @@
                   "main_code",
                   "main_status",
                   "mechanism_type",
-                  "memory_before",
+                  "memory_anon",
+                  "memory_file",
                   "memory_limit",
                   "memory_peak",
                   "memory_usage",
@@ -48650,6 +48651,7 @@
                   "range",
                   "read_at",
                   "read_only_rootfs",
+                  "ready_cpu_us",
                   "ready_ms",
                   "reason",
                   "record",

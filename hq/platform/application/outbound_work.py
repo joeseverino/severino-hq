@@ -24,10 +24,8 @@ lazy from django.utils import timezone
 
 from hq.domains.control_plane.bridge_names import JobState as StateName
 from hq.platform.application.json_schemas import MESSAGE
-lazy from hq.domains.jobs.models import Job, JobState, live as live_job
+lazy from hq.domains.jobs.models import LAPSE, Job, JobState, live as live_job
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
-lazy from hq.platform.core import bindings
-lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .checks import Need, broken, require
@@ -42,9 +40,7 @@ from .record_errors import RecordConflict
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
-from .titled import Titled
 from .ui import ended
-lazy from .cadence import request_boot_reads
 lazy from .domains import host_specs
 lazy from .plugins import Composition, composition, plugin_outbound_work
 lazy from .routes import reverse
@@ -112,7 +108,8 @@ class OutboundWork:
     # only that is not stored (``inbound``); None: it always might.
     reads_due: Callable[[str], bool] | None = None
     # For the host's own work HQ starts once it serves, where this says it is
-    # due then: derived work a boot leaves, which no boot waits on.
+    # due then: what a boot leaves to derive or to read, which no boot waits
+    # on. It says so until the work is done, not until it is started.
     due_at_start: Callable[[], bool] | None = None
 
     def __post_init__(self) -> None:
@@ -439,29 +436,19 @@ def _start(work: OutboundWork) -> bool:
     return True
 
 
-# HQ's start, a door of its own: what it writes is HQ's, under this operation.
-START = Titled("hq.start", "Asked for what HQ reads as it starts")
+def start_due_at_start() -> datetime | None:
+    """Start the host's own work due as HQ starts, each on a job of its own,
+    and say when to try again: None unless a job the last process left live
+    still holds its kind, which is until that job lapses."""
 
-
-def start_due_at_start() -> tuple[str, ...]:
-    """Start the host's own work due as HQ starts serving, each on a job of its
-    own, and ask for what a new image reads (``request_boot_reads``); the
-    names started. Best effort: HQ serves without it, and its next start asks
-    again."""
-
-    started = []
-    with connections_of_its_own(), bindings.audit_operation(operation=START, principal=_scheduler()):
-        for work in host_work():
-            try:
-                if work.due_at_start is not None and work.due_at_start() and start_for_host(work.name):
-                    started.append(work.name)
-            except Exception:  # serving never waits on derived work
-                logger.exception("outbound_work.not_started name=%s", work.name)
+    held = []
+    for work in host_work():
         try:
-            request_boot_reads()
-        except Exception:  # nor on the controller
-            logger.exception("outbound_work.boot_reads_not_asked")
-    return tuple(started)
+            if work.due_at_start is not None and work.due_at_start() and not start_for_host(work.name):
+                held.append(work.name)
+        except Exception:  # one piece that cannot start leaves the rest to start
+            logger.exception("outbound_work.not_started name=%s", work.name)
+    return LAPSE.next(Job.objects.filter(kind__in=held), timezone.now())
 
 
 def start_due() -> datetime | None:

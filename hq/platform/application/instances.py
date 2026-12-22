@@ -419,7 +419,8 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
         # The request that asked for it is a step of the instance its work is in, wherever it was asked.
         left = held.instance_id
         _made_of(held, row)
-        WorkflowInstance.objects.filter(pk=left, operations=None, approvals=None).delete()
+        if left is not None:
+            WorkflowInstance.objects.filter(pk=left, operations=None, approvals=None).delete()
 
 
 def _made_of(work: OperationRequest | ApprovalRequest, row: WorkflowInstance) -> None:

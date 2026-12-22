@@ -76,11 +76,11 @@ Rules:
   none" and "not read" never look alike.
 - **A release that changes what a record may hold reads it again.** A kind's
   `providers.record_fingerprint` hashes its schema and which of its names the
-  bridge declares. HQ's start (`cadence.request_boot_reads`) asks a read of each
+  bridge declares. A job of HQ's start (`cadence.request_boot_reads`) asks a read of each
   kind HQ holds whose fingerprint moved since the last start, or of every held
   kind when none is stored. So records stored under an older contract are
-  replaced, never served as current. The fingerprint is stored as the start
-  asks, however the request ends, since a held record its schema refuses is
+  replaced, never served as current. The fingerprint is stored once the job
+  has asked, however the request ends, since a held record its schema refuses is
   never carried: the controller's next sweep reads it in full
   (`github_repositories.plan`).
 - **A finding over a reading starts from its connection.** A spec's `facts`

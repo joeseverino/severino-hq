@@ -20,7 +20,7 @@ lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
-lazy from hq.platform.application.outbound_work import START, job_names
+lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
 
@@ -91,7 +91,7 @@ def _titled() -> dict[str, str]:
 
     return {
         operation: operation.words
-        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, START, TAKE, DECLARE)
+        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, TAKE, DECLARE)
     }
 
 

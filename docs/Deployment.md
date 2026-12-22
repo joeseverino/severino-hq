@@ -666,6 +666,8 @@ nothing. `hq-host deploy`:
      and the shape's errors, never the value.
    - The image's controller plans on copies of the connections, identities and
      certificate state.
+   - Once the web process has made its own first visits of the listed pages,
+     its memory is read, so every release's is read with the same pages drawn.
    - The web process then renders every page the navigation and the header
      list, as the first operator on the copy (`manage.py page_costs`), within
      three minutes. A page answering anything but 200 or a redirect fails the
@@ -758,7 +760,7 @@ figure was taken, and two testbeds never meet on one axis or in one verdict:
 
 | Testbed | Its measures, read from |
 | --- | --- |
-| `rehearsal` | each page's queries, repeated queries, rows, HTML and row HTML, from the walk (`page_costs`); the pages walked; the container's memory before the walk and its peak after, from its cgroup's `memory.current` and `memory.peak` by `docker exec`; its time to ready, from `State.StartedAt` to its first ready answer, asked every quarter second |
+| `rehearsal` | each page's queries, repeated queries, rows, HTML and row HTML, from the walk (`page_costs`); the pages walked; the container's anonymous memory and file cache once its first visits end, and its peak after the walk, from its cgroup's `memory.stat` and `memory.peak` by `docker exec`; its time to ready, from `State.StartedAt` to its first ready answer, asked every quarter second, and the CPU it had used by then, from `cpu.stat`, which tells a start that does more from a busy host |
 | `production` | its container's memory and CPU since it started, from the runtime reading; its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
 | `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
@@ -772,8 +774,8 @@ its newest deployment's.
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
 (`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is
-the container's cgroup, and Docker's stats carry no peak on cgroup v2. Both
-include the page cache the container touched, and the peak includes the
+the container's cgroup, and Docker's stats carry no peak on cgroup v2. The
+peak includes the page cache the container touched and the
 walk's own process, which draws every page; the migrations ran in the release
 phase's container before it.
 

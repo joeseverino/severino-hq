@@ -1,9 +1,27 @@
 """What a reader sees on a drawn page: its open queue items and the way each
-offers on, its links, and its text line by line."""
+offers on, its links, and its text line by line; and a visit to one of the
+built demo's."""
 
 import re
 from html import unescape
 from html.parser import HTMLParser
+from typing import override
+
+from tools.browser.in_flight import InFlight
+
+# Until the page is the document a visitor stays on: demo-theme.js opens the
+# saved copy of an address with a query in its place before anything is drawn
+# (``hqDemo.leaving``), and the load of the address can end before the copy's
+# begins. An address with no query, or a query it holds no copy of, stays.
+LANDED = "() => window.hqDemo?.leaving === false"
+
+
+class Visit(InFlight):
+    """What a page of the built demo has asked for, once a visitor has landed on it."""
+
+    @override
+    def landed(self) -> None:
+        self.page.wait_for_function(LANDED)
 
 
 class _OpenItems(HTMLParser):

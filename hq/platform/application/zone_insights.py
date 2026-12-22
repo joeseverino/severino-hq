@@ -21,13 +21,14 @@ from hq.domains.control_plane.provider_adapters.tls import (
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.domains.control_plane.reading_parts import RefusedPart
 from hq.platform.application.labels import dotted, lower_first
 from hq.platform.application.routes import reverse
 
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
-from .facts import Subject, inventory_about, inventory_records, readings as stored_readings, refusals_about
+from .facts import Subject, inventory_records, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
@@ -37,14 +38,14 @@ from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .certificates import certificate_expires
-lazy from .estate import edge_certificates
+lazy from .estate import PUBLIC_REGISTRY, edge_certificates, registrar_named, zone_read
 lazy from .findings.registration import REGISTRATION_CARD
 lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 
 
-def _earliest(stamps) -> str:
+def earliest(stamps) -> str:
     """The earliest of several ISO 8601 stamps, or ""."""
 
     found = [(when, stamp) for stamp in stamps if (when := moment(stamp)) is not None]
@@ -235,12 +236,12 @@ def security(zone) -> ZoneInsight | None:
 def _edge_certificates(edge) -> ZoneInsight:
     """Edge certificates covering the zone: how many, the earliest expiry, who issued them."""
 
-    earliest = _earliest(item.expires for item in edge)
+    soonest = earliest(item.expires for item in edge)
     issuers = sorted({item.issuer for item in edge if item.issuer and item.issuer != UPLOADED})
     uploaded = sum(item.issuer == UPLOADED for item in edge)
     detail = []
-    if earliest:
-        detail.append(ended(f"Earliest {lower_first(expiry_phrase(earliest))}"))
+    if soonest:
+        detail.append(ended(f"Earliest {lower_first(expiry_phrase(soonest))}"))
     if issuers:
         detail.append(ended(f"Issued by {', '.join(issuers)}"))
     if uploaded:
@@ -401,17 +402,10 @@ def tls_mode(found: dict) -> str:
     return str(found.get("ssl", "")).lower().replace("full_strict", "strict")
 
 
-def _posture_record(zone) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for _snapshot, record in inventory_about(ZONE_KIND, Subject.of(hostnames=(zone.zone,))):
-        found = dict(record.get("posture") or {})
-    return found
-
-
 def _posture_facts(zone) -> tuple[str, ...]:
     """The posture beyond its mode, a few words each: "TLS 1.3+", "HTTPS forced"."""
 
-    found = _posture_record(zone)
+    found = zone_read(zone.zone, "posture")
     minimum = str(found.get("min_tls_version", "")).strip()
     return tuple(
         fact
@@ -431,7 +425,7 @@ def posture(zone) -> ZoneInsight | None:
     "Off".
     """
 
-    found = _posture_record(zone)
+    found = zone_read(zone.zone, "posture")
     refused = _zone_part_refused(zone.zone, "posture")
     # A refused read says so; a domain whose posture HQ could not read is not
     # one served over plain HTTP, and "Off" because a token lacked a
@@ -467,35 +461,26 @@ def registration(zone) -> ZoneInsight | None:
     still says when; whether it renews itself is then unknown, and said so.
     """
 
-    subject = Subject.of(hostnames=(zone.zone,))
-    found: dict[str, object] = {}
-    for _snapshot, record in inventory_about(ZONE_KIND, subject):
-        found = dict(record.get("registration") or {})
+    found = zone_read(zone.zone, "registration")
     part = _zone_part_refused(zone.zone, "registration")
-    refused = (part.reason or part.phrase) if part is not None else ""
-    expires = "" if part is not None else str(found.get("expires_at", ""))
-    if not expires:
-        return _public_registration(subject, refused, part.refusal if part is not None else "")
-    when = moment(expires)
-    if when is None:
+    if part is not None or not found.get("expires_at"):
+        return _public_registration(zone.zone, part)
+    if (when := moment(found["expires_at"])) is None:
         return None
-    renews = bool(found.get("auto_renew"))
-    # The registrar reports its own name beside the dates; say it rather than
-    # "the registrar", which makes the reader go and find out which one.
-    registrar = str(found.get("registrar", "") or "").strip()
+    registrar = registrar_named(found)
     return ZoneInsight(
         label="Registration",
         value=expiry_run(when),
         detail=(
-            ended(f"Renews itself through {registrar or 'the registrar'}")
-            if renews
-            else f"Auto-renew is off{f' at {registrar}' if registrar else ''}, so this has to be renewed by hand."
+            ended(f"Renews itself through {registrar}")
+            if found.get("auto_renew")
+            else f"Auto-renew is off at {registrar}, so this has to be renewed by hand."
         ),
         card=REGISTRATION_CARD,
     )
 
 
-def _zone_part_refused(zone: str, part: str):
+def _zone_part_refused(zone: str, part: str) -> RefusedPart | None:
     """The zone sweep's refusal of one part on this zone, or None."""
 
     return next(
@@ -508,7 +493,7 @@ def _zone_part_refused(zone: str, part: str):
     )
 
 
-def _registrar_note(refused: str, refusal: str) -> tuple[str, str]:
+def _registrar_note(part: RefusedPart | None) -> tuple[str, str]:
     """``(note, title)`` for a registrar read that was refused.
 
     A missing permission is said as the permission to add, with the
@@ -516,23 +501,24 @@ def _registrar_note(refused: str, refusal: str) -> tuple[str, str]:
     said in the provider's words.
     """
 
-    if not refused:
+    if part is None:
         return "", ""
-    if refusal == PERMISSION_REFUSAL:
+    refused = part.reason or part.phrase
+    if part.refusal == PERMISSION_REFUSAL:
         return f"Add {Cloudflare.REGISTRAR_DOMAINS_READ} to see auto-renew.", refused
     return f"Registrar not read: {refused}", ""
 
 
-def _public_registration(subject, refused: str, refusal: str = "") -> ZoneInsight | None:
+def _public_registration(name: str, part: RefusedPart | None) -> ZoneInsight:
     """The public registry's expiry, when the registrar's could not be read."""
 
     index = stored_readings()
-    public = index.about(subject, facets=("registration",))
-    expires = moment(_earliest(item.expires for item in public))
-    note, note_title = _registrar_note(refused, refusal)
+    public = index.about(Subject.of(hostnames=(name,)), facets=("registration",))
+    expires = moment(earliest(item.expires for item in public))
+    note, note_title = _registrar_note(part)
     if expires:
         registrar = next((item.title for item in public if item.title), "")
-        source = f"From the public registry, via {registrar}" if registrar else ("From the public registry")
+        source = f"From {PUBLIC_REGISTRY}" + (f", via {registrar}" if registrar else "")
         return ZoneInsight(
             label="Registration",
             value=expiry_run(expires),
@@ -540,13 +526,13 @@ def _public_registration(subject, refused: str, refusal: str = "") -> ZoneInsigh
             note=note,
             note_title=note_title,
         )
-    if not refused:
+    if part is None:
         # The card stays: whether the domain is still owned is its question.
-        return ZoneInsight(label="Registration", value=NotRead("the public registry"))
+        return ZoneInsight(label="Registration", value=NotRead(PUBLIC_REGISTRY))
     unread = index.unread(facets=("registration",))
     return ZoneInsight(
         label="Registration",
-        value=NotRead("the public registry"),
+        value=NotRead(PUBLIC_REGISTRY),
         detail="No registrar access.",
         note=unread[0].detail if unread else note,
         note_title="" if unread else note_title,

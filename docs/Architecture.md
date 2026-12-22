@@ -588,7 +588,9 @@ log, from any connection in this process or another, so the watch needs
 nothing from the writer; it is the wake alone. Woken, the thread takes the
 write lock and lets it go, which waits out the writer: the log's last write
 comes before its commit is visible. It then reads SQLite's
-`PRAGMA data_version`, which moves when any other connection commits. Once it moves, the thread reads the table revisions and finds the
+`PRAGMA data_version`, which moves when any other connection commits, and
+the revisions' sum, which moves with its own duties' writes too. Once either
+moves, the thread reads the table revisions and finds the
 tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
@@ -603,12 +605,21 @@ or a read request commits, when the moment the last ask named comes
 (`cadence.ask_soon`), so the request that wrote pays for none of it. Where no
 keeper runs (a management command, a test) the caller asks itself. The work
 whose cadence (`every=`) has come round, the host's and the extensions', is
-the other (`host_work.start_scheduled`): each piece starts on a job of its own
+another (`host_work.start_scheduled`): each piece starts on a job of its own
 once that long has passed since it last succeeded, or an hour after an attempt
 that failed since (`runner.due_at`), and a job whose process stopped or an
 approval nobody answered in time is marked as its moment comes. It is settled
 when a job or an approval is written and at the earliest of those moments, so
-no timer asks for it.
+no timer asks for it. The last is what a boot leaves to derive and to read
+(`host_work.LEFT_BY_START`), settled on the first turn: each piece of the
+host's own work that says it is due then (`due_at_start`) starts on a job, and
+one whose kind a job of the last process still holds is tried again as that
+job lapses.
+
+A web that is starting serves once the thread has read the revisions, and
+waits for no duty: a deploy stops the old web first, so whatever a start waits
+on is time nobody is served. A write from then on is found by a later pass.
+Until the first pass ends a request derives for itself, as below.
 
 A new process has remembered nothing. It has loaded none of the modules a page
 needs and compiled none of its templates, and after a release no answer is

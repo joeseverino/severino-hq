@@ -609,7 +609,7 @@ UPDATE = SequenceSpec(
     filed_as=lambda state: state.action.instance if state.action else "",
     carries=_carries,
     # An approval asked for waits only while the update still offers that press.
-    needs=lambda state, held: state.action is not None and state.action.capability == held.capability,
+    needs=lambda state, capability: state.action is not None and state.action.capability == capability,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="run"),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="waiting"),

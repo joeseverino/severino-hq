@@ -32,10 +32,14 @@ UNSUPPORTED = "(conditions) => conditions.filter((condition) => !CSS.supports(co
 # A frame has been drawn and nothing is moving.
 PAINTED = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
+# Every animation on the page, a specimen's shadow root (the Design page) included.
+_MOTIONS = """[document, ...[...document.querySelectorAll('*')].flatMap((el) => el.shadowRoot ?? [])]
+  .flatMap((root) => root.getAnimations())"""
+
 # An endless animation never ends, and one on a timeline other than the
 # document's (scroll() or view()) moves only as the reader scrolls, so
 # neither is waited for.
-STILL = """() => document.getAnimations()
+STILL = f"""() => {_MOTIONS}
   .every((motion) => motion.playState !== 'running' || motion.timeline !== document.timeline
     || motion.effect?.getComputedTiming().iterations === Infinity)"""
 
@@ -46,8 +50,14 @@ FONTS_READY = "() => document.fonts.ready.then(() => document.fonts.status)"
 
 
 # Colors transition between palettes, so contrast is measured after the
-# transition ends.
-FINISH_TRANSITIONS = """() => document.getAnimations().forEach((a) => { try { a.finish(); } catch { a.cancel(); } })"""
+# transition ends. A color finished on a box starts the transition of what
+# inherits it (WebKit), so they are finished until none is left.
+FINISH_TRANSITIONS = f"""() => {{
+  const moving = () => {_MOTIONS}.filter((motion) => motion.playState !== 'finished');
+  for (let left = moving(); left.length; left = moving()) {{
+    left.forEach((motion) => {{ try {{ motion.finish(); }} catch {{ motion.cancel(); }} }});
+  }}
+}}"""
 
 
 def settled(source):

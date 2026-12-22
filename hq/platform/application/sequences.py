@@ -299,9 +299,9 @@ class SequenceSpec[Subject]:
     # Whether each held request, and each run a person or an agent asked, that
     # no other workflow takes is an instance of it (``file_in``).
     asks: bool = False
-    # Whether a subject still needs what a request held as its press asks, where
+    # Whether a subject still needs the capability a request held as its press asks, where
     # that ends before it does (a restart whose flag went); None while it stands.
-    needs: Callable[[Subject, ApprovalRequest], bool] | None = None
+    needs: Callable[[Subject, str], bool] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None
@@ -442,7 +442,7 @@ class SequenceSpec[Subject]:
         """Whether ``row`` is open and still needs what ``held``, filed in it, asks (``needs``)."""
 
         subject = self.being(row, held) if row.ended_at is None else None
-        return subject is not None and (self.needs is None or self.needs(subject, held))
+        return subject is not None and (self.needs is None or self.needs(subject, held.capability))
 
     def being(self, row: WorkflowInstance, held: ApprovalRequest | None = None) -> Subject | None:
         """The subject the open instance ``row`` is, read with ``held``; None where nothing says it now."""

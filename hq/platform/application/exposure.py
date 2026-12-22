@@ -153,7 +153,7 @@ def worse(one: Level, other: Level) -> Level:
     return one if LEVELS.index(one) <= LEVELS.index(other) else other
 
 
-def status_at(status: str, level: Level) -> str:
+def status_at(status: Tone, level: Level) -> Tone:
     """How urgent a problem of ``status`` is at exposure ``level``.
 
     Only exposure lowers it: a serious problem nothing routes to is

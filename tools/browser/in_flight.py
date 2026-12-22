@@ -3,10 +3,10 @@
 Every request a page makes ends in Playwright's `requestfinished` or
 `requestfailed`, so a count of those against `request` that stays at zero is a
 page that has loaded; `networkidle` only guesses from 500 ms of silence. The
-layout gate and perf wait the same way.
+layout gate, perf and the demo's checks wait the same way.
 """
 
-from typing import Any
+from typing import Any, Self
 
 from tools.browser.probes.settle import SETTLE
 
@@ -24,6 +24,23 @@ class InFlight:
         page.on("request", lambda request: self.moved(request, 1))
         page.on("requestfinished", lambda request: self.moved(request, -1))
         page.on("requestfailed", lambda request: self.moved(request, -1))
+
+    @classmethod
+    def opened(cls, browser: Any, **given: Any) -> tuple[Any, Self]:
+        """A new page of ``browser``, and its count from before its first request."""
+
+        page = browser.new_page(**given)
+        return page, cls(page)
+
+    def goto(self, address: str) -> None:
+        """Go to ``address`` and wait until its page has finished."""
+
+        self.page.goto(address, wait_until="load")
+        self.landed()
+        self.settle(address)
+
+    def landed(self) -> None:
+        """Until the page is the document its visitor stays on: the one asked, here."""
 
     def moved(self, request: Any, by: int) -> None:
         # A live page holds its event stream open for as long as it is shown,

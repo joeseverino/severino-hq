@@ -84,6 +84,7 @@ lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
+lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
 lazy from .web_addresses import web_url
@@ -108,7 +109,7 @@ class ApproveUpdateCommand:
 
 # The page a playbook is adopted on, as its refusal names it.
 PLAYBOOKS: Final = "Playbooks"
-APPROVE = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
+APPROVE: str = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
 APPLY = "app_update.apply"
 
 
@@ -273,7 +274,7 @@ def merged_in(among: Iterable[WorkflowInstance], item: Container) -> WorkflowIns
     managed, (pin, commit) = managed_by(item), merged_as(item)
     for row in among:
         held = carried(row)
-        if held.names.get("repository") != managed.repository:
+        if managed is None or held.names.get("repository") != managed.repository:
             continue
         if (managed.app, pin) in {(move.what, move.pin) for move in held.moves} and (pin or _brings(row, held, commit)):
             return row
@@ -499,8 +500,9 @@ def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) 
     """What an apply is of: the head, and the run that applies it. One HQ is
     moving already is answered with where it stands (``apply_update``)."""
 
-    managed, then = managed_by(items[0]), None
-    head = head_of(managed.repository)
+    if (managed := managed_by(items[0])) is None:
+        raise StaleRecord("HQ no longer reads the repository that holds its Compose files. Look again.")
+    head, then = head_of(managed.repository), None
     if command is not None and head != command.head_sha:
         raise StaleRecord("Its default branch has a new head since you looked. Look again.")
     if _at_work(items) is None:
@@ -523,7 +525,7 @@ def apply_update(
         return repeated
     manifest = _applier_for(consented)
     hosts = applied_on(manifest, current)
-    row = merged_in(rows_naming(managed_by(current[0])), current[0])
+    row = merged_in(rows_naming(Managed(command.repository, command.app, "", "")), current[0])
     flow = SEQUENCE.flow(row.key if row is not None else f"{command.repository}:{command.app}")
     bound = _run_input(manifest, command.head_sha, hosts)
     return queue_run(manifest, bound, reason="", consented=consented, flow=flow)
@@ -813,7 +815,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
 RECEIPT_KIND = StatedKind("Pull", _receipt)
 
 
-def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:
+def pull_applied(stated: Iterable[StatedReading]) -> bool:
     """Whether a run's readings say every machine's pull applied the revision it asked."""
 
     receipts = [_read(PullReceipt, record) for each in stated if each["kind"] == RECEIPT for record in each["records"]]

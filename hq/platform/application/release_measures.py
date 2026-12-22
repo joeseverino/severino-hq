@@ -103,9 +103,11 @@ PAGES = Measure("hq.walk.pages", "{page}", "Pages walked")
 MEMORY = Measure("container.memory.usage", "By", "Memory", "MB", 1_048_576, chart="Memory")
 ANONYMOUS = Measure("container.memory.rss", "By", "Anonymous memory", "MB", 1_048_576, chart="Memory")
 WORKING_SET = Measure("container.memory.working_set", "By", "Memory less file cache", "MB", 1_048_576, chart="Memory")
+FILE_CACHE = Measure("hq.container.memory.file", "By", "File cache", "MB", 1_048_576, chart="Memory")
 PEAK = Measure("hq.container.memory.peak", "By", "Peak memory", "MB", 1_048_576, chart="Memory")
 CPU = Measure("container.cpu.usage", "{cpu}", "CPU", "%", 0.01, 1)
 READY = Measure("hq.ready.duration", "s", "Time to ready", "s", places=1, chart="Time to ready")
+READY_CPU = Measure("hq.ready.cpu.time", "s", "CPU to ready", "s", places=1, chart="Time to ready")
 UNIT_RUN = Measure("hq.unit.run.duration", "s", "Run", "s", places=1, chart="Unit runs")
 
 # Each measure by its name, in the order a page lists them.
@@ -122,9 +124,11 @@ MEASURES = {
         MEMORY,
         ANONYMOUS,
         WORKING_SET,
+        FILE_CACHE,
         PEAK,
         CPU,
         READY,
+        READY_CPU,
         UNIT_RUN,
     )
 }
@@ -132,7 +136,7 @@ MEASURES = {
 
 class Measurement(BaseModel):
     """One figure of a release: the measure, what it is of (a page's path, a
-    unit, a moment such as "before the walk"; empty for the release whole),
+    unit, a moment such as "when idle"; empty for the release whole),
     its value in the measure's unit, and the testbed it was taken on."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")

@@ -19,7 +19,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db.models import F, QuerySet, UUIDField
 from django.utils import timezone
-from pydantic import MISSING
+from pydantic import MISSING, TypeAdapter
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -30,6 +30,7 @@ from hq.domains.control_plane.models import (
     ReadRequest,
     WorkflowInstance,
 )
+from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
@@ -40,6 +41,7 @@ from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
 from hq.platform.application.automation_adoption import ADOPT, catch_up, judged
+from hq.platform.application.automation_catalog import SourceCatalog
 from hq.platform.application.automation_manifest import OperationManifest
 from hq.platform.application.automation_runs import capability_name, operation_registry, resource_key
 from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
@@ -348,7 +350,10 @@ def _scanned(key: str, found: dict[str, Any] | MISSING, message: str, ago: timed
             raise RuntimeError("The estate's scan was not the one its worker claimed.")
         scan = OperationRequest.objects.get(pk=queued.pk)
         report = ControllerReport(
-            success=found is not MISSING, observed_generation=scan.input["generation"], message=message, catalog=found
+            success=found is not MISSING,
+            observed_generation=scan.input["generation"],
+            message=message,
+            catalog=found if found is MISSING else TypeAdapter(SourceCatalog).validate_python(found),
         )
         with doors.controller("report"):
             report_operation(claimed["id"], report, controller_id=WORKER)
@@ -920,7 +925,7 @@ def health_unread_until_adopted(person: Principal) -> None:
     estate's, whose sidecars name no such reading, adopted by ``person``, and
     the commit after that, which names it again, scanned and waiting."""
 
-    procedures = tuple(AdoptedCatalog.objects.latest("pk").proposal.procedures)
+    procedures = tuple(SourceProposal.objects.get(adoptions=AdoptedCatalog.objects.latest("pk")).procedures)
     unread = tuple(
         _moved(each, declared={"readings": [kind for kind in readings if kind != HEALTH_KIND]})
         if (readings := each["declaration"].get("readings"))
@@ -1000,6 +1005,10 @@ WAITING_ON = READ_ON = EDGE
 WORKING_LEASE = timedelta(hours=8)
 
 
+# Each task, its outcome and what it said, then its warnings where it warned.
+type Events = tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Ended:
     """How a past run ended, as its worker reported it: its ending, which
@@ -1008,17 +1017,14 @@ class Ended:
 
     ending: Ending
     message: str = ""
-    # Each task, its outcome and what it said, then its warnings where it warned.
-    events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...] = ()
+    events: Events = ()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
     # What its playbook wrote of what it changes on its machine (``RunPreview``).
     preview: str = ""
 
 
-def _events(
-    host: str, events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...]
-) -> list[RunEvent]:
+def _events(host: str, events: Events) -> list[RunEvent]:
     return [
         RunEvent(
             host=host,
@@ -1455,7 +1461,7 @@ def _called_off(person: Principal) -> Callable[[OperationRequest], None]:
     """Switched off before its worker took it, which cancels what waits, then on again."""
 
     def carry_out(run: OperationRequest) -> None:
-        resource = ManagedResource.objects.get(key=run.resource.key)
+        resource = ManagedResource.objects.get(operations=run)
         for enabled in (False, True):
             with doors.page("control_plane:detail", key=resource.key):
                 _ran(
@@ -1478,7 +1484,7 @@ def _outlived(run: OperationRequest) -> None:
         claim_next_operation(WORKER, capabilities=CLAIMS_RUNS)
 
 
-def _working(events: tuple[tuple[str, str, str], ...]) -> Callable[[OperationRequest], None]:
+def _working(events: Events) -> Callable[[OperationRequest], None]:
     """Claimed, with its worker holding it through ``events`` so far."""
 
     def carry_out(run: OperationRequest) -> None:
@@ -1542,16 +1548,21 @@ def logins(refused: str = "") -> None:
             report_operation(str(operation.pk), report, controller_id=WORKER)
 
 
-def _tried(host: str, profile: str, *, refused: bool) -> dict[str, str]:
-    """One login as the worker reports it (``AutomationLoginRecord``)."""
+def _tried(host: str, profile: str, *, refused: bool) -> AutomationLoginRecord:
+    """One login as the worker reports it."""
 
     # Each machine's SSH connection is named for it in the example estate.
     # Each profile logs in as an account of its own, as an operator's do.
     user = f"hq-{profile}".replace("_", "-")
-    found = {"connection_ref": host, "machine": host, "profile": profile, "user": user, "key": REFUSED_KEY}
-    if not refused:
-        return {**found, "outcome": "reached"}
-    return {**found, "outcome": "refused", "said": f"{user}@192.0.2.10: Permission denied (publickey)."}
+    return AutomationLoginRecord(
+        connection_ref=host,
+        machine=host,
+        profile=profile,
+        user=user,
+        key=REFUSED_KEY,
+        outcome="refused" if refused else "reached",
+        said=f"{user}@192.0.2.10: Permission denied (publickey)." if refused else "",
+    )
 
 
 CHECKS_REVISION = _commit("Check a machine before and after its restart.")

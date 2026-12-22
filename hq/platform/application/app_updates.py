@@ -185,7 +185,7 @@ class AppUpdate:
     def brings_said(self) -> Answer:
         # Its checks' own scan refused what it brings, as their refusal names it.
         if (known := self.checks_said.refused) is not None and known.found:
-            return Answer(Phrase(known.counted, Tone.SERIOUS), known.found)
+            return Answer(Phrase(known.counted, Tone.SERIOUS), each=known.found)
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), each=named(self.brings))
@@ -271,8 +271,8 @@ def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], Ima
     to what it runs is applied, whatever a reading of GitHub or Renovate's
     report still names; one that names no image (a rebuild) stands."""
 
-    left = [move for move in moves if (image := target(move)) is None or not _runs(item, image)]
-    return min(left, key=lambda move: version(image.tag if (image := target(move)) else ""), default=None)
+    left = [(image, move) for move in moves if (image := target(move)) is None or not _runs(item, image)]
+    return min(left, key=lambda each: version(each[0].tag if each[0] else ""))[1] if left else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,12 +358,9 @@ def _update(
     checks: Mapping[int, tuple[CheckRun, ...]],
 ) -> AppUpdate:
     pins = tuple(
-        _pin(
-            str(image.get("service") or ""),
-            ImageRef.parse(str(image["before"])) if image.get("before") else None,
-            ImageRef.parse(str(image.get("after") or "")),
-        )
+        _pin(str(image.get("service") or ""), ImageRef.parse(str(image.get("before") or "")), after)
         for image in change.get("images") or ()
+        if (after := ImageRef.parse(str(image.get("after") or ""))) is not None
     )
     moved = tuple(
         item
@@ -932,9 +929,10 @@ def _behind(item: Container, repository: Repository, app: str) -> bool:
 def merged_as(item: Container) -> tuple[str, str]:
     """What its repository's default branch moves ``item`` to: the pin its
     head holds as written, "" where none does, and then the newest commit
-    that changed its app's directory."""
+    that changed its app's directory; "" for each where no repository holds it."""
 
-    managed = managed_by(item)
+    if (managed := managed_by(item)) is None:
+        return "", ""
     repository = repositories()[managed.repository]
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return pinned.reference(), ""

@@ -34,7 +34,7 @@
 #USAGE example "HQ_GATE_HERE=1 mise run dev:look connections" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
 #USAGE example "HQ_GATE_THERE=1 mise run dev:look connections" header="Only on the second machine, waiting for its turn there"
 
-# The look is tools/look/. The docs' pictures are demo/screenshot.py's, a
+# The look is tools/look/. The docs' pictures are tools/demo_shots.py's, a
 # step of its own (dev:look:docs) with the demo it draws from.
 set -eu
 if [ "${usage_docs:-}" = true ]; then

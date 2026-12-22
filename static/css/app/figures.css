@@ -414,9 +414,9 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .fact-detail > .dot-list:not(:has(a, button, summary)) { --dot-gap: .85em; }
 .facts-list .fact-detail > .dot-list:not(:has(a, button, summary)) { font-size: smaller; }
 :is(.facts-band, .facts-list) .fact-detail > small + small { margin-block-start: var(--space-1); }
-/* A detail's link, or a line cut to its cell, runs in the words beside it and sets their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
-.facts-band .fact-detail :is(a, .fact-cut, [tabindex]) { line-height: var(--target-min); }
-.facts-band :is(.fact-cut, .fact-value [tabindex]) { padding-block: 0; }
+/* A detail's words that open a tip, and in a band its link, run in the words beside them and set their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
+.facts-band .fact-detail a, .fact-detail [tabindex] { line-height: var(--target-min); }
+.facts-band .fact-value [tabindex] { padding-block: 0; }
 /* A figure that counts nothing is quiet, so the figures that count something are read first. */
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures led by the first (`is-lead`) stand closer than other facts. Their values are
@@ -513,7 +513,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-inline .fact-value a { text-decoration: none; }
 .facts-inline .fact-label { order: 2; min-width: 0; }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
-.facts-inline .fact-detail { order: 3; margin: 0; }
+.facts-inline .fact-detail { order: 3; min-width: 0; margin: 0; }
 .facts-inline .fact-detail > small { font-size: inherit; }
 .facts-inline .fact-detail > .dot-list { display: inline-flex; vertical-align: top; }
 .facts-inline .fact:has(.fact-value a:is(:hover, :focus-visible)) :is(.fact-value, .fact-label) { color: var(--ink); }

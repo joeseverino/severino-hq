@@ -242,8 +242,7 @@ def _visit(page: Any, address: str, waiting: InFlight) -> dict[str, float | None
     """What loading ``address`` fetched and when it painted, read once it has loaded and nothing it
     asked for is pending."""
 
-    page.goto(address, wait_until="load")
-    waiting.settle(address)
+    waiting.goto(address)
     return page.evaluate(FETCHED)
 
 

@@ -44,6 +44,7 @@ from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
 from tools.browser.survey import example_page, examples, survey_checks
+from tools.demo_pages import LANDED
 from tools.look import changed, shares
 from tools.look.asked import (
     _ASKED,
@@ -77,7 +78,7 @@ from tools.look.base import (
     tree_changed,
     tree_of,
 )
-from tools.look.demo import LANDED, demo_address, is_demo, site
+from tools.look.demo import demo_address, is_demo, site
 from tools.look.posts import Posted, is_post, posted
 from tools.look.records import EstatePages
 from tools.look.reference import draw_whole_reference, render_reference

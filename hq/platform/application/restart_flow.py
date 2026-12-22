@@ -557,7 +557,7 @@ RESTART = SequenceSpec(
     offering=_offering,
     finds=PENDING,
     # A schedule asked for waits only while its machine waits on a restart none has scheduled.
-    needs=lambda restart, _held: restart.waiting and restart.scheduled_at is None,
+    needs=lambda restart, _capability: restart.waiting and restart.scheduled_at is None,
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),

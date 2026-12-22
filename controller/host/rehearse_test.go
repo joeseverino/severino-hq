@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
@@ -30,8 +31,9 @@ const (
 	rehearsedRevision = "0123456789abcdef0123456789abcdef01234567"
 	// walked is a walk in which every page answered.
 	walked = `{"revision": "", "pages": {"/": {"status": 200}, "/example-moved/": {"status": 302}}}`
-	// What the web container's cgroup holds before the walk, and its peak.
-	heldBefore, heldAtPeak = 104857600, 209715200
+	// What the web container's cgroup holds once its first visits end, and
+	// its peak, and the CPU it used by its first ready answer.
+	heldAnon, heldFile, heldAtPeak, usedAtReady = 104857600, 52428800, 209715200, 1500000
 	// How long before its first ready answer the web container started.
 	startedBefore = 3 * time.Second
 )
@@ -50,6 +52,8 @@ type rehearsal struct {
 	// refused is what the stored-values check prints as it fails.
 	refused string
 	marks   int
+	// visited is that the web's first visits were waited for.
+	visited bool
 	// pages is what the walk prints, walked when empty.
 	pages string
 }
@@ -96,8 +100,13 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 			return answer(r.refused, r.refused != "")
 		case call == "docker exec "+rehearsed+" hq-controller job no.such.job":
 			return answer("", !r.runsAnyJob)
-		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.current":
-			return answer(strconv.Itoa(heldBefore)+"\n", false)
+		case call == "docker logs --follow "+rehearsed:
+			r.visited = true
+			return answer("Booting\n{\"message\": \"ahead.first_visits pages=2 ms=40\"}\n", false)
+		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.stat" && r.visited:
+			return answer(fmt.Sprintf("anon %d\nfile %d\nkernel 4096\n", heldAnon, heldFile), false)
+		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/cpu.stat":
+			return answer(fmt.Sprintf("usage_usec %d\nuser_usec 1200000\n", usedAtReady), false)
 		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.peak":
 			return answer(strconv.Itoa(heldAtPeak)+"\n", false)
 		case call == "docker inspect --format {{.State.StartedAt}} "+rehearsed:
@@ -390,9 +399,10 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if document.Result != runtime.Pass || document.Revision != rehearsedRevision {
 		t.Errorf("the kept record does not say its release passed: %+v", document)
 	}
-	if document.MemoryBefore == nil || *document.MemoryBefore != heldBefore || document.MemoryPeak == nil || *document.MemoryPeak != heldAtPeak ||
+	if document.MemoryAnon == nil || *document.MemoryAnon != heldAnon || document.MemoryFile == nil || *document.MemoryFile != heldFile ||
+		document.ReadyCPUUs == nil || *document.ReadyCPUUs != usedAtReady || document.MemoryPeak == nil || *document.MemoryPeak != heldAtPeak ||
 		document.ReadyMs == nil || int64(*document.ReadyMs) > startedBefore.Milliseconds() {
-		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %+v", document)
+		t.Errorf("the kept walk does not hold the web container's memory, CPU and time to ready: %+v", document)
 	}
 	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, migrateCall, "docker run --pull never -d")

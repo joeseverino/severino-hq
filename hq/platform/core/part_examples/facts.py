@@ -107,6 +107,9 @@ _LIST = "{% facts items=items %}"
 _CARD = '{% card element="div" %}{% facts layout="band" items=items %}{% endcard %}'
 _HELD = '<div style="max-inline-size: 300px">{% facts items=items %}</div>'
 
+# A detail line naming something longer than its room, which each layout cuts at its end.
+_CUT = Cell("registry.example.net/example-builds/example-app-server", cut=True)
+
 
 def _items(*items: Fact) -> dict[str, Any]:
     return {"items": items}
@@ -194,7 +197,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                     for index in range(1, services + 1)
                 ),
                 domains=tuple(f"example{index}.com" for index in range(3)),
-                registrations=(Expiry("example.net", "Registration", now + timedelta(days=195)),),
+                registrations=(Expiry("example.net", "Example Registrar", now + timedelta(days=195)),),
                 missed=(ran_out,),
             ),
             ConnectionTotal(total=19, built_in=4),
@@ -429,7 +432,7 @@ FACTS_STATES = {
                 "Example version",
                 Code("1.2.3"),
                 (
-                    Cell("registry.example.net/example-builds/example-app-server", cut=True),
+                    _CUT,
                     dotted(Cell("Pinned by digest", tip="An example digest", muted=True), "built an example week ago"),
                 ),
                 icon="layers",
@@ -695,6 +698,7 @@ FACTS_STATES = {
             ),
             Fact(Counted(1, "Example draft", "Example drafts"), detail="22 published", url="/example/drafts/"),
             Fact("Example expenses", "$1,204.50", "All deductible est.", url="/example/expenses/"),
+            Fact(Counted(3, "Example image", "Example images"), detail=_CUT),
         ),
         premise=(_WHOLE, ".fact"),
     ),
@@ -709,7 +713,7 @@ FACTS_STATES = {
                 "https://auth.example.com/application/o/example-hq-agent/.well-known/openid-configuration",
                 url="/example/",
             ),
-            Fact("Protocol", Code("2025-06-18")),
+            Fact("Protocol", Code("2025-06-18"), _CUT),
         ),
     ),
     # Identifiers that wrap in a list held narrow, code, a bare path, an
@@ -913,7 +917,7 @@ FACTS_STATES = {
             "page_aside": _Drawn(_GLANCE),
             "glance": (
                 _glance_fact("Example connection", Phrase("Example", Tone.GOOD), "Example TLS 1.3"),
-                _glance_fact("Example controller", Phrase("Online", Tone.GOOD), "Last read just now", icon="activity"),
+                _glance_fact("Example controller", Phrase("Online", Tone.GOOD), _CUT, icon="activity"),
             ),
         },
         heads_the_page=True,
