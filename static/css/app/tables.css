@@ -79,7 +79,7 @@
 .table-sort-link:hover { color: var(--ink); text-decoration: none; }
 /* The page's own sort control is a button that reads exactly as a server sort link: the button primitive's styling is taken back off. */
 /* A sort control fills its heading, so a figure's stands at the end, over its figures. */
-.data-table thead .table-sort-link { inline-size: 100%; }
+.data-table thead .table-sort-link { inline-size: 100%; min-inline-size: min-content; }
 .data-table thead [data-kind="numeric"] > .table-sort-link { justify-content: end; }
 .data-table thead button.table-sort-link { text-align: inherit; border-radius: 0; }
 /* The sort mark is a polygon cut from the heading's color, drawn with the box and in the server's HTML, so it is one shape in every face and nothing moves when a script sorts. */

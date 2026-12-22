@@ -1289,19 +1289,19 @@ host name outside the reserved and shared ranges it names.
 | one browser test | `mise run test <label>`, which installs the engine first |
 | a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 
-`browser:webkit` runs every browser test but the catalog walk in WebKit,
+`browser:webkit` runs every browser test but the catalog's walks in WebKit,
 which judges, since HQ is read in Safari. Chromium is a second opinion,
 `browser:chromium`, which `mise run browser` leaves to CI: the catalog of
-shared parts, the example estate at a phone and a laptop, and the layout
-shifts only Chromium records. Every test it runs is also run in WebKit.
+shared parts as the server drew it, the example estate at a phone and a
+laptop, and the layout shifts only Chromium records.
 
 An engine draws in its system's fonts, and macOS's monospace face is wider
-than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So the
-catalog walk (the classes tagged `catalog`) runs once per engine: in WebKit
-on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE` names
-another), its findings joining the other legs' in Browser verdict, and in
-Chromium on Linux (`browser:chromium`). On a Mac, `mise run browser` runs
-`browser:catalog` in the Mac's own fonts.
+than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So each
+state of the catalog is walked in one engine: once HQ's scripts have run, in
+WebKit on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE`
+names another), its findings joining the other legs' in Browser verdict, and
+before any script, in Chromium on Linux (`browser:chromium`). On a Mac,
+`mise run browser` runs `browser:catalog` in the Mac's own fonts.
 
 CI splits each engine's gate into shares that run side by side, `i/n` in
 the browser jobs' matrices. A sweep marked `@sweep` runs in every share and reads
@@ -1572,9 +1572,9 @@ either side. A change to a script or a face reaches every entry.
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. Nothing waits for it, and it
-fails nothing, since a change may mean to move a layout; a page it could not
-draw is said in its log, and the Browser job judges it. Before
+the `layout-changes` artifact the summary links. Nothing waits for it, and a
+shot that differs fails nothing, since a change may mean to move a layout. A
+page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists
 is opened before and after, and one that got worse (a line wrapped under its
 figure, a card stretched alone across a row, a band stacked one to a row) is

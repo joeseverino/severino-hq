@@ -49,6 +49,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* An ask beside a head's title says its note on the one line beneath the
    head (forms.css), cut there and whole in its title (ask.js). */
 .ask-in-head:not(.is-refused) > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A step of a page's trail is one line, cut where the line leaves it no more room (page.css). */
+.page-trail > span { display: inline-block; max-inline-size: 100%; white-space: nowrap; overflow: clip; text-overflow: ellipsis; vertical-align: top; }
 /* A page's note ends the head's first line (page.css), and a script fills it
    once the page is drawn. Its slot is at least as wide as its unseen strut
    (_visit_refresh.html), the offer of a newer reading with the dot's room

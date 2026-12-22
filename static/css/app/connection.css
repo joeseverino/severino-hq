@@ -287,7 +287,8 @@ details[open] > summary .ladder-more::after { transform: rotate(90deg); }
    it is, and what opening it shows. The line runs from the first tick to the
    last. */
 @container style(--across: 1) {
-  .check-ladder.is-route > .ladder-rung > details > summary { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 0; text-align: center; }
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a centered part is as wide as its longest word, so an address longer than its stop breaks to stay inside it. */
+  .check-ladder.is-route > .ladder-rung > details > summary { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 0; text-align: center; }
   .check-ladder.is-route > .ladder-rung > details > summary > * { grid-column: 1; grid-row: auto; }
   .check-ladder.is-route .ladder-check { justify-content: center; }
   /* A column this narrow gives what a stop is and its detail a line each,

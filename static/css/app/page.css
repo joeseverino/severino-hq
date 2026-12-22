@@ -62,12 +62,13 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    one thing (partials/_visit_refresh.html) in the room it keeps (cuts.css).
    The trail takes the line first, up to its whole length, and the note's slot
    the rest. A trail longer than the line wraps between its steps inside it,
-   leaving the note its room. Its gap gives way first; a note a word or date
+   leaving the note its room, and a step longer than that room is one line,
+   cut at its end (cuts.css). Its gap gives way first; a note a word or date
    leaves no room wraps to a line of no height (cuts.css), so neither runs
    past the edge. */
 .page-trail-row { display: flex; flex-wrap: wrap; align-items: baseline; }
 .page-trail-row:has(> .visit-slot)::after { content: ""; flex: 1000 0 0; inline-size: var(--space-6); max-inline-size: var(--space-6); }
-.page-trail-row > :not(.visit-slot) { flex: 1000 1 0; max-inline-size: max-content; }
+.page-trail-row > :not(.visit-slot) { flex: 1000 1 0; min-inline-size: 5rem; max-inline-size: max-content; }
 .page-head-copy > .page-trail-row { margin-bottom: calc(-1 * var(--space-2)); }
 /* The name and what it is: a long name wraps in its own column beside the
    controls. */
