@@ -43,6 +43,16 @@ _TRANSPORTS = {
 }
 
 
+class RewriteRecord(ObservationRecord):
+    """One name AdGuard answers with an address."""
+
+    connection_ref: str = ""
+    domain: str
+    answer: str
+    # Whether AdGuard answers it: a rewrite can be switched off there.
+    enabled: bool = True
+
+
 class AdGuardClientRecord(ObservationRecord):
     connection_ref: str = ""
     name: str = ""

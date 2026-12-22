@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // Every uses: line a repository's workflows and composite actions run, and
@@ -44,16 +46,8 @@ type githubTree struct {
 	} `json:"entries"`
 }
 
-type GitHubPin struct {
-	Path   string `json:"path"`
-	Uses   string `json:"uses"`
-	Action string `json:"action"`
-	Ref    string `json:"ref"`
-	SHA    string `json:"sha"`
-}
-
 type githubUsesFound struct {
-	pins   []GitHubPin
+	pins   []runtime.WorkflowPin
 	called []string
 }
 
@@ -114,7 +108,7 @@ func (g *githubRepository) workflowUses(ctx context.Context, branch string) (git
 	if err != nil {
 		return githubUsesFound{}, err
 	}
-	found := githubUsesFound{pins: []GitHubPin{}, called: []string{}}
+	found := githubUsesFound{pins: []runtime.WorkflowPin{}, called: []string{}}
 	resolved := map[string]string{}
 	called := map[string]bool{}
 	for _, file := range files {
@@ -138,7 +132,7 @@ func (g *githubRepository) workflowUses(ctx context.Context, branch string) (git
 				sha = g.commitOf(ctx, source, at)
 				resolved[key] = sha
 			}
-			found.pins = append(found.pins, GitHubPin{Path: path, Uses: uses, Action: action, Ref: at, SHA: sha})
+			found.pins = append(found.pins, runtime.WorkflowPin{Path: path, Uses: uses, Action: action, Ref: at, Sha: sha})
 		}
 	}
 	found.called = sortedKeys(called)

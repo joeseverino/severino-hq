@@ -99,7 +99,7 @@ func TestThePassIsLentItsKeysReadOnlyAndAGlanceNone(t *testing.T) {
 	}
 
 	l.run(t, Apply)
-	want := readOnly(l.controller.Seal, controllerSeal)
+	want := readOnly(l.controller.Seal, controllerSeal).String()
 	if !slices.Contains(l.args, want) {
 		t.Errorf("the pass was not lent its keys as %s", want)
 	}
@@ -163,7 +163,7 @@ func TestHQIsGivenOnlyRootsPublicKey(t *testing.T) {
 	}
 
 	args := Web{Image: "ghcr.io/example/hq@" + digest, SealPublic: "/var/lib/example/public.key"}.Args()
-	if !slices.Contains(args, readOnly("/var/lib/example/public.key", "/run/secrets/seal_public_key")) ||
+	if !slices.Contains(args, readOnly("/var/lib/example/public.key", "/run/secrets/seal_public_key").String()) ||
 		!slices.Contains(args, "SEVERINO_SEAL_PUBLIC_KEY_FILE=/run/secrets/seal_public_key") {
 		t.Errorf("the key is not bound read-only where HQ is told: %v", args)
 	}

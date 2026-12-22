@@ -151,7 +151,7 @@ class ReadingTests(TestCase):
             "log": "example log line",
         }
 
-        kept, refused = self.spec().clean([record])
+        kept, refused = self.spec().record.clean([record])
 
         self.assertFalse(refused)
         self.assertNotIn("token", kept[0])
@@ -166,7 +166,7 @@ class ReadingTests(TestCase):
             {**good, "owner": "Example Org"},
             {key: value for key, value in good.items() if key != "exit_code"},
         ):
-            kept, refused = self.spec().clean([bad])
+            kept, refused = self.spec().record.clean([bad])
             self.assertEqual((kept, bool(refused)), ([], True), bad)
 
 

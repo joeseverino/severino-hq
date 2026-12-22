@@ -71,7 +71,7 @@ var (
 )
 
 func (r *Registry) admitCalendarFeeds() {
-	r.reader(runtime.ResourceKindCalendarFeed, r.calendarFeeds)
+	read(r, runtime.ResourceKindCalendarFeed, r.calendarFeeds)
 	// Read with no connection: the subscriptions HQ names are the source.
 	r.readsOnlyHeld(runtime.ResourceKindCalendarFeed, func() bool { return len(r.Feeds.Feeds) > 0 })
 }
@@ -79,13 +79,13 @@ func (r *Registry) admitCalendarFeeds() {
 // calendarFeeds reads every feed the plan names, when the plan says they are
 // due. A feed that cannot be read is refused on its own, by its record's key,
 // and HQ keeps its last events; the rest are read.
-func (r *Registry) calendarFeeds(ctx context.Context) ([]any, error) {
+func (r *Registry) calendarFeeds(ctx context.Context) ([]runtime.CalendarFeedRecord, error) {
 	plan := r.Feeds
 	if !plan.Due || len(plan.Feeds) == 0 {
 		return nil, errCarried
 	}
 	now := r.Now()
-	records := []any{}
+	records := []runtime.CalendarFeedRecord{}
 	for _, feed := range plan.Feeds {
 		found, err := r.calendarFeed(ctx, feed, now)
 		if err != nil {
@@ -97,7 +97,7 @@ func (r *Registry) calendarFeeds(ctx context.Context) ([]any, error) {
 	return records, nil
 }
 
-func (r *Registry) calendarFeed(ctx context.Context, feed runtime.CalendarFeed, now time.Time) ([]any, error) {
+func (r *Registry) calendarFeed(ctx context.Context, feed runtime.CalendarFeed, now time.Time) ([]runtime.CalendarFeedRecord, error) {
 	if r.Opener == nil {
 		return nil, &ProviderError{Message: "this run has no sealing key, so the feed's address cannot be unsealed"}
 	}
@@ -202,7 +202,7 @@ type calendarEvent struct {
 // calendarBehind before now on, each occurrence of a repeating one up to
 // calendarAhead after now, nearest first and cut to calendarFeedEvents. A
 // cancelled event, or one that names no start, is left out.
-func calendarRecords(key string, calendar *ical.Calendar, now time.Time) []any {
+func calendarRecords(key string, calendar *ical.Calendar, now time.Time) []runtime.CalendarFeedRecord {
 	from, until := now.Add(-calendarBehind), now.Add(calendarAhead)
 	events := calendar.Events()
 	// The occurrences a feed states on their own (RECURRENCE-ID), which
@@ -263,7 +263,7 @@ func calendarRecords(key string, calendar *ical.Calendar, now time.Time) []any {
 	})
 	found = found[:min(len(found), calendarFeedEvents)]
 	slices.SortStableFunc(found, func(a, b calendarEvent) int { return a.start.Compare(b.start) })
-	records := make([]any, len(found))
+	records := make([]runtime.CalendarFeedRecord, len(found))
 	for i, event := range found {
 		records[i] = event.record
 	}

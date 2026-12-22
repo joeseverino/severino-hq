@@ -23,7 +23,7 @@ from hq.domains.control_plane.bridge_names import FailureClass
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.models import UNENDED, ManagedResource, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import (
     PROVIDERS,
@@ -31,6 +31,7 @@ from hq.domains.control_plane.providers import (
     observation,
     read_spec,
     record_spec,
+    record_type,
     registry_label,
     reported_asks,
 )
@@ -120,7 +121,7 @@ def record_inventory(
     ProviderInventory.objects.exclude(kind__in=STORED_KINDS).delete()
     # Each member is read as the type the contract gives it.
     for kind, report in sorted(payload.items()):
-        if kind not in STORED_KINDS:
+        if (record := record_type(kind)) is None:
             # A controller ahead of this HQ. Ignored rather than rejected: the
             # rest of the sweep is still true, and refusing it would make a
             # controller upgrade take the whole inventory down.
@@ -130,7 +131,7 @@ def record_inventory(
                 stored.append(kind)
             continue
         with continuing((asked or {}).get(kind, "")):
-            row = _record_report(kind, report, controller_id, observed_at)
+            row = _record_report(kind, record, report, controller_id, observed_at)
         stored.append(kind)
         summary[kind] = _summary(row)
 
@@ -177,7 +178,7 @@ def keep(
     """
 
     reading = OBSERVATIONS[kind]
-    found, refused = reading.clean([{**record, "read_at": read_at.isoformat()}])
+    found, refused = reading.record.clean([{**record, "read_at": read_at.isoformat()}])
     if refused:
         raise ValueError(f"A {kind} record is not the shape its reading declares.")
     fields = (key,) if isinstance(key, str) else key
@@ -217,21 +218,27 @@ def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime)
                 continue
             for record in records:
                 held = {**record, "machine": machine}
-                if not reading.clean([held])[1]:
+                if not reading.record.clean([held])[1]:
                     keep(kind, "machine", held, read_at=read_at)
 
 
-def _record_report(kind: str, report: dict[str, Any], controller_id: str, observed_at: datetime) -> ProviderInventory:
-    """Store what one kind's report says, keeping the last records when the
-    provider could not be reached, and log a change in records worth one."""
+def _record_report(
+    kind: str, record: type[ObservationRecord], report: dict[str, Any], controller_id: str, observed_at: datetime
+) -> ProviderInventory:
+    """Store what the kind's schema keeps of its report, keeping the last
+    records when the provider could not be reached, and log a change in
+    records worth one."""
 
     reached = report["ok"]
-    records, error = _schema_records(kind, report["records"], report.get("error", ""))
+    records, refused = record.clean(report["records"])
+    error = report.get("error", "")
+    if refused and not error:
+        error = f"{counted(refused, 'record')} did not match the {kind} schema."
     if reached:
         records = _from_last(kind, records)
     state = {
         "reachable": reached,
-        "connected": report.get("connected", True),
+        "connected": not report.get("unconnected", False),
         "error": error[:500],
         "detail": report.get("detail", "")[:500] if not reached else "",
         "refusal": report.get("refusal", "") if not reached else "",
@@ -257,19 +264,6 @@ def _record_report(kind: str, report: dict[str, Any], controller_id: str, observ
     if before is not None:
         _record_change(row, before, records, controller_id)
     return row
-
-
-def _schema_records(kind: str, records: list[Any], error: str) -> tuple[list[Any], str]:
-    """The records a reading's schema keeps, and the report's error, or one
-    counting the records the schema refused when the report gave none."""
-
-    observation = OBSERVATIONS.get(kind)
-    if observation is None:
-        return records, error
-    kept, refused = observation.clean(records)
-    if refused and not error:
-        error = f"{counted(refused, 'record')} did not match the {kind} schema."
-    return kept, error
 
 
 def _from_last(kind: str, records: list[Any]) -> list[Any]:

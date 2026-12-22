@@ -198,12 +198,12 @@ func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, re
 // cloudflareRedirects is every redirect on every zone each credential sees. A
 // part refused on one zone is a refused part on that zone; every part refused
 // on every zone is a refused read.
-func (r *Registry) cloudflareRedirects(ctx context.Context) ([]any, error) {
+func (r *Registry) cloudflareRedirects(ctx context.Context) ([]runtime.CloudflareRedirectRecord, error) {
 	parts := []struct {
 		name runtime.ReadingPartName
 		read func(context.Context, string, string, string) ([]runtime.CloudflareRedirectRecord, error)
 	}{{runtime.PartRules, r.cloudflareRedirectRules}, {runtime.PartPageRules, r.cloudflarePageRedirects}}
-	found := []any{}
+	found := []runtime.CloudflareRedirectRecord{}
 	for _, ref := range r.cloudflareAPIRefs() {
 		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {

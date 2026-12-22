@@ -1,13 +1,11 @@
 package providers
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
@@ -28,7 +26,7 @@ func writeRenderStatus(t *testing.T, body string) string {
 	return path
 }
 
-func renderStatus(t *testing.T, configured string) []any {
+func renderStatus(t *testing.T, configured string) []runtime.HostRenderStatusRecord {
 	t.Helper()
 	records, err := New(runtime.Environment{RenderStatus: configured}, supplied(), &fakeHTTP{}).hostRenderStatus(t.Context())
 	if err != nil {
@@ -40,25 +38,10 @@ func renderStatus(t *testing.T, configured string) []any {
 func TestHostRenderStatusReadingIsTheRenderersOwnDocument(t *testing.T) {
 	records := renderStatus(t, "example="+writeRenderStatus(t, renderStatusFailed))
 
-	attempt := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	success := attempt.Add(-24 * time.Hour)
-	content := 42
-	want := HostRenderStatusRecord{Renderer: "example", State: "read", Status: &secretstatus.Status{
-		SchemaVersion: 1,
-		LastAttempt:   secretstatus.Attempt{At: attempt, Outcome: "failed", Failure: "connect_denied"},
-		LastSuccess: &secretstatus.Success{At: success, RenderedAt: success.Add(-time.Hour), ContentVersion: &content,
-			Counts: secretstatus.Counts{ItemsRead: 20, Connections: 9, AppVariables: 31, Identities: 2, SigningKeys: 1}},
-		Connect: &secretstatus.Connect{ReadAt: attempt, Version: "1.8.1",
-			Dependencies: []secretstatus.Dependency{{Service: "sync", Status: "TOKEN_NEEDED"}}},
-	}}
-	if !reflect.DeepEqual(records, []any{want}) {
-		t.Fatalf("got %+v", records)
-	}
-	// What HQ receives: the renderer's name, the read's state and the document.
-	sent, err := json.Marshal(records[0])
-	if err != nil || string(sent) != `{"renderer":"example","state":"read","status":`+renderStatusFailed+`}` {
-		t.Fatalf("%v\n%s", err, sent)
-	}
+	// What HQ receives: the renderer's name, the read's state and the document,
+	// whose own version HQ has no use for.
+	document := strings.Replace(renderStatusFailed, `"schema_version":1,`, "", 1)
+	sentAs(t, records, `[{"renderer":"example","state":"read","status":`+document+`}]`)
 }
 
 func TestHostRenderStatusReportsADocumentItCannotReadAsARecord(t *testing.T) {
@@ -77,15 +60,11 @@ func TestHostRenderStatusReportsADocumentItCannotReadAsARecord(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			want := HostRenderStatusRecord{Renderer: "example", State: "unreadable", Reason: c.reason}
-			if records := renderStatus(t, "example="+c.path); !reflect.DeepEqual(records, []any{want}) {
+			want := runtime.HostRenderStatusRecord{Renderer: "example", State: "unreadable", Reason: c.reason}
+			if records := renderStatus(t, "example="+c.path); !reflect.DeepEqual(records, []runtime.HostRenderStatusRecord{want}) {
 				t.Fatalf("got %+v", records)
 			}
 		})
-	}
-	sent, err := json.Marshal(HostRenderStatusRecord{Renderer: "example", State: "unreadable", Reason: "missing"})
-	if err != nil || string(sent) != `{"renderer":"example","state":"unreadable","reason":"missing"}` {
-		t.Fatalf("%v\n%s", err, sent)
 	}
 }
 
@@ -98,11 +77,11 @@ func TestHostRenderStatusReadsEveryConfiguredDocument(t *testing.T) {
 	if len(records) != 2 {
 		t.Fatalf("got %+v", records)
 	}
-	first, second := records[0].(HostRenderStatusRecord), records[1].(HostRenderStatusRecord)
+	first, second := records[0], records[1]
 	if first.Renderer != "example" || first.State != "read" || first.Status.LastAttempt.Outcome != "rendered" {
 		t.Errorf("first: %+v", first)
 	}
-	if second != (HostRenderStatusRecord{Renderer: "other-apps", State: "unreadable", Reason: "missing"}) {
+	if second != (runtime.HostRenderStatusRecord{Renderer: "other-apps", State: "unreadable", Reason: "missing"}) {
 		t.Errorf("second: %+v", second)
 	}
 }
@@ -140,7 +119,7 @@ func TestHostRenderStatusIsReadOnlyWhereTheLauncherNamesADocument(t *testing.T) 
 			t.Fatal(err)
 		}
 		report := inventory[string(kind)]
-		if connected := report.Connected == nil || *report.Connected; connected != want || !report.OK {
+		if report.Unconnected == want || !report.OK {
 			t.Errorf("configured %q: %+v", configured, report)
 		}
 		if want && len(report.Records) != 1 {

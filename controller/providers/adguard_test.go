@@ -1,8 +1,10 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -22,6 +24,22 @@ func asJSON(v any) any {
 	var out any
 	_ = json.Unmarshal(data, &out)
 	return out
+}
+
+// sentAs fails unless a reading, a record or a part of one, reaches HQ as the
+// wanted JSON read as the same type: a member that JSON leaves out holds
+// nothing, and one the type does not name fails.
+func sentAs(t *testing.T, got any, want string) {
+	t.Helper()
+	wanted := reflect.New(reflect.TypeOf(got))
+	if err := jsonv2.Unmarshal([]byte(want), wanted.Interface(), jsonv2.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := runtime.EncodePayload(got)
+	expected, err := runtime.EncodePayload(wanted.Elem().Interface())
+	if err != nil || !bytes.Equal(sent, expected) {
+		t.Errorf("got  %s\nwant %s", sent, expected)
+	}
 }
 
 // asRecords is a reader's records as generic JSON objects.

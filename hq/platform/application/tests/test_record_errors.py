@@ -20,6 +20,7 @@ from hq.domains.receipts.models import Receipt
 from hq.platform.core.testing import operator
 
 from ..capabilities import capability_registry, execute_capability
+from ..command_forms import one_type
 from ..integration_specs import TARGET_KINDS, capability_fields, capability_schema
 from ..security import web_principal
 from .writers import keyed
@@ -31,6 +32,14 @@ SENT_ID = 7_340_219
 # Commands that find no record missing: a message already gone is what its delete asks for, and a client is granted
 # before HQ has heard from it.
 NEEDS_NO_RECORD = frozenset({"contact.submission.delete", "agent.grant.set"})
+
+
+def _answered(field):
+    """A value a required ``field`` takes: one it offers, else one of its type; None for a shape of its own."""
+
+    schema = one_type(field)
+    of_its_type = {"boolean": True, "string": SENT, "integer": 1, "number": 1, "array": []}
+    return schema["enum"][0] if "enum" in schema else of_its_type.get(schema.get("type"))
 
 
 class RecordRefusalTests(TestCase):
@@ -52,14 +61,12 @@ class RecordRefusalTests(TestCase):
 
     def test_a_missing_record_is_not_found_and_names_nothing_sent(self):
         # Every command that acts on a record, sent what it requires.
-        answer = {"boolean": True, "string": SENT}
         cases = [spec for spec in capability_registry() if spec.target_kind and spec.name not in NEEDS_NO_RECORD]
         self.assertTrue(cases, "no command acts on a record")
         for spec in cases:
-            kinds = {
-                name: capability_fields(spec)[name]["type"] for name in capability_schema(spec).get("required", ())
-            }
-            payload = {name: answer[kind] for name, kind in kinds.items() if kind in answer}
+            whole = capability_fields(spec)
+            answers = {name: _answered(whole[name]) for name in capability_schema(spec).get("required", ())}
+            payload = {name: value for name, value in answers.items() if value is not None}
             for target in (
                 (SENT, SENT_UID, str(SENT_ID)) if TARGET_KINDS[spec.target_kind].coerce is str else (SENT_ID,)
             ):

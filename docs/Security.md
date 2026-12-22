@@ -1392,9 +1392,11 @@ nothing leaked.
       "HTTPS only" layer reads the live setting
       and says so when it is off; left at zero, it keeps telling browsers that
       plain HTTP is worth trying, indefinitely.
-- [ ] The container runs read-only, with every capability dropped,
-      `no-new-privileges`, a pids limit and a memory limit
-      (`controller/host/web.go`). Outside its volumes it writes only its
+- [ ] Every container `hq-host` makes runs read-only, with
+      `no-new-privileges`, every capability dropped, a pids limit and a memory
+      limit (`controller/host/container.go`), except that a setup's apply is
+      root on the host and the rehearsal's copy step keeps two capabilities
+      to give its volume away. Outside its volumes the web writes only its
       `/tmp` and `/run/hq-web` tmpfs and its own spool volume.
 - [ ] The host image and the composed image are cosign-signed by this
       repository's own workflows, the composition verifies the host image

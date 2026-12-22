@@ -242,7 +242,7 @@ func unitInstant(field *string, value string) bool {
 // hostUnits is one record per unit the launcher asked systemd about: the
 // shipped set, then each service outside it that systemd restarted on its
 // own or holds as failed. The refusal of a file that is not that answer names no line of it.
-func (r *Registry) hostUnits(context.Context) ([]any, error) {
+func (r *Registry) hostUnits(context.Context) ([]runtime.HostUnitRecord, error) {
 	if r.Env.HostUnits == "" {
 		return nil, &ProviderError{Message: "no unit state was mounted"}
 	}
@@ -262,11 +262,7 @@ func (r *Registry) hostUnits(context.Context) ([]any, error) {
 		}
 		records = append(records, foreignHostUnits(text, readAt, records)...)
 	}
-	found := make([]any, len(records))
-	for i, record := range records {
-		found[i] = record
-	}
-	return found, nil
+	return records, nil
 }
 
 // readHostUnits is one mounted answer and when the launcher wrote it.

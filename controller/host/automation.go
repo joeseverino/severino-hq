@@ -196,15 +196,8 @@ func (a *Automation) work(ctx context.Context, image, run, token string, profile
 	}
 	var failed []error
 	for _, profile := range profiles {
-		name := "severino-hq-automation-" + rand.Text()
-		args := slices.Insert(AutomationArgs(name, image, run, a.Journal, a.ID, profile, *a.Project), 1, own.label())
-		command := a.Command(runCtx, "docker", args...)
-		command.Stdout, command.Stderr = a.Stdout, a.Stderr
-		err := command.Run()
+		err := a.launch(runCtx, a.worker(image, run, profile, own), a.Stdout, a.Stderr)
 		if runCtx.Err() != nil {
-			stop, done := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			_ = a.Command(stop, "docker", "rm", "--force", name).Run()
-			done()
 			return fmt.Errorf("the automation worker was stopped: %w", runCtx.Err())
 		}
 		if err != nil {
@@ -407,49 +400,41 @@ func (a *Automation) pruneRuns() {
 	}
 }
 
-// AutomationArgs is the container of the worker lent profile's logins: the
-// web account, which the bridge's peer check requires, with no capability
-// and no way to gain one; a read-only root with only a scratch tmpfs and its
-// journal to write, both noexec; its own network, from which the egress table
-// lets it reach its runner connections and public addresses alone; public
-// resolvers; and of the host's, the lent connections, that profile's
-// identities alone and the token, read-only, and its own bridge socket's
-// volume, never the controller's.
-func AutomationArgs(name, image, run, journal, id, profile string, project AutomationConfig) []string {
-	args := []string{
-		"run", "--rm", "--pull", "never", "--name", name,
-		"--user", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID),
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges:true",
-		"--read-only",
-		"--no-healthcheck",
-		"--label", "severino-hq.role=automation",
-		"--network", AutomationNetwork,
+// workerLimits bound one Ansible run over one host at a time, whose scratch
+// holds the procedures it fetched.
+var workerLimits = limits{memory: "512m", processes: 512}
+
+// worker is the container of the worker lent profile's logins: its journal to
+// write; its own network, from which the egress table lets it reach its
+// runner connections and public addresses alone; and of the host's, the lent
+// connections, that profile's identities alone and the token, read-only, and
+// its own bridge socket's volume, never the controller's. The bridge's peer
+// check requires the web account.
+func (a *Automation) worker(image, run, profile string, own ownRun) container {
+	box := container{
+		name: "severino-hq-automation-" + rand.Text(), image: image, program: "python", args: []string{"-m", "hq_runner"},
+		role: "automation", label: own.label(), network: AutomationNetwork,
+		limits: workerLimits, scratch: "256m",
+		mounts: []mount{
+			readOnly(filepath.Join(run, "connections.json"), automationConnections),
+			readOnly(profileSSH(run, profile), automationSSH),
+			writable(a.Journal, automationJournal),
+		},
+		env: []string{
+			"HQ_AUTOMATION_ID=" + a.ID,
+			"HQ_AUTOMATION_PROFILE=" + profile,
+			// Each profile's worker keeps a journal of its own.
+			"HQ_AUTOMATION_JOURNAL=" + automationJournal + "/" + profile + ".json",
+			"HQ_AUTOMATION_CONNECTIONS=" + automationConnections,
+			"HQ_AUTOMATION_SSH_DIR=" + automationSSH,
+			"HQ_AUTOMATION_SCRATCH=" + automationScratch,
+			"HQ_AUTOMATION_REPOSITORY=" + a.Project.Repository,
+		},
 	}
-	for _, resolver := range PublicResolvers {
-		args = append(args, "--dns", resolver)
+	box.lendSocket("HQ_AUTOMATION_BRIDGE_SOCKET", volumeAt(filepath.Dir(AutomationBridgeSocket)).Name, AutomationBridgeSocket)
+	if a.Project.Grant != "" {
+		box.lend(readOnly(filepath.Join(run, "token"), automationToken))
+		box.tell("HQ_AUTOMATION_TOKEN_FILE", automationToken+"/"+automationTokenName)
 	}
-	args = append(args,
-		"--memory", "512m", "--pids-limit", "512",
-		"--tmpfs", automationScratch+":size=256m,noexec,nosuid,nodev",
-		"--mount", readOnly(filepath.Join(run, "connections.json"), automationConnections),
-		"--mount", readOnly(profileSSH(run, profile), automationSSH),
-		"--mount", "type=bind,source="+journal+",target="+automationJournal,
-		"--mount", "type=volume,source="+volumeAt(filepath.Dir(AutomationBridgeSocket)).Name+",target="+filepath.Dir(AutomationBridgeSocket)+",readonly",
-		"--env", "HQ_AUTOMATION_ID="+id,
-		"--env", "HQ_AUTOMATION_PROFILE="+profile,
-		"--env", "HQ_AUTOMATION_BRIDGE_SOCKET="+AutomationBridgeSocket,
-		// Each profile's worker keeps a journal of its own.
-		"--env", "HQ_AUTOMATION_JOURNAL="+automationJournal+"/"+profile+".json",
-		"--env", "HQ_AUTOMATION_CONNECTIONS="+automationConnections,
-		"--env", "HQ_AUTOMATION_SSH_DIR="+automationSSH,
-		"--env", "HQ_AUTOMATION_SCRATCH="+automationScratch,
-		"--env", "HQ_AUTOMATION_REPOSITORY="+project.Repository,
-	)
-	if project.Grant != "" {
-		args = append(args,
-			"--mount", readOnly(filepath.Join(run, "token"), automationToken),
-			"--env", "HQ_AUTOMATION_TOKEN_FILE="+automationToken+"/"+automationTokenName)
-	}
-	return append(args, "--entrypoint", "python", image, "-m", "hq_runner")
+	return box
 }

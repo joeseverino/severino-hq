@@ -727,6 +727,8 @@ SAMPLES = {
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
     "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
+    "estate.listed_services": lambda s: _of("service_list", "_listed")(),
+    "estate.served_from": lambda s: _of("service_list", "served_from")(),
     "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
     "attention.work": lambda s: _of("dashboard", "work_queue")(),

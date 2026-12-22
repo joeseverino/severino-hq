@@ -1085,7 +1085,8 @@ A provider definition also declares how it takes part in the surfaces above it:
 - which facet of a service it supplies;
 - how to read hostnames out of a resolved spec;
 - how to describe itself in one line;
-- how to rebuild a spec from a record the provider holds.
+- the record a sweep reads for it (`record`, an `ObservationRecord`);
+- how to rebuild a spec from that record.
 
 The service view, the generated create and edit forms and adoption are written
 once and name no provider, so a provider added to the registry appears on all
@@ -1381,7 +1382,7 @@ fuse by hand. Bridge messages decode into types generated from
 |---|---|---|
 | The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
 | The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every swept kind (from the Pydantic model HQ validates it with, the only declaration of it: a controller's reader returns the generated type), and the values both sides check |
 
 A module that owns such a value (a Caddyfile token pattern, the
 `github.delivery` defaults, a certificate name) declares it once in `SHARED`.
@@ -1448,7 +1449,11 @@ has to be worded around a credential:
 
 **The run.** `hq-host controller` (the units are in
 [Deployment](Deployment.md#units)) starts a disposable container from the image
-HQ runs. It drops every capability and sets `no-new-privileges`. Its
+HQ runs. It drops every capability and sets `no-new-privileges`, with a
+read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
+and `--pull never`. Every container `hq-host` makes is one declaration
+(`controller/host/container.go`) whose zero value is that confinement, and a
+rehearsal's plan runs under the pass's own. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which

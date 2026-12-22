@@ -983,6 +983,33 @@
         ],
         "type": "object"
       },
+      "ActionsRunner": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "busy": {
+            "type": "boolean"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "busy",
+          "labels"
+        ]
+      },
       "AdGuardClientRecord": {
         "properties": {
           "connection_ref": {
@@ -1217,6 +1244,32 @@
           "client_count",
           "last_seen",
           "window_hours"
+        ],
+        "type": "object"
+      },
+      "AdGuardRewriteRecord": {
+        "description": "One name AdGuard answers with an address.",
+        "properties": {
+          "connection_ref": {
+            "default": "",
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "domain",
+          "answer",
+          "enabled"
         ],
         "type": "object"
       },
@@ -1575,6 +1628,30 @@
           "message"
         ]
       },
+      "AppChange": {
+        "additionalProperties": false,
+        "description": "One app whose Compose files an update changes. ``read`` is whether its files at base and head both loaded and each image resolved without the host's environment; an app read false moves nothing HQ can say.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageMove"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app",
+          "read",
+          "images"
+        ]
+      },
       "AppliedOperationOutput": {
         "additionalProperties": false,
         "description": "The line an apply pass prints for one operation it ran.",
@@ -1697,6 +1774,37 @@
         ],
         "type": "object"
       },
+      "BranchRules": {
+        "additionalProperties": false,
+        "properties": {
+          "pull_request": {
+            "type": "boolean"
+          },
+          "reviews": {
+            "type": "integer"
+          },
+          "required_checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blocks_force_push": {
+            "type": "boolean"
+          },
+          "blocks_deletion": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pull_request",
+          "reviews",
+          "required_checks",
+          "blocks_force_push",
+          "blocks_deletion"
+        ]
+      },
       "BridgeBody": {
         "description": "One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.",
         "maxLength": 67108864,
@@ -1735,6 +1843,49 @@
         ],
         "type": "object",
         "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token: a hostname (a wildcard allowed) and an upstream as host:port or scheme://host:port. HQ validates a declaration with these patterns and the controller checks them again on the line that writes the file."
+      },
+      "CaddyRouteRecord": {
+        "description": "One hostname an edge answers for.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "upstream": {
+            "default": "",
+            "type": "string"
+          },
+          "to_requested_host": {
+            "default": false,
+            "type": "boolean"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoadedCertificate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "certificate_unread": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "domain",
+          "upstream",
+          "to_requested_host",
+          "certificate_unread"
+        ],
+        "type": "object"
       },
       "CalendarFeed": {
         "additionalProperties": false,
@@ -2361,6 +2512,54 @@
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
       },
+      "CloudflareDNSRecordRecord": {
+        "description": "One DNS record as Cloudflare holds it.",
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "record_id": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "content": {
+            "default": "",
+            "type": "string"
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "proxied": {
+            "default": false,
+            "type": "boolean"
+          },
+          "ttl": {
+            "default": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "zone",
+          "record_id",
+          "name",
+          "record_type",
+          "content",
+          "proxied",
+          "ttl"
+        ],
+        "type": "object"
+      },
       "CloudflareEdgeCertificateRecord": {
         "properties": {
           "connection_ref": {
@@ -2740,6 +2939,58 @@
         },
         "type": "object"
       },
+      "CloudflareZoneRecord": {
+        "description": "One domain the credential can see.",
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "connection_ref": {
+            "default": "",
+            "type": "string"
+          },
+          "account_id": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "plan": {
+            "default": "",
+            "type": "string"
+          },
+          "posture": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "registration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainRegistration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "zone",
+          "connection_ref",
+          "account_id",
+          "status",
+          "plan",
+          "posture"
+        ],
+        "type": "object"
+      },
       "CloudflareZoneTLSSpec": {
         "additionalProperties": false,
         "description": "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
@@ -2816,6 +3067,31 @@
           "author"
         ],
         "type": "object"
+      },
+      "ComposeImage": {
+        "additionalProperties": false,
+        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "build": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "service",
+          "image",
+          "build"
+        ]
       },
       "ComposedExtension": {
         "additionalProperties": false,
@@ -3194,6 +3470,46 @@
         ],
         "type": "object"
       },
+      "DeliveredExtension": {
+        "description": "One extension's running and latest admitted commits, and where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None for one production already runs.",
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "running": {
+            "default": "",
+            "type": "string"
+          },
+          "admitted": {
+            "default": "",
+            "type": "string"
+          },
+          "stage": {
+            "default": "",
+            "type": "string"
+          },
+          "stage_state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "run_url": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "running",
+          "admitted",
+          "stage",
+          "run_url"
+        ],
+        "type": "object"
+      },
       "Delivery": {
         "description": "One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.",
         "properties": {
@@ -3232,6 +3548,45 @@
           "delivered_at"
         ],
         "type": "object"
+      },
+      "DependabotAlert": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "package": {
+            "type": "string"
+          },
+          "ecosystem": {
+            "type": "string"
+          },
+          "manifest_path": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "first_patched_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "package",
+          "ecosystem",
+          "manifest_path",
+          "severity",
+          "url"
+        ]
       },
       "DependencyUpdatesOwner": {
         "additionalProperties": false,
@@ -3288,6 +3643,33 @@
           "last_started_at"
         ],
         "type": "object"
+      },
+      "DeployEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reviewers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wait_minutes": {
+            "type": "integer"
+          },
+          "branches": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "reviewers",
+          "wait_minutes",
+          "branches"
+        ]
       },
       "DeployKey": {
         "properties": {
@@ -3405,10 +3787,6 @@
           "run": {
             "default": "",
             "type": "string"
-          },
-          "told": {
-            "default": false,
-            "type": "boolean"
           }
         },
         "type": "object",
@@ -3427,8 +3805,40 @@
           "ended_at",
           "approved_by",
           "subject",
-          "run",
-          "told"
+          "run"
+        ]
+      },
+      "DomainRegistration": {
+        "description": "What the registrar holds of a domain on the account.",
+        "properties": {
+          "expires_at": {
+            "default": "",
+            "type": "string"
+          },
+          "auto_renew": {
+            "default": false,
+            "type": "boolean"
+          },
+          "locked": {
+            "default": false,
+            "type": "boolean"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "registrar": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expires_at",
+          "auto_renew",
+          "locked",
+          "status",
+          "registrar"
         ]
       },
       "FailureClass": {
@@ -3519,13 +3929,13 @@
           },
           "compose_images": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/ComposeImage"
             },
             "type": "array"
           },
           "builds": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/HostBuild"
             },
             "type": "array"
           }
@@ -3547,6 +3957,38 @@
         "x-enum-varnames": [
           "GitHubDeliveryProductionCurrent"
         ]
+      },
+      "GitHubDeliveryRecord": {
+        "description": "What production runs of each extension, against its latest admission.",
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "production": {
+            "type": "string"
+          },
+          "extensions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DeliveredExtension"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository",
+          "workflow",
+          "branch",
+          "production",
+          "extensions"
+        ],
+        "type": "object"
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
@@ -3983,85 +4425,8 @@
         },
         "type": "object"
       },
-      "GitHubOpenPullRequestCheckRun": {
-        "description": "One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "conclusion": {
-            "default": "",
-            "type": "string"
-          },
-          "started_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "completed_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "url": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed at, the error GitHub's log of that step marks, the step's last lines of output before it, the annotations its check run carries, and what its sealed failure logs say where the controller holds their identity; for any other check, no step, its output's title as the error and its summary as the log. Each is the check's own words, bounded (``github_failures.go``, ``github_checks.go``).",
-        "properties": {
-          "step": {
-            "default": "",
-            "type": "string"
-          },
-          "error": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "annotations": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Annotation"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "withheld": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/WithheldLog"
-            },
-            "maxItems": 8,
-            "type": "array"
-          },
-          "job": {
-            "default": 0,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4192,7 +4557,7 @@
           },
           "apps": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/AppChange"
             },
             "type": [
               "array",
@@ -4333,7 +4698,7 @@
           "watched": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/WatchedRepository"
             },
             "maxItems": 15,
             "type": "array"
@@ -4496,7 +4861,7 @@
           },
           "check_runs": {
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+              "$ref": "#/components/schemas/CheckRun"
             },
             "type": "array"
           },
@@ -4567,9 +4932,13 @@
             "type": "string"
           },
           "pull_request": {
-            "type": [
-              "object",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleasePull"
+              },
+              {
+                "type": "null"
+              }
             ],
             "x-go-type-skip-optional-pointer": false
           }
@@ -4615,7 +4984,7 @@
           },
           "failures": {
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
+              "$ref": "#/components/schemas/JobFailure"
             },
             "type": "array"
           },
@@ -4693,8 +5062,8 @@
             ]
           },
           "head": {
-            "default": {},
-            "type": "object"
+            "$ref": "#/components/schemas/HeadCommit",
+            "default": {}
           },
           "checks": {
             "$ref": "#/components/schemas/Checks",
@@ -4717,14 +5086,18 @@
           "waiting": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/WaitingRun"
             },
             "type": "array"
           },
           "release": {
-            "type": [
-              "object",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedRelease"
+              },
+              {
+                "type": "null"
+              }
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null
@@ -4756,7 +5129,7 @@
           },
           "dependabot_alerts": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/DependabotAlert"
             },
             "type": [
               "array",
@@ -4768,14 +5141,18 @@
           "artifacts": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/RunArtifact"
             },
             "type": "array"
           },
           "rules": {
-            "type": [
-              "object",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BranchRules"
+              },
+              {
+                "type": "null"
+              }
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null
@@ -4783,21 +5160,21 @@
           "environments": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/DeployEnvironment"
             },
             "type": "array"
           },
           "runners": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/ActionsRunner"
             },
             "type": "array"
           },
           "images": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/PackagedImage"
             },
             "type": "array"
           },
@@ -4826,7 +5203,7 @@
           },
           "pins": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/WorkflowPin"
             },
             "type": [
               "array",
@@ -4861,14 +5238,14 @@
           "compose_images": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/ComposeImage"
             },
             "type": "array"
           },
           "builds": {
             "default": [],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/HostBuild"
             },
             "type": "array"
           },
@@ -5413,6 +5790,54 @@
           "endpoint"
         ],
         "type": "object"
+      },
+      "HeadCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sha",
+          "message",
+          "author",
+          "date",
+          "url"
+        ]
+      },
+      "HostBuild": {
+        "additionalProperties": false,
+        "description": "An app with a service built on its host, and each commit from the newest that changed its directory to the head, newest first: a host that applied one of them builds what a merge does.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "commits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app",
+          "commits"
+        ]
       },
       "HostEdgeRebootRecord": {
         "additionalProperties": false,
@@ -6072,6 +6497,27 @@
         ],
         "type": "object"
       },
+      "ImageMove": {
+        "additionalProperties": false,
+        "description": "One service whose image a pull request changes; ``before`` is \"\" for a service it adds.",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "before",
+          "after"
+        ]
+      },
       "ImageUser": {
         "properties": {
           "container": {
@@ -6316,10 +6762,9 @@
           "ok": {
             "type": "boolean"
           },
-          "connected": {
-            "description": "False when nothing this controller holds can read the kind; absent means it was read.",
-            "type": "boolean",
-            "x-go-type-skip-optional-pointer": false
+          "unconnected": {
+            "description": "True when nothing this controller holds can read the kind.",
+            "type": "boolean"
           },
           "records": {
             "items": {
@@ -6363,6 +6808,40 @@
         "maximum": 3600,
         "minimum": 30,
         "type": "integer"
+      },
+      "LoadedCertificate": {
+        "description": "A certificate the edge loads from a file: its public facts alone.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "type": "string"
+          },
+          "expires_on": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "provider",
+          "expires_on",
+          "domains"
+        ]
       },
       "LockedAction": {
         "additionalProperties": false,
@@ -6515,6 +6994,47 @@
         "type": "object",
         "description": "One npm.access_list record: NPM access list."
       },
+      "NPMAccessPolicy": {
+        "description": "The access list a proxy host sits behind.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "satisfy_any": {
+            "default": false,
+            "type": "boolean"
+          },
+          "pass_auth": {
+            "default": false,
+            "type": "boolean"
+          },
+          "authorization_count": {
+            "default": 0,
+            "type": "integer"
+          },
+          "clients": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccessRule"
+            },
+            "type": "array"
+          },
+          "implicit_deny": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "satisfy_any",
+          "pass_auth",
+          "authorization_count",
+          "clients",
+          "implicit_deny"
+        ]
+      },
       "NPMCertificateRecord": {
         "properties": {
           "connection_ref": {
@@ -6566,6 +7086,40 @@
         "type": "object",
         "description": "One npm.certificate record: NPM certificate."
       },
+      "NPMCertificateSummary": {
+        "description": "The certificate a proxy host serves its names with.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expires_on": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "domains",
+          "expires_on",
+          "provider"
+        ]
+      },
       "NPMDeadHostRecord": {
         "properties": {
           "connection_ref": {
@@ -6605,6 +7159,120 @@
         ],
         "type": "object",
         "description": "One npm.dead_host record: NPM dead host."
+      },
+      "NPMProxyHostRecord": {
+        "description": "One proxy host, by the names NPM gives its settings.",
+        "properties": {
+          "domain_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "forward_scheme": {
+            "type": "string"
+          },
+          "forward_host": {
+            "type": "string"
+          },
+          "forward_port": {
+            "type": "integer"
+          },
+          "ssl_forced": {
+            "default": false,
+            "type": "boolean"
+          },
+          "http2_support": {
+            "default": false,
+            "type": "boolean"
+          },
+          "allow_websocket_upgrade": {
+            "default": false,
+            "type": "boolean"
+          },
+          "caching_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "block_exploits": {
+            "default": false,
+            "type": "boolean"
+          },
+          "access_list_id": {
+            "default": 0,
+            "type": "integer"
+          },
+          "advanced_config": {
+            "default": "",
+            "type": "string"
+          },
+          "client_max_body_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "hsts_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "hsts_subdomains": {
+            "default": false,
+            "type": "boolean"
+          },
+          "trust_forwarded_proto": {
+            "default": false,
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NPMCertificateSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "access_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NPMAccessPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "domain_names",
+          "forward_scheme",
+          "forward_host",
+          "forward_port",
+          "ssl_forced",
+          "http2_support",
+          "allow_websocket_upgrade",
+          "caching_enabled",
+          "block_exploits",
+          "access_list_id",
+          "advanced_config",
+          "hsts_enabled",
+          "hsts_subdomains",
+          "trust_forwarded_proto",
+          "enabled"
+        ],
+        "type": "object"
       },
       "NPMRedirectRecord": {
         "properties": {
@@ -6736,6 +7404,30 @@
           "action"
         ],
         "type": "object"
+      },
+      "PackagedImage": {
+        "additionalProperties": false,
+        "description": "A container image the running composition names, and the digests of it signed.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "integer"
+          },
+          "signed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "tags",
+          "signed"
+        ]
       },
       "PassDue": {
         "additionalProperties": false,
@@ -7532,6 +8224,315 @@
           "PocketIDManagerScopes"
         ]
       },
+      "PolicyAppConnector": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "connectors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "connectors",
+          "domains"
+        ],
+        "type": "object"
+      },
+      "PolicyDns": {
+        "description": "How the tailnet resolves names, by Tailscale's own keys.",
+        "properties": {
+          "dns": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "magicDNS": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": []
+      },
+      "PolicyGrant": {
+        "properties": {
+          "src": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dst": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ip": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "src",
+          "dst",
+          "ip"
+        ]
+      },
+      "PolicyGroup": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "members": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "members"
+        ],
+        "type": "object"
+      },
+      "PolicySSHRule": {
+        "properties": {
+          "action": {
+            "default": "",
+            "type": "string"
+          },
+          "src": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dst": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "users": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "src",
+          "dst",
+          "users"
+        ]
+      },
+      "PolicyService": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "addresses": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "comment": {
+            "default": "",
+            "type": "string"
+          },
+          "ports": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "addresses",
+          "comment",
+          "ports"
+        ],
+        "type": "object"
+      },
+      "PolicySettings": {
+        "description": "The tailnet's settings, by Tailscale's own keys. None is one the credential may not see.",
+        "properties": {
+          "devicesKeyDurationDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "devicesApprovalOn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "usersApprovalOn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "devicesAutoUpdatesOn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "aclsExternallyManagedOn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": []
+      },
+      "PolicyTag": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "owners": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "owners"
+        ],
+        "type": "object"
+      },
+      "PolicyTest": {
+        "description": "One test the policy carries, by Tailscale's own keys: a fix writes it back, so a key the document leaves out is left out here.",
+        "properties": {
+          "src": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "srcPostureAttrs": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "proto": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "accept": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "deny": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "allow": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": []
+      },
       "PortBinding": {
         "properties": {
           "container_port": {
@@ -7633,6 +8634,110 @@
         ],
         "type": "object",
         "description": "One portainer.compose_project record: Compose project."
+      },
+      "PortainerContainerRecord": {
+        "description": "One container, as Docker lists it.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "host_address": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "stack": {
+            "default": "",
+            "type": "string"
+          },
+          "portainer_managed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "working_dir": {
+            "default": "",
+            "type": "string"
+          },
+          "image": {
+            "default": "",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "revision": {
+            "default": "",
+            "type": "string"
+          },
+          "network_mode": {
+            "default": "",
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "ports": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "reachable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "connection_ref",
+          "host",
+          "host_address",
+          "name",
+          "id",
+          "stack",
+          "portainer_managed",
+          "working_dir",
+          "image",
+          "source",
+          "revision",
+          "network_mode",
+          "state",
+          "status",
+          "ports",
+          "reachable"
+        ],
+        "type": "object"
       },
       "PortainerEnvironmentRecord": {
         "properties": {
@@ -8152,6 +9257,26 @@
           "detail"
         ],
         "type": "object"
+      },
+      "PublishedRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "url",
+          "published_at"
+        ]
       },
       "PullFile": {
         "description": "One file a pull request changes.",
@@ -8897,6 +10022,26 @@
           "ResourceKindTLSUploadedCertificate"
         ]
       },
+      "RunArtifact": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "expires_at",
+          "sha"
+        ]
+      },
       "RunEvent": {
         "additionalProperties": false,
         "description": "One task on one machine: started while it is under way, else how it ended.",
@@ -9280,15 +10425,18 @@
             "type": "string"
           },
           "failure": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "type": "object",
         "required": [
           "at",
-          "outcome",
-          "failure"
+          "outcome"
         ]
       },
       "SecretRenderConnect": {
@@ -9589,6 +10737,34 @@
         },
         "type": "object",
         "required": []
+      },
+      "SecurityAdvisory": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "severity",
+          "summary",
+          "url",
+          "published_at"
+        ]
       },
       "SettingName": {
         "pattern": "^[A-Z][A-Z0-9_]*$",
@@ -10035,6 +11211,65 @@
           "TailnetRangeIPv6"
         ]
       },
+      "TailnetReach": {
+        "description": "Who the live policy lets reach one port, and the rules that do.",
+        "properties": {
+          "port": {
+            "type": "integer"
+          },
+          "who": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TailnetReachRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "port",
+          "who",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "TailnetReachRule": {
+        "properties": {
+          "who": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": [
+          "who",
+          "to"
+        ]
+      },
       "TailscaleDNSRecord": {
         "properties": {
           "record": {
@@ -10084,6 +11319,241 @@
         "type": "object",
         "description": "One tailscale.dns record: Tailnet DNS."
       },
+      "TailscaleDeviceRecord": {
+        "description": "One machine on the tailnet, as this machine's daemon or the API lists it. None is what neither said of it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "default": "",
+            "type": "string"
+          },
+          "public_key": {
+            "default": "",
+            "type": "string"
+          },
+          "dns_name": {
+            "default": "",
+            "type": "string"
+          },
+          "os": {
+            "default": "",
+            "type": "string"
+          },
+          "addresses": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "online": {
+            "default": false,
+            "type": "boolean"
+          },
+          "last_seen": {
+            "default": "",
+            "type": "string"
+          },
+          "key_expires": {
+            "default": "",
+            "type": "string"
+          },
+          "self": {
+            "default": false,
+            "type": "boolean"
+          },
+          "active": {
+            "default": false,
+            "type": "boolean"
+          },
+          "exit_node_in_use": {
+            "default": false,
+            "type": "boolean"
+          },
+          "direct_endpoint": {
+            "default": "",
+            "type": "string"
+          },
+          "endpoints": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "relay": {
+            "default": "",
+            "type": "string"
+          },
+          "last_handshake": {
+            "default": "",
+            "type": "string"
+          },
+          "rx_bytes": {
+            "default": 0,
+            "type": "integer"
+          },
+          "tx_bytes": {
+            "default": 0,
+            "type": "integer"
+          },
+          "reach": {
+            "items": {
+              "$ref": "#/components/schemas/TailnetReach"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "advertised_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "enabled_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "authorized": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "lock_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "lock_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "update_available": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "client_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "auto_update": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "ssh_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "blocks_incoming": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "external": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "key_expiry_disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "name",
+          "node_id",
+          "public_key",
+          "dns_name",
+          "os",
+          "addresses",
+          "online",
+          "last_seen",
+          "key_expires",
+          "self",
+          "active",
+          "exit_node_in_use",
+          "direct_endpoint",
+          "endpoints",
+          "relay",
+          "last_handshake",
+          "rx_bytes",
+          "tx_bytes"
+        ],
+        "type": "object"
+      },
       "TailscaleOAuthClientRecord": {
         "description": "The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.",
         "properties": {
@@ -10129,6 +11599,123 @@
           "scopes"
         ],
         "type": "object"
+      },
+      "TailscalePolicyRecord": {
+        "description": "The tailnet's policy: the document whole, and what HQ reads of it. Settings and DNS are None where they were refused.",
+        "properties": {
+          "record": {
+            "default": "policy",
+            "type": "string"
+          },
+          "document": {
+            "default": "",
+            "type": "string"
+          },
+          "hosts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "dns": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyDns"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyGroup"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyTag"
+            },
+            "type": "array"
+          },
+          "grants": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyGrant"
+            },
+            "type": "array"
+          },
+          "tests": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyTest"
+            },
+            "type": "array"
+          },
+          "services": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyService"
+            },
+            "type": "array"
+          },
+          "app_connectors": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicyAppConnector"
+            },
+            "type": "array"
+          },
+          "ssh_rules": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PolicySSHRule"
+            },
+            "type": "array"
+          },
+          "funnel": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": [
+          "record",
+          "document",
+          "hosts",
+          "groups",
+          "tags",
+          "grants",
+          "tests",
+          "services",
+          "app_connectors",
+          "ssh_rules"
+        ]
       },
       "TailscaleScope": {
         "type": "string",
@@ -10448,6 +12035,113 @@
         ],
         "type": "object"
       },
+      "WaitingRun": {
+        "additionalProperties": false,
+        "description": "A run held for an operator's approval, and the environments it waits on.",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "conclusion": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "environments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "conclusion",
+          "event",
+          "branch",
+          "sha",
+          "url",
+          "created_at",
+          "updated_at",
+          "environments"
+        ]
+      },
+      "WatchedRepository": {
+        "additionalProperties": false,
+        "description": "One starred repository with its latest release and advisories.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "stars": {
+            "type": "integer"
+          },
+          "starred_at": {
+            "type": "string"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedRelease"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/SecurityAdvisory"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "description",
+          "language",
+          "stars",
+          "starred_at",
+          "advisories"
+        ]
+      },
       "WithheldLog": {
         "description": "One log a failed job withheld from its public log and sealed: its file name and its last lines.",
         "properties": {
@@ -10586,6 +12280,35 @@
           "tag"
         ],
         "type": "object"
+      },
+      "WorkflowPin": {
+        "additionalProperties": false,
+        "description": "One ``uses:`` line not pinned to a commit; ``sha`` is the commit its ref names, or \"\" where it could not be read.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "uses": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "uses",
+          "action",
+          "ref",
+          "sha"
+        ]
       }
     }
   }

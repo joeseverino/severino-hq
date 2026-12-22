@@ -87,7 +87,7 @@ func (n queryNames) covers(name string) bool {
 	})
 }
 
-func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), domains []string, ref string, now time.Time, anonymized bool) ([]any, error) {
+func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), domains []string, ref string, now time.Time, anonymized bool) ([]runtime.AdGuardQuerySummaryRecord, error) {
 	names := queryNames{exact: map[string]bool{}}
 	tallies := map[string]*queryTally{}
 	for _, domain := range domains {
@@ -145,15 +145,15 @@ func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), 
 		keys = append(keys, name)
 	}
 	slices.Sort(keys)
-	records := []any{}
+	records := []runtime.AdGuardQuerySummaryRecord{}
 	for _, name := range keys {
 		records = append(records, tallies[name].record(name, ref, hours, anonymized))
 	}
 	return records, nil
 }
 
-func (r *Registry) adguardQueries(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySummaryRecord, error) {
+	found := []runtime.AdGuardQuerySummaryRecord{}
 	now := r.Now().UTC()
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
 		client := r.adguard(ref)

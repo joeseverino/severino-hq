@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
+from socket import gaierror
 from typing import Annotated
 from unittest.mock import Mock, patch
 from urllib.parse import unquote
@@ -57,7 +58,7 @@ from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import ROLE_GROUPS, resolving
-from hq.platform.core.tests.shards import runs_here
+from hq.platform.core.tests.shards import share
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
 
@@ -76,8 +77,9 @@ BEARER = "bearer"
 TOKEN_SECONDS = 240
 # What generates and what judges: the configuration Schemathesis reads.
 SETTINGS = Path(__file__).with_name("schemathesis.toml")
-# How many shares the live operations are exercised in, side by side, each by a worker of its own.
-SHARES = 4
+# How many shares the live operations are exercised in, side by side, each by a worker of its own. With the
+# links walk they are four runs of like length, one for each core of the machine CI gives them.
+SHARES = 3
 
 
 def _needs(operation: dict) -> tuple[str, ...]:
@@ -284,11 +286,12 @@ class APIProperties(InProcessAPITestCase):
 
     def setUp(self):
         super().setUp()
-        # No connection leaves the process: a provider is unreachable, as a
-        # network that is down answers.
+        # No connection or name lookup leaves the process: a provider is
+        # unreachable, as a network that is down answers.
         self.enterContext(
             patch("socket.socket.connect", side_effect=ConnectionRefusedError("No network in API property test"))
         )
+        self.enterContext(patch("socket.getaddrinfo", side_effect=gaierror("No network in API property test")))
         self.enterContext(throwaway_media())
         self.enterContext(_serving())
         self.enterContext(patch("hq.platform.application.agent_access.paused_interfaces", return_value=frozenset()))
@@ -357,7 +360,8 @@ class APIProperties(InProcessAPITestCase):
         found = []
 
         def judged(case, response):
-            if response.status_code == HTTPStatus.OK:
+            # The audit log is a permission of its own, which tells its holder of every caller's acts.
+            if response.status_code == HTTPStatus.OK and set(_needs(operation.definition.raw)) <= {"read"}:
                 told = response.text
                 self.assertEqual([pk for pk in self.others if pk in told], [])
             asked = {name: unquote(str(value)) for name, value in (case.path_parameters or {}).items()}
@@ -477,13 +481,12 @@ class _LiveOperations(APIProperties):
         scopes = {
             scope for path in schema.raw_schema["paths"].values() for each in path.values() for scope in _needs(each)
         }
-        for result in schema.get_all_operations():
-            operation = result.ok()
-            if runs_here(operation.label, self.share):
-                with self.subTest(operation=operation.label):
-                    self.reads(operation) if operation.method.upper() == "GET" else self.exercise(operation)
-                    self.refuses_without(operation, scopes)
-            covered.add(operation.definition.raw["operationId"])
+        operations = [result.ok() for result in schema.get_all_operations()]
+        for operation in share(operations, __name__, self.share):
+            with self.subTest(operation=operation.label):
+                self.reads(operation) if operation.method.upper() == "GET" else self.exercise(operation)
+                self.refuses_without(operation, scopes)
+        covered |= {operation.definition.raw["operationId"] for operation in operations}
         self.assertEqual(covered, expected)
 
 

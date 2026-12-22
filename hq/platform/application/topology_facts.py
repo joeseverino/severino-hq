@@ -241,7 +241,7 @@ def _registration_facts(zone) -> tuple[tuple[str, str], ...]:
     registration: dict[str, Any] = {}
     for _snapshot, record in inventory_about(ZONE_KIND, Subject.of(hostnames=(name,))):
         registration = dict(record.get("registration") or {})
-    if not registration or registration.get("unread"):
+    if not registration:
         return ()
     return (
         ("domain", name),

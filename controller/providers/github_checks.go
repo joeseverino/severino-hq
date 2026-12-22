@@ -15,17 +15,6 @@ import (
 // How a repository's checks stand: the default branch's, each open pull
 // request's, each workflow run's jobs, and what each failing check says of why.
 
-type GitHubChecks struct {
-	State   string   `json:"state"`
-	Total   int      `json:"total"`
-	Failing []string `json:"failing"`
-	Running int      `json:"running"`
-	Names   []string `json:"names"`
-	// Failures is why each failing check failed, a job by its log and any
-	// other by its output, by the check's name (githubFailure).
-	Failures map[string]GitHubFailure `json:"failures,omitempty"`
-}
-
 // githubNamedCommit is a full commit name in a run's title.
 var githubNamedCommit = regexp.MustCompile(`\b[0-9a-f]{40}\b`)
 
@@ -68,7 +57,7 @@ func githubAsideSuites(runs []githubapi.WorkflowRun) map[int]bool {
 // commit, failed. A workflow that runs on a schedule, by hand or for some
 // paths fails the branch until a run of it passes, whatever lands after it;
 // the count and the running are the head commit's.
-func (g *githubRepository) branchChecks(ctx context.Context, head string, newest []githubapi.WorkflowRun, aside map[int]bool) (GitHubChecks, error) {
+func (g *githubRepository) branchChecks(ctx context.Context, head string, newest []githubapi.WorkflowRun, aside map[int]bool) (runtime.Checks, error) {
 	runs, err := g.checkRuns(ctx, head)
 	if err != nil {
 		return summarizeChecks(nil, aside), err
@@ -79,7 +68,7 @@ func (g *githubRepository) branchChecks(ctx context.Context, head string, newest
 	for _, run := range newest {
 		workflows[run.CheckSuiteID] = run.CheckSuiteID != 0
 	}
-	failing, failures := map[string]bool{}, map[string]GitHubFailure{}
+	failing, failures := map[string]bool{}, map[string]runtime.JobFailure{}
 	said := func(runs []githubapi.CheckRun) ([]string, error) {
 		jobs := []string{}
 		for _, run := range latestChecks(runs, aside) {
@@ -132,7 +121,7 @@ var githubFailuresKept = api.MustLimit("Checks", "properties", "failures", "maxP
 // githubFailuresKept are read: each check run in one of the workflows' suites
 // is that run's job, whose log says, read while the round has not spent
 // githubWaitsPast; any other says in its own output.
-func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckRun, aside, workflows map[int]bool, found map[string]GitHubFailure) error {
+func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckRun, aside, workflows map[int]bool, found map[string]runtime.JobFailure) error {
 	for _, run := range latestChecks(runs, aside) {
 		_, read := found[run.Name]
 		if len(found) >= githubFailuresKept || read || !githubFailed[string(run.Conclusion)] {
@@ -152,7 +141,7 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 				return err
 			}
 			if g.failed == nil {
-				g.failed = map[int]GitHubFailure{}
+				g.failed = map[int]runtime.JobFailure{}
 			}
 			g.failed[run.ID] = failure
 		}
@@ -163,20 +152,20 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 
 // githubCheckOutput is why a check no workflow owns failed, as its output
 // says: its title as the error, and its summary's first lines.
-func githubCheckOutput(run githubapi.CheckRun) GitHubFailure {
+func githubCheckOutput(run githubapi.CheckRun) runtime.JobFailure {
 	lines := []string{}
 	for line := range strings.SplitSeq(run.Output.Summary, "\n") {
 		if text := githubLogLine(line); strings.TrimSpace(text) != "" && len(lines) < githubLogLines {
 			lines = append(lines, runtime.Line(text))
 		}
 	}
-	return GitHubFailure{Error: runtime.Line(githubLogLine(run.Output.Title)), Log: lines}
+	return runtime.JobFailure{Error: runtime.Line(githubLogLine(run.Output.Title)), Log: lines}
 }
 
 // stated is the failures that say why, nil for none: a job that failed before
 // any step did, or a check whose output is empty, says nothing.
-func stated(failures map[string]GitHubFailure) map[string]GitHubFailure {
-	maps.DeleteFunc(failures, func(_ string, failure GitHubFailure) bool {
+func stated(failures map[string]runtime.JobFailure) map[string]runtime.JobFailure {
+	maps.DeleteFunc(failures, func(_ string, failure runtime.JobFailure) bool {
 		return failure.Step == "" && failure.Error == "" && len(failure.Log) == 0
 	})
 	if len(failures) == 0 {
@@ -188,7 +177,7 @@ func stated(failures map[string]GitHubFailure) map[string]GitHubFailure {
 // checks is a commit's check runs, each standing as its last run did: a rerun
 // that passed is what the commit's state is. A check in a suite aside holds
 // is GitHub's own, and left out.
-func (g *githubRepository) checks(ctx context.Context, sha string, aside map[int]bool) (GitHubChecks, error) {
+func (g *githubRepository) checks(ctx context.Context, sha string, aside map[int]bool) (runtime.Checks, error) {
 	runs, err := g.checkRuns(ctx, sha)
 	return summarizeChecks(runs, aside), err
 }
@@ -233,8 +222,8 @@ func (g *githubRepository) suiteChecks(ctx context.Context, suite int) ([]github
 // jobsOf is a workflow run's jobs, and why each that failed did: the check
 // runs of its suite, from its commit's where those were read, else from the
 // suite's own.
-func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]GitHubCheckRun, map[string]GitHubFailure, error) {
-	jobs := []GitHubCheckRun{}
+func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]runtime.CheckRun, map[string]runtime.JobFailure, error) {
+	jobs := []runtime.CheckRun{}
 	if run.CheckSuiteID == 0 {
 		return jobs, nil, nil
 	}
@@ -249,10 +238,10 @@ func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun
 	for _, check := range latestChecks(checks, nil) {
 		if check.CheckSuite.ID == run.CheckSuiteID {
 			own = append(own, check)
-			jobs = append(jobs, GitHubCheckRun{Name: check.Name, Status: string(check.Status), Conclusion: string(check.Conclusion)})
+			jobs = append(jobs, runtime.CheckRun{Name: check.Name, Status: string(check.Status), Conclusion: string(check.Conclusion)})
 		}
 	}
-	failures := map[string]GitHubFailure{}
+	failures := map[string]runtime.JobFailure{}
 	if err := g.failures(ctx, own, nil, map[int]bool{run.CheckSuiteID: true}, failures); err != nil {
 		return nil, nil, err
 	}
@@ -283,7 +272,7 @@ func latestChecks(runs []githubapi.CheckRun, aside map[int]bool) []githubapi.Che
 	return found
 }
 
-func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) GitHubChecks {
+func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) runtime.Checks {
 	latest := latestChecks(runs, aside)
 	failing, names := map[string]bool{}, map[string]bool{}
 	running := 0
@@ -308,7 +297,7 @@ func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) GitHubChecks
 	case len(latest) > 0:
 		state = "success"
 	}
-	return GitHubChecks{State: state, Total: len(latest), Failing: sortedKeys(failing), Running: running, Names: sortedKeys(names)}
+	return runtime.Checks{State: state, Total: len(latest), Failing: sortedKeys(failing), Running: running, Names: sortedKeys(names)}
 }
 
 // pullChecks reads, for an update's open pull request, the files it changes,
@@ -316,7 +305,7 @@ func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) GitHubChecks
 // images it moves where compose holds the repository's Compose files; it
 // answers the check names the newest pull request runs: what a pull request
 // is checked by, for the rules to require.
-func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPullRequestRecord, compose []string) ([]string, error) {
+func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, compose []string) ([]string, error) {
 	for i := range pulls {
 		if pulls[i].Head == "" || !isUpdateBranch(pulls[i].Branch) {
 			continue

@@ -13,7 +13,7 @@ from typing import Annotated, Any, NotRequired, Required, TypedDict
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import Enumeration, FailureClass, Refusal
-from hq.platform.application.json_schemas import MESSAGE, POINTER
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import bindings
 from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -177,8 +177,8 @@ class RefusedPart(TypedDict):
 @MESSAGE
 class KindReport(TypedDict, total=False):
     ok: Required[bool]
-    connected: Annotated[bool, POINTER]
-    """False when nothing this controller holds can read the kind; absent means it was read."""
+    unconnected: bool
+    """True when nothing this controller holds can read the kind."""
     records: Required[
         list[
             Annotated[

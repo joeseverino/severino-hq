@@ -152,7 +152,7 @@ func TestTheLentArchiveIsCopiedAndTheBucketReadBack(t *testing.T) {
 	}
 	want := runtime.R2BackupRecord{ConnectionRef: "r2", Bucket: r2Name, Key: r2Newest, SizeBytes: len("ciphertext"),
 		UploadedAt: "2029-12-31T03:20:00.000Z", Copies: 4}
-	if !slices.Equal(records, []any{want}) {
+	if !slices.Equal(records, []runtime.R2BackupRecord{want}) {
 		t.Errorf("read %+v, want %+v", records, want)
 	}
 }
@@ -183,7 +183,7 @@ func TestAConnectionThatDoesNotManageOnlyReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bucket.puts != 0 || len(records) != 1 || records[0].(runtime.R2BackupRecord).Key != r2Older {
+	if bucket.puts != 0 || len(records) != 1 || records[0].Key != r2Older {
 		t.Errorf("wrote %d, read %+v", bucket.puts, records)
 	}
 }

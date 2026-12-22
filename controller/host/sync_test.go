@@ -100,3 +100,8 @@ func TestAnImageThatIsNotHereIsNotSynced(t *testing.T) {
 		t.Error("an image was opened after it was not found")
 	}
 }
+
+// opensCall is the call that opens image, as fakeHost records it.
+func opensCall(image string) string {
+	return "docker " + strings.Join(opened(image).arguments(), " ")
+}

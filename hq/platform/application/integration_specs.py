@@ -584,8 +584,9 @@ class ListFilter:
     name, or the condition the values asked keep a row by where no one lookup
     says it. One ``typed`` takes values that grow with the records (a
     subject, a delivery id), typed by the asker rather than offered, so it
-    declares no ``choices``. One whose values are read or typed declares the
-    ``pattern`` each is held to, and one that narrows its own way says what it
+    declares no ``choices``, and the ``pattern`` each is held to. One whose
+    values are read declares one only where its lookup takes less than any
+    text (a year, a number), and one that narrows its own way says what it
     keeps in its ``description``. ``unasked`` is what the list keeps while
     neither it nor a search is asked."""
 
@@ -604,9 +605,11 @@ class ListFilter:
             object.__setattr__(self, "lookup", self.name)
         if self.typed and self.choices != ():
             raise ValueError(f"Filter {self.name!r} is typed, so it offers no choices.")
+        if self.typed and not self.pattern:
+            raise ValueError(f"Filter {self.name!r} is typed, so it declares the pattern it keeps to.")
         if self.typed or callable(self.choices):
-            if not self.pattern:
-                raise ValueError(f"Filter {self.name!r} is not offered whole, so it declares the pattern it keeps to.")
+            # A value read from the records is looked up as it is sent, so only its commas say anything.
+            object.__setattr__(self, "pattern", self.pattern or r"^[^,]+(?:,[^,]+)*$")
             return
         object.__setattr__(self, "choices", tuple(self.choices))
         if not self.pattern:

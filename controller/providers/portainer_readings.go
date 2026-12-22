@@ -57,9 +57,9 @@ func (r *Registry) portainerListed(ctx context.Context, ref string) ([]Portainer
 	return environments, nil
 }
 
-func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]any, error) {
+func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]runtime.PortainerEnvironmentRecord, error) {
 	local := r.controllerID()
-	found := []any{}
+	found := []runtime.PortainerEnvironmentRecord{}
 	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
 		environments, err := r.portainerListed(ctx, ref)
 		if err != nil {
@@ -78,12 +78,12 @@ func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]any, erro
 
 // portainerBuild reads one environment's records. It returns what it read
 // before failing, with the failure.
-type portainerBuild func(context.Context, portainerSite) ([]any, error)
+type portainerBuild[T any] func(context.Context, portainerSite) ([]T, error)
 
 // portainerEach reads every reachable environment. One that cannot be read is
 // that machine refused; every environment refusing is the reading refused.
-func (r *Registry) portainerEach(what string, build portainerBuild) Reader {
-	return func(ctx context.Context) ([]any, error) {
+func portainerEach[T any](r *Registry, what string, build portainerBuild[T]) func(context.Context) ([]T, error) {
+	return func(ctx context.Context) ([]T, error) {
 		local := r.controllerID()
 		reachable := []portainerSite{}
 		for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
@@ -97,7 +97,7 @@ func (r *Registry) portainerEach(what string, build portainerBuild) Reader {
 				}
 			}
 		}
-		found := []any{}
+		found := []T{}
 		var failures []error
 		for _, at := range reachable {
 			records, err := build(ctx, at)
@@ -135,7 +135,7 @@ func nonEmpty(values []string) []string {
 	return found
 }
 
-func (r *Registry) portainerNetworks(ctx context.Context, at portainerSite) ([]any, error) {
+func (r *Registry) portainerNetworks(ctx context.Context, at portainerSite) ([]runtime.PortainerNetworkRecord, error) {
 	containers, err := r.siteContainers(ctx, at)
 	if err != nil {
 		return nil, err
@@ -150,7 +150,7 @@ func (r *Registry) portainerNetworks(ctx context.Context, at portainerSite) ([]a
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
+	found := []runtime.PortainerNetworkRecord{}
 	for _, network := range listed {
 		if network.Name == "" {
 			continue
@@ -191,7 +191,7 @@ func mountUsers(containers []dockerContainer, kind string) (map[string][]runtime
 	return users, order
 }
 
-func (r *Registry) portainerVolumes(ctx context.Context, at portainerSite) ([]any, error) {
+func (r *Registry) portainerVolumes(ctx context.Context, at portainerSite) ([]runtime.PortainerVolumeRecord, error) {
 	containers, err := r.siteContainers(ctx, at)
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func (r *Registry) portainerVolumes(ctx context.Context, at portainerSite) ([]an
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
+	found := []runtime.PortainerVolumeRecord{}
 	for _, volume := range listed.Volumes {
 		if volume.Name == "" {
 			continue
@@ -224,7 +224,7 @@ func (r *Registry) portainerVolumes(ctx context.Context, at portainerSite) ([]an
 	return found, nil
 }
 
-func (r *Registry) portainerImages(ctx context.Context, at portainerSite) ([]any, error) {
+func (r *Registry) portainerImages(ctx context.Context, at portainerSite) ([]runtime.PortainerImageRecord, error) {
 	containers, err := r.siteContainers(ctx, at)
 	if err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func (r *Registry) portainerImages(ctx context.Context, at portainerSite) ([]any
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
+	found := []runtime.PortainerImageRecord{}
 	for _, image := range listed {
 		if image.ID == "" {
 			continue
@@ -405,14 +405,14 @@ func runtimeRecord(at portainerSite, container dockerContainer, inspect dockerIn
 }
 
 // portainerRuntime is how each container is run, one inspect per container.
-func (r *Registry) portainerRuntime(ctx context.Context, at portainerSite) ([]any, error) {
+func (r *Registry) portainerRuntime(ctx context.Context, at portainerSite) ([]runtime.PortainerRuntimeRecord, error) {
 	containers, err := r.siteContainers(ctx, at)
 	if err != nil {
 		return nil, err
 	}
 	identified := slices.DeleteFunc(containers, func(c dockerContainer) bool { return c.ID == "" })
 	inspects := r.inspectContainers(ctx, at, identified)
-	found := []any{}
+	found := []runtime.PortainerRuntimeRecord{}
 	for i, container := range identified {
 		if err := inspects[i].err; err != nil {
 			return found, err
@@ -426,7 +426,7 @@ func (r *Registry) portainerRuntime(ctx context.Context, at portainerSite) ([]an
 	return found, nil
 }
 
-func (r *Registry) portainerStacksReading(ctx context.Context, at portainerSite) ([]any, error) {
+func (r *Registry) portainerStacksReading(ctx context.Context, at portainerSite) ([]runtime.PortainerComposeProjectRecord, error) {
 	containers, err := r.siteContainers(ctx, at)
 	if err != nil {
 		return nil, err
@@ -466,7 +466,7 @@ func (r *Registry) portainerStacksReading(ctx context.Context, at portainerSite)
 		status, entry := portainerStackState[stack.Status], stack.EntryPoint
 		project.Source, project.Status, project.EntryPoint = "portainer", &status, &entry
 	}
-	found := []any{}
+	found := []runtime.PortainerComposeProjectRecord{}
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		project := *projects[name]
 		project.Containers = sortedCopy(project.Containers)

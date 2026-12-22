@@ -63,15 +63,15 @@ func caddyRegistry(roles map[string]string, fleet sshFleet) *Registry {
 	return r
 }
 
-func routesOf(t *testing.T, r *Registry) map[string]CaddyRouteRecord {
+func routesOf(t *testing.T, r *Registry) map[string]runtime.CaddyRouteRecord {
 	t.Helper()
 	records, err := r.caddyRoutes(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := map[string]CaddyRouteRecord{}
+	found := map[string]runtime.CaddyRouteRecord{}
 	for _, record := range records {
-		route := record.(CaddyRouteRecord)
+		route := record
 		found[route.Domain] = route
 	}
 	return found
@@ -154,7 +154,7 @@ func TestCaddyHostsAsked(t *testing.T) {
 			}
 			domains := []string{}
 			for _, record := range records {
-				domains = append(domains, record.(CaddyRouteRecord).Domain)
+				domains = append(domains, record.Domain)
 			}
 			if !slices.Equal(domains, test.found) {
 				t.Errorf("found %v, want %v", domains, test.found)
@@ -234,8 +234,10 @@ func TestCaddyRouteCertificates(t *testing.T) {
 			"a.b.example.com", "", caddyManagesCertificate, false},
 		{"an older target answers certificate", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com"), "certificate": exact}, exits: map[string]int{"certificates": 127}},
 			"app.example.com", stamp(soon), "", false},
-		{"a target with neither says it must be redeployed", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com")}, exits: map[string]int{"certificates": 127, "certificate": 127}},
+		{"a target that answers with no certificate says it must be redeployed", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com"), "certificates": ""}},
 			"app.example.com", "", caddyNoCertificateOperation, false},
+		{"a target that could not be asked says why", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com")}, exits: map[string]int{"certificates": 255, "certificate": 255}},
+			"app.example.com", "", "its certificates were not read: SSH certificate for edge: exit 255: refused", false},
 		{"one of two reported names the other unread", &sshHost{answers: map[string]string{"routes": caddyLoading(2, "app.example.com", "other.example.org"), "certificate": exact}, exits: map[string]int{"certificates": 127}},
 			"other.example.org", "", "the edge loads 2 certificates from files and its target reports 1; " + edge.Redeploy, false},
 		{"a certificate that does not parse is said so", &sshHost{answers: map[string]string{"routes": caddyLoading(1, "app.example.com"), "certificates": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"}},
