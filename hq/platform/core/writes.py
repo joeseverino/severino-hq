@@ -26,7 +26,6 @@ lazy from django.forms import BaseForm
 
 from hq.platform.application.command_routes import RouteNamed, Runs
 from hq.platform.application.contracts import route_url
-from hq.platform.application.host_sections import load
 from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
@@ -114,33 +113,34 @@ class PostedOnce(_FormView):
         return self._replay(answer) if answer["ok"] else self._refuse(form, answer)
 
 
-class _RecordWrite(PostedOnce, _ModelView):
-    """What a record's write declares: how an answer names it.
+class RecordWrite(PostedOnce, _ModelView):
+    """How a record's write is named by its answer.
 
     ``result_key`` is where the answer nests the record, ``identity_attr`` the
     model field its capabilities target it by, and ``identity_result_key``
-    that identity in the answer where it is named otherwise. Each write
-    declares the first two, as a value or a property.
+    that identity in the answer where it is named otherwise. A plain record
+    domain's are read off its ``Records`` declaration; a write of any other
+    model declares the first two.
     """
 
     # The model view it is mixed into sets it as it dispatches.
     object: Any
 
     @property
+    def records(self) -> Records:
+        return records_for(self.model)
+
+    @property
     def result_key(self) -> str:
-        raise NotImplementedError
+        return self.records.noun
 
     @property
     def identity_attr(self) -> str:
-        raise NotImplementedError
+        return self.records.lookup
 
     @property
     def identity_result_key(self) -> str:
-        return ""
-
-    @property
-    def record_model(self) -> Any:
-        return self.model
+        return "id" if self.identity_attr == "pk" else ""
 
     def stored_identity(self) -> Any:
         """The record's identity as stored, which a form being saved may already have
@@ -153,7 +153,7 @@ class _RecordWrite(PostedOnce, _ModelView):
         """The saved record, as a model instance the URL can be taken from."""
 
         key = self.identity_result_key or self.identity_attr
-        return self.record_model._default_manager.get(**{self.identity_attr: answer[self.result_key][key]})
+        return self.model._default_manager.get(**{self.identity_attr: answer[self.result_key][key]})
 
     def _went_to(self, answer: dict[str, Any]) -> HttpResponse:
         self.object = self.reload(answer)
@@ -161,7 +161,7 @@ class _RecordWrite(PostedOnce, _ModelView):
         return redirect(self.object.get_absolute_url())
 
 
-class CapabilityFormMixin(_RecordWrite, _ModelFormView):
+class CapabilityFormMixin(RecordWrite, _ModelFormView):
     """Create or update a record from its command's form through its capabilities.
 
     For ``CreateView`` and ``UpdateView``: ``creates`` and ``updates`` name
@@ -236,7 +236,7 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
         return self._went_to(answer)
 
 
-class CapabilityDeleteMixin(_RecordWrite):
+class CapabilityDeleteMixin(RecordWrite):
     """Delete a record through its capability (``deletes``), confirmed by its own identity.
 
     For ``DeleteView``.
@@ -287,34 +287,6 @@ def _refused_delete(view: Any, form: BaseForm, answer: dict[str, Any], refuse: C
     return refuse(form, answer)
 
 
-class _Records(_RecordWrite):
-    """A plain record domain's capabilities and identity, read off its ``Records`` declaration.
-
-    It is a record write itself, so its model and identity override the
-    defaults the write mixins it is composed with inherit.
-    """
-
-    @property
-    def records(self) -> Records:
-        return records_for(self.model)
-
-    @property
-    def record_model(self) -> Any:
-        return load(self.records.model)
-
-    @property
-    def result_key(self) -> str:
-        return self.records.noun
-
-    @property
-    def identity_attr(self) -> str:
-        return self.records.lookup
-
-    @property
-    def identity_result_key(self) -> str:
-        return "id" if self.records.lookup == "pk" else ""
-
-
 class CommandForm(CapabilityFormMixin):
     """A record's form, derived from the command its create sends, so each
     field says what that command says of it at every door.
@@ -352,7 +324,7 @@ class CommandForm(CapabilityFormMixin):
         return kwargs
 
 
-class RecordFormMixin(CommandForm, _Records, CapabilityFormMixin):
+class RecordFormMixin(CommandForm):
     """Create or update a plain record domain's record through the create and
     update capabilities its declaration derives. Its help, its verb and its
     way back come from the declaration too, so it reads as the command's page
@@ -378,7 +350,7 @@ class RecordFormMixin(CommandForm, _Records, CapabilityFormMixin):
         return {**context, **form_close(self.object, self.get_form_verb(context["form"]), listed)}
 
 
-class RecordDeleteMixin(_Records, CapabilityDeleteMixin):
+class RecordDeleteMixin(CapabilityDeleteMixin):
     """Delete a plain record domain's record through its declared delete capability.
 
     For ``DeleteView``.
@@ -664,5 +636,6 @@ __all__ = [
     "PressEach",
     "RecordDeleteMixin",
     "RecordFormMixin",
+    "RecordWrite",
     "attachment",
 ]

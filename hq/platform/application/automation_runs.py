@@ -62,7 +62,7 @@ lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
-lazy from .labels import say
+lazy from .labels import prose, say
 lazy from .moments import Span
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, resolved_hosts
@@ -631,7 +631,7 @@ RETRY_WORDS = {
 def stated_words(statements: tuple[str, ...]) -> Quoted:
     """An author's statements as one text, each a sentence: still theirs."""
 
-    return Quoted(" ".join(ended(statement) for statement in statements))
+    return Quoted(prose(*map(ended, statements)))
 
 
 def timeout_words(timeout_seconds: object) -> str:

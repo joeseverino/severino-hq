@@ -26,7 +26,7 @@ from .forms import FieldWords, ListField, ReadAt, UploadField, mark
 from .input_errors import posted_field_error
 from .integration_specs import IDEMPOTENCY_FIELD, STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
-from .labels import field_label
+from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
 from .ui import ended
 from .web_writes import RETRY_KEY_FIELD
@@ -115,7 +115,7 @@ def _record_choice(
     if effective.get("type") == "array":
         coerce = int if effective.get("items", {}).get("type") == "integer" else str
         if not offered:
-            options["help_text"] = " ".join(part for part in (options["help_text"], ended(NOTHING_TO_CHOOSE)) if part)
+            options["help_text"] = prose(options["help_text"], ended(NOTHING_TO_CHOOSE))
         # Every choice in sight at once, a box to each, as the form draws a
         # group of choices (forms.css): a list box hides those past its edge.
         return forms.TypedMultipleChoiceField(

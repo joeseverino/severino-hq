@@ -191,11 +191,11 @@ class RecordedResponsibilityTests(TestCase):
         self.assertEqual(ResourceState(resource_health(resource)["state"]).tone, "neutral")
 
     def test_it_does_not_reach_the_attention_queue(self):
-        from hq.platform.application.attention import infrastructure
+        from hq.platform.application.attention import INFRASTRUCTURE, raised
 
         declare("a-domain", "cloudflare.zone", {"zone": "example.com"})
 
-        self.assertEqual(infrastructure(), ())
+        self.assertEqual(raised(INFRASTRUCTURE), ())
 
 
 class PendingIsNotAFaultTests(TestCase):
@@ -223,22 +223,22 @@ class PendingIsNotAFaultTests(TestCase):
                 self.assertEqual((health["state"], health["message"]), ("pending", ""))
 
     def test_pending_does_not_reach_the_attention_queue(self):
-        from hq.platform.application.attention import infrastructure
+        from hq.platform.application.attention import INFRASTRUCTURE, raised
 
         self._resource(generation=1, observed_generation=0)
 
-        self.assertEqual(infrastructure(), ())
+        self.assertEqual(raised(INFRASTRUCTURE), ())
 
     def test_one_the_controller_reached_and_said_nothing_about_still_does(self):
         """The rule must not swallow a resource that was applied and reported
         nothing, which is the case the message is for.
         """
 
-        from hq.platform.application.attention import infrastructure
+        from hq.platform.application.attention import INFRASTRUCTURE, raised
 
         self._resource(generation=1, observed_generation=1)
 
-        self.assertEqual(len(infrastructure()), 1)
+        self.assertEqual(len(raised(INFRASTRUCTURE)), 1)
 
 
 class TLSPostureInsightTests(TestCase):

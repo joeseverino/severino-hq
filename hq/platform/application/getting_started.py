@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 lazy from django.utils.text import slugify
 
+from .labels import prose
 from .projection import projected
 from .routes import reverse
 from .security import Principal
@@ -101,7 +102,7 @@ def _pocket_id_steps() -> tuple[SetupStep, ...]:
         SetupStep(
             f"pocket-id-{slugify(owner)}",
             f"Set up {owner} in Pocket ID",
-            " ".join(ended(item.claim) for item in reading.left if item.owner == owner and not item.drifted),
+            prose(*(ended(item.claim) for item in reading.left if item.owner == owner and not item.drifted)),
             url,
             done=not any(item.owner == owner and not item.drifted for item in reading.left),
             icon="lock",

@@ -16,8 +16,8 @@ from .derived_inputs import QUEUE_READS, composed_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
-lazy from .attention import readable_by
-lazy from .dashboard import KeptItem, QueueItem, gathered_rows, offered_rows, queue_pages
+lazy from .attention import readable_by, standings
+lazy from .dashboard import KeptItem, QueueItem, gathered_rows, offered_rows
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
@@ -30,7 +30,7 @@ def _by_subject() -> dict[str, tuple[KeptItem, ...]]:
     """The queue's open items by the page each is about, in the queue's order."""
 
     found: dict[str, list[KeptItem]] = {}
-    for item in gathered_rows(domains.domain_attention_items(), queue_pages()):
+    for item in gathered_rows(domains.domain_attention_items(), standings()):
         if item["notice"]:
             continue
         for url in about_urls(item):
@@ -120,7 +120,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
     found = []
-    for entry, item in zip(kept, gathered_rows(kept, queue_pages()), strict=True):
+    for entry, item in zip(kept, gathered_rows(kept, standings()), strict=True):
         for told in readable_by(principal, [item]):
             name = next((test.name for test in tests if test.holds(entry, told)), None)
             if not told["notice"] and name is not None:

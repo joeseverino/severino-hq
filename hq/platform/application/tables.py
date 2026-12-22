@@ -21,7 +21,7 @@ from .describe import Describe
 from .display_words import QUOTED, Code, display, quoted_when
 from .drawings import AllocationBar, Dots, Trend
 from .figured import Figure
-from .labels import Commit, Listed, as_later, short_commit
+from .labels import Commit, Listed, as_later, prose, short_commit
 from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
@@ -132,9 +132,7 @@ class StatusMark:
 
         if self.options.get("shown", True) is False:
             return ""
-        words = [getattr(part, "label", part) for part in self.parts if part not in (None, "")]
-        # One part is handed over as it is, so a figure keeps its number.
-        return words[0] if len(words) == 1 else " ".join(map(str, words))
+        return prose(*(getattr(part, "label", part) for part in self.parts))
 
     @property
     def pill(self) -> bool:

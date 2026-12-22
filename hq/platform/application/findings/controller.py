@@ -30,7 +30,7 @@ from ..connections.credential_findings import UNREPORTED
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
-from ..labels import capfirst, field_label, lower_first, plural, say
+from ..labels import capfirst, field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when, when_exact
 from ..projection import projected
 from ..reading_facts import refusals
@@ -418,7 +418,7 @@ def _fault_said(node: TopologyRecord, otherwise: tuple[str, str]) -> tuple[str, 
         first, rest = lead, [ended(after), *rest]
     if len(first) > 110:
         return otherwise[0], said
-    return first, " ".join(rest) or otherwise[1]
+    return first, prose(*rest) or otherwise[1]
 
 
 def _fault_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:

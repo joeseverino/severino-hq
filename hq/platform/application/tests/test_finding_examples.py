@@ -19,7 +19,7 @@ from hq.platform.core.testing import connection
 from .. import hq_self
 from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
-from ..attention import finding_why, held_back
+from ..attention import finding_why, held_back, standings_of
 from ..dashboard import estate_rows, finding_rows, work_queue
 from ..decisions import doing
 from ..derivation_testing import frozen, uncached
@@ -29,7 +29,6 @@ from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import OfferedPress
 from ..host_sections import HOST_DOMAINS
-from ..instances import rows_of
 from ..inventory_testing import store
 from ..projection import projection_scope
 from ..security import cli_principal
@@ -175,7 +174,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
         finding.notice.written if finding.notice else None,
-        doing(finding_rows("example", "Example", (finding,), rows_of((finding,)))[0])
+        doing(finding_rows("example", "Example", (finding,), standings_of((finding,)))[0])
         if raised and raised.asks
         else None,
     )

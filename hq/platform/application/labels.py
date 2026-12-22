@@ -359,6 +359,17 @@ def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
     return Listed(*(part if _drawn(part) else None for part in parts))
 
 
+def prose(*parts: str | Listed[str] | None) -> str:
+    """Words and sentences run on as one text, a space between each and an
+    empty one left out, worded afresh where one of them is
+    (``moments.rewords``). One alone is handed back as it is, so a figure
+    keeps its number."""
+
+    run = Listed(*(part if _drawn(part) else None for part in parts), join="spaced")
+    alone = run.items[0] if len(run.items) == 1 else run
+    return alone if isinstance(alone, str) else str(alone)
+
+
 def dotted_html(*parts: str | None) -> SafeString:
     """``dotted`` for markup: each part escaped unless it is markup already,
     joined by ``{% dot %}``'s mark."""

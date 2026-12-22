@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import (
     BaseModel,
@@ -25,7 +25,7 @@ from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
 from .projection import MAX_PAGE_SIZE, PageScope, answering, paging
-from .record_errors import HostRefusal, RecordNotFound
+from .record_errors import HostRefusal, RecordNotFound, Sentence
 from .refusal_status import next_call
 from .resource_refusals import (
     FOUND_BY,
@@ -167,10 +167,8 @@ class InvalidResourceInput(ResourceError):
         details: dict[str, Any] = {"errors": refusal.details, "next": next_call("describe_resources", name=name)}
         if spec is not None and spec.listing:
             details["filters"] = list(list_filters(spec.listing.query))
-        super().__init__()
-        # Said by the name asked for, which the refusal's own words quote.
-        self.args = (refusal.message,)
-        self.reason = refusal.message
+        # HQ's words, quoting the name asked for.
+        super().__init__(cast("Sentence", refusal.message))
         self.details = details
 
 

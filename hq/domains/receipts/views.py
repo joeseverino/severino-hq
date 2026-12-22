@@ -296,9 +296,6 @@ class ReceiptFormPage(CommandFormPage, ReceiptPage, CapabilityFormMixin):
     listed_route = "receipts:list"
     extra_context = FORM_PAGE
     model = Receipt
-    result_key = "receipt"
-    identity_attr = "pk"
-    identity_result_key = "id"
 
     @override
     def capability(self, form):

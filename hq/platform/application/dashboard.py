@@ -19,7 +19,7 @@ from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
 from .action_links import Press
-from .attention import APPROVALS, devices_awaiting, finding_why, held_back, raising_section, readable_by
+from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by, standings, standings_of
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, MARK_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -43,7 +43,7 @@ from .workflows import WrittenAction
 lazy from .action_items import AUDIT_LABEL, count_waiting, item_key, item_revision, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
-lazy from .instances import Stands, instances, rows_of
+lazy from .instances import Stands, instances, stands
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .tables import Fact
@@ -104,14 +104,8 @@ def work_queue() -> list[KeptItem]:
     """
 
     entries = domain_attention_items()
-    return gathered_rows(entries, rows_of((entry["finding"] for entry in entries), queued=True))
-
-
-@derivation("attention.pages", reads=QUEUE_READS, vary=composed_variant)
-def queue_pages() -> dict[str, Stands]:
-    """The workflow's page of each finding on the queue (``rows_of``), derived once per change."""
-
-    return rows_of(entry["finding"] for entry in domain_attention_items())
+    queued = {finding_key(entry["finding"]): stands(entry["finding"], queued=True) for entry in entries}
+    return gathered_rows(entries, standings() | queued)
 
 
 def _reader(principal: Principal) -> tuple[Any, ...]:
@@ -275,7 +269,7 @@ def finding_rows(
     """``findings`` as the queue's rows: how a page draws what is wrong with
     the thing it is about, once read for its reader (``offered_rows``).
     ``work`` is what each carries of the workflow it is the row of, by its
-    key, as the caller read it (``instances.rows_of``): wording a row reads
+    key, as the caller read it (``attention.standings``): wording a row reads
     nothing.
 
     A rule's finding is said in its rule's words where it says nothing of its
@@ -290,19 +284,17 @@ def estate_rows(findings: Iterable[Finding], reader: Principal) -> list[QueueIte
     """The estate's ``findings`` as ``reader``'s rows of the queue, each
     under the section that raises it (``attention.raising_section``), so a
     row drawn anywhere is the queue's own item, by the same key; one the
-    queue holds back says why (``attention.held_back``)."""
+    queue holds back says why (``Stands.held_back``)."""
 
     raised = tuple(findings)
-    work = rows_of(raised)
-    return offered_rows((_estate_row(finding, work) for finding in raised), reader)
-
-
-def _estate_row(finding: Finding, work: Mapping[str, Stands]) -> KeptItem:
-    section = raising_section(finding)
-    row = finding_rows(section, _section_label(section), (finding,), work)[0]
-    if why := held_back(finding):
-        row["facts"] = [*row["facts"], written_fact(AUDIT_LABEL, why)]
-    return row
+    work = standings_of(raised)
+    rows = [
+        finding_rows(section := raising_section(each), _section_label(section), (each,), work)[0] for each in raised
+    ]
+    for row in rows:
+        if why := work[finding_key(row["finding"])].held_back:
+            row["facts"].append(written_fact(AUDIT_LABEL, why))
+    return offered_rows(rows, reader)
 
 
 def _section_label(section: str) -> str:

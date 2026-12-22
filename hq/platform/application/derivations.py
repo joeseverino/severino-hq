@@ -852,16 +852,21 @@ def _ask_once(name: str, variant: str, ask: _Ask) -> bool:
     """One question of the pass; one that fails is forgotten, never raised."""
 
     try:
-        return ask.context.copy().run(_again, ask)
+        asked, kept = ask.context.copy().run(_again, ask)
     except Exception:  # one question failing must not stop the rest
         logger.exception("Derivation %s could not be asked again ahead.", name)
+        asked, kept = False, False
+    if not kept:
         with _ASKS_LOCK:
             _ASKS.get(name, {}).pop(variant, None)
-        return False
+    return asked
 
 
-def _again(ask: _Ask) -> bool:
-    """Ask once more as it was first asked: whether there was anything to derive."""
+def _again(ask: _Ask) -> tuple[bool, bool]:
+    """Ask once more as it was first asked: whether there was anything to
+    derive, and whether to go on asking. An answer whose moment came while it
+    was derived is not kept, which is no error, and is left to the next
+    request; what could not be stored was logged as it failed (``_keep``)."""
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
@@ -872,21 +877,21 @@ def _again(ask: _Ask) -> bool:
         if key is None:
             # Nothing is kept while the revisions are not: deriving ahead
             # would store nothing a request could be answered from.
-            return False
+            return False, True
         if key.stamp == ask.stamp and (ask.until is None or ask.until > timezone.now()):
             # What it last stored stands, and is not read back to learn so.
-            return False
+            return False, True
         if (entry := _stored(key.slot)) is not None and entry.stamp == key.stamp:
             # Derived since by a request: learn how long it stands.
             ask.until, ask.stamp = entry.until, entry.stamp
-            return False
+            return False, True
         ask.answer(*ask.args, **ask.kwargs)
         kept = _key(declared, variant)
         answered = _answered()
         if kept is None or kept not in answered:
-            raise LookupError(f"The answer of {declared.name} could not be kept.")
+            return True, False
         ask.until, ask.stamp = answered[kept], kept.stamp
-        return True
+        return True, True
 
 
 def derive_after_commit(*namespaces: str) -> None:

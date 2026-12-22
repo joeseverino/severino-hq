@@ -20,7 +20,7 @@ from ..action_links import ActionLink, Press
 from ..display_words import Code
 from ..figured import Figure
 from ..freshness import behind, last_read
-from ..labels import capfirst, say
+from ..labels import capfirst, prose, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
@@ -467,8 +467,8 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
     press, its command shown by hand beside the first."""
 
     states = {unit.absent: [each for each in absent if each.absent == unit.absent] for unit in absent}
-    sentence = " ".join(
-        SETUP[state].sentence.format(it=agreed(len(units), "it", "them")) for state, units in states.items()
+    sentence = prose(
+        *(SETUP[state].sentence.format(it=agreed(len(units), "it", "them")) for state, units in states.items())
     )
     steps: dict[str, tuple[Fix, ...]] = {}
     for unit in absent:

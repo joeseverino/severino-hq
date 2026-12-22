@@ -22,7 +22,7 @@ from hq.domains.control_plane.provider_adapters.tls import (
 from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 from hq.domains.control_plane.reading_parts import RefusedPart
-from hq.platform.application.labels import dotted, lower_first
+from hq.platform.application.labels import dotted, lower_first, prose
 from hq.platform.application.routes import reverse
 
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
@@ -249,7 +249,7 @@ def _edge_certificates(edge) -> ZoneInsight:
     return ZoneInsight(
         label="Certificates",
         value=counted(len(edge), "edge certificate", "edge certificates"),
-        detail=" ".join(detail),
+        detail=prose(*detail),
     )
 
 
@@ -300,7 +300,7 @@ def email(zone) -> ZoneInsight | None:
         label="Email",
         url=reverse("zones:mail", kwargs={"zone": zone.zone}),
         value=receiving.answer if mail else "Not received",
-        detail=" ".join(sentences),
+        detail=prose(*sentences),
         card=MAIL_CARD,
     )
 
@@ -450,7 +450,7 @@ def posture(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="TLS posture",
         value=label or UNREPORTED,
-        detail=" ".join(detail),
+        detail=prose(*detail),
     )
 
 

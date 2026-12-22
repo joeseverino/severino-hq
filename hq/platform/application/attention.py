@@ -6,7 +6,7 @@ an agent asked for that waits on a person. Each is a ``Finding`` and reaches a
 page worded by ``dashboard.finding_rows``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, replace
 from typing import Any, cast
 
@@ -17,7 +17,9 @@ from hq.platform.application.routes import reverse
 
 from . import instances
 from .action_links import Press
-from .findings.derived import raised_findings
+from .derivations import derivation
+from .derived_inputs import QUEUE_READS, composed_variant
+from .findings.derived import finding_key, raised_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, declared_resources, resource_health
@@ -31,7 +33,7 @@ lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
 lazy from .approvals import Offer, offers
-lazy from .domains import all_domains
+lazy from .domains import all_domains, domain_attention_items
 lazy from .entity_links import EntityLink
 lazy from .held_answer import held_in, pending
 lazy from .history import asked_by
@@ -85,12 +87,6 @@ def raised(domain: str) -> tuple[Finding, ...]:
     HQ can speak for now."""
 
     return _raised().get(domain, ())
-
-
-def infrastructure() -> tuple[Finding, ...]:
-    """What Infrastructure raises: ``raised`` for the section of the estate's findings."""
-
-    return raised(INFRASTRUCTURE)
 
 
 @projected
@@ -159,6 +155,27 @@ def queue_findings() -> tuple[Finding, ...]:
     may be served while refreshed."""
 
     return raised_findings(principal=cli_principal())
+
+
+@derivation("attention.standings", reads=QUEUE_READS, vary=composed_variant)
+def standings() -> dict[str, instances.Stands]:
+    """How each finding the estate raises and each on the queue stands, by its key, derived once per change."""
+
+    return _standing((*queue_findings(), *(entry["finding"] for entry in domain_attention_items())), {})
+
+
+def standings_of(findings: Iterable[Finding]) -> dict[str, instances.Stands]:
+    """How each of ``findings``, and what follows from each, stands wherever a page draws a problem, by its
+    key: as ``standings`` holds it, else, for one only that page raises, asked now of that one alone."""
+
+    return _standing(findings, standings())
+
+
+def _standing(findings: Iterable[Finding], kept: Mapping[str, instances.Stands]) -> dict[str, instances.Stands]:
+    every = {finding_key(each): each for finding in findings for each in (*finding.consequences, finding)}
+    return {
+        key: kept.get(key) or replace(instances.stands(each), held_back=held_back(each)) for key, each in every.items()
+    }
 
 
 def approval_queue() -> str:

@@ -8,13 +8,12 @@ import os
 import sys
 import tempfile
 import threading
-import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import LazyImportType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest import mock
+from unittest import TestResult, mock
 
 from django.conf import settings
 from django.core.cache.backends import base as cache_base
@@ -266,7 +265,7 @@ def fresh() -> None:
     _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), derivation_testing.TICK
 
 
-class CompositionIsolation(unittest.TestResult):
+class CompositionIsolation(TestResult):
     """Make the adopted catalog and remembered questions, and the agent limits,
     the controller's markers and the clock every request shares, obey the same per-test isolation as the database.
 

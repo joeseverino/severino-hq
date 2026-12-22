@@ -46,6 +46,7 @@ lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
+from .labels import prose
 from .projection import projected
 from .tables import Cell, Fact
 from .tone import Phrase
@@ -704,14 +705,14 @@ def _difference_condition(kind: str, drift: tuple[tuple[str, Any, Any], ...]) ->
             "type": DEGRADED,
             "status": True,
             "reason": REPORTED,
-            "message": " ".join(ended(value_words(said)) for said in reported),
+            "message": prose(*(ended(value_words(said)) for said in reported)),
         }
     schema = provider.schema()
     return {
         "type": DRIFTED,
         "status": True,
         "reason": DRIFTED,
-        "message": " ".join(_difference_phrase(field, asked, live, schema) for field, asked, live in drift),
+        "message": prose(*(_difference_phrase(field, asked, live, schema) for field, asked, live in drift)),
     }
 
 

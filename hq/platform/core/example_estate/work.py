@@ -580,12 +580,12 @@ def readings_aged():
     standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
-    so it could not be checked. The host health reading past its tolerance
+    so it could not be checked, and the proxies' reading, so each service
+    behind one stands as it was last read. The host health reading past its tolerance
     too, and HQ's daily try to run the playbook that states it refused by the
     runs already on its machines."""
 
-    late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
-    ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
+    late_reading(DEPENDENCY_RUN_KIND)
     certificate_late = cadence(CERTIFICATE_KIND).stale_after + timedelta(hours=3)
     ManagedResource.objects.filter(kind=CERTIFICATE_KIND).update(last_observed_at=timezone.now() - certificate_late)
     amend(IMAGE_KIND, change={"read_at": stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))})
@@ -620,6 +620,7 @@ def readings_aged():
         detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
     )
     ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
+    late_reading("npm.proxy_host")
     health_late()
     outbound_work.run_for_host(automation_runs.READS)
 
@@ -627,8 +628,14 @@ def readings_aged():
 def health_late():
     """The host health reading past its tolerance."""
 
-    late = cadence(HEALTH_KIND).stale_after + timedelta(hours=3)
-    ProviderInventory.objects.filter(kind=HEALTH_KIND).update(observed_at=timezone.now() - late)
+    late_reading(HEALTH_KIND)
+
+
+def late_reading(kind: str) -> None:
+    """``kind``'s reading past its tolerance."""
+
+    late = cadence(kind).stale_after + timedelta(hours=3)
+    ProviderInventory.objects.filter(kind=kind).update(observed_at=timezone.now() - late)
 
 
 def _store_repositories(records: list[dict]) -> None:

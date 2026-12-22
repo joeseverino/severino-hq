@@ -87,7 +87,7 @@ def _ended() -> dict[str, Sequence]:
         _opened(),
         Step("Checks", Standing(DONE, "2 of 2 passed", word="Passed"), passed, by=GITHUB),
         Step("Approve", Standing(DONE, "By casey", word="Approved", ended=since), by=PERSON),
-        Step("Merge", Standing(DONE, word="Done", url=_PULL, ended=since), by=GITHUB),
+        Step("Merge", Standing(DONE, "Example pull request merged.", word="Done", url=_PULL, ended=since), by=GITHUB),
         Step(
             "Apply",
             Standing(DONE, word="Done", url="/example/runs/2/", ended=since),

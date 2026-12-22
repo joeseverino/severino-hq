@@ -746,7 +746,7 @@ SAMPLES = {
     "estate.served_from": lambda s: _of("service_list", "served_from")(),
     "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
-    "attention.pages": lambda s: _of("dashboard", "queue_pages")(),
+    "attention.standings": lambda s: _of("attention", "standings")(),
     "attention.work": lambda s: _of("dashboard", "work_queue")(),
     "attention.going": lambda s: _of("dashboard", "going")(),
     "instances.moved": lambda s: _of("instances", "_moved")(),

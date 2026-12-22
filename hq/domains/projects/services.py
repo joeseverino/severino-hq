@@ -36,6 +36,7 @@ from hq.platform.application.dependency_updates import Updater, last_run, update
 from hq.platform.application.domains import by_repository, records_of
 from hq.platform.application.freshness import READ_AGAIN
 from hq.platform.application.github_public import repository_key
+from hq.platform.application.labels import prose
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
@@ -319,7 +320,7 @@ def refresh_summary(result: dict[str, Any]) -> str:
             said.append("Read the last push from GitHub.")
         elif github:
             said.append(github["error"])
-    return " ".join(said)
+    return prose(*said)
 
 
 def _refresh(progress: Any, *, subject: str, principal: Principal) -> dict[str, Any]:

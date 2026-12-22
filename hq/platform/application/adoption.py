@@ -38,6 +38,7 @@ from .command_fields import Describe, Names, stored_in
 from .command_target import Addressed
 from .conditions import READY, stamped
 from .inventory import live_spec, record_identity, record_token, service_hostnames
+from .labels import prose
 from .record_errors import PolicyError, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
@@ -162,7 +163,7 @@ class _Management:
             also = ended(f"A change through it also needs {get_text_list([*permissions], 'and')}")
             said.append(f"{also} {EVIDENCE_DETAILS[evidence]}")
             needs.extend(permissions)
-        return WriteGap(" ".join(said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
+        return WriteGap(prose(*said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
 
     def _every_of_kind_manages(self, kind: str) -> bool:
         provider = PROVIDERS.get(kind)

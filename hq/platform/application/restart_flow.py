@@ -24,7 +24,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_perso
 from .findings.model import Finding, FindingEstate, opens
 from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .integration_specs import Offer
-from .labels import dotted, lower_first, say
+from .labels import dotted, lower_first, prose, say
 from .moments import moment, since_when, when_at
 from .projection import projected
 from .quoted import Quoted
@@ -119,7 +119,7 @@ def _waited(rows: tuple[RebootState, ...]) -> str:
         if row.packages
         else ""
     )
-    return ended(" ".join(part for part in (waited, packages) if part)) if waited or packages else ""
+    return ended(prose(waited, packages))
 
 
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:

@@ -34,7 +34,7 @@ from ..findings.model import (
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
-from ..labels import capfirst, dotted, short_commit
+from ..labels import capfirst, dotted, prose, short_commit
 from ..projection import projected
 from ..references import Kind
 from ..tone import Tone
@@ -329,7 +329,7 @@ def _way_said(state: UpdateState) -> str:
     """Where what HQ was asked stands, as its way says it in a sentence."""
 
     lines = state.lines
-    return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
+    return prose(ended(lines.claim), lines.explanation) if lines is not None else ""
 
 
 def _held_back(standing: ImageStanding) -> str:

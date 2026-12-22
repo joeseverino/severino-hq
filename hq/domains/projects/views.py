@@ -37,7 +37,6 @@ from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
-from hq.platform.application.instances import rows_of
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
@@ -55,6 +54,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
+lazy from hq.platform.application.attention import standings_of
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
@@ -605,8 +605,8 @@ class PostureView(PageMixin, TemplateView):
             if held and all(result.passes for result in held):
                 everywhere.append(check)
         principal = web_principal(self.request.user)
-        raised = [resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured())]
-        ranked = sorted(raised, key=lambda finding: finding.severity.rank)
-        context["unmet"] = offered_rows(finding_rows("standards", "Standards", ranked, rows_of(raised)), principal)
+        unmet = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
+        ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
+        context["unmet"] = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         context["everywhere"] = everywhere
         return context

@@ -21,6 +21,7 @@ from ..checks import Check, Standing
 from ..entity_links import container_link
 from ..findings.standard import Help
 from ..findings.steps import Do
+from ..labels import prose
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..standards import INTENDED
 from ..ui import ended
@@ -227,7 +228,7 @@ def _security_options(_container, runtime, unmet):
         cautions.append("A program that needs setuid to work (sudo, su) can no longer gain root.")
     if "confined" in wanted:
         cautions.append("System calls the default profile blocks now fail.")
-    yield Change(tuple(sorted(wanted)), "security_opt", _listed("security_opt", kept), " ".join(cautions))
+    yield Change(tuple(sorted(wanted)), "security_opt", _listed("security_opt", kept), prose(*cautions))
 
 
 def _system_paths(container, _runtime, unmet):

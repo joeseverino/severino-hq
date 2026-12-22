@@ -14,7 +14,7 @@ from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
-from ..labels import capfirst, dotted
+from ..labels import capfirst, dotted, prose
 from ..tone import Phrase, Tone
 from ..ui import counted, ended
 from .image_findings import SERIOUS, ImageFindings
@@ -210,9 +210,7 @@ def named(advisories: tuple[Mapping[str, Any], ...]) -> tuple[EntityLink, ...]:
     return tuple(
         replace(
             declared_link(str(each.get("id", "")), str(each.get("url", "")), "dependency"),
-            detail=" ".join(
-                filter(None, (str(each.get("severity") or ""), f"in {each['package']}" if each.get("package") else ""))
-            )
+            detail=prose(str(each.get("severity") or ""), f"in {each['package']}" if each.get("package") else "")
             or "advisory",
         )
         for each in advisories

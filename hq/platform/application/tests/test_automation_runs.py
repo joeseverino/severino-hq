@@ -204,9 +204,11 @@ class HeldRunCardTests(RunTestCase):
     def can_be_set_aside(self, card):
         from ..action_items import sortable
         from ..dashboard import finding_rows
-        from ..instances import rows_of
+        from ..findings.derived import finding_key
+        from ..instances import stands
 
-        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,), rows_of((card,), queued=True))
+        work = {finding_key(card): stands(card, queued=True)}
+        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,), work)
         return sortable(dict(row))
 
     def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):

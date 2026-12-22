@@ -21,7 +21,7 @@ from .expiry import days_until
 from .facts import Joined, inventory_records
 from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do, Runs, Yours
-from .labels import capfirst, lower_first
+from .labels import capfirst, lower_first, prose
 from .moments import expiry_words, moment
 from .projection import projected
 from .thresholds import Threshold
@@ -237,7 +237,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     return Finding(
         rule=RULE,
         subject=node.id,
-        claim=" ".join(filter(None, (label, title, tail, said))),
+        claim=prose(label, title, tail, said),
         # One connection can hold several certificates for one name, each its
         # own matter in the queue. The day stands for the expiry, since a key
         # holds no time stamp (display_words).

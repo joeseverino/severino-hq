@@ -10,7 +10,7 @@ from hq.platform.application.markup_testing import elements, text
 from hq.platform.core.testing import SignedInTestCase, declare
 from hq_sdk.testing import plain
 
-from ..attention import infrastructure
+from ..attention import INFRASTRUCTURE, raised
 from ..containers.findings import ADVISORY, UPDATE
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
 from ..containers.tally import Tally, tally
@@ -34,7 +34,7 @@ def queued(rule=""):
     """The containers' findings as the queue carries them, each keyed by its rule."""
 
     with uncached():
-        found = [item for item in tuple(infrastructure()) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
+        found = [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
     return tuple(item for item in found if not rule or rule_of(finding_key(item)) == rule)
 
 

@@ -66,7 +66,7 @@ lazy from .automation_runs import (
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
-lazy from .labels import capfirst, dotted, lower_first, short_commit
+lazy from .labels import capfirst, dotted, lower_first, prose, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
 lazy from .run_evidence import wording
@@ -861,7 +861,7 @@ def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) ->
     transaction.on_commit(catch_up, robust=True)
     agent_registry.tools_changed(_everyone)
     widened = _widens(planned.before, planned.procedures, (change.key for change in chosen))
-    message = " ".join(("Adopted.", *held))
+    message = prose("Adopted.", *held)
     return {"ok": True, "adopted": True, "digest": row.digest, "widened": widened, "message": message}
 
 

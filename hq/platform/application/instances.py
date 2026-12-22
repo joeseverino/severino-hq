@@ -25,7 +25,6 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.fold import finding_key
 from .findings.model import Finding, opens
 from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
@@ -160,16 +159,8 @@ class Stands:
     said: str = ""
     # Whether the row's words are that work's own, which nothing in it repeats.
     own_words: bool = False
-
-
-def rows_of(findings: Iterable[Finding], *, queued: bool = False) -> dict[str, Stands]:
-    """How each of ``findings``, and what follows from each, stands as a row
-    (``stands``), by its key: on Needs you where ``queued``, else wherever a
-    page draws a problem."""
-
-    raised = tuple(findings)
-    beneath = {finding_key(each): stands(each) for finding in raised for each in finding.consequences}
-    return beneath | {finding_key(each): stands(each, queued=queued) for each in raised}
+    # Why its finding is not on Needs you, "" where nothing holds it back (``attention.held_back``).
+    held_back: str = ""
 
 
 def stands(finding: Finding, *, queued: bool = False) -> Stands:

@@ -199,9 +199,11 @@ def ended(text: str | Listed[str]) -> str:
 
 @rewords
 def unended(text: str) -> str:
-    """``text`` as a clause of a longer sentence: its closing full stop left out."""
+    """``text`` as a clause of a longer sentence, or a part of a line more
+    follows on: its closing full stop left out. A ``Code`` or ``Quoted`` value
+    is left as written, as ``ended`` leaves it."""
 
-    return str(text).rstrip().removesuffix(".")
+    return text if isinstance(text, Code | Quoted) else str(text).rstrip().removesuffix(".")
 
 
 PAGE_SECTION_ID = re.compile(r"[a-z][a-z0-9-]*\Z")

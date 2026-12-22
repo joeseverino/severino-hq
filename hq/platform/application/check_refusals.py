@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from django.utils.text import get_text_list
 
 from .images import ImageRef
+from .labels import prose
 from .record_errors import Sentence
 from .ui import counted, ended
 
@@ -47,7 +48,7 @@ class Refused:
     def line(self) -> str:
         """It whole, as one line: what is wrong, then what it waits for."""
 
-        return " ".join(part for part in (self.said, self.waits or "") if part)
+        return prose(self.said, self.waits)
 
 
 # An image scan that refuses a new pin bringing fixable HIGH or CRITICAL
@@ -98,4 +99,4 @@ def refused(lines: Iterable[str]) -> Refused | None:
     waits = {refusal.waits for refusal, _version, _entries in known}
     # One a person can move makes the whole theirs.
     waited = next(iter(waits)) if len(waits) == 1 else None
-    return Refused(" ".join(said), found, counted(len(found), *known[0][0].found_as), waited)
+    return Refused(prose(*said), found, counted(len(found), *known[0][0].found_as), waited)

@@ -24,6 +24,7 @@ from .checks import Check as _Check, Examples, Reading
 from .findings.steps import Do
 from .github_estate import Repository, repositories
 from .github_public import repository_key
+from .labels import prose
 from .moments import Span
 from .record_errors import Sentence
 from .standards import Measurement, measure
@@ -529,7 +530,7 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
         )
     if called:
         parts.append(PINS_CALLED)
-    return " ".join(parts)
+    return prose(*parts)
 
 
 # Why a repository whose only unpinned lines call HQ's own workflows is left

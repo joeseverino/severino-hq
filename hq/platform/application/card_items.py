@@ -11,7 +11,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from .display_words import QUOTED, display, refused
-from .labels import Listed, dotted, restates
+from .labels import Listed, dotted, prose, restates
 from .non_empty import RequiredText, holds_something
 from .tone import Phrase, Tone, words_and_tone
 lazy from .ui import agreed, counted, counted_forms, ended
@@ -114,7 +114,7 @@ class Answer:
         nothing draws the two apart (a message, a finding's evidence)."""
 
         reasons = self.worded
-        return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+        return prose(*map(ended, (self.short, *reasons))) if reasons else self.short
 
     @property
     def worded(self) -> tuple[str | Listed[str], ...]:

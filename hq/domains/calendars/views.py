@@ -24,7 +24,13 @@ from hq.platform.application.references import reference_of
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Fact
 from hq.platform.application.web_addresses import web_url
-from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage, CommandPress
+from hq.platform.core.writes import (
+    CapabilityDeleteMixin,
+    CapabilityFormMixin,
+    CommandFormPage,
+    CommandPress,
+    RecordWrite,
+)
 
 from .models import Entry
 
@@ -220,9 +226,8 @@ class EntryPage(PageMixin):
     page_trail = CALENDAR_TRAIL
 
 
-class EntryWrite:
-    """How an event's write names it; each write names its own capabilities,
-    so no base holds a placeholder for them that another base contradicts."""
+class EntryWrite(RecordWrite):
+    """How an event's write names it."""
 
     result_key = "entry"
     identity_attr = "uid"

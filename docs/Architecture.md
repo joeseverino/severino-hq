@@ -506,7 +506,7 @@ again each time a stored answer holding it is read back, so it holds nothing.
 Both are a `moments.Fresh`, which inside a derivation refuses to be copied
 into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
 since words fixed there would be stored stale. The text helpers (`say`,
-`ended`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
+`ended`, `prose`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
 `Reworded` of themselves instead, and a run (`labels.Listed`) holds an age as
 the value it is. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
 and leaves that answer unstored.

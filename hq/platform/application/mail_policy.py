@@ -18,6 +18,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from .card_items import Insight
 from .entity_links import entity_link
 from .known_hosts import operator
+from .labels import prose
 from .lists import split_list
 from .tone import Tone
 from .ui import agreed, counted, ended, measured
@@ -623,7 +624,7 @@ def mail_overview(zone) -> MailOverview:
                 "none": "Delivered anyway",
             }.get(policy, "Nothing"),
             detail=(
-                " ".join(describe_dmarc(dmarc_value))
+                prose(*describe_dmarc(dmarc_value))
                 if dmarc_record
                 else _several(own.dmarc, "DMARC")
                 if own.dmarc
