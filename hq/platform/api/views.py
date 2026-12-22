@@ -35,11 +35,10 @@ from hq.platform.application.access import (
 )
 from hq.platform.application.agent_access import AgentRefusal
 from hq.platform.application.agent_limits import Limited
-from hq.platform.application.answer_fields import Outcome, Pinned
+from hq.platform.application.answer_fields import Outcome, Pinned, SchemaVersion
 from hq.platform.application.approvals import is_held
 from hq.platform.application.call_envelope import ENVELOPE_SCHEMA, read_body
 from hq.platform.application.capabilities import (
-    CapabilitiesVersion,
     CapabilityDescription,
     describe_capabilities,
     key_required,
@@ -181,7 +180,7 @@ class CapabilityEntry(CapabilityDescription):
 class CapabilityRequestCatalog(TypedDict):
     """The capability catalog as the machine API answers it: each entry with the body it is called by."""
 
-    schema_version: CapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: Annotated[list[CapabilityEntry], Describe("Each capability asked for that you can run from here.")]
 
 

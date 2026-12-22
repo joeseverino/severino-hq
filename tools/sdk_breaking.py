@@ -136,7 +136,7 @@ def changed_types(
 ) -> Iterator[griffe.Breakage]:
     """Each public return, parameter or attribute (a property, a dataclass field) under ``old``
     whose annotation names another type in ``new``, walked as griffe's ``find_breaking_changes``
-    walks members. Griffe 2.4.1 takes two differing annotations as compatible (its diff.py,
+    walks members. Griffe 2.5.0 takes two differing annotations as compatible (its diff.py,
     ``_returns_are_compatible``, "TODO: Support annotation breaking changes", issue 113), so this
     goes the day griffe judges them. It over-reports a change that keeps what callers get (``str |
     None`` to ``str``, a class to ``Self``), which a version move admits; a member or parameter

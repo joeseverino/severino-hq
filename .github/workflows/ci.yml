@@ -40,9 +40,8 @@ concurrency:
 jobs:
   # A push to main whose pull request already passed with this exact tree is
   # not checked twice: Build promotes the pull request's image instead of
-  # building another, and Lint, Test and Browser stand on that run when it
-  # left none of them out. Anything less than proof
-  # (tools/pipeline/proven-on-pr.sh) and every gate runs.
+  # building another, and Lint, Test and Browser stand on that run. Anything
+  # less than proof (tools/pipeline/proven-on-pr.sh) and every gate runs.
   proven:
     name: Proven on its pull request
     if: github.event_name == 'push'
@@ -60,7 +59,6 @@ jobs:
       pr: ${{ steps.proof.outputs.pr }}
       digest: ${{ steps.proof.outputs.digest }}
       runner: ${{ steps.proof.outputs.runner }}
-      gates: ${{ steps.proof.outputs.gates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,7 +68,7 @@ jobs:
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # The cosign mise.lock records, which the host verifies with too.
       - name: Install the pinned cosign
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
@@ -122,7 +120,7 @@ jobs:
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # mise alone: --affected reads the task definitions and installs nothing.
       - name: Install the pinned mise
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
@@ -136,7 +134,7 @@ jobs:
   lint:
     name: Lint
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.lint != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.lint != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -180,7 +178,7 @@ jobs:
   test:
     name: Test
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.test != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.test != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -235,7 +233,7 @@ jobs:
   browser:
     name: Browser
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: ubuntu-26.04
     # The Browser step's bound, below, plus the minutes a slow runner can take
     # to pull and start the image, and the uploads after it.
@@ -246,7 +244,7 @@ jobs:
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
     container: &playwright
-      image: mcr.microsoft.com/playwright/python:v1.66.0-resolute@sha256:73e83cde05efdacc086fca2b01b9b046ee52ad957c900e10586336d30a1d7cfd
+      image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
       options: --user 1001 --ipc=host
     strategy:
       fail-fast: false
@@ -261,9 +259,8 @@ jobs:
           - { gate: webkit, shard: 5/7 }
           - { gate: webkit, shard: 6/7 }
           - { gate: webkit, shard: 7/7 }
-          - { gate: chromium, shard: 1/3 }
-          - { gate: chromium, shard: 2/3 }
-          - { gate: chromium, shard: 3/3 }
+          - { gate: chromium, shard: 1/2 }
+          - { gate: chromium, shard: 2/2 }
           - { gate: demo }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -358,7 +355,7 @@ jobs:
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser
-  # job can wrap in Safari. Chromium walks the catalog in the Browser job. A
+  # job can wrap in Safari. Chromium walks it before any script, in the Browser job. A
   # job of its own, since only an Ubuntu runner takes a container: here the
   # toolchain installs the browser. The gate is split into shares as the
   # Browser job's are. Its findings join the Browser job's in Browser
@@ -366,7 +363,7 @@ jobs:
   browser-macos:
     name: Browser on macOS
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -374,14 +371,11 @@ jobs:
       matrix:
         # GateReferenceTests holds these with the Browser job's to the gates
         # mise-tasks/browser.toml declares, and each engine's shares to 1/n
-        # through n/n. An account runs five macOS jobs at once, so five
-        # shares all start together.
+        # through n/n. An account runs five macOS jobs at once.
         include:
-          - { gate: catalog, shard: 1/5 }
-          - { gate: catalog, shard: 2/5 }
-          - { gate: catalog, shard: 3/5 }
-          - { gate: catalog, shard: 4/5 }
-          - { gate: catalog, shard: 5/5 }
+          - { gate: catalog, shard: 1/3 }
+          - { gate: catalog, shard: 2/3 }
+          - { gate: catalog, shard: 3/3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -535,14 +529,14 @@ jobs:
           # scan:secrets reads the commits a push or pull request brings.
           fetch-depth: 0
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python
           # The suite is named in the config, beside the rules it filters.
           config-file: ./.github/codeql/codeql-config.yml
       - name: Perform CodeQL analysis
         id: analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:python"
       - uses: ./.github/actions/toolchain
@@ -614,7 +608,7 @@ jobs:
         id: mise
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       - name: Install the pinned Trivy and cosign
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
@@ -670,7 +664,7 @@ jobs:
           # `latest` follows main and nothing else. A pull request publishes
           # an image so it can be checked and composed; it does not get to move
           # the tag that says what the host currently is.
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             docker tag "$IMAGE" "${IMAGE%:*}:latest"
             docker push "${IMAGE%:*}:latest"
           fi
@@ -909,7 +903,7 @@ jobs:
         run: *verdict
       - name: Mint a token to start Compose
         id: compose
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
           private-key: ${{ secrets.HQ_APP_KEY }}

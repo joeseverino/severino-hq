@@ -107,7 +107,7 @@ func TestADeployVerifiesPullsAndHandsOverToTheRelease(t *testing.T) {
 	}
 
 	f.before(t, "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp "+source.Signer()+" "+next, "docker pull "+next)
-	f.before(t, "docker pull "+next, "docker create --pull never "+next)
+	f.before(t, "docker pull "+next, opensCall(next))
 	if filepath.Base(handed.argv0) != "hq-host" || strings.Join(handed.argv[1:], " ") != "release --stage "+filepath.Dir(handed.argv0)+" "+next {
 		t.Fatalf("handed over as %s %v", handed.argv0, handed.argv)
 	}
@@ -329,10 +329,10 @@ func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
 	if strings.TrimSpace(string(data)) != next {
 		t.Errorf("the release is %q", data)
 	}
-	f.before(t, "systemctl stop", "docker create --pull never "+imageID)
+	f.before(t, "systemctl stop", opensCall(imageID))
 	// The new tree and its web unit are in place before HQ restarts, so HQ
 	// comes up as the release being deployed defines it.
-	f.before(t, "docker create --pull never "+imageID, "systemctl restart "+hostcore.WebUnit)
+	f.before(t, opensCall(imageID), "systemctl restart "+hostcore.WebUnit)
 	if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err != nil {
 		t.Error("the tree is not the image's")
 	}
@@ -342,7 +342,7 @@ func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
 	if len(setups) != 2 || !strings.HasSuffix(setups[0], "--tags web "+filepath.Join(f.machine.Lib, SetupPlaybook)) || strings.Contains(setups[1], "--tags") {
 		t.Fatalf("the release did not set the host up for its restart, then whole:\n%s", strings.Join(setups, "\n"))
 	}
-	f.before(t, "docker create --pull never "+imageID, setups[0])
+	f.before(t, opensCall(imageID), setups[0])
 	f.before(t, setups[0], "systemctl restart "+hostcore.WebUnit)
 	f.before(t, "systemctl restart "+hostcore.WebUnit, setups[1])
 	f.before(t, setups[1], "systemctl start severino-hq-ring@controller.path")

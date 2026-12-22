@@ -149,6 +149,13 @@ func (m *Machine) show(ctx context.Context, properties []string, units ...string
 	return command.Output()
 }
 
+// tailnetLimit is far more than one local API answer of any tailnet, and
+// errTailnetLimit one past it, which is refused whole: cut, it would read as
+// a damaged one.
+const tailnetLimit = 16 << 20
+
+var errTailnetLimit = errors.New("tailscaled's answer is larger than one can be")
+
 // Tailnet asks the tailscale daemon this machine is a peer of for one local
 // API path. The socket is read and write, so the controller is handed what
 // it answered and never the socket.
@@ -171,7 +178,11 @@ func Tailnet(ctx context.Context, socket, path string) ([]byte, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("tailscaled answered %d", response.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(response.Body, 16<<20))
+	data, err := io.ReadAll(io.LimitReader(response.Body, tailnetLimit+1))
+	if err == nil && len(data) > tailnetLimit {
+		return nil, fmt.Errorf("%s: %w", path, errTailnetLimit)
+	}
+	return data, err
 }
 
 // Firewall is whether the firewall requires HQ's port to arrive on the

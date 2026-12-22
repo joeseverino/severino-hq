@@ -15,8 +15,9 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
+from hq_bridge.secret_words import NAMED, NAMES, PRIVATE_KEY
+
 from .connections import Target
-from .secret_words import NAMED, NAMES, PRIVATE_KEY
 
 # The bridge contract's RunEvent bounds, and its report's.
 HOST_LIMIT = 253

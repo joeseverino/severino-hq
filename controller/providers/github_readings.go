@@ -149,10 +149,10 @@ type GitHubOpenPullRequestRecord struct {
 	// GitHub says it changes, and Apps the images it moves, read for an
 	// update's pull request (its branch an update's, isUpdateBranch) and nil or
 	// 0 for any other; Apps is read in a repository opted in to updates.
-	Checks       *GitHubChecks      `json:"checks"`
-	Files        *[]GitHubPullFile  `json:"files"`
-	ChangedFiles int                `json:"changed_files"`
-	Apps         *[]GitHubAppChange `json:"apps"`
+	Checks       *GitHubChecks       `json:"checks"`
+	Files        *[]runtime.PullFile `json:"files"`
+	ChangedFiles int                 `json:"changed_files"`
+	Apps         *[]GitHubAppChange  `json:"apps"`
 	// ArtifactProblem is what the updater's run said it could not update
 	// (githubArtifactProblem), read for an update's pull request whose
 	// checks fail.
@@ -202,16 +202,6 @@ type GitHubWorkflowRunRecord struct {
 // runs a repository's read keeps: the ones run most lately, each a check-runs
 // call for its jobs.
 const githubRunBranchesKept = 10
-
-// GitHubPullFile is one file a pull request changes, and App the app whose
-// directory holds it (appDirectory), "" for a file outside every app's.
-type GitHubPullFile struct {
-	Path      string `json:"path"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	App       string `json:"app"`
-}
 
 // isUpdateBranch is whether a pull request is opened from one of the
 // branches HQ's app updates come from: Renovate's, and HQ's own proposals.
@@ -480,7 +470,7 @@ type githubRepository struct {
 	// the head it was read at.
 	ran      map[int]runtime.GitHubRunHeld
 	released map[string]runtime.GitHubReleaseHeld
-	laidOut  runtime.GitHubAppsHeld
+	laidOut  *runtime.GitHubAppsHeld
 }
 
 // holding takes what HQ holds of the repository that a read need not ask

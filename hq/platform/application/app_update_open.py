@@ -70,6 +70,7 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
 from .app_update_approval import App, Holder
+from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, Refused, refused_when
@@ -79,7 +80,6 @@ lazy from .app_update_approval import applies_on, held_back, merge_fix, updates_
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
 lazy from .approval_subjects import every_call, waits_for_a_person
-lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
 lazy from .containers.running import containers

@@ -126,8 +126,14 @@ def execute_posted(
 
 
 def scripted(request: HttpRequest) -> bool:
-    """Whether a page's script sent the request (``hqFetch``), rather than a plain form."""
+    """Whether a page's script sent the request, rather than a person opening a
+    page or sending a plain form: by the browser's own word for it
+    (Sec-Fetch-Mode, Fetch Metadata Request Headers 2.2), since a live stream
+    can carry no header of HQ's. A browser gives that word over HTTPS alone, so
+    without it ``hqFetch``'s own header says so."""
 
+    if mode := request.headers.get("Sec-Fetch-Mode"):
+        return mode != "navigate"
     return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 

@@ -13,6 +13,14 @@ lazy from hq.domains.jobs.models import JobState
 
 from ..absence import NotRead
 from ..card_items import Answer, Kpi
+from ..connections.credential_sight import (
+    NEVER_SWEPT,
+    NOT_CONNECTED,
+    READABLE,
+    Standing,
+    asked_when,
+    sight as sight_of,
+)
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import capfirst, dotted, short_commit
 from ..projection import iso, projected
@@ -22,14 +30,6 @@ from ..ui import counted
 lazy from ..automation_runs import HERE, READS, capability_name, readers
 lazy from ..automation_sources import adopting_reads, entry_url
 lazy from ..cadence import own_clock
-lazy from ..connections.credential_sight import (
-    NEVER_SWEPT,
-    NOT_CONNECTED,
-    READABLE,
-    Standing,
-    asked_when,
-    sight as sight_of,
-)
 lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers

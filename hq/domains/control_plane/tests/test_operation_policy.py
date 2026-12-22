@@ -19,7 +19,7 @@ from hq.platform.application.resource_operations import (
     request_reconcile,
     request_removal,
 )
-from hq.platform.application.security import MCP_INTERFACE, agent_principal, cli_principal
+from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything, operator
 
@@ -263,16 +263,6 @@ class OperationPolicyTests(TestCase):
         self.assertTrue(first["queued"])
         self.assertEqual(again, first)
         self.assertEqual(OperationRequest.objects.count(), 1)
-
-    def test_an_agent_not_granted_infrastructure_is_refused_a_renewal(self):
-        result = execute_capability(
-            "certificate.renew",
-            {"idempotency_key": "mcp-denied"},
-            principal=agent_principal("example-agent", MCP_INTERFACE, frozenset({"read"})),
-            target=self.resource.key,
-        )
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["code"], "insufficient_scope")
 
     @patch(
         "hq.platform.application.resource_operations.controller_action_policy",

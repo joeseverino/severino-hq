@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
+from .asks import IDLE, Standing
 from .card_items import Answer
 from .containers.image_findings import Aim, ranked
 from .containers.running import Container, ImageStanding, aim_of, published_digest, running_containers, standing_of
@@ -34,7 +35,6 @@ from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, update_id
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
-lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from

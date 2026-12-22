@@ -292,16 +292,16 @@ func TestPortainerRuntimeRecord(t *testing.T) {
 	}
 	site := portainerSite{ConnectionRef: "portainer-example", EnvironmentID: 1, Host: "hq-node"}
 	record := runtimeRecord(site, dockerContainer{Names: []string{"/web-app-1"}}, inspect)
-	want := PortainerRuntimeRecord{
-		portainerSite: site, Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
+	want := runtime.PortainerRuntimeRecord{
+		ConnectionRef: "portainer-example", EnvironmentID: new(1), Host: "hq-node", Container: "web-app-1", Stack: "web", Service: "app", ImageID: "sha256:img1", User: "1000:1000",
 		ReadOnlyRootfs: true, NetworkMode: "web_default", CapAdd: []string{"NET_ADMIN"}, CapDrop: []string{"ALL"},
 		SecurityOpt: []string{"no-new-privileges:true", "seccomp=(profile)"}, Devices: []string{"/dev/fuse"},
-		Mounts: []PortainerRuntimeMount{
+		Mounts: []runtime.RuntimeMount{
 			{Type: "volume", Source: "web_data", Destination: "/data"},
 			{Type: "bind", Source: "/srv/web/conf", Destination: "/conf", ReadOnly: true},
 			{Type: "bind", Source: "/srv/silent", Destination: "/silent"},
 		},
-		PortBindings: []PortainerPortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
+		PortBindings: []runtime.PortBinding{{ContainerPort: "80/tcp", HostPort: "8080"}},
 		ExposedPorts: []int{80, 443}, MemoryLimit: 536870912, CPULimit: 1.5, RestartPolicy: "unless-stopped",
 		Healthcheck: true, Health: "healthy", RestartCount: 2, StartedAt: "2026-01-02T10:00:00Z",
 	}

@@ -2,6 +2,8 @@ package providers
 
 import (
 	"encoding/json"
+
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // What HQ declares for a proxy host, what it last observed, and what an action reports.
@@ -62,18 +64,13 @@ func (c npmCertificateRef) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.NPMCertificateSummary)
 }
 
-type NPMAccessRule struct {
-	Directive string `json:"directive"`
-	Address   string `json:"address"`
-}
-
 type NPMAccessPolicy struct {
-	Name               string          `json:"name"`
-	SatisfyAny         bool            `json:"satisfy_any"`
-	PassAuth           bool            `json:"pass_auth"`
-	AuthorizationCount int             `json:"authorization_count"`
-	Clients            []NPMAccessRule `json:"clients"`
-	ImplicitDeny       bool            `json:"implicit_deny"`
+	Name               string               `json:"name"`
+	SatisfyAny         bool                 `json:"satisfy_any"`
+	PassAuth           bool                 `json:"pass_auth"`
+	AuthorizationCount int                  `json:"authorization_count"`
+	Clients            []runtime.AccessRule `json:"clients"`
+	ImplicitDeny       bool                 `json:"implicit_deny"`
 }
 
 // NPMProxyHostRecord is a proxy host as HQ adopts it.
@@ -96,61 +93,4 @@ type NPMProxyHostRecord struct {
 	Enabled               bool              `json:"enabled"`
 	Certificate           npmCertificateRef `json:"certificate"`
 	AccessPolicy          *NPMAccessPolicy  `json:"access_policy"`
-}
-
-// The per-connection readers below leave ConnectionRef unset; the kind's
-// reader sets it when it gathers every connection.
-
-type NPMCertificateRecord struct {
-	ConnectionRef *string  `json:"connection_ref,omitempty"`
-	ID            int      `json:"id"`
-	Name          string   `json:"name"`
-	Provider      string   `json:"provider"`
-	Domains       []string `json:"domains"`
-	ExpiresOn     string   `json:"expires_on"`
-	Serves        []string `json:"serves"`
-}
-
-// NPMHostRecord is what every NPM host kind shows the same way.
-type NPMHostRecord struct {
-	ConnectionRef *string  `json:"connection_ref,omitempty"`
-	ID            int      `json:"id"`
-	Hostnames     []string `json:"hostnames"`
-	Certificate   string   `json:"certificate"`
-	SSLForced     bool     `json:"ssl_forced"`
-	Enabled       bool     `json:"enabled"`
-}
-
-type NPMRedirectRecord struct {
-	NPMHostRecord
-	Target       string `json:"target"`
-	TargetHost   string `json:"target_host"`
-	StatusCode   *int   `json:"status_code"`
-	PreservePath bool   `json:"preserve_path"`
-}
-
-type NPMDeadHostRecord struct {
-	NPMHostRecord
-}
-
-type NPMStreamRecord struct {
-	ConnectionRef  *string `json:"connection_ref,omitempty"`
-	ID             int     `json:"id"`
-	IncomingPort   int     `json:"incoming_port"`
-	ForwardingHost string  `json:"forwarding_host"`
-	ForwardingPort *int    `json:"forwarding_port"`
-	TCP            bool    `json:"tcp"`
-	UDP            bool    `json:"udp"`
-	Enabled        bool    `json:"enabled"`
-}
-
-type NPMAccessListRecord struct {
-	ConnectionRef *string         `json:"connection_ref,omitempty"`
-	ID            int             `json:"id"`
-	Name          string          `json:"name"`
-	SatisfyAny    bool            `json:"satisfy_any"`
-	PassAuth      bool            `json:"pass_auth"`
-	Clients       []NPMAccessRule `json:"clients"`
-	Logins        []string        `json:"logins"`
-	Protects      []string        `json:"protects"`
 }

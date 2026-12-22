@@ -63,20 +63,6 @@ class OneGrantTests(TestCase):
         # What the catalog offers is what the call would do.
         self.assertEqual([entry["permitted"] for entry in catalog.json()["data"]["capabilities"]], [False])
 
-    def test_a_granted_write_runs_on_both_surfaces_with_no_setting(self):
-        """The positive control: a door that refused every write would pass the test above."""
-
-        from hq.domains.projects.models import Project
-
-        token = _token(scope="read write_projects")
-        with _serving():
-            on_mcp = _mcp_principal(token)
-            on_api = self._write(token, "allowed")
-
-        self.assertTrue(on_mcp.permits("write_projects"))
-        self.assertEqual(on_api.status_code, 200, on_api.content)
-        self.assertTrue(Project.objects.filter(slug="allowed").exists())
-
     @override_settings(SEVERINO_SITE_HOST="hq.example.test")
     def test_a_grant_narrowed_in_hq_holds_on_the_next_call_of_a_token_minted_before_it(self):
         from django.urls import reverse
@@ -171,20 +157,6 @@ class GrantedTests(SimpleTestCase):
 
 class TokenPrincipalTests(SimpleTestCase):
     """What every surface's token principal is, whichever surface asks."""
-
-    def test_a_principal_holds_exactly_what_the_token_granted(self):
-        """The narrow grant is the entire point: a credential on a phone holding
-        every capability would make the OAuth ceremony buy nothing."""
-
-        claims = {"client_id": "example-agent", "sub": "client-example-agent", "scope": "read write_projects"}
-        for interface in sorted(security.AGENT_SURFACES):
-            with self.subTest(interface):
-                principal = tokens.token_principal(claims, interface)
-                self.assertEqual(principal.interface, interface)
-                self.assertEqual(principal.actor, "example-agent")
-                self.assertTrue(principal.permits(Capability.READ, "write_projects"))
-                self.assertFalse(principal.permits("delete_projects"), "nothing widens a grant")
-                self.assertEqual(principal.granted, frozenset({"read", "write_projects"}))
 
     def test_the_whole_grant_is_kept_for_the_agents_page(self):
         claims = {

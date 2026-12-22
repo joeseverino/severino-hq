@@ -138,7 +138,7 @@ class DecisionOfferTests(TestCase):
                 self.assertEqual(self.client.post(_decide_urls(held)["reject"], posted)["Location"], lands)
 
 
-@tag("source", "tree")
+@tag("source")
 class DecisionLinkSourceTests(SimpleTestCase):
     def test_only_the_rule_makes_a_decision_s_address(self):
         """A decision's button is made only by ``approvals.offers``, which

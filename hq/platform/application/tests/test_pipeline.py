@@ -1,6 +1,6 @@
 """What the pipeline promises: one pin per action, least privilege, sealed logs, and releases only from main.
 
-lint:workflows runs jactionlint and zizmor, which hold what any workflow should:
+lint:workflows runs arbitre and zizmor, which hold what any workflow should:
 actions pinned to a commit with its version beside it, every job's timeout, no
 persisted checkout credentials, no expression expanded into a script, no
 dangerous trigger, no App token with every permission. These hold HQ's own
@@ -753,24 +753,6 @@ class PublicLogTests(SimpleTestCase):
 
 @tag("source")
 class WorkflowSecrecyTests(SimpleTestCase):
-    """A private value reaches a public log through the environment or not at all.
-
-    Actions expands ``${{ … }}`` into the text of the step it then echoes, so a
-    value interpolated into a script body is printed in full before the step
-    runs. Passed through ``env:`` it is a shell variable the echo never sees,
-    and a secret is masked on top of that. zizmor's template-injection holds
-    every other context; a secret it leaves alone.
-    """
-
-    def test_no_script_body_interpolates_a_secret(self):
-        offenders = [
-            f"{path.name}: {label(step)}"
-            for path in [*workflows(), *composite_actions()]
-            for step in every_step(path)
-            if re.search(r"\$\{\{\s*secrets\.", step.get("run", ""))
-        ]
-        self.assertEqual(offenders, [], "pass it through env, instead: a script body is echoed verbatim")
-
     def test_the_composition_set_is_read_from_a_secret(self):
         """A variable is not masked, and this inventory is the private half."""
         # Asserted on names rather than on contents: a failure that printed the

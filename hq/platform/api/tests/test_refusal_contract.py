@@ -13,7 +13,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.tests import audit_rows
 
 from ..testing import ContractClient
-from .doors import Caller, at_the_door, each_door
+from .doors import API, MCP, Caller, at_the_door, each_door
 from .tokens import ISSUER, RESOURCE, _serving, _token
 
 SECRET = "/srv/example/secret-path-7f3a"
@@ -80,22 +80,14 @@ class RefusalContractTests(TestCase):
         self.assertEqual(response.json()["error"]["code"], "operation_failed")
         self.assertNotIn(SECRET, response.content.decode())
 
-    def test_a_denied_write_leaves_one_denied_row_naming_the_caller(self):
-        response = self.run_capability("project.create", "example.write")
-
-        self.assertEqual(response.status_code, 403, response.content)
-        self.assertEqual(response.json()["error"]["code"], "insufficient_scope")
-        row = _denials().get()
-        self.assertEqual((row.metadata["interface"], row.metadata["actor"]), ("api", ACTOR))
-        self.assertEqual(row.metadata["capability"], "project.create")
-
-    def test_a_denied_read_leaves_one_denied_row_naming_the_caller_on_every_door(self):
+    def test_a_denied_call_leaves_one_denied_row_naming_the_caller_on_every_door(self):
         at_the_door(self)
         for caller, tool, arguments in (
             (Caller(ACTOR, "read"), "list_resource", {"name": "audit"}),
             (Caller(ACTOR, "write_projects"), "get_topology", {}),
+            (Caller(ACTOR, "read"), "execute_capability", {"name": "project.create", "payload": {}}),
         ):
-            for door in each_door(self, caller, tool):
+            for door in each_door(self, caller, tool, doors=(API, MCP)):
                 with door:
                     before = audit_rows.mark()
 

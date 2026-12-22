@@ -563,9 +563,10 @@ config" is decided next to the deploy, recreate or edit that likely caused it.
 A read is held to every field of the declaration but those
 `ProviderSpec.uncompared_fields` names: the ones no sweep reports back, and
 each naming the connection HQ reads through, which HQ chooses, so a read through
-another connection is never a drift. Keeping the live version copies the last
-read and holds the declaration to that read at once
-(`inventory.observe_last_read`), as adopting does, so the press settles it.
+another connection is never a drift. Every write of a declaration holds it to
+the last read at once (`inventory.observe_last_read`): keeping the live version
+or adopting settles it on the press, and a record switched on is judged by the
+read that lists it, never by when it was last seen before it was off.
 
 ## Contradictions
 

@@ -32,7 +32,6 @@
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
-  .posture-repos,
   .notice, .command-confirm) {
     border: var(--surface-border, 1px solid var(--line));
     border-inline-start: var(--surface-edge, var(--surface-border, 1px solid var(--line)));
@@ -60,7 +59,6 @@
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
-  .posture-repos,
   .notice, .command-confirm,
   .modal-panel) > * {
     --surface-border: 0 none;
@@ -108,7 +106,7 @@
   /* Hairlines a run of cells draws as shadows, adding nothing to a cell's
      size: a band's into the gaps it clips (figures.css), over a cell's frame. */
   :where([data-band] > *) { box-shadow: var(--band-rules, -1px 0 0 var(--line-2), 0 -1px 0 var(--line-2)); }
-  :where(.posture-repos li, .timeline-item, .data-table > thead > tr > th) { box-shadow: var(--rules); }
+  :where(.timeline-item, .data-table > thead > tr > th) { box-shadow: var(--rules); }
   /* What a figure looks like, beside it: dots for a part of a whole, a line
      for a direction. A filled dot is solid and an empty one is a ring, so the
      count does not rest on color; one nothing read is solid in the ring's
@@ -417,7 +415,7 @@
    box, and neither does a region (`data-fragment`), which only says where its
    parts come from: what either holds reaches the sides as the body's own part
    would. A flow of sections in the body reaches them too. */
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos,
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll,
   .insight-grid,
   .month-grid, .list-rows, .section-flow, .timeline-list) {
   --frame-inset: var(--section-side);
@@ -425,7 +423,7 @@
   max-inline-size: calc(100% + 2 * var(--section-side));
 }
 /* A table is as wide as it is told, never as wide as its block's room. */
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid, .month-grid, .list-rows, .section-flow, .timeline-list):where(table) { inline-size: calc(100% + 2 * var(--section-side)); }
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid, .month-grid, .list-rows, .section-flow, .timeline-list):where(table) { inline-size: calc(100% + 2 * var(--section-side)); }
 /* A section in that flow stands beside others: its words keep the frame's
    inset, and what reaches the sides reaches its own, so two tables side by
    side meet only across the flow's gap. */
@@ -436,12 +434,12 @@
    padding above and below it. */
 /* In a form that starts the body, its hidden fields draw nothing, so they
    do not count. */
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > *):first-child,
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > :is(form, [data-fragment]):first-child > *):nth-child(1 of :not(input[type="hidden"])) {
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid):where(.section-body > *):first-child,
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid):where(.section-body > :is(form, [data-fragment]):first-child > *):nth-child(1 of :not(input[type="hidden"])) {
   margin-block-start: calc(-1 * var(--section-start));
 }
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > *):last-child,
-:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .posture-repos, .insight-grid):where(.section-body > :is(form, [data-fragment]):last-child > *):last-child {
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid):where(.section-body > *):last-child,
+:is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid):where(.section-body > :is(form, [data-fragment]):last-child > *):last-child {
   margin-block-end: calc(-1 * var(--section-end));
 }
 .section-body > * + :is(.section, .section-line), .section-body > :is(.section, .section-line) + * { margin-block-start: var(--stack-gap); }

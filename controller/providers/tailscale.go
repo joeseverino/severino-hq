@@ -103,6 +103,10 @@ type tailnetNode struct {
 	Active         bool     `json:"Active"`
 	RxBytes        int64    `json:"RxBytes"`
 	TxBytes        int64    `json:"TxBytes"`
+	UserID         int64    `json:"UserID"`
+	Tags           []string `json:"Tags"`
+	// Login is UserID's login name, "" where the status names no such user.
+	Login string `json:"-"`
 }
 
 type tailnetToken struct {
@@ -177,73 +181,47 @@ type TailnetReach struct {
 // stable id for the device (the API's nodeId, the daemon's StableID), which
 // outlives a re-authentication that rotates PublicKey.
 type TailscaleDeviceRecord struct {
-	Name             string         `json:"name"`
-	NodeID           string         `json:"node_id"`
-	PublicKey        string         `json:"public_key"`
-	DNSName          string         `json:"dns_name"`
-	Online           bool           `json:"online"`
-	LastSeen         string         `json:"last_seen"`
-	KeyExpires       string         `json:"key_expires"`
-	Addresses        []string       `json:"addresses"`
-	OS               string         `json:"os"`
-	ExitNodeInUse    bool           `json:"exit_node_in_use"`
-	Self             bool           `json:"self"`
-	DirectEndpoint   string         `json:"direct_endpoint"`
-	Endpoints        []string       `json:"endpoints"`
-	Relay            string         `json:"relay"`
-	LastHandshake    string         `json:"last_handshake"`
-	Active           bool           `json:"active"`
-	RxBytes          int64          `json:"rx_bytes"`
-	TxBytes          int64          `json:"tx_bytes"`
-	Reach            []TailnetReach `json:"reach"`
-	User             string         `json:"user"`
-	Tags             []string       `json:"tags"`
-	AdvertisedRoutes []string       `json:"advertised_routes"`
-	EnabledRoutes    []string       `json:"enabled_routes"`
-	Authorized       bool           `json:"authorized"`
-	LockError        string         `json:"lock_error"`
-	LockKey          string         `json:"lock_key"`
-	UpdateAvailable  bool           `json:"update_available"`
-	ClientVersion    string         `json:"client_version"`
+	Name           string         `json:"name"`
+	NodeID         string         `json:"node_id"`
+	PublicKey      string         `json:"public_key"`
+	DNSName        string         `json:"dns_name"`
+	Online         bool           `json:"online"`
+	LastSeen       string         `json:"last_seen"`
+	KeyExpires     string         `json:"key_expires"`
+	Addresses      []string       `json:"addresses"`
+	OS             string         `json:"os"`
+	ExitNodeInUse  bool           `json:"exit_node_in_use"`
+	Self           bool           `json:"self"`
+	DirectEndpoint string         `json:"direct_endpoint"`
+	Endpoints      []string       `json:"endpoints"`
+	Relay          string         `json:"relay"`
+	LastHandshake  string         `json:"last_handshake"`
+	Active         bool           `json:"active"`
+	RxBytes        int64          `json:"rx_bytes"`
+	TxBytes        int64          `json:"tx_bytes"`
+	Reach          []TailnetReach `json:"reach,omitzero"`
+	// What nothing said of a device is left out of its record.
+	User             *string  `json:"user,omitempty"`
+	Tags             []string `json:"tags,omitzero"`
+	AdvertisedRoutes []string `json:"advertised_routes,omitzero"`
+	EnabledRoutes    []string `json:"enabled_routes,omitzero"`
+	*TailnetSettings
+}
+
+// TailnetSettings is what only the API says of a device.
+type TailnetSettings struct {
+	Authorized      bool   `json:"authorized"`
+	LockError       string `json:"lock_error"`
+	LockKey         string `json:"lock_key"`
+	UpdateAvailable bool   `json:"update_available"`
+	ClientVersion   string `json:"client_version"`
 	// AutoUpdate is whether the client updates itself (the posture attribute
 	// node:tsAutoUpdate); null where it went unread, never false.
 	AutoUpdate        *bool `json:"auto_update"`
 	SSHEnabled        bool  `json:"ssh_enabled"`
 	BlocksIncoming    bool  `json:"blocks_incoming"`
 	External          bool  `json:"external"`
-	KeyExpiryDisabled *bool `json:"key_expiry_disabled,omitempty"`
-}
-
-type TailscaleDNSRecord struct {
-	Record           string              `json:"record"`
-	Nameservers      []string            `json:"nameservers"`
-	OverrideLocalDNS bool                `json:"override_local_dns"`
-	MagicDNS         bool                `json:"magic_dns"`
-	SearchPaths      []string            `json:"search_paths"`
-	SplitDNS         map[string][]string `json:"split_dns"`
-}
-
-// TailscaleSettingsRecord is the tailnet's settings; a withheld one is null.
-type TailscaleSettingsRecord struct {
-	Record                      string `json:"record"`
-	DevicesApprovalOn           *bool  `json:"devices_approval_on"`
-	DevicesKeyDurationDays      *int   `json:"devices_key_duration_days"`
-	DevicesAutoUpdatesOn        *bool  `json:"devices_auto_updates_on"`
-	UsersApprovalOn             *bool  `json:"users_approval_on"`
-	RegionalRoutingOn           *bool  `json:"regional_routing_on"`
-	PostureIdentityCollectionOn *bool  `json:"posture_identity_collection_on"`
-	HTTPSEnabled                *bool  `json:"https_enabled"`
-	ACLsExternallyManagedOn     *bool  `json:"acls_externally_managed_on"`
-}
-
-type TailscaleUserRecord struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-	LoginName   string `json:"login_name"`
-	Role        string `json:"role"`
-	Status      string `json:"status"`
-	Created     string `json:"created"`
-	LastSeen    string `json:"last_seen"`
+	KeyExpiryDisabled bool  `json:"key_expiry_disabled"`
 }
 
 func (r *Registry) admitTailscale() {
@@ -421,6 +399,9 @@ func (r *Registry) readTailnetNodes() ([]tailnetNode, error) {
 	var status struct {
 		Self *tailnetNode    `json:"Self"`
 		Peer json.RawMessage `json:"Peer"`
+		User map[int64]struct {
+			LoginName string `json:"LoginName"`
+		} `json:"User"`
 	}
 	if err := json.Unmarshal(data, &status); err != nil {
 		return nil, &ProviderError{Message: "the tailnet reading is not readable status", Err: err}
@@ -433,7 +414,11 @@ func (r *Registry) readTailnetNodes() ([]tailnetNode, error) {
 	if err != nil {
 		return nil, &ProviderError{Message: "the tailnet reading is not readable status", Err: err}
 	}
-	return append(nodes, peers...), nil
+	nodes = append(nodes, peers...)
+	for i := range nodes {
+		nodes[i].Login = status.User[nodes[i].UserID].LoginName
+	}
+	return nodes, nil
 }
 
 // orderedValues decodes a JSON object's values in the order they appear.
@@ -500,9 +485,18 @@ func tailnetRecord(node tailnetNode) (TailscaleDeviceRecord, bool) {
 	// The daemon names an exit node only as one the tailnet hands out: its
 	// ExitNodeOption is both default routes among the peer's allowed IPs, so
 	// those are routes it advertises and has approved.
-	routes := []string{}
+	var routes []string
 	if node.ExitNodeOption {
 		routes = slices.Clone(exitRoutes)
+	}
+	// The daemon leaves Tags out of an untagged node, which its user owns; a
+	// tagged one is nobody's, and its user is Tailscale's placeholder.
+	var user *string
+	var tags []string
+	if len(node.Tags) > 0 {
+		user, tags = new(""), sortedCopy(node.Tags)
+	} else if node.Login != "" {
+		user, tags = &node.Login, []string{}
 	}
 	return TailscaleDeviceRecord{
 		Name:             name,
@@ -524,6 +518,8 @@ func tailnetRecord(node tailnetNode) (TailscaleDeviceRecord, bool) {
 		Active:           node.Active,
 		RxBytes:          node.RxBytes,
 		TxBytes:          node.TxBytes,
+		User:             user,
+		Tags:             tags,
 	}, true
 }
 
@@ -590,74 +586,71 @@ func (r *Registry) localTailnetDevices() ([]TailscaleDeviceRecord, error) {
 	return found, nil
 }
 
+// tailnetIdentities is each device the API lists, and the client that read them.
+func (r *Registry) tailnetIdentities(ctx context.Context) (tailnetClient, []tsapi.Device, error) {
+	client, err := r.tailnetClient(ctx, "")
+	if err != nil {
+		return client, nil, err
+	}
+	devices, err := client.tailnetAPIDevices(ctx)
+	return client, devices, err
+}
+
 // tailscaleDeviceInventory reads the tailnet from the local daemon when this
-// controller has its status, else from the API. The API, when it answers,
-// adds each device's identity and routes either way.
+// controller has its status, else from the API. The API adds what it alone
+// says of each device either way: unanswered, that is a refused part of the
+// daemon's reading, and the refusal of one the API alone would give.
 func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) {
-	devices := []TailscaleDeviceRecord{}
-	identities := map[string]tsapi.Device{}
-	var api *tailnetClient
-	if r.Env.TailnetStatus != "" {
-		local, err := r.localTailnetDevices()
+	var devices []TailscaleDeviceRecord
+	local := r.Env.TailnetStatus != ""
+	if local {
+		read, err := r.localTailnetDevices()
 		if err != nil {
 			return nil, err
 		}
-		devices = local
-		if client, err := r.tailnetClient(ctx, ""); err == nil {
-			if apiDevices, err := client.tailnetAPIDevices(ctx); err == nil {
-				identities = identitiesFrom(apiDevices)
-				api = &client
-			}
-		}
-	} else {
-		client, err := r.tailnetClient(ctx, "")
-		if err != nil {
-			return nil, fmt.Errorf("no tailnet reading and no tailnet credential: %w", err)
-		}
-		apiDevices, err := client.tailnetAPIDevices(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, device := range apiDevices {
+		devices = read
+	}
+	api, listed, err := r.tailnetIdentities(ctx)
+	switch {
+	case err != nil && !local:
+		return nil, err
+	case err != nil:
+		refuse(ctx, runtime.PartSettings, "", "", err)
+	case !local:
+		for _, device := range listed {
 			if record, ok := apiDeviceRecord(device); ok {
 				devices = append(devices, record)
 			}
 		}
-		identities = identitiesFrom(apiDevices)
-		api = &client
 	}
+	identities := identitiesFrom(listed)
 
 	reach := r.reachByDevice(ctx, devices)
 	found := []any{}
 	for _, device := range devices {
 		device.Reach = reach[device.Name]
-		if device.Reach == nil {
+		if reach != nil && device.Reach == nil {
 			device.Reach = []TailnetReach{}
 		}
-		identity, known := identities[device.Name]
-		device.User = identity.User
-		device.Tags = sortedCopy(identity.Tags)
-		device.LockError = identity.TailnetLockError
-		device.LockKey = lockKey(identity.TailnetLockKey)
-		device.UpdateAvailable = identity.UpdateAvailable
-		device.ClientVersion = identity.ClientVersion
-		device.SSHEnabled = identity.SSHEnabled
-		device.BlocksIncoming = identity.BlocksIncomingConnections
-		device.External = identity.IsExternal
-		if known && api != nil {
-			device.AutoUpdate = api.tailnetAutoUpdate(ctx, identity.NodeID)
-		}
-		if known {
-			disabled := identity.KeyExpiryDisabled
-			device.KeyExpiryDisabled = &disabled
-			device.Authorized = identity.Authorized
+		if identity, known := identities[device.Name]; known {
+			device.User = &identity.User
+			device.Tags = sortedCopy(identity.Tags)
 			// The API's routes, unapproved ones among them, stand in for
 			// the daemon's approved exit routes.
 			device.AdvertisedRoutes = sortedCopy(identity.AdvertisedRoutes)
 			device.EnabledRoutes = sortedCopy(identity.EnabledRoutes)
-		} else {
-			// The local daemon lists only devices the tailnet admitted.
-			device.Authorized = true
+			device.TailnetSettings = &TailnetSettings{
+				Authorized:        identity.Authorized,
+				LockError:         identity.TailnetLockError,
+				LockKey:           lockKey(identity.TailnetLockKey),
+				UpdateAvailable:   identity.UpdateAvailable,
+				ClientVersion:     identity.ClientVersion,
+				AutoUpdate:        api.tailnetAutoUpdate(ctx, identity.NodeID),
+				SSHEnabled:        identity.SSHEnabled,
+				BlocksIncoming:    identity.BlocksIncomingConnections,
+				External:          identity.IsExternal,
+				KeyExpiryDisabled: identity.KeyExpiryDisabled,
+			}
 		}
 		found = append(found, device)
 	}
@@ -809,7 +802,7 @@ func (r *Registry) tailscaleDNS(ctx context.Context) ([]any, error) {
 	for domain, resolvers := range found.SplitDNS {
 		splitDNS[domain] = resolverAddresses(resolvers)
 	}
-	return []any{TailscaleDNSRecord{
+	return []any{runtime.TailscaleDNSRecord{
 		Record:           "dns",
 		Nameservers:      resolverAddresses(found.Nameservers),
 		OverrideLocalDNS: found.Preferences.OverrideLocalDNS,
@@ -833,7 +826,7 @@ func (r *Registry) tailscaleSettings(ctx context.Context) ([]any, error) {
 			refuse(ctx, part.name, "", "", &ProviderError{Message: "tailscale withheld " + part.key, Failure: runtime.FailureClassPermission})
 		}
 	}
-	return []any{TailscaleSettingsRecord{
+	return []any{runtime.TailscaleSettingsRecord{
 		Record:                      "settings",
 		DevicesApprovalOn:           found.DevicesApprovalOn,
 		DevicesKeyDurationDays:      found.DevicesKeyDurationDays,
@@ -842,7 +835,7 @@ func (r *Registry) tailscaleSettings(ctx context.Context) ([]any, error) {
 		RegionalRoutingOn:           found.RegionalRoutingOn,
 		PostureIdentityCollectionOn: found.PostureIdentityCollectionOn,
 		HTTPSEnabled:                found.HTTPSEnabled,
-		ACLsExternallyManagedOn:     found.ACLsExternallyManagedOn,
+		AclsExternallyManagedOn:     found.ACLsExternallyManagedOn,
 	}}, nil
 }
 
@@ -858,7 +851,7 @@ func (r *Registry) tailscaleUsers(ctx context.Context) ([]any, error) {
 		if user.ID == "" {
 			continue
 		}
-		out = append(out, TailscaleUserRecord{
+		out = append(out, runtime.TailscaleUserRecord{
 			ID: user.ID, DisplayName: user.DisplayName, LoginName: user.LoginName,
 			Role: string(user.Role), Status: string(user.Status),
 			Created: stamp(user.Created), LastSeen: stamp(user.LastSeen),
@@ -905,7 +898,7 @@ func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.Tails
 	if key.Scopes == nil {
 		return read, nil
 	}
-	read.KeyType, read.Tags, read.Scopes = key.KeyType, key.Tags, &key.Scopes
+	read.KeyType, read.Tags, read.Scopes = &key.KeyType, &key.Tags, &key.Scopes
 	return read, nil
 }
 

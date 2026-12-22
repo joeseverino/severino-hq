@@ -880,10 +880,10 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     }
 
 
-def prune_routine(*, days: int, check_only: bool = False, batch: int = 1000) -> int:
+def prune_routine(*, days: int, check_only: bool = False) -> int:
     """Delete routine machine events older than ``days``; return how many.
 
-    Only ROUTINE_EVENTS with no user are eligible. Deleted in batches.
+    Only ROUTINE_EVENTS with no user are eligible.
     """
 
     if days < 1:
@@ -898,9 +898,4 @@ def prune_routine(*, days: int, check_only: bool = False, batch: int = 1000) -> 
     )
     if check_only:
         return eligible.count()
-    deleted = 0
-    while True:
-        ids = list(eligible.values_list("pk", flat=True)[:batch])
-        if not ids:
-            return deleted
-        deleted += AuditLog.objects.filter(pk__in=ids).delete()[0]
+    return database.delete_by_rows(eligible).total()

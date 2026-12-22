@@ -919,6 +919,55 @@
   },
   "components": {
     "schemas": {
+      "AccessAppRef": {
+        "properties": {
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AccessPolicyRecord": {
+        "properties": {
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AccessRule": {
+        "properties": {
+          "directive": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "directive",
+          "address"
+        ],
+        "type": "object"
+      },
       "Acknowledgement": {
         "additionalProperties": {
           "x-go-type": "any"
@@ -966,6 +1015,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "filtering_enabled": {
@@ -973,11 +1023,16 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           }
         },
         "required": [
-          "source"
+          "connection_ref",
+          "name",
+          "source",
+          "ids",
+          "addresses"
         ],
         "type": "object",
         "description": "One adguard.client record: DNS client."
@@ -997,6 +1052,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "protection_enabled": {
@@ -1004,6 +1060,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "dns_addresses": {
@@ -1014,21 +1071,30 @@
             "type": "array"
           },
           "upstreams": {
-            "default": [],
             "items": {
-              "$ref": "#/components/schemas/AdGuardDNSUpstreamRecord"
+              "$ref": "#/components/schemas/UpstreamRecord"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "upstream_mode": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "dnssec_enabled": {
             "type": [
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "filtering_enabled": {
@@ -1036,6 +1102,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "filter_lists": {
@@ -1043,6 +1110,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "filter_rules": {
@@ -1050,6 +1118,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "rewrites_enabled": {
@@ -1057,6 +1126,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "querylog_enabled": {
@@ -1064,6 +1134,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "querylog_retention_hours": {
@@ -1071,6 +1142,8 @@
               "number",
               "null"
             ],
+            "format": "double",
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "anonymize_client_ip": {
@@ -1078,50 +1151,17 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           }
         },
         "type": "object",
-        "description": "One adguard.dns record: DNS server."
-      },
-      "AdGuardDNSUpstreamRecord": {
-        "properties": {
-          "host": {
-            "default": "",
-            "type": "string"
-          },
-          "transport": {
-            "default": "dns",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
-      "AdGuardQuerySummaryQueryClientRecord": {
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "queries": {
-            "default": 0,
-            "type": "integer"
-          }
-        },
         "required": [
-          "address"
+          "connection_ref",
+          "version",
+          "dns_addresses"
         ],
-        "type": "object"
+        "description": "One adguard.dns record: DNS server."
       },
       "AdGuardQuerySummaryRecord": {
         "description": "One rewritten name over the window: counts, never the queries.",
@@ -1146,14 +1186,18 @@
             "type": "integer"
           },
           "clients": {
-            "default": [],
             "items": {
-              "$ref": "#/components/schemas/AdGuardQuerySummaryQueryClientRecord"
+              "$ref": "#/components/schemas/QueryClientRecord"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "last_seen": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -1161,11 +1205,18 @@
           },
           "window_hours": {
             "default": 0.0,
-            "type": "number"
+            "type": "number",
+            "format": "double"
           }
         },
         "required": [
-          "domain"
+          "connection_ref",
+          "domain",
+          "queries",
+          "blocked",
+          "client_count",
+          "last_seen",
+          "window_hours"
         ],
         "type": "object"
       },
@@ -1364,7 +1415,7 @@
               "number",
               "null"
             ],
-            "x-go-type": "float64",
+            "format": "double",
             "x-go-type-skip-optional-pointer": false
           },
           "largest_contentful_paint_ms": {
@@ -1373,8 +1424,8 @@
               "integer",
               "null"
             ],
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "description": "p75 in milliseconds; null when there were no samples."
           },
           "interaction_to_next_paint_ms": {
             "minimum": 0,
@@ -1382,8 +1433,8 @@
               "integer",
               "null"
             ],
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "description": "p75 in milliseconds; null when there were no samples."
           },
           "first_contentful_paint_ms": {
             "minimum": 0,
@@ -1391,8 +1442,8 @@
               "integer",
               "null"
             ],
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "description": "p75 in milliseconds; null when there were no samples."
           },
           "time_to_first_byte_ms": {
             "minimum": 0,
@@ -1400,8 +1451,8 @@
               "integer",
               "null"
             ],
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "description": "p75 in milliseconds; null when there were no samples."
           },
           "lcp_good": {
             "minimum": 0,
@@ -1496,6 +1547,34 @@
         ],
         "type": "object"
       },
+      "Annotation": {
+        "description": "One annotation of a failing job's check run: the file and line it names, its level (``failure``, ``warning``, ``notice``) and its message, in GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "line",
+          "level",
+          "message"
+        ]
+      },
       "AppliedOperationOutput": {
         "additionalProperties": false,
         "description": "The line an apply pass prints for one operation it ran.",
@@ -1559,7 +1638,7 @@
             "type": "string"
           },
           "read_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -1570,7 +1649,51 @@
           "connection_ref",
           "machine",
           "profile",
-          "outcome"
+          "outcome",
+          "user",
+          "key",
+          "said",
+          "read_at"
+        ],
+        "type": "object"
+      },
+      "Branch": {
+        "description": "One branch as the run's report says Renovate left it (``controller/host/renovate.go`` readReport).",
+        "properties": {
+          "repository": {
+            "pattern": "^([a-z0-9-]{1,39})/[a-z0-9._-]{1,100}$",
+            "type": "string"
+          },
+          "branch": {
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$",
+            "type": "string"
+          },
+          "result": {
+            "pattern": "^[a-z][a-z-]{0,39}$",
+            "type": "string"
+          },
+          "pull_request": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "upgrades": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Upgrade"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository",
+          "branch",
+          "result",
+          "upgrades"
         ],
         "type": "object"
       },
@@ -1687,7 +1810,12 @@
         "required": [
           "subscription",
           "uid",
-          "starts"
+          "occurrence",
+          "title",
+          "starts",
+          "ends",
+          "location",
+          "url"
         ],
         "type": "object"
       },
@@ -1727,6 +1855,98 @@
         ],
         "type": "object"
       },
+      "CheckRun": {
+        "description": "One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "conclusion": {
+            "default": "",
+            "type": "string"
+          },
+          "started_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "conclusion",
+          "started_at",
+          "completed_at",
+          "url"
+        ]
+      },
+      "Checks": {
+        "description": "A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.",
+        "properties": {
+          "state": {
+            "default": "",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "type": "integer"
+          },
+          "failing": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "running": {
+            "default": 0,
+            "type": "integer"
+          },
+          "names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "total",
+          "failing",
+          "running",
+          "names",
+          "failures"
+        ]
+      },
       "ClientAssertionSeconds": {
         "type": "integer",
         "default": 60,
@@ -1759,21 +1979,9 @@
         "required": [
           "connection_ref",
           "id",
+          "status",
           "granted"
         ],
-        "type": "object"
-      },
-      "CloudflareAccessAppAccessPolicyRecord": {
-        "properties": {
-          "id": {
-            "default": "",
-            "type": "string"
-          },
-          "name": {
-            "default": "",
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "CloudflareAccessAppRecord": {
@@ -1815,13 +2023,21 @@
           "policies": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareAccessAppAccessPolicyRecord"
+              "$ref": "#/components/schemas/AccessPolicyRecord"
             },
             "type": "array"
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "account_id",
+          "id",
+          "name",
+          "type",
+          "domain",
+          "destinations",
+          "session_duration",
+          "policies"
         ],
         "type": "object",
         "description": "One cloudflare.access_app record: Access application."
@@ -1876,19 +2092,6 @@
         },
         "type": "object"
       },
-      "CloudflareAccessServiceTokenAccessAppRef": {
-        "properties": {
-          "id": {
-            "default": "",
-            "type": "string"
-          },
-          "name": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "CloudflareAccessServiceTokenRecord": {
         "properties": {
           "connection_ref": {
@@ -1903,29 +2106,37 @@
             "type": "string"
           },
           "expires_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "apps": {
-            "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareAccessServiceTokenAccessAppRef"
+              "$ref": "#/components/schemas/AccessAppRef"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "id",
+          "name",
+          "expires_at",
+          "created_at"
         ],
         "type": "object",
         "description": "One cloudflare.access_service_token record: Access service token."
@@ -1965,7 +2176,7 @@
             "type": "string"
           },
           "sent": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -1973,7 +2184,15 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "account_id",
+          "id",
+          "alert_type",
+          "name",
+          "policy_id",
+          "description",
+          "mechanism_type",
+          "sent"
         ],
         "type": "object"
       },
@@ -2005,14 +2224,14 @@
             "type": "integer"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "updated_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -2072,7 +2291,26 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "account_id",
+          "database_id",
+          "database",
+          "id",
+          "created_at",
+          "updated_at",
+          "name",
+          "email",
+          "message",
+          "status",
+          "assigned_to",
+          "admin_notes",
+          "country",
+          "ip_address",
+          "browser",
+          "device",
+          "user_agent",
+          "source_url",
+          "turnstile"
         ],
         "type": "object"
       },
@@ -2093,7 +2331,7 @@
             "type": "string"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -2108,12 +2346,17 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           }
         },
         "required": [
+          "connection_ref",
+          "account_id",
           "name",
-          "uuid"
+          "uuid",
+          "created_at",
+          "version"
         ],
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
@@ -2155,7 +2398,7 @@
             "type": "string"
           },
           "expires_on": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -2163,7 +2406,15 @@
           }
         },
         "required": [
-          "zone"
+          "connection_ref",
+          "account_id",
+          "zone",
+          "id",
+          "type",
+          "hosts",
+          "status",
+          "certificate_authority",
+          "expires_on"
         ],
         "type": "object",
         "description": "One cloudflare.edge_certificate record: Edge certificate."
@@ -2190,8 +2441,12 @@
             "type": "string"
           },
           "description": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "hostnames": {
             "default": [],
@@ -2213,11 +2468,16 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "preserve_query_string": {
-            "default": false,
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "enabled": {
             "default": true,
@@ -2225,7 +2485,15 @@
           }
         },
         "required": [
-          "zone"
+          "connection_ref",
+          "account_id",
+          "zone",
+          "source",
+          "id",
+          "hostnames",
+          "target",
+          "target_host",
+          "enabled"
         ],
         "type": "object",
         "description": "One cloudflare.redirect record: Redirect."
@@ -2252,75 +2520,61 @@
             "type": "string"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "conns_active_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "config_source": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "ingress": {
-            "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareTunnelTunnelIngressRecord"
+              "$ref": "#/components/schemas/TunnelIngressRecord"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "connections": {
-            "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareTunnelTunnelConnectionRecord"
+              "$ref": "#/components/schemas/TunnelConnectionRecord"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "account_id",
+          "id",
+          "name",
+          "status",
+          "created_at",
+          "conns_active_at"
         ],
         "type": "object",
         "description": "One cloudflare.tunnel record: Tunnel."
-      },
-      "CloudflareTunnelTunnelConnectionRecord": {
-        "properties": {
-          "version": {
-            "default": "",
-            "type": "string"
-          },
-          "colo": {
-            "default": "",
-            "type": "string"
-          },
-          "origin_ip": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "CloudflareTunnelTunnelIngressRecord": {
-        "properties": {
-          "hostname": {
-            "type": "string"
-          },
-          "service": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "required": [
-          "hostname"
-        ],
-        "type": "object"
       },
       "CloudflareWorkerRecord": {
         "description": "One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.",
@@ -2339,7 +2593,7 @@
           "deployments": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerDeploymentRecord"
+              "$ref": "#/components/schemas/WorkerDeploymentRecord"
             },
             "type": "array"
           },
@@ -2365,7 +2619,7 @@
           "bindings": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerBindingRecord"
+              "$ref": "#/components/schemas/WorkerBindingRecord"
             },
             "type": "array"
           },
@@ -2382,44 +2636,46 @@
               "integer",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "errors": {
             "type": [
               "integer",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "cpu_time_us": {
             "type": [
               "integer",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "cpu_time_p50_us": {
             "type": [
               "number",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "format": "double",
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "cpu_time_p99_us": {
             "type": [
               "number",
               "null"
             ],
-            "default": null,
-            "x-go-type-skip-optional-pointer": false
+            "format": "double",
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "answers": {
             "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerAnswersRecord"
+              "$ref": "#/components/schemas/WorkerAnswersRecord"
             },
             "type": [
               "array",
@@ -2430,107 +2686,17 @@
           }
         },
         "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "CloudflareWorkerWorkerAnswersRecord": {
-        "description": "How many requests to one route the Worker answered with one status.",
-        "properties": {
-          "route": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer"
-          },
-          "requests": {
-            "type": "integer"
-          },
-          "last_hour": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "route",
-          "status",
-          "requests",
-          "last_hour"
-        ],
-        "type": "object"
-      },
-      "CloudflareWorkerWorkerBindingRecord": {
-        "description": "One binding of a version the Worker serves, by its type and the name the\ncode reads it by; what it points at and any value it carries are never kept.",
-        "properties": {
-          "type": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "name"
-        ],
-        "type": "object"
-      },
-      "CloudflareWorkerWorkerDeploymentRecord": {
-        "description": "One deployment of a Worker (List Deployments,\nhttps://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "created_on": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source": {
-            "default": "",
-            "type": "string"
-          },
-          "author_email": {
-            "default": "",
-            "type": "string"
-          },
-          "versions": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerVersionRecord"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "CloudflareWorkerWorkerVersionRecord": {
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "default": null
-          },
-          "percentage": {
-            "default": 100,
-            "type": "number"
-          },
-          "tag": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
+          "connection_ref",
+          "account_id",
+          "name",
+          "deployments",
+          "domains",
+          "on_workers_dev",
+          "previews",
+          "subdomain",
+          "bindings",
+          "logs",
+          "traces"
         ],
         "type": "object"
       },
@@ -2612,6 +2778,22 @@
         ],
         "type": "object"
       },
+      "Collaborator": {
+        "properties": {
+          "login": {
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "role"
+        ],
+        "type": "object"
+      },
       "CommitVerification": {
         "additionalProperties": false,
         "description": "Whether GitHub verified the commit's signature, and the GitHub account that authored it.",
@@ -2632,6 +2814,29 @@
           "verified",
           "reason",
           "author"
+        ],
+        "type": "object"
+      },
+      "ComposedExtension": {
+        "additionalProperties": false,
+        "description": "An extension a release's image composed, as its manifest names it.",
+        "properties": {
+          "id": {
+            "description": "Its id.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
         ],
         "type": "object"
       },
@@ -2989,6 +3194,45 @@
         ],
         "type": "object"
       },
+      "Delivery": {
+        "description": "One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.",
+        "properties": {
+          "guid": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "action": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "status_code": {
+            "default": 0,
+            "type": "integer"
+          },
+          "delivered_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "guid",
+          "event",
+          "action",
+          "status",
+          "status_code",
+          "delivered_at"
+        ],
+        "type": "object"
+      },
       "DependencyUpdatesOwner": {
         "additionalProperties": false,
         "description": "One account's opted-in repositories, each as owner/name under that account: what one token names.",
@@ -3045,6 +3289,148 @@
         ],
         "type": "object"
       },
+      "DeployKey": {
+        "properties": {
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "read_only": {
+            "default": false,
+            "type": "boolean"
+          },
+          "last_used": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "read_only",
+          "last_used",
+          "created_at"
+        ]
+      },
+      "Deployment": {
+        "description": "One deployment GitHub records, with its newest status; a release, one to production, also with who approved its run and its commit's subject and pull request. Where it stands is read from its status as the Deploy workflow wrote it, deploy/outcomes.json's standings and outcomes.",
+        "properties": {
+          "environment": {
+            "default": "",
+            "type": "string"
+          },
+          "sha": {
+            "default": "",
+            "type": "string"
+          },
+          "created_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "default": "",
+            "type": "string"
+          },
+          "state_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "run_id": {
+            "default": 0,
+            "type": "integer"
+          },
+          "check_failed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "image": {
+            "default": "",
+            "type": "string"
+          },
+          "outcome": {
+            "default": "",
+            "type": "string"
+          },
+          "ended_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "default": "",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "type": "string"
+          },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleasePull"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "run": {
+            "default": "",
+            "type": "string"
+          },
+          "told": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "environment",
+          "sha",
+          "created_at",
+          "state",
+          "state_at",
+          "description",
+          "url",
+          "run_id",
+          "check_failed",
+          "image",
+          "outcome",
+          "ended_at",
+          "approved_by",
+          "subject",
+          "run",
+          "told"
+        ]
+      },
       "FailureClass": {
         "type": "string",
         "description": "Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.",
@@ -3088,14 +3474,14 @@
             "type": "integer"
           },
           "resets_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "started_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -3108,9 +3494,12 @@
         "required": [
           "connection_ref",
           "installation",
+          "account",
           "limit",
           "used",
           "remaining",
+          "resets_at",
+          "started_at",
           "spent"
         ],
         "type": "object"
@@ -3192,44 +3581,6 @@
         ],
         "type": "object"
       },
-      "GitHubDependencyRunBranch": {
-        "description": "One branch as the run's report says Renovate left it\n(``controller/host/renovate.go`` readReport).",
-        "properties": {
-          "repository": {
-            "pattern": "^([a-z0-9-]{1,39})/[a-z0-9._-]{1,100}$",
-            "type": "string"
-          },
-          "branch": {
-            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$",
-            "type": "string"
-          },
-          "result": {
-            "pattern": "^[a-z][a-z-]{0,39}$",
-            "type": "string"
-          },
-          "pull_request": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "default": null
-          },
-          "upgrades": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubDependencyRunUpgrade"
-            },
-            "maxItems": 20,
-            "type": "array"
-          }
-        },
-        "required": [
-          "repository",
-          "branch",
-          "result"
-        ],
-        "type": "object"
-      },
       "GitHubDependencyRunRecord": {
         "description": "One account's update run: what root reported of it, never its log.",
         "properties": {
@@ -3253,17 +3604,18 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "x-go-type-skip-optional-pointer": false
           },
           "started_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "finished_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -3272,7 +3624,7 @@
           "branches": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubDependencyRunBranch"
+              "$ref": "#/components/schemas/Branch"
             },
             "maxItems": 500,
             "type": "array"
@@ -3280,40 +3632,12 @@
         },
         "required": [
           "owner",
+          "repositories",
           "outcome",
-          "exit_code"
-        ],
-        "type": "object"
-      },
-      "GitHubDependencyRunUpgrade": {
-        "description": "One dependency a branch moves, as the run's report says Renovate would\nmove it (``controller/host/renovate.go`` readReport).",
-        "properties": {
-          "file": {
-            "type": "string"
-          },
-          "image": {
-            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
-            "type": "string"
-          },
-          "tag": {
-            "default": "",
-            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$|^$",
-            "type": "string"
-          },
-          "digest": {
-            "default": "",
-            "pattern": "^(sha256:[0-9a-f]{64})?$",
-            "type": "string"
-          },
-          "update_type": {
-            "default": "",
-            "pattern": "^([a-zA-Z]{1,39})?$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file",
-          "image"
+          "exit_code",
+          "started_at",
+          "finished_at",
+          "branches"
         ],
         "type": "object"
       },
@@ -3616,7 +3940,12 @@
         "required": [
           "connection_ref",
           "installation",
-          "account"
+          "account",
+          "app",
+          "url",
+          "selection",
+          "repositories",
+          "permissions"
         ],
         "type": "object"
       },
@@ -3654,30 +3983,8 @@
         },
         "type": "object"
       },
-      "GitHubOpenPullRequestAnnotation": {
-        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
-        "properties": {
-          "path": {
-            "default": "",
-            "type": "string"
-          },
-          "line": {
-            "default": 0,
-            "type": "integer"
-          },
-          "level": {
-            "default": "",
-            "type": "string"
-          },
-          "message": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "GitHubOpenPullRequestCheckRun": {
-        "description": "One check as its last run stands: a workflow run's job, another app's\ncheck, or a commit status, in GitHub's words, lower-cased, with when it\nstarted and finished and its page where GitHub says them.",
+        "description": "One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.",
         "properties": {
           "name": {
             "default": "",
@@ -3712,48 +4019,8 @@
         },
         "type": "object"
       },
-      "GitHubOpenPullRequestChecks": {
-        "description": "A commit's checks, each standing as its last run did, and why each\nfailing job of a workflow run failed, by the job's name.",
-        "properties": {
-          "state": {
-            "default": "",
-            "type": "string"
-          },
-          "total": {
-            "default": 0,
-            "type": "integer"
-          },
-          "failing": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "running": {
-            "default": 0,
-            "type": "integer"
-          },
-          "names": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "failures": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
-            },
-            "default": {},
-            "maxProperties": 4,
-            "type": "object"
-          }
-        },
-        "type": "object"
-      },
       "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed at, the error GitHub's log of that step marks, the step's last lines of output before it, the annotations its check run carries, and what its sealed failure logs say where the controller holds their identity; for any other check, no step, its output's title as the error and its summary as the log. Each is the check's own words, bounded (``github_failures.go``, ``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -3773,7 +4040,7 @@
           "annotations": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestAnnotation"
+              "$ref": "#/components/schemas/Annotation"
             },
             "maxItems": 50,
             "type": "array"
@@ -3781,7 +4048,7 @@
           "withheld": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestWithheldLog"
+              "$ref": "#/components/schemas/WithheldLog"
             },
             "maxItems": 8,
             "type": "array"
@@ -3789,32 +4056,6 @@
           "job": {
             "default": 0,
             "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubOpenPullRequestPullFile": {
-        "description": "One file a pull request changes.",
-        "properties": {
-          "path": {
-            "default": "",
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "additions": {
-            "default": 0,
-            "type": "integer"
-          },
-          "deletions": {
-            "default": 0,
-            "type": "integer"
-          },
-          "app": {
-            "default": "",
-            "type": "string"
           }
         },
         "type": "object"
@@ -3849,14 +4090,14 @@
             "type": "boolean"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "updated_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -3900,19 +4141,20 @@
           "check_runs": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+              "$ref": "#/components/schemas/CheckRun"
             },
             "type": "array"
           },
           "checks": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/GitHubOpenPullRequestChecks"
+                "$ref": "#/components/schemas/Checks"
               },
               {
                 "type": "null"
               }
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "alerts": {
@@ -3935,7 +4177,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestPullFile"
+              "$ref": "#/components/schemas/PullFile"
             },
             "type": [
               "array",
@@ -3973,25 +4215,28 @@
         },
         "required": [
           "connection_ref",
-          "repository"
+          "repository",
+          "number",
+          "title",
+          "url",
+          "author",
+          "draft",
+          "created_at",
+          "updated_at",
+          "head",
+          "base",
+          "branch",
+          "base_branch",
+          "labels",
+          "head_repository",
+          "mergeable_state",
+          "review_state",
+          "check_runs",
+          "alerts",
+          "changed_files",
+          "artifact_problem",
+          "carried"
         ],
-        "type": "object"
-      },
-      "GitHubOpenPullRequestWithheldLog": {
-        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
         "type": "object"
       },
       "GitHubProfilePlan": {
@@ -4046,7 +4291,7 @@
             "type": "integer"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -4095,7 +4340,23 @@
           }
         },
         "required": [
-          "login"
+          "login",
+          "name",
+          "bio",
+          "url",
+          "followers",
+          "following",
+          "public_repos",
+          "created_at",
+          "company",
+          "location",
+          "website",
+          "social",
+          "public_gists",
+          "hireable",
+          "avatar",
+          "starred",
+          "watched"
         ],
         "type": "object",
         "description": "One github.profile record: GitHub profile."
@@ -4309,7 +4570,8 @@
             "type": [
               "object",
               "null"
-            ]
+            ],
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
@@ -4335,200 +4597,6 @@
         "required": [
           "held"
         ],
-        "type": "object"
-      },
-      "GitHubRepositoryAnnotation": {
-        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
-        "properties": {
-          "path": {
-            "default": "",
-            "type": "string"
-          },
-          "line": {
-            "default": 0,
-            "type": "integer"
-          },
-          "level": {
-            "default": "",
-            "type": "string"
-          },
-          "message": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubRepositoryChecks": {
-        "description": "A commit's checks, each standing as its last run did, and why each\nfailing job of a workflow run failed, by the job's name.",
-        "properties": {
-          "state": {
-            "default": "",
-            "type": "string"
-          },
-          "total": {
-            "default": 0,
-            "type": "integer"
-          },
-          "failing": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "running": {
-            "default": 0,
-            "type": "integer"
-          },
-          "names": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "failures": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/GitHubRepositoryJobFailure"
-            },
-            "default": {},
-            "maxProperties": 4,
-            "type": "object"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubRepositoryCollaborator": {
-        "properties": {
-          "login": {
-            "type": "string"
-          },
-          "role": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "required": [
-          "login"
-        ],
-        "type": "object"
-      },
-      "GitHubRepositoryDeployKey": {
-        "properties": {
-          "title": {
-            "default": "",
-            "type": "string"
-          },
-          "read_only": {
-            "default": false,
-            "type": "boolean"
-          },
-          "last_used": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "created_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "GitHubRepositoryDeployment": {
-        "description": "One deployment GitHub records, with its newest status; a release, one\nto production, also with who approved its run and its commit's subject\nand pull request. Where it stands is read from its status as the Deploy\nworkflow wrote it, deploy/outcomes.json's standings and outcomes.",
-        "properties": {
-          "environment": {
-            "default": "",
-            "type": "string"
-          },
-          "sha": {
-            "default": "",
-            "type": "string"
-          },
-          "created_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "state": {
-            "default": "",
-            "type": "string"
-          },
-          "state_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "description": {
-            "default": "",
-            "type": "string"
-          },
-          "url": {
-            "default": "",
-            "type": "string"
-          },
-          "run_id": {
-            "default": 0,
-            "type": "integer"
-          },
-          "check_failed": {
-            "default": false,
-            "type": "boolean"
-          },
-          "image": {
-            "default": "",
-            "type": "string"
-          },
-          "outcome": {
-            "default": "",
-            "type": "string"
-          },
-          "ended_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "approved_by": {
-            "default": "",
-            "type": "string"
-          },
-          "subject": {
-            "default": "",
-            "type": "string"
-          },
-          "pull_request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GitHubRepositoryReleasePull"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "run": {
-            "default": "",
-            "type": "string"
-          },
-          "told": {
-            "default": false,
-            "type": "boolean"
-          }
-        },
         "type": "object"
       },
       "GitHubRepositoryHeld": {
@@ -4577,7 +4645,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
@@ -4590,47 +4659,6 @@
           "releases",
           "apps"
         ],
-        "type": "object"
-      },
-      "GitHubRepositoryJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
-        "properties": {
-          "step": {
-            "default": "",
-            "type": "string"
-          },
-          "error": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "annotations": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryAnnotation"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "withheld": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryWithheldLog"
-            },
-            "maxItems": 8,
-            "type": "array"
-          },
-          "job": {
-            "default": 0,
-            "type": "integer"
-          }
-        },
         "type": "object"
       },
       "GitHubRepositoryRecord": {
@@ -4658,7 +4686,7 @@
             "type": "string"
           },
           "pushed_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -4669,7 +4697,7 @@
             "type": "object"
           },
           "checks": {
-            "$ref": "#/components/schemas/GitHubRepositoryChecks",
+            "$ref": "#/components/schemas/Checks",
             "default": {
               "state": "",
               "total": 0,
@@ -4698,12 +4726,13 @@
               "object",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "deployments": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryDeployment"
+              "$ref": "#/components/schemas/Deployment"
             },
             "type": "array"
           },
@@ -4748,6 +4777,7 @@
               "object",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "environments": {
@@ -4774,12 +4804,13 @@
           "access": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/GitHubRepositoryRepositoryAccess"
+                "$ref": "#/components/schemas/RepositoryAccess"
               },
               {
                 "type": "null"
               }
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "variables": {
@@ -4846,7 +4877,7 @@
             "type": "string"
           },
           "read_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -4859,222 +4890,32 @@
         },
         "required": [
           "connection_ref",
-          "repository"
+          "repository",
+          "private",
+          "archived",
+          "url",
+          "default_branch",
+          "pushed_at",
+          "head",
+          "checks",
+          "pull_request_checks",
+          "waiting",
+          "deployments",
+          "alerts",
+          "artifacts",
+          "environments",
+          "runners",
+          "images",
+          "compose",
+          "updater",
+          "compose_images",
+          "builds",
+          "fingerprint",
+          "read_at",
+          "carried"
         ],
         "type": "object",
         "description": "One github.repository record: GitHub repository."
-      },
-      "GitHubRepositoryReleasePull": {
-        "description": "The merged pull request a release's commit came from.",
-        "properties": {
-          "number": {
-            "default": 0,
-            "type": "integer"
-          },
-          "title": {
-            "default": "",
-            "type": "string"
-          },
-          "url": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubRepositoryRepositoryAccess": {
-        "description": "Who and what can reach a repository, and how its Actions may run.",
-        "properties": {
-          "visibility": {
-            "default": "",
-            "type": "string"
-          },
-          "collaborators": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryCollaborator"
-            },
-            "type": "array"
-          },
-          "deploy_keys": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryDeployKey"
-            },
-            "type": "array"
-          },
-          "allowed_actions": {
-            "default": "",
-            "type": "string"
-          },
-          "pinning_required": {
-            "default": false,
-            "type": "boolean"
-          },
-          "token": {
-            "enum": [
-              "read",
-              "write"
-            ],
-            "type": "string"
-          },
-          "token_approves_reviews": {
-            "default": false,
-            "type": "boolean"
-          },
-          "vulnerability_alerts": {
-            "default": false,
-            "type": "boolean"
-          },
-          "security": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GitHubRepositorySecurity"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "type": "object"
-      },
-      "GitHubRepositorySecurity": {
-        "description": "Each feature of GitHub's ``security_and_analysis`` HQ reads, by\nGitHub's own name; one the plan does not offer is absent.\n\nDeclared here so the bridge's door takes the names as the contract's own,\nthough several hold the word \"secret\": each holds only a status.",
-        "properties": {
-          "advanced_security": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "code_security": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "dependabot_security_updates": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_push_protection": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_non_provider_patterns": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_validity_checks": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_ai_detection": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_delegated_alert_dismissal": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "secret_scanning_delegated_bypass": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          }
-        },
-        "type": "object"
-      },
-      "GitHubRepositoryWithheldLog": {
-        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object"
       },
       "GitHubRunHeld": {
         "additionalProperties": false,
@@ -5090,41 +4931,6 @@
         "required": [
           "id",
           "updated_at"
-        ],
-        "type": "object"
-      },
-      "GitHubWebhookDelivery": {
-        "description": "One attempt at delivering an event of the App's webhook, as GitHub's delivery log says it.",
-        "properties": {
-          "guid": {
-            "type": "string"
-          },
-          "event": {
-            "type": "string"
-          },
-          "action": {
-            "default": "",
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "status_code": {
-            "default": 0,
-            "type": "integer"
-          },
-          "delivered_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "guid",
-          "event"
         ],
         "type": "object"
       },
@@ -5154,7 +4960,7 @@
           "deliveries": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubWebhookDelivery"
+              "$ref": "#/components/schemas/Delivery"
             },
             "maxItems": 100,
             "type": "array"
@@ -5163,107 +4969,11 @@
         "required": [
           "connection_ref",
           "app",
-          "owner"
+          "owner",
+          "organization",
+          "events",
+          "deliveries"
         ],
-        "type": "object"
-      },
-      "GitHubWorkflowRunAnnotation": {
-        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
-        "properties": {
-          "path": {
-            "default": "",
-            "type": "string"
-          },
-          "line": {
-            "default": 0,
-            "type": "integer"
-          },
-          "level": {
-            "default": "",
-            "type": "string"
-          },
-          "message": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubWorkflowRunCheckRun": {
-        "description": "One check as its last run stands: a workflow run's job, another app's\ncheck, or a commit status, in GitHub's words, lower-cased, with when it\nstarted and finished and its page where GitHub says them.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "conclusion": {
-            "default": "",
-            "type": "string"
-          },
-          "started_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "completed_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "url": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "GitHubWorkflowRunJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
-        "properties": {
-          "step": {
-            "default": "",
-            "type": "string"
-          },
-          "error": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "annotations": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubWorkflowRunAnnotation"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "withheld": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/GitHubWorkflowRunWithheldLog"
-            },
-            "maxItems": 8,
-            "type": "array"
-          },
-          "job": {
-            "default": 0,
-            "type": "integer"
-          }
-        },
         "type": "object"
       },
       "GitHubWorkflowRunRecord": {
@@ -5308,14 +5018,14 @@
             "type": "string"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "updated_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -5324,13 +5034,13 @@
           "jobs": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GitHubWorkflowRunCheckRun"
+              "$ref": "#/components/schemas/CheckRun"
             },
             "type": "array"
           },
           "failures": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/GitHubWorkflowRunJobFailure"
+              "$ref": "#/components/schemas/JobFailure"
             },
             "default": {},
             "maxProperties": 4,
@@ -5347,25 +5057,22 @@
         },
         "required": [
           "connection_ref",
-          "repository"
+          "repository",
+          "branch",
+          "name",
+          "id",
+          "event",
+          "sha",
+          "status",
+          "conclusion",
+          "url",
+          "created_at",
+          "updated_at",
+          "jobs",
+          "failures",
+          "carried",
+          "kept"
         ],
-        "type": "object"
-      },
-      "GitHubWorkflowRunWithheldLog": {
-        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "log": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
         "type": "object"
       },
       "GlanceMachineTarget": {
@@ -5443,8 +5150,8 @@
         "description": "A machine read through its Docker environment: what its running\ncontainers take of it. ``cpu_percent`` is a share of the whole machine.\nHow many there are is the sweep's to count (``ContainerCount``).",
         "properties": {
           "cpu_percent": {
-            "format": "double",
-            "type": "number"
+            "type": "number",
+            "format": "double"
           },
           "cores": {
             "type": "integer"
@@ -5476,15 +5183,15 @@
         "description": "A machine read over SSH, as the controller's host script prints it.",
         "properties": {
           "cpu_percent": {
-            "format": "double",
-            "type": "number"
+            "type": "number",
+            "format": "double"
           },
           "cores": {
             "type": "integer"
           },
           "load_1m": {
-            "format": "double",
-            "type": "number"
+            "type": "number",
+            "format": "double"
           },
           "memory_used": {
             "minimum": 0,
@@ -5527,9 +5234,9 @@
             "type": "string"
           },
           "temperature": {
-            "format": "double",
             "type": "number",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "format": "double"
           },
           "temperature_unit": {
             "default": "",
@@ -5755,6 +5462,10 @@
         },
         "required": [
           "pending",
+          "since",
+          "packages",
+          "scheduled_action",
+          "scheduled_at",
           "read_at",
           "connection_ref"
         ],
@@ -5832,7 +5543,7 @@
             "type": "boolean"
           },
           "read_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -5840,7 +5551,11 @@
           }
         },
         "required": [
-          "record"
+          "record",
+          "interface",
+          "accept_requires_interface",
+          "foreign_interface_dropped",
+          "read_at"
         ],
         "type": "object",
         "description": "One host.firewall record: Host firewall."
@@ -5895,7 +5610,7 @@
             "type": "array"
           },
           "read_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -5904,7 +5619,12 @@
         },
         "required": [
           "record",
-          "connection_ref"
+          "connection_ref",
+          "firewall_unit",
+          "public_addresses",
+          "ports_checked",
+          "answered_publicly",
+          "read_at"
         ],
         "type": "object",
         "description": "One host.perimeter record: Open-port test."
@@ -5953,30 +5673,11 @@
         },
         "required": [
           "pending",
+          "since",
+          "packages",
+          "scheduled_action",
+          "scheduled_at",
           "read_at"
-        ],
-        "type": "object"
-      },
-      "HostRehearsalComposedExtension": {
-        "additionalProperties": false,
-        "description": "An extension a release's image composed, as its manifest names it.",
-        "properties": {
-          "id": {
-            "description": "Its id.",
-            "maxLength": 100,
-            "pattern": "^[!-~]+$",
-            "type": "string"
-          },
-          "version": {
-            "description": "Its version.",
-            "maxLength": 100,
-            "pattern": "^[!-~]+$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "version"
         ],
         "type": "object"
       },
@@ -6008,7 +5709,7 @@
             "default": [],
             "description": "Each check it ran, in the order it ran them.",
             "items": {
-              "$ref": "#/components/schemas/HostRehearsalRehearsedCheck"
+              "$ref": "#/components/schemas/RehearsedCheck"
             },
             "maxItems": 13,
             "type": "array"
@@ -6024,7 +5725,7 @@
             "default": [],
             "description": "Each page it walked, by path.",
             "items": {
-              "$ref": "#/components/schemas/HostRehearsalRehearsedPage"
+              "$ref": "#/components/schemas/RehearsedPage"
             },
             "maxItems": 400,
             "type": "array"
@@ -6033,7 +5734,7 @@
             "default": [],
             "description": "Each extension its image composed.",
             "items": {
-              "$ref": "#/components/schemas/HostRehearsalComposedExtension"
+              "$ref": "#/components/schemas/ComposedExtension"
             },
             "maxItems": 100,
             "type": "array"
@@ -6044,6 +5745,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null,
             "description": "Its web container's cgroup memory.current before the walk, in bytes."
           },
@@ -6053,6 +5755,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null,
             "description": "Its web container's cgroup memory.peak after the walk, in bytes."
           },
@@ -6062,6 +5765,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null,
             "description": "Milliseconds from its web container's start to its first ready answer."
           }
@@ -6069,101 +5773,11 @@
         "required": [
           "revision",
           "image",
-          "result"
-        ],
-        "type": "object"
-      },
-      "HostRehearsalRehearsedCheck": {
-        "additionalProperties": false,
-        "description": "One check a release's rehearsal ran, and what it found.",
-        "properties": {
-          "name": {
-            "description": "The check, as the Deploy job's log line names it.",
-            "enum": [
-              "sandbox",
-              "env",
-              "copy",
-              "migrate",
-              "ready",
-              "socket",
-              "integrity",
-              "stored",
-              "jobs",
-              "memory",
-              "plan",
-              "pages",
-              "live"
-            ],
-            "type": "string"
-          },
-          "outcome": {
-            "description": "What it found, such as `ok`.",
-            "maxLength": 200,
-            "pattern": "^[!-~]+$",
-            "type": "string"
-          },
-          "held": {
-            "description": "Whether what it found lets the release through.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "outcome",
-          "held"
-        ],
-        "type": "object"
-      },
-      "HostRehearsalRehearsedPage": {
-        "additionalProperties": false,
-        "description": "What one page cost to draw in a release's rehearsal, as\n``manage.py page_costs`` measured it (``hq.platform.core.page_costs``).",
-        "properties": {
-          "page": {
-            "description": "The page's path.",
-            "maxLength": 255,
-            "pattern": "^/[!-~]*$",
-            "type": "string"
-          },
-          "status": {
-            "description": "The HTTP status it answered.",
-            "maximum": 599,
-            "minimum": 100,
-            "type": "integer"
-          },
-          "queries": {
-            "description": "Every SQL statement it sent.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "repeated_queries": {
-            "description": "Each repeat of a statement it had already sent.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "rows": {
-            "description": "The records its tables drew.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "html_bytes": {
-            "description": "The bytes of HTML it answered.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "row_html_bytes": {
-            "description": "The bytes of HTML its records' rows took.",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "page",
-          "status",
-          "queries",
-          "repeated_queries",
-          "rows",
-          "html_bytes",
-          "row_html_bytes"
+          "result",
+          "checks",
+          "reason",
+          "pages",
+          "extensions"
         ],
         "type": "object"
       },
@@ -6195,180 +5809,21 @@
           "status": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HostRenderStatusSecretRenderStatus"
+                "$ref": "#/components/schemas/SecretRenderStatus"
               },
               {
                 "type": "null"
               }
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           }
         },
         "required": [
           "renderer",
-          "state"
+          "state",
+          "reason"
         ],
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderAttempt": {
-        "properties": {
-          "at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "outcome": {
-            "default": "unreadable",
-            "type": "string"
-          },
-          "failure": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderConnect": {
-        "properties": {
-          "read_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "version": {
-            "default": "unreadable",
-            "type": "string"
-          },
-          "dependencies": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/HostRenderStatusSecretRenderDependency"
-            },
-            "maxItems": 16,
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderCounts": {
-        "properties": {
-          "items_read": {
-            "default": 0,
-            "type": "integer"
-          },
-          "connections": {
-            "default": 0,
-            "type": "integer"
-          },
-          "app_variables": {
-            "default": 0,
-            "type": "integer"
-          },
-          "identities": {
-            "default": 0,
-            "type": "integer"
-          },
-          "signing_keys": {
-            "default": 0,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderDependency": {
-        "properties": {
-          "service": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "service",
-          "status"
-        ],
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderStatus": {
-        "description": "The renderer's status document, as ``secretstatus.Status`` declares it.",
-        "properties": {
-          "last_attempt": {
-            "$ref": "#/components/schemas/HostRenderStatusSecretRenderAttempt"
-          },
-          "last_success": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostRenderStatusSecretRenderSuccess"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "connect": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HostRenderStatusSecretRenderConnect"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "required": [
-          "last_attempt"
-        ],
-        "type": "object"
-      },
-      "HostRenderStatusSecretRenderSuccess": {
-        "properties": {
-          "at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "rendered_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "content_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "default": null
-          },
-          "attribute_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "default": null
-          },
-          "counts": {
-            "$ref": "#/components/schemas/HostRenderStatusSecretRenderCounts",
-            "default": {
-              "items_read": 0,
-              "connections": 0,
-              "app_variables": 0,
-              "identities": 0,
-              "signing_keys": 0
-            }
-          }
-        },
         "type": "object"
       },
       "HostService": {
@@ -6404,7 +5859,7 @@
           "signers": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/HostTailnetLockTailnetLockSigner"
+              "$ref": "#/components/schemas/TailnetLockSigner"
             },
             "maxItems": 64,
             "type": "array"
@@ -6418,38 +5873,11 @@
           }
         },
         "required": [
-          "record"
-        ],
-        "type": "object"
-      },
-      "HostTailnetLockTailnetLockSigner": {
-        "description": "One key tailnet lock trusts to sign: the public half a device holds,\nthe kind of key it is, its votes and the labels it was added with.",
-        "properties": {
-          "key": {
-            "pattern": "^tlpub:[0-9a-f]{1,128}$",
-            "type": "string"
-          },
-          "kind": {
-            "default": "",
-            "maxLength": 32,
-            "type": "string"
-          },
-          "votes": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "metadata": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "default": {},
-            "maxProperties": 16,
-            "type": "object"
-          }
-        },
-        "required": [
-          "key"
+          "record",
+          "enabled",
+          "node_key_signed",
+          "signers",
+          "locked_out"
         ],
         "type": "object"
       },
@@ -6595,9 +6023,26 @@
         },
         "required": [
           "unit",
+          "title",
           "load",
+          "file_state",
           "active",
           "sub",
+          "result",
+          "main_code",
+          "main_status",
+          "started_at",
+          "ended_at",
+          "condition",
+          "condition_at",
+          "last_trigger_at",
+          "next_elapse_at",
+          "activates",
+          "restarts",
+          "active_at",
+          "requires",
+          "status",
+          "foreign",
           "read_at"
         ],
         "type": "object"
@@ -6624,6 +6069,27 @@
           "mode",
           "claimed",
           "phases"
+        ],
+        "type": "object"
+      },
+      "ImageUser": {
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "reference": {
+            "default": "",
+            "type": "string"
+          },
+          "service": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "container",
+          "reference",
+          "service"
         ],
         "type": "object"
       },
@@ -6754,6 +6220,55 @@
         },
         "description": "One pass's readings, by kind name.",
         "type": "object"
+      },
+      "JobFailure": {
+        "description": "Why one failing check failed: for a workflow's job, the step it failed at, the error GitHub's log of that step marks, the step's last lines of output before it, the annotations its check run carries, and what its sealed failure logs say where the controller holds their identity; for any other check, no step, its output's title as the error and its summary as the log. Each is the check's own words, bounded (``github_failures.go``, ``github_checks.go``).",
+        "properties": {
+          "step": {
+            "default": "",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WithheldLog"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "error",
+          "log",
+          "annotations",
+          "withheld",
+          "job"
+        ]
       },
       "JobOutcome": {
         "additionalProperties": false,
@@ -6923,18 +6438,24 @@
         ],
         "type": "object"
       },
-      "NPMAccessListAccessRule": {
+      "MountUser": {
         "properties": {
-          "directive": {
+          "container": {
             "type": "string"
           },
-          "address": {
+          "destination": {
+            "default": "",
             "type": "string"
+          },
+          "read_only": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "directive",
-          "address"
+          "container",
+          "destination",
+          "read_only"
         ],
         "type": "object"
       },
@@ -6962,7 +6483,7 @@
           "clients": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/NPMAccessListAccessRule"
+              "$ref": "#/components/schemas/AccessRule"
             },
             "type": "array"
           },
@@ -6982,7 +6503,14 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "id",
+          "name",
+          "satisfy_any",
+          "pass_auth",
+          "clients",
+          "logins",
+          "protects"
         ],
         "type": "object",
         "description": "One npm.access_list record: NPM access list."
@@ -7012,7 +6540,7 @@
             "type": "array"
           },
           "expires_on": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -7027,7 +6555,13 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "id",
+          "name",
+          "provider",
+          "domains",
+          "expires_on",
+          "serves"
         ],
         "type": "object",
         "description": "One npm.certificate record: NPM certificate."
@@ -7062,7 +6596,12 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "id",
+          "hostnames",
+          "certificate",
+          "ssl_forced",
+          "enabled"
         ],
         "type": "object",
         "description": "One npm.dead_host record: NPM dead host."
@@ -7096,6 +6635,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "preserve_path": {
@@ -7116,7 +6656,15 @@
           }
         },
         "required": [
-          "id"
+          "connection_ref",
+          "id",
+          "hostnames",
+          "target",
+          "target_host",
+          "preserve_path",
+          "ssl_forced",
+          "certificate",
+          "enabled"
         ],
         "type": "object",
         "description": "One npm.redirect record: NPM redirect."
@@ -7142,6 +6690,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "tcp": {
@@ -7158,8 +6707,13 @@
           }
         },
         "required": [
+          "connection_ref",
           "id",
-          "incoming_port"
+          "incoming_port",
+          "forwarding_host",
+          "tcp",
+          "udp",
+          "enabled"
         ],
         "type": "object",
         "description": "One npm.stream record: NPM stream."
@@ -7335,8 +6889,8 @@
                 "type": "null"
               }
             ],
-            "x-go-type": "PlannedOperation",
-            "x-go-type-skip-optional-pointer": false
+            "x-go-type-skip-optional-pointer": false,
+            "x-go-type": "PlannedOperation"
           }
         },
         "required": [
@@ -7978,6 +7532,28 @@
           "PocketIDManagerScopes"
         ]
       },
+      "PortBinding": {
+        "properties": {
+          "container_port": {
+            "default": "",
+            "type": "string"
+          },
+          "host_ip": {
+            "default": "",
+            "type": "string"
+          },
+          "host_port": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "container_port",
+          "host_ip",
+          "host_port"
+        ]
+      },
       "PortainerComposeProjectRecord": {
         "properties": {
           "connection_ref": {
@@ -7988,6 +7564,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "host": {
@@ -8007,23 +7584,35 @@
             "type": "string"
           },
           "status": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "working_dir": {
             "default": "",
             "type": "string"
           },
           "config_files": {
-            "default": [],
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "entry_point": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "containers": {
             "default": [],
@@ -8034,7 +7623,13 @@
           }
         },
         "required": [
-          "connection_ref"
+          "connection_ref",
+          "host",
+          "host_address",
+          "name",
+          "source",
+          "working_dir",
+          "containers"
         ],
         "type": "object",
         "description": "One portainer.compose_project record: Compose project."
@@ -8080,7 +7675,7 @@
             "type": "string"
           },
           "snapshot_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -8089,29 +7684,19 @@
         },
         "required": [
           "connection_ref",
-          "id"
+          "id",
+          "name",
+          "host",
+          "address",
+          "local",
+          "type",
+          "status",
+          "agent_version",
+          "docker_version",
+          "snapshot_at"
         ],
         "type": "object",
         "description": "One portainer.environment record: Docker environment."
-      },
-      "PortainerImageImageUser": {
-        "properties": {
-          "container": {
-            "type": "string"
-          },
-          "reference": {
-            "default": "",
-            "type": "string"
-          },
-          "service": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "required": [
-          "container"
-        ],
-        "type": "object"
       },
       "PortainerImageRecord": {
         "properties": {
@@ -8123,6 +7708,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "host": {
@@ -8152,7 +7738,7 @@
             "type": "array"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -8163,18 +7749,26 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "containers": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/PortainerImageImageUser"
+              "$ref": "#/components/schemas/ImageUser"
             },
             "type": "array"
           }
         },
         "required": [
-          "connection_ref"
+          "connection_ref",
+          "host",
+          "host_address",
+          "id",
+          "tags",
+          "digests",
+          "created_at",
+          "containers"
         ],
         "type": "object",
         "description": "One portainer.image record: Docker image."
@@ -8189,6 +7783,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "host": {
@@ -8235,27 +7830,19 @@
           }
         },
         "required": [
-          "connection_ref"
+          "connection_ref",
+          "host",
+          "host_address",
+          "id",
+          "name",
+          "driver",
+          "scope",
+          "internal",
+          "subnets",
+          "containers"
         ],
         "type": "object",
         "description": "One portainer.network record: Docker network."
-      },
-      "PortainerRuntimePortBinding": {
-        "properties": {
-          "container_port": {
-            "default": "",
-            "type": "string"
-          },
-          "host_ip": {
-            "default": "",
-            "type": "string"
-          },
-          "host_port": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object"
       },
       "PortainerRuntimeRecord": {
         "description": "How one container is run, from Docker's inspect of it. Only what decides what the container can reach or do on its machine. The inspect document also carries the environment, the command line and every label, where secrets live, and none of those is named here, so none can be stored.",
@@ -8268,6 +7855,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "host": {
@@ -8348,14 +7936,14 @@
           "mounts": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/PortainerRuntimeRuntimeMount"
+              "$ref": "#/components/schemas/RuntimeMount"
             },
             "type": "array"
           },
           "port_bindings": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/PortainerRuntimePortBinding"
+              "$ref": "#/components/schemas/PortBinding"
             },
             "type": "array"
           },
@@ -8372,7 +7960,8 @@
           },
           "cpu_limit": {
             "default": 0.0,
-            "type": "number"
+            "type": "number",
+            "format": "double"
           },
           "pids_limit": {
             "default": 0,
@@ -8395,7 +7984,7 @@
             "type": "integer"
           },
           "started_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -8414,7 +8003,7 @@
             "type": "integer"
           },
           "usage_read_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -8423,47 +8012,37 @@
         },
         "required": [
           "connection_ref",
-          "container"
-        ],
-        "type": "object"
-      },
-      "PortainerRuntimeRuntimeMount": {
-        "properties": {
-          "type": {
-            "default": "",
-            "type": "string"
-          },
-          "source": {
-            "default": "",
-            "type": "string"
-          },
-          "destination": {
-            "default": "",
-            "type": "string"
-          },
-          "read_only": {
-            "default": false,
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
-      "PortainerVolumeMountUser": {
-        "properties": {
-          "container": {
-            "type": "string"
-          },
-          "destination": {
-            "default": "",
-            "type": "string"
-          },
-          "read_only": {
-            "default": false,
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "container"
+          "host",
+          "host_address",
+          "container",
+          "stack",
+          "service",
+          "image_id",
+          "user",
+          "privileged",
+          "read_only_rootfs",
+          "network_mode",
+          "pid_mode",
+          "ipc_mode",
+          "cap_add",
+          "cap_drop",
+          "security_opt",
+          "devices",
+          "mounts",
+          "port_bindings",
+          "exposed_ports",
+          "memory_limit",
+          "cpu_limit",
+          "pids_limit",
+          "restart_policy",
+          "healthcheck",
+          "health",
+          "restart_count",
+          "started_at",
+          "memory_usage",
+          "memory_usage_basis",
+          "cpu_time",
+          "usage_read_at"
         ],
         "type": "object"
       },
@@ -8477,6 +8056,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "host": {
@@ -8508,7 +8088,7 @@
             "type": "string"
           },
           "created_at": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -8517,13 +8097,22 @@
           "used_by": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/PortainerVolumeMountUser"
+              "$ref": "#/components/schemas/MountUser"
             },
             "type": "array"
           }
         },
         "required": [
-          "connection_ref"
+          "connection_ref",
+          "host",
+          "host_address",
+          "type",
+          "name",
+          "driver",
+          "source",
+          "stack",
+          "created_at",
+          "used_by"
         ],
         "type": "object",
         "description": "One portainer.volume record: Volumes and mounts."
@@ -8561,6 +8150,60 @@
           "title",
           "status",
           "detail"
+        ],
+        "type": "object"
+      },
+      "PullFile": {
+        "description": "One file a pull request changes.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "additions": {
+            "default": 0,
+            "type": "integer"
+          },
+          "deletions": {
+            "default": 0,
+            "type": "integer"
+          },
+          "app": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "status",
+          "additions",
+          "deletions",
+          "app"
+        ]
+      },
+      "QueryClientRecord": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "queries": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "name",
+          "queries"
         ],
         "type": "object"
       },
@@ -8781,6 +8424,123 @@
         ],
         "type": "object"
       },
+      "RehearsedCheck": {
+        "additionalProperties": false,
+        "description": "One check a release's rehearsal ran, and what it found.",
+        "properties": {
+          "name": {
+            "description": "The check, as the Deploy job's log line names it.",
+            "enum": [
+              "sandbox",
+              "env",
+              "copy",
+              "migrate",
+              "ready",
+              "socket",
+              "integrity",
+              "stored",
+              "jobs",
+              "memory",
+              "plan",
+              "pages",
+              "live"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "description": "What it found, such as `ok`.",
+            "maxLength": 200,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "held": {
+            "description": "Whether what it found lets the release through.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "held"
+        ],
+        "type": "object"
+      },
+      "RehearsedPage": {
+        "additionalProperties": false,
+        "description": "What one page cost to draw in a release's rehearsal, as ``manage.py page_costs`` measured it (``hq.platform.core.page_costs``).",
+        "properties": {
+          "page": {
+            "description": "The page's path.",
+            "maxLength": 255,
+            "pattern": "^/[!-~]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status it answered.",
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "queries": {
+            "description": "Every SQL statement it sent.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repeated_queries": {
+            "description": "Each repeat of a statement it had already sent.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "The records its tables drew.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "html_bytes": {
+            "description": "The bytes of HTML it answered.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "row_html_bytes": {
+            "description": "The bytes of HTML its records' rows took.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "status",
+          "queries",
+          "repeated_queries",
+          "rows",
+          "html_bytes",
+          "row_html_bytes"
+        ],
+        "type": "object"
+      },
+      "ReleasePull": {
+        "description": "The merged pull request a release's commit came from.",
+        "properties": {
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "title",
+          "url"
+        ]
+      },
       "RenderFailure": {
         "type": "string",
         "description": "A word a secret renderer files a failed run under.",
@@ -8850,6 +8610,75 @@
           "continue",
           "reason",
           "lease_expires_at"
+        ],
+        "type": "object"
+      },
+      "RepositoryAccess": {
+        "description": "Who and what can reach a repository, and how its Actions may run.",
+        "properties": {
+          "visibility": {
+            "default": "",
+            "type": "string"
+          },
+          "collaborators": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Collaborator"
+            },
+            "type": "array"
+          },
+          "deploy_keys": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DeployKey"
+            },
+            "type": "array"
+          },
+          "allowed_actions": {
+            "default": "",
+            "type": "string"
+          },
+          "pinning_required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "token": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "token_approves_reviews": {
+            "default": false,
+            "type": "boolean"
+          },
+          "vulnerability_alerts": {
+            "default": false,
+            "type": "boolean"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Security"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "visibility",
+          "collaborators",
+          "deploy_keys",
+          "allowed_actions",
+          "pinning_required",
+          "token",
+          "token_approves_reviews",
+          "vulnerability_alerts"
         ],
         "type": "object"
       },
@@ -9298,6 +9127,33 @@
         "type": "string",
         "description": "The role of an SSH transport the automation worker runs playbooks through."
       },
+      "RuntimeMount": {
+        "properties": {
+          "type": {
+            "default": "",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "destination": {
+            "default": "",
+            "type": "string"
+          },
+          "read_only": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "source",
+          "destination",
+          "read_only"
+        ]
+      },
       "ScannedFile": {
         "additionalProperties": false,
         "description": "A file of the repository, by its path and the git object id that names its content.",
@@ -9334,6 +9190,7 @@
               "object",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "description": "The sidecar as YAML read it, unjudged; null when it could not be read.",
             "x-go-type": "any"
           },
@@ -9398,6 +9255,7 @@
               "object",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "description": "Null when the role declares none or could not be found.",
             "x-go-type": "any"
           }
@@ -9408,6 +9266,193 @@
         ],
         "type": "object"
       },
+      "SecretRenderAttempt": {
+        "properties": {
+          "at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "default": "unreadable",
+            "type": "string"
+          },
+          "failure": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "outcome",
+          "failure"
+        ]
+      },
+      "SecretRenderConnect": {
+        "properties": {
+          "read_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "default": "unreadable",
+            "type": "string"
+          },
+          "dependencies": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SecretRenderDependency"
+            },
+            "maxItems": 16,
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "read_at",
+          "version",
+          "dependencies"
+        ]
+      },
+      "SecretRenderCounts": {
+        "properties": {
+          "items_read": {
+            "default": 0,
+            "type": "integer"
+          },
+          "connections": {
+            "default": 0,
+            "type": "integer"
+          },
+          "app_variables": {
+            "default": 0,
+            "type": "integer"
+          },
+          "identities": {
+            "default": 0,
+            "type": "integer"
+          },
+          "signing_keys": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items_read",
+          "connections",
+          "app_variables",
+          "identities",
+          "signing_keys"
+        ]
+      },
+      "SecretRenderDependency": {
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SecretRenderStatus": {
+        "description": "The renderer's status document, as ``secretstatus.Status`` declares it.",
+        "properties": {
+          "last_attempt": {
+            "$ref": "#/components/schemas/SecretRenderAttempt"
+          },
+          "last_success": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecretRenderSuccess"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "connect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecretRenderConnect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "required": [
+          "last_attempt"
+        ],
+        "type": "object"
+      },
+      "SecretRenderSuccess": {
+        "properties": {
+          "at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rendered_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "attribute_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SecretRenderCounts",
+            "default": {
+              "items_read": 0,
+              "connections": 0,
+              "app_variables": 0,
+              "identities": 0,
+              "signing_keys": 0
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "rendered_at",
+          "counts"
+        ]
+      },
       "SecretRenderer": {
         "type": "string",
         "description": "A secret renderer the host's launcher names.",
@@ -9417,6 +9462,133 @@
         "x-enum-varnames": [
           "SecretRendererHQ"
         ]
+      },
+      "Security": {
+        "description": "Each feature of GitHub's ``security_and_analysis`` HQ reads, by GitHub's own name; one the plan does not offer is absent. Declared here so the bridge's door takes the names as the contract's own, though several hold the word \"secret\": each holds only a status.",
+        "properties": {
+          "advanced_security": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "code_security": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "dependabot_security_updates": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_push_protection": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_non_provider_patterns": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_validity_checks": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_ai_detection": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_delegated_alert_dismissal": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "secret_scanning_delegated_bypass": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object",
+        "required": []
       },
       "SettingName": {
         "pattern": "^[A-Z][A-Z0-9_]*$",
@@ -9524,7 +9696,8 @@
             "type": "integer"
           },
           {
-            "type": "number"
+            "type": "number",
+            "format": "double"
           },
           {
             "type": "boolean"
@@ -9548,6 +9721,7 @@
             "type": "null"
           }
         ],
+        "x-go-type-skip-optional-pointer": false,
         "description": "A value in a stated record, at any depth.",
         "x-go-type": "any"
       },
@@ -9815,6 +9989,40 @@
           "TLSConsumerKindNPM"
         ]
       },
+      "TailnetLockSigner": {
+        "description": "One key tailnet lock trusts to sign: the public half a device holds, the kind of key it is, its votes and the labels it was added with.",
+        "properties": {
+          "key": {
+            "pattern": "^tlpub:[0-9a-f]{1,128}$",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "votes": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 16,
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "votes",
+          "metadata"
+        ],
+        "type": "object"
+      },
       "TailnetRange": {
         "type": "string",
         "description": "The address ranges Tailscale numbers a tailnet's devices from.",
@@ -9866,7 +10074,12 @@
           }
         },
         "required": [
-          "record"
+          "record",
+          "nameservers",
+          "override_local_dns",
+          "magic_dns",
+          "search_paths",
+          "split_dns"
         ],
         "type": "object",
         "description": "One tailscale.dns record: Tailnet DNS."
@@ -9881,8 +10094,12 @@
             "type": "string"
           },
           "key_type": {
-            "default": "",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "scopes": {
             "items": {
@@ -9895,11 +10112,15 @@
             "x-go-type-skip-optional-pointer": false
           },
           "tags": {
-            "default": [],
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "required": [
@@ -9951,6 +10172,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "devices_key_duration_days": {
@@ -9958,6 +10180,7 @@
               "integer",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "devices_auto_updates_on": {
@@ -9965,6 +10188,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "users_approval_on": {
@@ -9972,6 +10196,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "regional_routing_on": {
@@ -9979,6 +10204,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "posture_identity_collection_on": {
@@ -9986,6 +10212,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "https_enabled": {
@@ -9993,6 +10220,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           },
           "acls_externally_managed_on": {
@@ -10000,6 +10228,7 @@
               "boolean",
               "null"
             ],
+            "x-go-type-skip-optional-pointer": false,
             "default": null
           }
         },
@@ -10031,14 +10260,14 @@
             "type": "string"
           },
           "created": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
             ]
           },
           "last_seen": {
-            "default": null,
+            "default": "",
             "type": [
               "string",
               "null"
@@ -10046,10 +10275,54 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "display_name",
+          "login_name",
+          "role",
+          "status",
+          "created",
+          "last_seen"
         ],
         "type": "object",
         "description": "One tailscale.user record: Tailnet user."
+      },
+      "TunnelConnectionRecord": {
+        "properties": {
+          "version": {
+            "default": "",
+            "type": "string"
+          },
+          "colo": {
+            "default": "",
+            "type": "string"
+          },
+          "origin_ip": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "colo",
+          "origin_ip"
+        ]
+      },
+      "TunnelIngressRecord": {
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "service": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostname",
+          "service"
+        ],
+        "type": "object"
       },
       "UnpinnedPath": {
         "additionalProperties": false,
@@ -10073,6 +10346,66 @@
           "kind"
         ],
         "type": "object"
+      },
+      "Upgrade": {
+        "description": "One dependency a branch moves, as the run's report says Renovate would move it (``controller/host/renovate.go`` readReport).",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "image": {
+            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
+            "type": "string"
+          },
+          "tag": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$|^$",
+            "type": "string"
+          },
+          "digest": {
+            "default": "",
+            "pattern": "^(sha256:[0-9a-f]{64})?$",
+            "type": "string"
+          },
+          "update_type": {
+            "default": "",
+            "pattern": "^([a-zA-Z]{1,39})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "image",
+          "tag",
+          "digest",
+          "update_type"
+        ],
+        "type": "object"
+      },
+      "UpstreamRecord": {
+        "properties": {
+          "host": {
+            "default": "",
+            "type": "string"
+          },
+          "transport": {
+            "default": "dns",
+            "type": "string"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "transport",
+          "domains"
+        ]
       },
       "Verification": {
         "additionalProperties": false,
@@ -10115,6 +10448,27 @@
         ],
         "type": "object"
       },
+      "WithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file name and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "log"
+        ]
+      },
       "WorkerAnswersDataset": {
         "type": "string",
         "description": "The Analytics Engine dataset HQ's events Worker writes each request it answers to, its route's path the first blob and its status the first double. The controller counts it for a Worker whose serving version binds it.",
@@ -10124,6 +10478,114 @@
         "x-enum-varnames": [
           "WorkerAnswersDatasetHQEvents"
         ]
+      },
+      "WorkerAnswersRecord": {
+        "description": "How many requests to one route the Worker answered with one status.",
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "last_hour": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "status",
+          "requests",
+          "last_hour"
+        ],
+        "type": "object"
+      },
+      "WorkerBindingRecord": {
+        "description": "One binding of a version the Worker serves, by its type and the name the code reads it by; what it points at and any value it carries are never kept.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WorkerDeploymentRecord": {
+        "description": "One deployment of a Worker (List Deployments, https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "created_on": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "author_email": {
+            "default": "",
+            "type": "string"
+          },
+          "versions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WorkerVersionRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "created_on",
+          "source",
+          "author_email",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "WorkerVersionRecord": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "percentage": {
+            "default": 100,
+            "type": "number",
+            "format": "double"
+          },
+          "tag": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "percentage",
+          "tag"
+        ],
+        "type": "object"
       }
     }
   }

@@ -545,10 +545,7 @@ def save_adopted(
 
     read = live_read(live)
     command = ManagedResourceCommand(key=key, kind=read.kind, spec=read.spec, enabled=enabled)
-    saved = _save(command, principal=principal, consented=None, current_key=current_key)
-    resource = ManagedResource.objects.get(key=key)
-    observe_last_read(resource)
-    return {**saved, "resource": serialize_resource(resource)}
+    return _save(command, principal=principal, consented=None, current_key=current_key)
 
 
 def save_sourced(
@@ -622,6 +619,9 @@ def _save(
         resource.generation += 1
     resource.full_clean()
     resource.save()
+    # The sweeps before this write judged the declaration it replaced, or, new
+    # or switched off, none at all.
+    observe_last_read(resource)
     if not created and not resource.enabled:
         _call_off_waiting(resource)
     # A target says how a place takes a certificate. Editing one changes

@@ -240,7 +240,7 @@ func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConf
 	leaves, err := r.Commands.SSH(ctx, ref, edge.OperationCertificates, nil)
 	if err != nil {
 		if leaves, err = r.Commands.SSH(ctx, ref, edge.OperationCertificate, nil); err != nil {
-			return nil, caddyNoCertificateOperation
+			return nil, "its certificates were not read: " + err.Error()
 		}
 	}
 	certificates, err := pemCertificates(leaves)

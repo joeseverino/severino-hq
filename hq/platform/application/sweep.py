@@ -130,7 +130,7 @@ def _note_open_problems() -> None:
 
     try:
         if look_due():
-            serialized(problems.note_open_problems)
+            problems.note_open_problems()
     except Exception:  # a look that fails must not lose the report
         logger.exception("The open problems could not be recorded after a report.")
 

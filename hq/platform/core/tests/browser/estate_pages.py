@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
 from html import unescape
-from types import MappingProxyType
 from typing import Any, NamedTuple
 from urllib.parse import urljoin, urlsplit
 
@@ -381,4 +380,4 @@ def estate_once():
     estate's sweeps builds it once; it is rolled back once rendered."""
 
     paths, answers = render_estate()
-    return tuple(paths), MappingProxyType(answers)
+    return tuple(paths), frozendict(answers)

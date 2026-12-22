@@ -25,7 +25,7 @@
 // another account that holds the group all the same.
 //
 // A request is one word, `assertion` or `registration`, read within
-// readLimit, and the answer one line of JSON (Answer), logged to the journal
+// hostcore.RequestWait, and the answer one line of JSON (Answer), logged to the journal
 // as one line without the assertion. The signer mints the whole assertion:
 // its issuer (HQ's address), subject (the client) and audience (Pocket ID's
 // issuer) are the host's configuration (host.SignerConfig), its times this
@@ -68,6 +68,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -93,9 +94,6 @@ const (
 const (
 	// requestLimit bounds one request line, its newline included.
 	requestLimit = 64
-	// readLimit bounds the wait for it, so a caller that connects and says
-	// nothing holds no instance of root's open.
-	readLimit = 5 * time.Second
 )
 
 // Answer is the one line a request is answered with: an assertion, or what
@@ -139,21 +137,17 @@ type Signer struct {
 	Former func(client Client) ([]string, error)
 }
 
-// usage is how `hq-host sign` is run.
-const usage = "usage: hq-host sign --provision|--renew|--serve|--probe web|controller"
-
-// Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
+// Main runs verb, an option of `hq-host sign`, for client. --serve exits 0 once it has answered, whatever
 // the answer; --provision and --renew exit 0 with the registration printed,
 // and --probe once every step passed, or host.SignProbeInFile, each 1 with
 // why not, the probe host.SignProbeUnprovisioned for a key not yet made;
 // anything else is 2.
-func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
-	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
-		fmt.Fprintln(stderr, usage)
+func Main(verb string, client Client, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
+	if !slices.Contains(Clients, client) {
+		fmt.Fprintf(stderr, "hq-host sign: %s is no client: %v are\n", client, Clients)
 		return 2
 	}
-	client := Client(args[1])
-	switch args[0] {
+	switch verb {
 	case "--probe":
 		said, inFile, err := signer.Probe(client)
 		if err != nil {
@@ -186,7 +180,7 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		write(stdout, signer.Serve(client, stdin))
 		return 0
 	case "--provision", "--renew":
-		answer, err := signer.provisioned(client, args[0] == "--renew", stdout)
+		answer, err := signer.provisioned(client, verb == "--renew", stdout)
 		if err != nil {
 			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
 			return 1
@@ -194,7 +188,6 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		printRegistration(stdout, client, answer)
 		return 0
 	}
-	fmt.Fprintln(stderr, usage)
 	return 2
 }
 
@@ -215,7 +208,7 @@ func admitted(stdin *os.File, caller int) (int, error) {
 	case uid != caller:
 		return uid, fmt.Errorf("the peer's account is %d, and only %d may ask", uid, caller)
 	}
-	return uid, runtime.ReadTimeoutOf(raw, readLimit)
+	return uid, runtime.ReadTimeoutOf(raw, hostcore.RequestWait)
 }
 
 // served is what the journal says of one answer: what the page is never

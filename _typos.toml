@@ -40,6 +40,8 @@ queueing = "queueing"
 hsa = "hsa"
 # The accessibility engine the browser gates run.
 axe = "axe"
+# The workflow linter.
+arbitre = "arbitre"
 # A test name's possessive, written without its apostrophe.
 anothers = "anothers"
 advisorys = "advisorys"

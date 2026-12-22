@@ -36,14 +36,13 @@ from hq.domains.control_plane.providers import (
 )
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.json_schemas import MESSAGE
-from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
 from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog, UpstreamReading
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
-from .conditions import DEGRADED, DRIFTED, READY, REPORTED, stamped
+from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
 from .tone import Phrase
@@ -52,9 +51,10 @@ lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
 lazy from .entity_links import entity_link, record_name
 lazy from .facts import every_snapshot, inventory_records
-lazy from .payload_words import value_words
+lazy from .payload_words import SAID_WHOLE, STEP, changed_words, path_words, value_words
 lazy from .projection import iso
 lazy from .references import Kind
+lazy from .resource_operations import read_since_change
 
 
 def record_token(kind: str, identity: tuple[str, ...]) -> str:
@@ -382,17 +382,33 @@ def observe_last_read(resource: ManagedResource) -> None:
     """Hold a declaration to its kind's last read now, as the sweep that read
     it would have, rather than at the next one.
 
-    For a declaration written from that read (adopted, or a live version
-    kept): HQ already holds what it was copied from, so it reads as matching
-    from the moment it is written.
+    Every write of a declaration passes here (``infrastructure._save``): one
+    copied from that read matches it from the moment it is written, and one
+    switched on is never judged by when it was seen before it was off. A read
+    from before HQ's own change of the record is no evidence of it, and one
+    whose record matched until this write differs by what the write asks.
     """
 
     identity = record_identity(resource.kind, resource.spec)
     for snapshot, record in inventory_records(resource.kind):
         found = record_spec(resource.kind, record)
-        if found is not None and record_identity(resource.kind, found) == identity:
-            _held_to(resource, found, record, snapshot.observed_at)
+        if found is None or record_identity(resource.kind, found) != identity:
+            continue
+        last = resource.last_observed_at
+        seen_as_asked = last is not None and last >= snapshot.observed_at and not _differed(resource)
+        if (seen_as_asked and _differences(resource.kind, resource.spec, found)) or not read_since_change(resource):
             return
+        seen = max(last or snapshot.observed_at, snapshot.observed_at)
+        if not _held_to(resource, found, record, seen)[1]:
+            resource.last_observed_at = seen
+            ManagedResource.objects.filter(pk=resource.pk).update(last_observed_at=seen)
+        return
+
+
+def _differed(resource: ManagedResource) -> bool:
+    """Whether the last read that listed a declaration found it differing."""
+
+    return any(each["type"] == DRIFTED or each.get("reason") == REPORTED for each in holding(resource.conditions))
 
 
 def _held_to(resource: ManagedResource, found: dict[str, Any], record: Any, seen: datetime) -> tuple[bool, bool]:
@@ -580,7 +596,7 @@ def _is_record(kind: str, record: Any, identity: tuple[str, ...]) -> bool:
     return found is not None and record_identity(kind, found) == identity
 
 
-def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> tuple[tuple[str, Any, Any], ...]:
     """``(field, asked for, found)`` for every field the live record contradicts.
 
     The comparison rule above, returning what it saw rather than only whether
@@ -590,7 +606,7 @@ def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> 
 
     unobservable = PROVIDERS[kind].uncompared_fields
     return tuple(
-        (field, value_words(value), value_words(found.get(field, "")))
+        (field, value, found.get(field, ""))
         for field, value in {**declared, **reported_asks(kind)}.items()
         if field in found and field not in unobservable and _text(found.get(field, "")) != _text(value)
     )
@@ -629,7 +645,7 @@ def _canonical_document(text: str) -> str:
     return canonical(parsed)
 
 
-def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], ...], status: dict[str, Any]) -> None:
+def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, Any, Any], ...], status: dict[str, Any]) -> None:
     """Say what the sweep found instead, rather than leaving the last good word.
 
     Named field by field, since which side is wrong is the operator's to
@@ -649,7 +665,7 @@ def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], 
     resource.save(update_fields=["conditions", "status"])
 
 
-def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) -> dict[str, Any]:
+def _difference_condition(kind: str, drift: tuple[tuple[str, Any, Any], ...]) -> dict[str, Any]:
     """The condition a difference raises: changed outside HQ, or the thing's own report.
 
     A field its kind marks as reported (``ProviderSpec.reported_fields``) holds
@@ -665,50 +681,42 @@ def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) ->
             "type": DEGRADED,
             "status": True,
             "reason": REPORTED,
-            "message": " ".join(ended(said) for said in reported),
+            "message": " ".join(ended(value_words(said)) for said in reported),
         }
-    fields = provider.spec_type.model_fields
+    schema = provider.schema()
     return {
         "type": DRIFTED,
         "status": True,
         "reason": DRIFTED,
-        "message": " ".join(
-            _difference_phrase(field_label(field, fields[field].title if field in fields else None), asked, live)
-            for field, asked, live in drift
-        ),
+        "message": " ".join(_difference_phrase(field, asked, live, schema) for field, asked, live in drift),
     }
 
 
-# Past this, a value is described rather than repeated: a policy document is
-# three hundred lines, and a condition message is read in a table cell.
+# Past this, a value is named rather than repeated: a condition's message is
+# read in a table cell.
 _QUOTABLE = 120
 
 
-def _difference_phrase(field: str, asked: str, live: str) -> str:
-    """One field's disagreement, said so a person can see what changed.
+def _difference_phrase(field: str, asked: Any, live: Any, schema: Mapping[str, Any]) -> str:
+    """One field's disagreement: its one short value now and as HQ set it,
+    else what changed inside it by name."""
 
-    Short values are quoted. Two JSON documents are compared by their top-level
-    keys: what the live one has that the declaration does not, what it lacks,
-    and what differs. Anything else long is named, not pasted.
-    """
-
-    if len(asked) <= _QUOTABLE and len(live) <= _QUOTABLE:
-        return f"{field} is now {ended(live or 'blank')} HQ set it to {ended(asked or 'blank')}"
-    try:
-        wanted, found = json.loads(asked), json.loads(live)
-    except ValueError:
-        wanted = found = None
-    if isinstance(wanted, dict) and isinstance(found, dict):
-        added = sorted(set(found) - set(wanted))
-        missing = sorted(set(wanted) - set(found))
-        changed = sorted(key for key in set(found) & set(wanted) if found[key] != wanted[key])
-        parts = [
-            *(f"+ {key}" for key in added),
-            *(f"- {key}" for key in missing),
-            *(f"{key} changed" for key in changed),
-        ]
-        return ended(f"{field} changed outside HQ: {', '.join(parts) or 'layout only'}")
-    return f"{field} changed outside HQ."
+    label = path_words((field,), schema)
+    rows = changed_words({field: asked}, {field: live}, schema=schema)
+    if (
+        len(rows) == 1
+        and (row := rows[0]).change in ("changed", "cleared")
+        and not row.redacted
+        and max(len(row.before), len(row.after)) <= _QUOTABLE
+    ):
+        return f"{row.label} is now {ended(row.after or 'blank')} HQ set it to {ended(row.before or 'blank')}"
+    # A row of the field's own is its whole value moving, which no name inside it says.
+    if not rows or any(row.label == label for row in rows):
+        return f"{label} changed outside HQ."
+    inside = [f"{row.label.removeprefix(label + STEP)} {row.change}" for row in rows]
+    if len(inside) > SAID_WHOLE:
+        inside[SAID_WHOLE:] = [f"and {len(inside) - SAID_WHOLE} more"]
+    return ended(f"{label} changed outside HQ: {', '.join(inside)}")
 
 
 @transaction.atomic

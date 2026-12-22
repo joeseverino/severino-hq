@@ -246,20 +246,14 @@ func TestASystemdFailureIsReportedWithItsLine(t *testing.T) {
 	}
 }
 
-func TestServeAnswersOneLineOfJSONAndOnlyServes(t *testing.T) {
+func TestServeAnswersOneLineOfJSON(t *testing.T) {
 	var out strings.Builder
-	if code := Main(t.Context(), []string{"--serve"}, 1000, strings.NewReader("stop hermes.service\n"), &out); code != 0 {
+	if code := Main(t.Context(), 1000, strings.NewReader("stop hermes.service\n"), &out); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	var result Result
 	if lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"); len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &result) != nil || result.Outcome != Refused {
 		t.Fatalf("answered %q", out.String())
-	}
-	for _, args := range [][]string{{}, {"stop", "hermes.service"}, {"--serve", "--stdio"}} {
-		out.Reset()
-		if code := Main(t.Context(), args, 0, strings.NewReader(""), &out); code != 2 {
-			t.Errorf("%v: exit %d", args, code)
-		}
 	}
 }
 

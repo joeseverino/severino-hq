@@ -529,11 +529,11 @@ func TestRedirectsReadRulesAndPageRules(t *testing.T) {
 	yes, no := true, false
 	code := func(n int) *int { return &n }
 	want := []any{
-		CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule1", Description: text("www"),
+		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule1", Description: text("www"),
 			Hostnames: []string{"www.z000.example"}, Target: "https://z000.example/", TargetHost: "z000.example", StatusCode: code(301), PreserveQueryString: &yes, Enabled: true},
-		CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule2", Description: text(""),
+		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "rule", ID: "rule2", Description: text(""),
 			Hostnames: []string{"old.z000.example"}, Target: `concat("https://new.example", http.request.uri.path)`, TargetHost: "new.example", PreserveQueryString: &no, Enabled: false},
-		CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "page_rule", ID: "pr1",
+		runtime.CloudflareRedirectRecord{ConnectionRef: "example-api", AccountID: "acct", Zone: "z000.example", Source: "page_rule", ID: "pr1",
 			Hostnames: []string{"*.legacy.z000.example"}, Target: "https://z000.example/$2", TargetHost: "z000.example", StatusCode: code(302), Enabled: false},
 	}
 	if !reflect.DeepEqual(records, want) {
@@ -585,14 +585,14 @@ func TestAccessAppsAndServiceTokens(t *testing.T) {
 	if err != nil || len(apps) != 1 {
 		t.Fatalf("%v %+v", err, apps)
 	}
-	if got := apps[0].(CloudflareAccessAppRecord); !reflect.DeepEqual(got.Destinations, []string{"admin.example", "intra.example"}) || got.Policies[0] != (CloudflareNamedRef{ID: "p1", Name: "Tokens"}) {
+	if got := apps[0].(runtime.CloudflareAccessAppRecord); !reflect.DeepEqual(got.Destinations, []string{"admin.example", "intra.example"}) || got.Policies[0] != (runtime.AccessPolicyRecord{ID: "p1", Name: "Tokens"}) {
 		t.Errorf("%+v", got)
 	}
 	tokens, err := r.cloudflareServiceTokens(ctx)
 	if err != nil || len(tokens) != 2 {
 		t.Fatalf("%v %+v", err, tokens)
 	}
-	first, second := tokens[0].(CloudflareServiceTokenRecord), tokens[1].(CloudflareServiceTokenRecord)
+	first, second := tokens[0].(runtime.CloudflareAccessServiceTokenRecord), tokens[1].(runtime.CloudflareAccessServiceTokenRecord)
 	if len(*first.Apps) != 1 || (*first.Apps)[0].ID != "app1" || len(*second.Apps) != 0 {
 		t.Errorf("%+v %+v", first, second)
 	}

@@ -20,7 +20,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Annotated, Any, TypedDict
+from typing import Any, TypedDict
 
 from django.utils import timezone
 
@@ -36,7 +36,7 @@ from hq.domains.control_plane.observations.github import (
     Deployment,
     JobFailure,
 )
-from hq.platform.application.json_schemas import MESSAGE, POINTER
+from hq.platform.application.json_schemas import MESSAGE
 
 lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
@@ -231,7 +231,7 @@ class GitHubReleaseHeld(TypedDict):
 
     sha: str
     url: str
-    approved_by: Annotated[str | None, POINTER]
+    approved_by: str | None
     subject: str
     pull_request: dict[str, Any] | None
 

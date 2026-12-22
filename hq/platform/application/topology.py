@@ -7,7 +7,6 @@ link to an existing application capability or web use case, never a graph-only
 mutation that could drift from the thing it claims to represent.
 """
 
-import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -17,7 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StringConstraints, create_model
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -35,18 +34,21 @@ from .action_links import (
 )
 from .conditions import DRIFTED, holding
 from .connections.catalog import CONTROLLER_CONNECTIONS, ConnectionGroup, connection_catalog
+from .connections.contracts import ConnectionAbility
 from .connections.lifecycle import STATE_FACT
 from .connections.reachable import ConnectionLink, ConnectionSpec
 from .derivations import derivation
-from .derived_inputs import ESTATE_READS, estate_variant
+from .derived_inputs import ESTATE_READS, estate_variant, removals_pending
 from .entity_links import entity_link, kind_label, node_name, provider_label, record_name
 from .infrastructure import ResourceState, declared_resources, resource_health
 from .integration_validation import required_capability_names
+from .integrations import IntegrationGraph, held_graph
 from .json_schemas import as_written
+from .process_caches import kept
 from .projection import QUERY, iso, projection_scope
 from .record_errors import RecordNotFound
 from .references import Kind
-from .resource_capabilities import REMOVAL_CAPABILITY, UPDATE_CAPABILITY, removals_pending, resource_capabilities
+from .resource_capabilities import REMOVAL_CAPABILITY, UPDATE_CAPABILITY, resource_capabilities
 from .resource_context import record_summary, shared_names
 from .security import Capability, Principal
 from .tone import Tone
@@ -174,21 +176,6 @@ def _connection_actions(spec: ConnectionSpec) -> tuple[TopologyAction, ...]:
     return connection_action_links(spec)
 
 
-def _ability_actions(ability, ability_id: str, principal: Principal) -> tuple[TopologyAction, ...]:
-    """Relate an ability to the graph, and to the capability it names.
-
-    An ability that declares a capability is describing an executable contract
-    HQ already owns. Naming it makes the relationship machine-readable without
-    the graph acquiring a way to run it.
-    """
-
-    actions = [read_link("focus", "Show links", _focus_url(ability_id))]
-    command = capability_action_link(ability.capability, principal=principal)
-    if command is not None:
-        actions.append(command)
-    return tuple(actions)
-
-
 def _asserts_nothing(value: Any) -> bool:
     """Whether a declared value is the absence of a claim rather than a claim.
 
@@ -292,28 +279,46 @@ def _connection_nodes(
             _ability_edges(group, connection, node.id, edges)
 
 
+@kept
+def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[tuple[ConnectionAbility, TopologyNode], ...]]:
+    """Each ability ``graph`` declares, by its connection's name, as the node
+    every map holds of it: what no reading or reader moves."""
+
+    def node(spec: ConnectionSpec, ability: ConnectionAbility) -> TopologyNode:
+        node_id = ability_id(spec.name, ability.name)
+        return TopologyNode(
+            id=node_id,
+            kind="ability",
+            label=ability.label,
+            subtitle=spec.label,
+            detail=ability.summary,
+            url=_focus_url(node_id),
+            actions=(read_link("focus", "Show links", _focus_url(node_id)),),
+            read_capabilities=required_capability_names(spec),
+        )
+
+    return {
+        name: tuple((ability, node(spec, ability)) for ability in spec.abilities)
+        for name, spec in graph.connections.items()
+    }
+
+
 def _declared_ability_nodes(group, nodes, principal, read: Mapping[str, datetime]) -> None:
     # A declared ability exists even when no controller currently reports a
     # matching connection. Keeping it in the graph makes the difference
     # between unsupported and temporarily unobserved explicit, and keeps
     # resources of that kind discoverable instead of orphaning them. One that
-    # reads a kind was observed when that kind was last read.
-    for ability in group.spec.abilities:
-        node_id = ability_id(group.spec.name, ability.name)
-        nodes.setdefault(
-            node_id,
-            TopologyNode(
-                id=node_id,
-                kind="ability",
-                label=ability.label,
-                subtitle=group.spec.label,
-                detail=ability.summary,
-                url=_focus_url(node_id),
-                observed_at=iso(read.get(read_kind(node_id))) or "",
-                actions=_ability_actions(ability, node_id, principal),
-                read_capabilities=required_capability_names(group.spec),
-            ),
-        )
+    # reads a kind was observed when that kind was last read, and one that
+    # declares a command names it, without the graph acquiring a way to run it.
+    for ability, node in _ability_nodes(held_graph())[group.spec.name]:
+        if node.id in nodes:
+            continue
+        command = capability_action_link(ability.capability, principal=principal)
+        observed_at = iso(read.get(read_kind(node.id))) or ""
+        if command is not None or observed_at:
+            actions = node.actions if command is None else (*node.actions, command)
+            node = replace(node, observed_at=observed_at, actions=actions)
+        nodes[node.id] = node
 
 
 def _connection_node(group, connection, spec_actions, connection_url) -> TopologyNode:
@@ -398,13 +403,6 @@ def _ability_edges(group, connection, connection_id, edges) -> None:
         edges[relation.id] = relation
 
 
-# A label is a candidate hostname when it looks like one. Deliberately a shape
-# test rather than a list of kinds: a target is a hostname, a resource key
-# sometimes is, and an extension may emit a node kind this module has never
-# heard of. Asking what the label *is* keeps that open.
-_HOSTNAME_SHAPE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+\.?$")
-
-
 def _measure(nodes: dict[str, TopologyNode]) -> None:
     """Give every node named like a host what that host actually served.
 
@@ -414,12 +412,10 @@ def _measure(nodes: dict[str, TopologyNode]) -> None:
     nothing.
     """
 
-    # One query for the whole graph, and none when nothing is named like a host.
-    candidates = {
-        node.id: normalized_hostname(node.label)
-        for node in nodes.values()
-        if _HOSTNAME_SHAPE.match(node.label.strip().lower())
-    }
+    # One query for the whole graph, and none when nothing is named like a
+    # host. Its label is asked, never its kind: a target is a hostname, a
+    # resource key sometimes is, and an extension may emit a kind of its own.
+    candidates = {node.id: normalized_hostname(node.label) for node in nodes.values() if is_hostname(node.label)}
     if not candidates:
         return
     measured = host_traffic(candidates.values())
@@ -538,9 +534,7 @@ def _resource_nodes(resources, principal: Principal) -> dict[str, TopologyNode]:
     """One node per declaration, with its state and what may be done to it."""
 
     # Only an operator is offered actions, so only an operator's view reads this.
-    pending_removal = (
-        removals_pending() if resources and principal.permits(Capability.MANAGE_INFRASTRUCTURE) else frozenset()
-    )
+    pending_removal = removals_pending() if principal.permits(Capability.MANAGE_INFRASTRUCTURE) else ()
     # Read on first use, once for every resource.
     manages = manages_through()
     named = {resource.key: _resource_node(resource) for resource in resources}

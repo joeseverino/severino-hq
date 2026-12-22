@@ -46,18 +46,11 @@ type GitHubDeployment struct {
 	ApprovedBy string `json:"approved_by,omitempty"`
 	// Subject is a release's commit's subject line, and PullRequest the
 	// merged pull request that brought the commit, nil where none did.
-	Subject     string             `json:"subject,omitempty"`
-	PullRequest *GitHubReleasePull `json:"pull_request,omitempty"`
+	Subject     string               `json:"subject,omitempty"`
+	PullRequest *runtime.ReleasePull `json:"pull_request,omitempty"`
 	// Run is the HQ run its payload names, as an app update's apply makes
 	// one (githubDeploy); "" for a deployment another tool made.
 	Run string `json:"run,omitempty"`
-}
-
-// GitHubReleasePull is the merged pull request a release's commit came from.
-type GitHubReleasePull struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-	URL    string `json:"url"`
 }
 
 // deployments is the newest deployment to each environment, and production's
@@ -122,7 +115,7 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	}
 	if holds {
 		record.Subject = held.Subject
-		record.PullRequest, err = recast[*GitHubReleasePull](held.PullRequest)
+		record.PullRequest, err = recast[*runtime.ReleasePull](held.PullRequest)
 		return record, err
 	}
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.SHA))
@@ -136,14 +129,14 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 
 // mergedPull is the merged pull request GitHub associates with commit, the
 // first it lists; nil for a commit pushed without one.
-func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*GitHubReleasePull, error) {
+func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*runtime.ReleasePull, error) {
 	pulls, err := json200(g.api.ReposListPullRequestsAssociatedWithCommitWithResponse(ctx, g.owner, g.repo, commit))
 	if err != nil {
 		return nil, err
 	}
 	for _, pull := range pulls {
 		if pull.MergedAt != "" {
-			return &GitHubReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL}, nil
+			return &runtime.ReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL}, nil
 		}
 	}
 	return nil, nil

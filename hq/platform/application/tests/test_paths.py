@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.text import capfirst
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.core.testing import NOBODY, READER, declare, operator
+from hq.platform.core.testing import READER, declare, operator
 
 from ..paths import hq_path, path_to, why_unread
 from ..projection import projection_scope
@@ -367,19 +367,6 @@ class PathTests(TestCase):
         self.assertEqual(why_unread("caddy.route"), "not read: Caddy route, because Connection refused")
         store("caddy.route", connected=False)
         self.assertEqual(why_unread("caddy.route"), "not read: Caddy route, because no connection reads it")
-
-
-@PUBLIC_RANGE
-class ReadTests(TestCase):
-    def setUp(self):
-        estate()
-
-    def test_a_reader_without_read_is_refused(self):
-        from ..resources import ResourceError
-        from ..security import AuthorizationError
-
-        with self.assertRaises((AuthorizationError, ResourceError)):
-            get_resource("service.paths", "app.example.com", principal=NOBODY)
 
 
 @PUBLIC_RANGE

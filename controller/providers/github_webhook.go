@@ -34,7 +34,7 @@ func (r *Registry) githubWebhook(ctx context.Context) ([]any, error) {
 		record.Owner, record.Organization = owner.Login, owner.Type == "Organization"
 	}
 	for _, item := range deliveries {
-		record.Deliveries = append(record.Deliveries, runtime.GitHubWebhookDelivery{GUID: item.GUID, Event: item.Event, Action: item.Action, Status: item.Status, StatusCode: item.StatusCode, DeliveredAt: item.DeliveredAt})
+		record.Deliveries = append(record.Deliveries, runtime.Delivery{GUID: item.GUID, Event: item.Event, Action: item.Action, Status: item.Status, StatusCode: item.StatusCode, DeliveredAt: item.DeliveredAt})
 	}
 	return []any{record}, nil
 }

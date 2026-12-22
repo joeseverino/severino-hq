@@ -14,7 +14,11 @@ from hq.domains.control_plane.observations.cloudflare import (
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.tailscale import OAUTH_CLIENT_KIND
 from hq.domains.control_plane.permissions import Cloudflare
+from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFUSAL
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
+from hq.domains.control_plane.reading_parts import clean_refused_parts
+from hq.platform.application.report_testing import refused_part
 from hq.platform.core import bindings
 lazy from hq.platform.application.security import internal_principal
 lazy from hq.platform.application.sweep import ADOPT
@@ -669,6 +673,8 @@ def device(name, os, **extra):
         "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
         # A Tailscale release out for every device, which the queue says once.
         "update_available": True,
+        "authorized": True,
+        "tags": [],
         "last_handshake": (now() - timedelta(minutes=1)).isoformat(),
         **extra,
     }
@@ -685,6 +691,21 @@ def clients_updating():
         "tailscale.device",
         device(WORKSTATION_NAME, "linux", user=OWNER, auto_update=True),
         device(DESKTOP_NAME, "windows", user=OWNER, auto_update=False),
+    )
+
+
+# What the local daemon says of a device, which stands when the API does not answer.
+_DAEMON = ("name", "node_id", "addresses", "dns_name", "os", "online", "public_key", "last_seen", "last_handshake")
+
+
+def tailnet_api_refused():
+    """The devices as the local daemon alone gives them, the API having
+    refused HQ's credential what only it says."""
+
+    amend("tailscale.device", change=lambda record: {key: record[key] for key in (*_DAEMON, "tags") if key in record})
+    refused = refused_part("settings", refusal=PERMISSION_REFUSAL, reason="the service answered 403")
+    ProviderInventory.objects.filter(kind="tailscale.device").update(
+        refused_parts=clean_refused_parts("tailscale.device", [refused])
     )
 
 

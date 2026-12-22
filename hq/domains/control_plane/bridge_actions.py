@@ -435,7 +435,7 @@ class Pending(TypedDict, total=False):
     """
 
     ok: Required[bool]
-    operation: Required[Annotated[Operation | None, POINTER]]
+    operation: Required[Operation | None]
     schema_version: int
     resource: Resource
     unresolvable: str
@@ -458,7 +458,7 @@ class Renewal(BaseModel):
     """Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while
     it goes on.
     """
-    lease_expires_at: Annotated[datetime | None, POINTER]
+    lease_expires_at: datetime | None
 
 
 @MESSAGE
@@ -539,7 +539,7 @@ class PlanPassOutput(TypedDict):
     claimed: bool
     connections: list[ConnectionRecord]
     warnings: list[str]
-    plan: Annotated[PlannedOperation | None, POINTER, Field(json_schema_extra={"x-go-type": "PlannedOperation"})]
+    plan: Annotated[PlannedOperation | None, Field(json_schema_extra={"x-go-type": "PlannedOperation"})]
 
 
 @MESSAGE
