@@ -6,10 +6,10 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from django.db import OperationalError, connection, transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
-from hq.platform.core import bindings, database
+from hq.platform.core import bindings, database, outbound
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 from hq.platform.core.sqlite import write_queue
@@ -41,7 +41,8 @@ class QueueTests(TransactionTestCase):
 
         def write(name):
             try:
-                with transaction.atomic():
+                # As a save in a request, which may wait here and on nothing outside the process.
+                with outbound.serving(RequestFactory().post("/example/")), transaction.atomic():
                     AuditLog.objects.create(action="updated", object_type="example", message=name)
                     wrote.append(name)
             finally:
