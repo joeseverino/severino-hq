@@ -16,15 +16,12 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 
 @layer components {
 /* A fact's detail line that names something longer than its cell
-   (`fact-cut`): one line, cut at its end, read whole from its tip. Its
-   identifier's pieces are text of that line, so the cut lands inside them.
-   It claims no width of its own, so the cell sizes from its other lines and
+   (`fact-cut`): one line, cut at its end, read whole from its tip. It claims no width of its own, so the cell sizes from its other lines and
    the cut takes whatever width that leaves. Its line is a target tall, as
    every detail word that opens a tip is (figures.css). */
 .facts-band .fact-detail > small > .fact-cut {
   display: block; contain: inline-size; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.facts-band .fact-detail > small > .fact-cut :is(.token, .whole, .part) { display: inline; }
 /* A row of work's latest word (`data-phrase`, queue_table): one line, cut to
    the room its line leaves and whole in its title and on the work's page its
    row's title links. It asks for a few words, or its own length where that is
@@ -35,7 +32,6 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   display: grid; grid-template-columns: minmax(0, max-content); flex-basis: 16ch; min-inline-size: 0; align-self: baseline;
 }
 .data-table .row-said > .row-gist[data-phrase] > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.data-table .row-said > .row-gist[data-phrase] :is(.token, .whole, .part) { display: inline; }
 /* Page furniture: a label, a name or a note held to its line. */
 /* A head is one short line, and stays so: what one of its controls says is
    said over the head's reading line (ask.js, partials/_ask.html), in the room the words the
@@ -128,39 +124,26 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
      fill the box. */
   :is(.cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole)) * { line-height: inherit; }
   :is(.cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole)):is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
-  /* A pill or a chip in a held value is one box of one line, cut at its own end: one of several lines would stand across the clamp's foot. A pill cuts its words (`status-words`, status_pill.py) and stands on its line's baseline: a box that cuts what it holds takes its bottom edge as its baseline. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
   .cell-clamp:not(.row-detail *) .pill { max-inline-size: 100%; }
-  .cell-clamp:not(.row-detail *) :is(.pill > .status-words, .tag) {
-    min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .cell-clamp:not(.row-detail *) :is(.pill > .status-words, .tag):is(.is-expanded *) { overflow: visible; }
-  /* Its words run as text, so the cut ends them in an ellipsis. */
-  .cell-clamp:not(.row-detail *) :is(.pill > .status-words, .tag) :is(.words, .words > *) { display: inline; }
-  .cell-clamp:not(.row-detail *) .tag {
-    display: inline-block; vertical-align: top; max-inline-size: 100%;
-  }
-  .cell-clamp:not(.row-detail *) .tag:is(.is-expanded *) { white-space: normal; }
+  /* A pill or a chip in a held value is one line, cut at its end; its open row shows it whole. */
+  .cell-clamp:not(.row-detail *) :is(.pill, .tag):not(.is-expanded *) > .status-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* A list inside a clamp uses its inline line boxes. A flex item's padded
      rows can cross the clamp's last line and leave half a glyph visible. */
   .cell-clamp:not(.row-detail *) .line-list { display: inline; }
   .cell-clamp .tag { padding-block: 0; }
 }
-/* An identifier's chip longer than a short value in a row that links its
-   record (`data-chip`, table_layout), standing as a value of its own (not
-   code in a sentence, base.css), is one line on its row's line, cut at its
-   end, open or not, since the record's page shows it whole: its one track
-   asks its column for nothing at its narrowest and all of it at its widest,
-   as a column of words does, so it is whole wherever the row has the room.
-   The line beneath an open row shows its values whole. */
-.data-table > tbody > tr:not(.row-detail) > [data-chip] code:not(.cell-whole, :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose], [popover], dialog) *) {
-  display: inline-grid; grid-template-columns: minmax(0, max-content); max-inline-size: 100%; vertical-align: top;
-  white-space: nowrap; overflow: hidden;
+/* An identifier's code in a row that links its record (`data-chip`,
+   table_layout) is one line, cut at its end, whole on the record's page and on
+   the line beneath the row. A box that is cut cuts the words it holds
+   (`status-words`), never itself, since an inline box that cuts takes its
+   bottom edge as its baseline. */
+.tag, .data-table > tbody > tr:not(.row-detail) > [data-chip] code:has(> .status-words) { display: inline-flex; max-inline-size: 100%; }
+.status-words { min-inline-size: 0; }
+.data-table > tbody > tr:not(.row-detail) > [data-chip] code > .status-words {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.data-table > tbody > tr:not(.row-detail) > [data-chip] code:not(.cell-whole, :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose], [popover], dialog) *) > * { overflow: hidden; text-overflow: ellipsis; }
-.data-table > tbody > tr:not(.row-detail) > [data-chip] code:not(.cell-whole, :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose], [popover], dialog) *) * :is(.token, .whole, .part) { display: inline; }
 /* A part of a cell's run (`Cell(fit=True)`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
 .data-table > tbody > tr > td .line-list > :not(.line-rest) { min-inline-size: 0; }
-.data-table > tbody > tr > td .line-list > :not(.line-rest) > .cell-part { white-space: normal; }
 /* A target on a line of a cell's words (a link, words that open a tip) is
    text of its line, a target tall by its padding: an inline box is its
    face's glyph box tall, never less than 1.2em, and its padding leaves the
@@ -170,30 +153,17 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    reads `.prose`) a link is a word of its sentence, and takes no padding. */
 .data-table > tbody > tr > td:not([data-cell~=prose]) :is(.stack-list > li, .line-list li, .cell-line, .cell-detail) a[href]:not(.btn),
 .data-table > tbody > tr > td:not([data-cell~=prose]) > a[href]:not(.btn),
-.data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > a[href]:not(.btn),
 .data-table > tbody > tr > td:not([data-cell~=prose]) > strong > a[href]:not(.btn):only-child,
-.data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > strong > a[href]:not(.btn):only-child,
 .data-table > tbody > tr > td:not([data-cell~=prose]) span[data-tip][tabindex]:not(.pill) {
   padding-block: calc((var(--target-min) - 1.2em) / 2);
 }
 .data-table > tbody > tr > td[data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }
-/* A box a reader presses or tabs to is a target tall, as a link on a line of its own is (figures.css); a short value's box (`cell-short`, tables.css) is the cell's own. */
-.data-table > tbody > tr > [data-kind="identifier"] > :is(a[href], [tabindex]):not(.btn),
-.data-table > tbody > tr > [data-kind="identifier"] > .cell-short > :is(a[href], [tabindex]):not(.btn) { line-height: var(--target-min); }
+/* A box a reader presses or tabs to is a target tall, as a link on a line of its own is (figures.css). */
+.data-table > tbody > tr > [data-kind="identifier"] > :is(a[href], [tabindex]):not(.btn) { line-height: var(--target-min); }
 /* A fact on one line of its own (`{% cell_line text=... lines=1 %}`). */
 .data-table > tbody > tr > td .cell-line[data-lines="1"] { display: block; }
-.data-table > tbody > tr > td .cell-line[data-lines="1"] :is(.token, .whole, .part) { display: inline; max-inline-size: none; }
-/* A control's label is the control's to cut, as one line at its end: its words (`button_words`, one box) are cut where the control ends, a part among them text of that line so the cut lands inside it; a part alone, longer than the control, is held to it and cut there, set on the line by its top since a box that clips takes its bottom edge as its baseline. */
-.data-table td .btn > .button-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.data-table td .btn > .button-words .whole { display: contents; }
-.data-table td .btn > .token:not([data-sole]) {
-  max-width: 100%;
-}
-.data-table td .btn > .token:not([data-sole]) > .whole { vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
 /* A match's context is a line of the row's own, two lines at most. WebKit lays a value's parts out past its clamp, so the box holds two lines too. */
 .list-rows .row-snippet { flex-basis: 100%; margin: 0; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden; }
-/* A snippet is a run of prose cut from a record, so a value in it flows as its words do: a box of its own would set a word the match splits in two apart from its matched half. */
-.list-rows .row-snippet :is(.token, .whole) { display: inline; }
 
 /* The calendar: a day's events on one line each, inside the day. */
 /* A span is one bar across its days in a week, drawn from the day it is
@@ -247,10 +217,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   .command-center-copy > .muted { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
 
-/* A context line, a relation's ends, a bar's label, the signed-in name: one line each. An
-   identifier in one runs inline, its parts too, since an ellipsis stands in
-   for text alone and a part drawn as a box of its own is cut with no mark. */
-:is(.relation-other, .relation-kind, .bar-label, .user-name, .menu-identity-who strong) :is(.token, .whole) { display: inline; }
+/* A context line, a relation's ends, a bar's label, the signed-in name: one line each. */
 .relation-other {
   grid-area: 2 / 2 / 3 / 3;
   white-space: nowrap; color: var(--ink); overflow: hidden; text-overflow: ellipsis;
@@ -261,8 +228,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis;
 }
 /* A share's label is its first line, the rest clamped rather than run past
-   the row on one line: wrapped, no part of it stands beyond the row's edge.
-   A part of it flows as its words do, so the clamp cuts at a word. WebKit
+   the row on one line: wrapped, no part of it stands beyond the row's edge. WebKit
    lays a value's parts out past its clamp, so the box holds one line too. */
 .bar-label {
   min-inline-size: 0;

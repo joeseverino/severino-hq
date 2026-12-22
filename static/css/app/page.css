@@ -69,11 +69,9 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .page-trail-row:has(> .visit-slot)::after { content: ""; flex: 1000 0 0; inline-size: var(--space-6); max-inline-size: var(--space-6); }
 .page-trail-row > :not(.visit-slot) { flex: 1000 1 0; max-inline-size: max-content; }
 .page-head-copy > .page-trail-row { margin-bottom: calc(-1 * var(--space-2)); }
-/* The name and what it is: a long name wraps in its own column at its spaces
-   and seams beside the controls. */
+/* The name and what it is: a long name wraps in its own column beside the
+   controls. */
 .page-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
-/* Its width is its whole name, so the controls give way rather than split it. */
-.page-head h1 .token { width: max-content; }
 .page-head .page-lede { margin-bottom: 0; margin-top: calc(-1 * var(--space-1)); }
 /* A line of facts is short things side by side, which read best on as few
    lines as fit, so it takes the head's width. */
@@ -138,8 +136,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    line and is not drawn there: only its paint is cut, so nothing it holds
    is clipped out of its box, and a focus ring is drawn inside its control.
    The link grows too, a thousandth as fast, so alone on its line it takes
-   the line and its words stand where the aside sets its words, which are
-   boxed words (`.words`). */
+   the line and its words stand where the aside sets its words. */
 .end-run {
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: var(--dot-gap);
   inline-size: auto;
@@ -278,19 +275,11 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
 .btn.link:hover { color: var(--accent); text-decoration: underline; }
 /* A quiet control among words: a section head's trailing "All →", an inline
    "Edit". It flows with their words, muted until a pointer is over it, its
-   label on one line as any control's, moving to the next line whole. Where
-   its words can outgrow a line (a section's link onward) they are boxed
-   words (`.words`). */
-.btn.quiet { display: inline-block; max-inline-size: 100%; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
+   label on one line while a line holds it whole, moving to the next to stay
+   so. It is a pixel wider than its words, since WebKit can break a line in a
+   box exactly as wide as it. */
+.btn.quiet { display: inline-block; inline-size: calc-size(max-content, size + 1px); max-inline-size: 100%; white-space: normal; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
 @media (hover: hover) { .btn.quiet:hover { background: none; color: var(--accent); } }
-/* Words each a box of their own (line_breaks.boxed_words), laid out by the
-   widths the row was sized by: held on one line while it has room, where a
-   box sized to a run of words can break its last off by a fraction of a
-   pixel (WebKit), and wrapped between them where not. A word stays whole, a
-   mark with it; a name longer than its line breaks at its seams. */
-.words { display: inline-flex; flex-wrap: wrap; column-gap: .25em; max-inline-size: 100%; }
-.words > * { min-inline-size: 0; white-space: nowrap; }
-.words .token { white-space: normal; }
 /* A button whose post is out (fragment.js) says it was taken at once, and
    until its answer comes: a band travels along its foot in its own color,
    over the background its look paints (so it comes after the looks), and
@@ -423,7 +412,7 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
   font-weight: 700; font-size: var(--text-lg); color: var(--ink);
   letter-spacing: -.01em;
   display: inline-flex; align-items: center; gap: var(--space-4);
-  white-space: nowrap;
+  white-space: nowrap; /* one name beside its mark */
 }
 .brand::before { content: "" / ""; --slot: var(--accent); }
 .brand:hover { text-decoration: none; }
@@ -439,7 +428,7 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
 .primary-nav a {
   color: var(--muted); font-weight: 500; font-size: var(--text-sm);
   padding: var(--space-2) var(--space-5); border-radius: var(--radius-sm);
-  white-space: nowrap;
+  white-space: nowrap; /* one control */
   transition: background .12s ease, color .12s ease;
 }
 .primary-nav a:hover { color: var(--ink); background: var(--bg-tint); text-decoration: none; }
@@ -479,7 +468,7 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
   color: var(--muted);
   font-size: var(--text-sm);
   font-weight: 500;
-  white-space: nowrap;
+  white-space: nowrap; /* one control */
   -webkit-user-select: none;
   user-select: none;
   transition: background .12s ease, color .12s ease;
@@ -577,7 +566,7 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
   .brand { font-size: var(--text-md); }
   /* The sections live in the toggle's panel from 1080px down, so the bar stays
      a single row here and needs no wrapping rules of its own. */
-  .primary-nav a { white-space: nowrap; padding: var(--space-3) var(--space-5); font-size: var(--text-sm); }
+  .primary-nav a { padding: var(--space-3) var(--space-5); font-size: var(--text-sm); }
 }
 
 /* ── User menu ────────────────────────────────────────────────────

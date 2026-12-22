@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 
 # What a column holds, which says how its cells set: prose wraps at words, an
-# identifier is capped and breaks only at its seams, a number and a status keep
+# identifier is one line cut at its end, a number and a status keep
 # their line (a number right-aligned in tabular figures), and a control column
 # holds a tick-box or a row's actions and is never sorted or dropped.
 COLUMN_KINDS = ("prose", "identifier", "numeric", "status", "control")

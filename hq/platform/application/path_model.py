@@ -18,7 +18,7 @@ from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
-from .labels import Listed, capfirst, dotted, lower_first, say, unflattened
+from .labels import Listed, capfirst, dotted, lower_first, say
 from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
@@ -228,9 +228,6 @@ class Hop:
     # On a proxy's hop: the network its access list admits requests from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
-
-    def __post_init__(self) -> None:
-        unflattened(self.detail)
 
     @property
     def icon(self) -> str:

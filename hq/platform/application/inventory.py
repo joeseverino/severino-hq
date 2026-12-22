@@ -42,7 +42,7 @@ from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog, UpstreamReading
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
-from .conditions import DEGRADED, DRIFTED, READY, REPORTED, stamped
+from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
 from .tone import Phrase
@@ -54,6 +54,7 @@ lazy from .facts import every_snapshot, inventory_records
 lazy from .payload_words import SAID_WHOLE, STEP, changed_words, path_words, value_words
 lazy from .projection import iso
 lazy from .references import Kind
+lazy from .resource_operations import read_since_change
 
 
 def record_token(kind: str, identity: tuple[str, ...]) -> str:
@@ -381,17 +382,33 @@ def observe_last_read(resource: ManagedResource) -> None:
     """Hold a declaration to its kind's last read now, as the sweep that read
     it would have, rather than at the next one.
 
-    For a declaration written from that read (adopted, or a live version
-    kept): HQ already holds what it was copied from, so it reads as matching
-    from the moment it is written.
+    Every write of a declaration passes here (``infrastructure._save``): one
+    copied from that read matches it from the moment it is written, and one
+    switched on is never judged by when it was seen before it was off. A read
+    from before HQ's own change of the record is no evidence of it, and one
+    whose record matched until this write differs by what the write asks.
     """
 
     identity = record_identity(resource.kind, resource.spec)
     for snapshot, record in inventory_records(resource.kind):
         found = record_spec(resource.kind, record)
-        if found is not None and record_identity(resource.kind, found) == identity:
-            _held_to(resource, found, record, snapshot.observed_at)
+        if found is None or record_identity(resource.kind, found) != identity:
+            continue
+        last = resource.last_observed_at
+        seen_as_asked = last is not None and last >= snapshot.observed_at and not _differed(resource)
+        if (seen_as_asked and _differences(resource.kind, resource.spec, found)) or not read_since_change(resource):
             return
+        seen = max(last or snapshot.observed_at, snapshot.observed_at)
+        if not _held_to(resource, found, record, seen)[1]:
+            resource.last_observed_at = seen
+            ManagedResource.objects.filter(pk=resource.pk).update(last_observed_at=seen)
+        return
+
+
+def _differed(resource: ManagedResource) -> bool:
+    """Whether the last read that listed a declaration found it differing."""
+
+    return any(each["type"] == DRIFTED or each.get("reason") == REPORTED for each in holding(resource.conditions))
 
 
 def _held_to(resource: ManagedResource, found: dict[str, Any], record: Any, seen: datetime) -> tuple[bool, bool]:

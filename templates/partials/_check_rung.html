@@ -20,7 +20,7 @@ options are its Part's (ladder_tags).
       {% if more and result or more and body %}<span class="ladder-more">{{ more|safe }}</span>{% endif %}
     </summary>
     {% if result %}{% with reading=result.reading %}<div class="ladder-body">
-      {% muted element="p" %}{% if reading.detail %}{{ reading.detail }} {% endif %}{% if reading.fix %}{% if reading.fix_url %}<a href="{{ reading.fix_url }}">{{ reading.fix|capfirst }}.</a>{% else %}{{ reading.fix|capfirst }}.{% endif %} {% endif %}{{ result.check.why_said }}{% endmuted %}
+      {% muted element="p" %}{% if reading.detail %}{{ reading.detail }} {% endif %}{% if reading.fix %}{% if reading.fix_url %}<a href="{{ reading.fix_url }}">{{ reading.fix|capfirst }}</a>.{% else %}{{ reading.fix|capfirst }}.{% endif %} {% endif %}{{ result.check.why_said }}{% endmuted %}
       {% for each in reading.counts %}<p>{{ each.said|capfirst }}: {% listed each.names kind="words" of=each.of counted=each.of mark="." %}</p>{% endfor %}
       {% if reading.rules %}{% listed reading.rules kind="codes" %}{% endif %}
     </div>{% endwith %}{% elif body %}<div class="ladder-body">{{ body|safe }}</div>{% endif %}

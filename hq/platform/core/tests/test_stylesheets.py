@@ -137,10 +137,9 @@ class SheetTests(SimpleTestCase):
             and not CLIPPED.search(body)
         ]
 
-        # A control that spans its line has nothing left to give way, so a
-        # label longer than the line wraps: a flat line beneath an opened row
-        # on a phone stands its buttons one to a line across it.
-        spans_the_line = {'tables.css: .data-table[data-line="flat"] .row-columns > dd .btn'}
+        # A quiet control among words is as wide as its label up to its whole
+        # line, so one longer than that has nothing left to give way and wraps.
+        spans_the_line = {"page.css: .btn.quiet"}
         wrapped = [
             f"{name}: {selector}"
             for name, selector, body in rules

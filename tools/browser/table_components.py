@@ -183,59 +183,6 @@ class TableComponentTests(LayoutBrowserTests):
         self.assertEqual(back["values"], came)
 
     @with_script
-    def test_a_name_a_cell_cuts_is_drawn_whole_on_its_line_where_its_cell_has_room(self):
-        """A one-token name in a box of its own (a bare name, a cell's line,
-        a link), in a cell with room to spare, draws
-        every part on its one line uncut, in a box at least as wide as what it
-        draws, read in every engine at each density a screen has."""
-
-        shapes = ("example-connect", "example2-proxy", "example2-proxy-web", "example-id", "example-hq", "example-a1")
-        names = [f"/opt/apps/{name}" for name in shapes]
-        cells = [
-            *(Cell(name) for name in [*names, "2024.12.1-ubu2404-ls48"]),
-            *(Cell(name, cut=True) for name in names),
-            *(Cell(name, url="/example/") for name in names),
-        ]
-        columns = (TableColumn("Directory", kind="identifier"), TableColumn("State", kind="status"))
-        rows = tuple(Row((cell, Cell("Example"))) for cell in cells)
-        self.pages = {
-            **self.pages,
-            "name-room-probe": probe("{% data_table table %}", table=DataTable("Directories", columns, rows)),
-        }
-        short = """([boxes, whole]) => {
-          const found = [];
-          const range = document.createRange();
-          let read = 0;
-          for (const box of document.querySelectorAll(boxes)) {
-            if (!box.checkVisibility()) continue;
-            read += 1;
-            const top = box.getClientRects()[0].top;
-            const parts = [...box.querySelectorAll(whole)];
-            const pad = getComputedStyle(box);
-            range.selectNodeContents(box);
-            const inside = box.getBoundingClientRect().width - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
-            const spare = inside - range.getBoundingClientRect().width;
-            // A part is text of its box, set within the box's line: on the
-            // next line it stands a line lower, never a fraction of one.
-            const off = parts.filter((part) => {
-              const drawn = part.getBoundingClientRect();
-              return drawn.top > top + drawn.height / 2 || part.scrollWidth > part.clientWidth;
-            });
-            if (off.length || spare < 0)
-              found.push(`${box.textContent} spares ${spare.toFixed(2)}px, ${off.length} of its parts off its line or cut`);
-          }
-          return {read, found};
-        }"""
-        for scale in (1, 1.5, 2):
-            with self.subTest(scale=scale):
-                self.start(java_script_enabled=True, device_scale_factor=scale)
-                self.open("name-room-probe", WIDE)
-                self.page.evaluate(SETTLE)
-                drawn = self.page.evaluate(short, self.css([SELECTORS["name_box"], SELECTORS["part"]]))
-                self.assertGreater(drawn["read"], 0)
-                self.assertEqual(drawn["found"], [])
-
-    @with_script
     def test_a_table_whose_content_widens_after_it_is_drawn_still_fits_and_moves_no_column(self):
         """A table whose own content grows once it is drawn (a face settling,
         a style arriving) with its region unchanged keeps the columns it drew

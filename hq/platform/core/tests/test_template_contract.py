@@ -43,7 +43,7 @@ OUTSIDE = {
     ),
     "templates/example/markup.html": (
         '<div class="compact invented {{ chosen }}">\n<p data-secret>x</p><svg data-chart></svg></div>\n'
-        '<span class="nowrap" style="--part: {{ width }}">x</span>\n<H1 id="own">{{ title }}</H1>'
+        '<span class="compact" style="--part: {{ width }}">x</span>\n<H1 id="own">{{ title }}</H1>'
     ),
     # A class beside a tag is still written, and one built from a value is
     # its prefix's.
@@ -54,7 +54,7 @@ OUTSIDE = {
     "templates/example/parts.html": (
         '{% card %}{% section "A" %}B{% aside %}C{% endsection %}{% aside %}C{% endcard %}\n'
         "{% aside %}D\n"
-        '{% card css="nowrap invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
+        '{% card css="compact invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
         '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}\n'
         '{% facts %}{% fact "A" value=n %}{% detail %}B{% endfacts %}'
     ),

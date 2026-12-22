@@ -65,7 +65,9 @@ class ReceiptLinkTests(TestCase):
 
         self.assertContains(response, "Already linked to")
         # Said on its own, the expense names who was paid as well as for what.
-        self.assertIn((f"{self.expense.vendor} {self.expense.item}", self.expense.get_absolute_url()), links(response))
+        self.assertIn(
+            (f"{self.expense.vendor} · {self.expense.item}", self.expense.get_absolute_url()), links(response)
+        )
 
     def test_with_no_expense_to_link_it_offers_to_add_one_from_the_receipt(self):
         receipt = _receipt(vendor="Example Registrar", amount=Decimal("8.00"))

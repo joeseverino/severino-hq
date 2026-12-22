@@ -814,7 +814,7 @@ def _inventory_pass():
 
 
 def _unbroken_words(owner):
-    """What a history holds with no seam in it: a sign-in's subject, a link
+    """What a history holds with nowhere to break: a sign-in's subject, a link
     quoted in a message, and a run of containers seen one after another, each
     named after its stack and machine."""
 

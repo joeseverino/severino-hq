@@ -7,9 +7,9 @@ from typing import override
 
 from django.http import HttpResponse
 
+# The marks a sentence puts straight after a name, outside the name's element.
+_STOPS = frozenset(".,;:!?)]")
 _VOID = frozenset({"area", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"})
-# The spans `|breakable` writes for a token, which are no edge in its text.
-_TOKEN_PARTS = frozenset({"strut", "token", "whole", "part", "joined", "seam", "mark", "mark-glyph"})
 # Elements whose text is their name or their value: a mark held inside one is the sentence's.
 _NAMED = frozenset({"a", "button", "code"})
 
@@ -62,10 +62,6 @@ class _Page(HTMLParser):
         self.elements: list[Element] = []
         self.words: list[str] = []
         self._open: list[Element] = []
-        self._token: Element | None = None
-        # Whether an element's edge, other than a token's own, stands between
-        # this data and the last.
-        self._edge = True
 
     @override
     def handle_starttag(self, tag, attrs):
@@ -86,7 +82,6 @@ class _Page(HTMLParser):
         # A shadow root's template is no element of the page; what it holds is.
         if not element.inert and not root:
             self.elements.append(element)
-        self._edge = self._edge or not _TOKEN_PARTS & element.classes
         if tag not in _VOID:
             self._open.append(element)
 
@@ -94,7 +89,6 @@ class _Page(HTMLParser):
     def handle_endtag(self, tag):
         for depth in range(len(self._open) - 1, -1, -1):
             if self._open[depth].tag == tag:
-                self._edge = self._edge or not _TOKEN_PARTS & self._open[depth].classes
                 del self._open[depth:]
                 return
 
@@ -102,16 +96,11 @@ class _Page(HTMLParser):
     def handle_data(self, data):
         if any(element.inert for element in self._open):
             return
-        # A token (`|breakable`) marks where it may wrap with markup; read, it
-        # is one word, with any text it touches.
-        # The mark it holds to a value is read with the word it ends.
-        # Text beneath a row is no word of the page, nor does it join one.
+        # Text beneath a row is no word of the page. A mark is read with the word
+        # it touches.
         beneath = bool(self._open) and self._open[-1].beneath
-        token = next((element for element in self._open if {"token", "mark"} & element.classes), None)
-        joined = not beneath and self._joins(token, data)
+        joined = data[:1] in _STOPS and bool(self.words) and not self.words[-1][-1:].isspace()
         if not beneath:
-            self._token = token
-            self._edge = False
             if joined:
                 self.words[-1] += data
             else:
@@ -130,15 +119,6 @@ class _Page(HTMLParser):
                 element.chunks[-1] += data
             else:
                 element.chunks.append(data)
-
-    def _joins(self, token: Element | None, data: str) -> bool:
-        """Whether ``data`` continues the last word: the same token, or text touching one."""
-
-        if token is not None and token is self._token:
-            return True
-        if token is None and self._token is None:
-            return False
-        return not (self._edge or not self.words or self.words[-1][-1:].isspace() or data[:1].isspace())
 
 
 # A test asks many questions of the pages it holds, so each is parsed once: a

@@ -50,13 +50,12 @@ OVERLAPPING_TEXT = (
 # space between them in the markup is dropped, read as one word. Runs in one
 # block's line with nothing between their glyphs, or set a fraction of a
 # pixel into each other (a search match marked inside its word), are one word
-# the markup wrote across elements, as is a name `breakable` split at its
-# seams (`identifier`);
+# the markup wrote across elements;
 # a run that ends opening, or starts closing, a phrase or a figure (a bracket,
 # a comma, a dash) is set against its neighbor on purpose. A line is held only
 # against lines in its own layer, as overlapping text holds it.
 TOUCHING_TEXT = (
-    "([floating, identifier]) => {"
+    "(floating) => {"
     + DESCRIBE
     + PAINTED_PART
     + r"""
@@ -112,7 +111,7 @@ TOUCHING_TEXT = (
     const lines = [...range.getClientRects()].map((line) => painted(node.parentElement, line)).filter((r) => r && r.width > 1 && r.height > 2);
     if (!lines.length) continue;
     const el = node.parentElement;
-    const run = {node, el, block: blockOf(el), layer: layerOf(el, floating), token: el.closest(identifier)};
+    const run = {node, el, block: blockOf(el), layer: layerOf(el, floating)};
     ends.push({...run, rect: lines.at(-1), ch: node.data[last - 1], at: last});
     starts.push({...run, rect: lines[0], ch: node.data[first], at: first});
   }
@@ -132,7 +131,6 @@ TOUCHING_TEXT = (
     for (let j = low; j < starts.length && starts[j].rect.top < a.rect.bottom; j++) {
       const b = starts[j];
       if (b.node === a.node || b.layer !== a.layer || CLOSES.test(b.ch)) continue;
-      if (a.token && a.token === b.token) continue;
       const shared = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
       if (shared <= Math.min(a.rect.height, b.rect.height) / 2) continue;
       const gap = b.rect.left - a.rect.right;
@@ -337,27 +335,23 @@ CHECKS = {
         ),
     ),
     "touching text": Check(
-        (TOUCHING_TEXT, [SELECTORS["floating"], SELECTORS["identifier"]]),
+        (TOUCHING_TEXT, SELECTORS["floating"]),
         role=Role.REPORT,
         reader_sees="two runs of text touching, read as one word",
         # A heading and its status as items of a flex row lose the space
         # between them in the markup and read as one word; the same pair with
-        # a space drawn between them, and a name ``breakable`` split into
-        # boxes at its seams, are each one run of words. Two marks each
+        # a space drawn between them is one run of words. Two marks each
         # centered in a button of its own, a gap between the buttons, stand
         # apart.
         plants=(
             Plant(
-                "{% load value_tags %}<style>.example-seams .token > * { display: inline-block; }"
-                ".example-buttons :is(a, span) { display: grid; place-items: center; inline-size: 28px; "
+                "<style>.example-buttons :is(a, span) { display: grid; place-items: center; inline-size: 28px; "
                 "block-size: 28px; font-size: 20px; }</style>"
                 '<div style="display: flex; align-items: baseline"><h2 style="margin: 0">Example heading</h2> '
                 "<span>Example touching</span></div>"
                 '<div><h2 style="display: inline-block; margin: 0">Example spaced</h2> '
                 '<span style="display: inline-block">Example status</span></div>'
-                '<p class="example-seams">{{ host|breakable }}</p>'
                 '<nav class="example-buttons" style="display: flex; gap: 4px"><a href="#">x</a><a href="#">y</a></nav>',
-                values={"host": "status.example-host-name.example.com"},
                 finds=('"Example heading"',),
             ),
         ),
@@ -385,8 +379,8 @@ CHECKS = {
         reader_sees="a chip's words spilling off the box it paints",
         plants=(
             Plant(
-                '{% load value_tags %}<p><code style="display: inline-block; inline-size: 4ch; block-size: 1lh; '
-                'background: #eee">{{ words|breakable }}</code></p>',
+                '<p><code style="display: inline-block; inline-size: 4ch; block-size: 1lh; '
+                'background: #eee">{{ words }}</code></p>',
                 values={"words": "Example overrun"},
                 finds=("code",),
             ),

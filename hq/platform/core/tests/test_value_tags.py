@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 from django.utils.html import strip_tags
 
 from hq.platform.application.markup_testing import select, texts
-from hq.platform.core.templatetags.value_tags import breakable, cell_line, code_spans, readout
+from hq.platform.core.templatetags.value_tags import cell_line, code_spans, readout
 
 # Words a page gives, drawn as markup only where a filter fails to escape them.
 HOSTILE = "<i data-hostile></i>"
@@ -26,8 +26,6 @@ class WordsGivenAreTextTests(SimpleTestCase):
 
     def test_markup_given_to_a_value_filter_is_drawn_as_text(self):
         for written in (
-            breakable(f"{HOSTILE}.example.com"),
-            breakable(f"restart {HOSTILE}-web now", ","),
             readout(f"{HOSTILE}.example.com:443"),
             cell_line(f"{HOSTILE} · example-web", "/example/"),
             code_spans(f"{HOSTILE} and `{HOSTILE}` then `x`{HOSTILE}"),
@@ -48,10 +46,9 @@ class CodeInASentenceTests(SimpleTestCase):
         ):
             with self.subTest(written):
                 line = drawn("{{ line|code_spans|ended }}", line=written)
-                # A code name holds its words with no-break spaces.
-                self.assertEqual(unescape(strip_tags(line)).replace("\xa0", " "), said)
+                self.assertEqual(unescape(strip_tags(line)), said)
                 self.assertEqual(
-                    [name.replace("\xa0", " ") for name in texts(line, "code")],
+                    texts(line, "code"),
                     [piece for index, piece in enumerate(written.split("`")) if index % 2],
                 )
 
@@ -87,6 +84,6 @@ class MeasuredTests(SimpleTestCase):
             with self.subTest(value=value):
                 argument = unit if places is None else f"{unit},{places}"
                 self.assertEqual(
-                    drawn("{{ x|measured:unit }}", x=value, unit=argument).replace("\xa0", " "),
+                    drawn("{{ x|measured:unit }}", x=value, unit=argument),
                     measured(value, unit, places),
                 )

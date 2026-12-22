@@ -7,6 +7,7 @@ words (``moments.when``, an ``absence.Absent``, a count, a name). How a refusal 
 answered in each setting: docs/Plugins.md#what-a-template-prints.
 """
 
+from collections.abc import Iterable, Mapping
 from enum import Enum
 from numbers import Number
 from pathlib import PurePath
@@ -14,6 +15,11 @@ from typing import Any
 from uuid import UUID
 
 from django.utils.functional import Promise
+from django.utils.html import (
+    conditional_escape,
+    format_html as django_format_html,  # noqa: TID251 - the one place HQ's hands on to Django's
+)
+from django.utils.safestring import SafeString, mark_safe
 
 from . import display_words
 from .absence import DoesNotApply
@@ -56,3 +62,28 @@ def admitted(value: Any, where: str = "A template") -> Any:
 
     reason = refusal(value)
     return value if reason is None else refused(reason, where)
+
+
+def printed(value: Any) -> SafeString:
+    """``value`` as a page prints it: admitted, then escaped unless it is markup."""
+
+    return conditional_escape(admitted(value))
+
+
+def format_html(format_string: str, *args: Any, **kwargs: Any) -> SafeString:
+    """Django's ``format_html``, each value it prints held to what a page may print."""
+
+    return django_format_html(
+        format_string, *map(admitted, args), **{name: admitted(value) for name, value in kwargs.items()}
+    )
+
+
+def format_html_join(sep: str, format_string: str, args_generator: Iterable) -> SafeString:
+    """Django's ``format_html_join``, each value held as ``format_html`` holds it."""
+
+    return mark_safe(  # noqa: S308 - each piece is format_html's, the separator escaped
+        conditional_escape(sep).join(
+            format_html(format_string, **args) if isinstance(args, Mapping) else format_html(format_string, *args)
+            for args in args_generator
+        )
+    )
