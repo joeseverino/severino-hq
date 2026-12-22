@@ -11,7 +11,7 @@ binds them and what each may do: docs/Architecture.md, "Approving an app update"
 import hashlib
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Final, NamedTuple
 
 from django.db import transaction
@@ -80,7 +80,7 @@ lazy from .images import ImageRef
 lazy from .infrastructure import ManagedResourceCommand, save_carried, save_managed_resource, suggest_key
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
-lazy from .payload_words import ChangeRow
+lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
 lazy from .security import held_now
 lazy from .sequences import Flow
@@ -199,36 +199,32 @@ def _shown(held: Any) -> ChangePreview:
     """Each pin it moves and what applying it interrupts, and the files it
     changes one link away, on GitHub."""
 
-    pins = tuple(
-        ChangeRow(
-            label=f"{pin.get('app', '')} {pin.get('service', '')}".strip(),
-            before=_release(pin.get("before")),
-            after=_release(pin.get("after")),
-            change="changed" if pin.get("before") else "added",
-        )
+    pins = {
+        f"{pin.get('app', '')} {pin.get('service', '')}".strip(): _releases(pin.get("before"), pin.get("after"))
         for pin in held.baseline.get("pins") or ()
-    )
+    }
+    moved = changed_words({pin: was for pin, (was, _now) in pins.items()}, {pin: now for pin, (_, now) in pins.items()})
     # Its subject is the pull request, `owner/name#number`, whose files GitHub shows under its address.
     update = next((each for each in app_updates() if f"{each.repository}#{each.number}" == held.resource_key), None)
-    interrupts = tuple(
-        ChangeRow(label=f"Interrupts {doing}", before="", after=", ".join(names), change="")
-        for doing, names in interrupted(update.containers if update else ())
-    )
+    stops = {f"Interrupts {doing}": names for doing, names in interrupted(update.containers if update else ())}
+    # What it interrupts is no value of it, so it has no kind of change.
+    interrupts = tuple(replace(row, change="") for row in changed_words({}, stops))
     pull = web_url(update.url) if update else ""
     return ChangePreview(
         label="Would change",
-        rows=(*pins, *interrupts),
+        rows=(*moved, *interrupts),
         lines=(),
         more_label=FILES if pull else "",
         more_url=f"{pull}/files" if pull else "",
     )
 
 
-def _release(reference: Any) -> str:
-    """A pin the consent holds whole, said as the release it names."""
+def _releases(before: Any, after: Any) -> tuple[str, str]:
+    """A pin's two sides, which the consent holds whole, each said as the
+    release it names, or whole where both name one release at another digest."""
 
-    image = ImageRef.parse(reference)
-    return image.said if image else ""
+    was, now = (image.said if (image := ImageRef.parse(side)) else "" for side in (before, after))
+    return (was, now) if was != now else (str(before or ""), str(after or ""))
 
 
 def _declared(spec: dict[str, Any], save: Callable[[ManagedResourceCommand, str | None], None]) -> ManagedResource:
@@ -261,6 +257,12 @@ def update_id(repository: str, app: str, target: str) -> str:
 
     digest = hashlib.sha256("\n".join((repository.casefold(), app, target)).encode()).hexdigest()[:12]
     return f"{app}@{digest}"
+
+
+def updated_app(identity: str) -> str:
+    """The app the update ``identity`` names moves (``update_id``)."""
+
+    return identity.partition("@")[0]
 
 
 def updates_of(repository: str, targets: list[list[str]], commit: str) -> Flow:

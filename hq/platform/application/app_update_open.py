@@ -75,7 +75,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec, Named, Refused, refused_when
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from .app_update_approval import applies_on, held_back, merge_fix
+lazy from .app_update_approval import applies_on, held_back, merge_fix, updates_of
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
 lazy from .approval_subjects import every_call, waits_for_a_person
@@ -85,8 +85,11 @@ lazy from .capabilities import Consented
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, request_open
+lazy from .finding_flow import FINDING_RUN
+lazy from .findings.model import matter_key
 lazy from .findings.steps import Does
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
+lazy from .instances import file_in
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .refusal_status import RefusalEnvelope
@@ -100,6 +103,7 @@ lazy from .resource_operations import (
     request_proposal,
 )
 lazy from .standards import Standing as Met
+lazy from .topology_estate import machine_nodes
 lazy from .ui import ended
 
 OPEN = "app_update.open"
@@ -250,15 +254,25 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> Operatio
         consented=consented,
         current_key=key if current else None,
     )
-    then = {THEN: SEQUENCE.then(repository=spec["repository"], branch=spec["branch"], path=spec["path"], **applies)}
-    return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then)
+    repository, branch, targets = spec["repository"], spec["branch"], [[managed_by(item).app, ""]]
+    then = {THEN: SEQUENCE.then(repository=repository, branch=branch, path=spec["path"], targets=targets, **applies)}
+    # The update its pull request will be, named by its branch until the commit HQ makes there names it
+    # (``proposed``), and the finding its check raises, whichever page it was pressed on.
+    flows = [updates_of(repository, targets, branch)]
+    if rule := next(each.raised_by for each in STANDARD if each.id == command.check):
+        flows.append(FINDING_RUN.flow(matter_key(rule, machine_nodes()(item.machine.name), item.running.name)))
+    return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then, flows=flows)
 
 
-def proposed(_operation: Any, then: dict[str, Any]) -> dict[str, Any]:
-    """Once a proposal ended, read its repository again, so the pull request
-    it opened, and its checks, are read."""
+def proposed(operation: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
+    """Once a proposal ended, file it in the update its pull request is, by
+    the commit at its head, and read its repository again, so that pull
+    request and its checks are read."""
 
-    ask(reads=REPOSITORY_KINDS, subject=str(then.get("repository", "")))
+    repository = str(then.get("repository", ""))
+    if head := ((operation.result or {}).get("status") or {}).get("head_sha"):
+        file_in(operation, (updates_of(repository, then["targets"], str(head)),))
+    ask(reads=REPOSITORY_KINDS, subject=repository)
     return {}
 
 

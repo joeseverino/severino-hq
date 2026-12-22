@@ -23,7 +23,6 @@ from hq.platform.application.pages import PageMixin
 from hq.platform.application.security import web_principal
 from hq.platform.application.tone import Phrase
 from hq.platform.core.writes import CommandPress
-lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application.asks import FAILED
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
@@ -54,11 +53,7 @@ class PlaybooksView(PageMixin, TemplateView):
             page_aside="control_plane/_playbooks_read.html",
             # View diff, Adopt all and Reject all side by side while a commit waits.
             page_beside=MOST_BESIDE if sources.pending else "",
-            failed=(
-                Phrase(sources.reach.note, JobState(sources.reached.seen).tone)
-                if sources.reached is not None and sources.reach.state == FAILED
-                else ""
-            ),
+            failed=(Phrase(sources.reach.note, sources.reach.tone) if sources.reach.state == FAILED else ""),
             sources=sources,
             # When HQ last reached the repository: a scan result is kept only by a read that succeeded.
             read_at=newest.created_at if (newest := scan_result()) else None,

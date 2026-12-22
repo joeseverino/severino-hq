@@ -39,16 +39,19 @@ from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
 from hq.platform.application.references import Kind
-from hq.platform.application.security import API_INTERFACE, CONTROLLER_INTERFACE, WEB_INTERFACE
+from hq.platform.application.security import API_INTERFACE, CONTROLLER_INTERFACE, WEB_INTERFACE, Principal
 from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application import history
+lazy from hq.platform.application.approvals import REQUEST
 lazy from hq.platform.application.facts import every_snapshot
+lazy from hq.platform.application.instances import file_in
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
+lazy from hq.platform.core.attribution import own_operation
 lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
 
@@ -742,10 +745,10 @@ def _connections(now: datetime, scale: float) -> None:
     )
 
 
-# The approvals that wait, the same few at any scale: HQ holds no more than
-# MAX_PENDING_PER_ACTOR from one caller, and the estate's agent asks for more
-# runs after these.
-_WAITING = (1, 16, 31)
+# The approvals that wait, more in a larger estate and never more than HQ
+# holds from one caller (``MAX_PENDING_PER_ACTOR``), and the estate's agent
+# asks for more runs after these.
+_WAITING = (1, 4, 7)
 
 
 def _operations(scale: float, resources: list[ManagedResource]) -> None:
@@ -763,29 +766,37 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
                 requested_interface=CONTROLLER_INTERFACE if index % 3 == 0 else WEB_INTERFACE,
                 idempotency_key=f"example-operation-{index}",
                 result={"changed": index % 2 == 1},
-                completed_at=now - timedelta(hours=index),
+                # A few ended as their asker looks, so the queue still lists each.
+                completed_at=now - (timedelta(minutes=1) if index % 8 == 1 else timedelta(hours=index)),
             )
             for index in range(_count(scale, 300))
         ],
         batch_size=500,
     )
     _spread(OperationRequest, "created_at", operations, 365)
-    ApprovalRequest.objects.bulk_create(
-        [
-            ApprovalRequest(
-                capability="example.change",
-                target=resources[index % len(resources)].key,
-                resource_kind=resources[index % len(resources)].kind,
-                resource_key=resources[index % len(resources)].key,
-                content_fingerprint=f"{index:064x}",
-                requested_actor="example-agent",
-                requested_interface=API_INTERFACE,
-                expires_at=now + timedelta(days=1),
-                **({"state": "pending"} if index in _WAITING else {"state": "approved", "decided_at": now}),
-            )
-            for index in range(_count(scale, 40))
-        ]
-    )
+    held = [
+        ApprovalRequest(
+            capability="example.change",
+            target=resources[index % len(resources)].key,
+            resource_kind=resources[index % len(resources)].kind,
+            resource_key=resources[index % len(resources)].key,
+            content_fingerprint=f"{index:064x}",
+            requested_actor="example-agent",
+            requested_interface=API_INTERFACE,
+            expires_at=now + timedelta(days=1),
+            **({"state": "pending"} if index in _WAITING else {"state": "approved", "decided_at": now}),
+        )
+        for index in range(_count(scale, 40))
+    ]
+    ApprovalRequest.objects.bulk_create(each for each in held if each.state != "pending")
+    # One that waits is saved as it is asked: its row says who asked, which is the audit log's to say.
+    asker = Principal("example-agent", API_INTERFACE, frozenset())
+    for each in held:
+        if each.state == "pending":
+            with own_operation(each, operation=REQUEST, principal=asker):
+                each.save(force_insert=True)
+    for work in (*operations, *held):
+        file_in(work, ())
 
 
 def _runs(scale: float, user) -> None:

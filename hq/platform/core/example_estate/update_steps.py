@@ -38,6 +38,10 @@ _STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 MERGING, NOT_APPLIED, APPLYING = "merging", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 BESIDE_STALE = "applying-beside-stale"
+# Merged, its apply queued and not yet taken by a worker.
+APPLY_QUEUED = "apply-queued"
+# Applied, its containers not read since, so its Health check waits on that read.
+APPLIED_UNREAD = "applied-unread"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4-ubu2404-ls46"
@@ -188,7 +192,6 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     from hq.platform.application.app_update_deployments import UNNAMED
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
-    from hq.platform.application.automation_runs import resource_key
     from hq.platform.application.controller import release_anchor
     from hq.platform.application.resource_operations import REFUSED, THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
@@ -199,7 +202,6 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     repository = f"example/{APPS}"
     # The playbook the real approval applies with.
     manifest = applier()
-    playbook = ManagedResource.objects.get(key=resource_key(manifest.id))
     # What the real approval carries for each update the pull request makes.
     targets = [
         [each.app, target]
@@ -223,58 +225,76 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     queued = {step: pressed + timedelta(minutes=step) for step in (_MERGE, _APPLY)}
 
     def queue(resource, action, asked, step):
-        """``asked`` queued as ``step``'s door queues it: the press is the
-        person's on the web, each later step HQ's as the controller reports
-        the one before it ended (``resource_operations.follow``)."""
+        """``asked`` queued as the person's press of Approve on the web."""
 
-        fields = asked_fields(web_principal(owner), reason="", **asked)
-        press = step == _MERGE
-        door = doors.page("command", name=APPROVE) if press else doors.controller("report")
-        stamp = {"created_at": queued[step], **({"user": owner} if press else {})}
-        with stamped(lambda *_: stamp), door:
+        fields = asked_fields(web_principal(owner), reason="", generation=resource.generation, **asked)
+        stamp = {"created_at": queued[step], "user": owner}
+        with stamped(lambda *_: stamp), doors.page("command", name=APPROVE):
             operation, _ = enqueue(action, lambda: (resource, fields), flows=(filed,))
         return operation
 
-    def record(resource, action, state, *, step, asked, result):
-        operation = queue(resource, action, asked, step)
-        claimed = queued[step] + _CLAIMED
-        finished = {"state": state, "result": result, "claimed_at": claimed, "completed_at": claimed + _TOOK}
-        OperationRequest.objects.filter(pk=operation.pk).update(
-            created_at=queued[step], updated_at=claimed + _TOOK, **finished
-        )
-        return operation
+    def dated(operation, step, **finished):
+        """``operation`` as queued at ``step``'s time, and claimed and ended as its worker leaves it."""
 
-    carried = dict(applies)
+        claimed = queued[step] + _CLAIMED
+        times = {"claimed_at": claimed, "completed_at": claimed + _TOOK} if finished.get("state") != "queued" else {}
+        OperationRequest.objects.filter(pk=operation.pk).update(
+            created_at=queued[step], updated_at=claimed + _TOOK, **times, **finished
+        )
+
     merging = {
         "head_sha": update["head"],
         "apps": [app["app"] for app in update["apps"]],
-        THEN: UPDATE.then(**carried, repository=repository, targets=targets),
+        THEN: UPDATE.then(**applies, repository=repository, targets=targets),
     }
     pull = ManagedResource.objects.create(
         key=f"pull-request-{APPS}-{update['number']}",
         kind=delivery.PULL_REQUEST_KIND,
         spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
     )
+    merge = queue(pull, "merge", merging, _MERGE)
     if ended == MERGING:
-        queue(pull, "merge", merging, _MERGE)
         return
     merged = hexed("merged", APPS, length=40)
+    # The controller reports the merge made, and its report queues the apply
+    # as the real one does (``resource_operations.follow``): the approver's,
+    # in the chain the press began.
+    with stamped(lambda *_: {"created_at": queued[_APPLY]}):
+        doors.settled(("github.pull_request", "merge"), {"merge_sha": merged})
+    dated(merge, _MERGE)
+    merge.refresh_from_db()
+    applied = OperationRequest.objects.get(pk=merge.result[THEN]["run"])
+    if ended == APPLY_QUEUED:
+        dated(applied, _APPLY, state="queued")
+        _merged_on_main(update, merged)
+    else:
+        failed = ended in (NOT_APPLIED, MERGED_SINCE)
+        refused = {THEN: {REFUSED: UNNAMED}} if ended == MERGED_SINCE else {}
+        dated(
+            applied,
+            _APPLY,
+            state="failed" if failed else "succeeded",
+            result={"message": "A task failed.", "events": events, **refused}
+            if failed
+            else {
+                "stated": {
+                    "readings": {MACHINE: {"apps.receipt": [{"revision": merged, "last_attempt": merged, "ok": True}]}}
+                }
+            },
+        )
+        _ended_as(ended, applied, update, merged, refused=bool(refused))
+    # Ended as the controller's report ends it.
+    with doors.controller("report"):
+        release_anchor(merge)
+    if ended == APPLIED_UNREAD:
+        # Its apply ended just now, after HQ last read its containers.
+        OperationRequest.objects.filter(pk=applied.pk).update(completed_at=timezone.now(), updated_at=timezone.now())
+
+
+def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool) -> None:
+    """What was read after ``applied`` ended as ``ended`` says."""
+
     failed = ended in (NOT_APPLIED, MERGED_SINCE)
-    refused = {THEN: {REFUSED: UNNAMED}} if ended == MERGED_SINCE else {}
-    applied = record(
-        playbook,
-        "run",
-        "failed" if failed else "succeeded",
-        step=_APPLY,
-        asked={**applies, "parameters": {"revision": merged}, THEN: UPDATE.then(repository=repository)},
-        result={"message": "A task failed.", "events": events, **refused}
-        if failed
-        else {
-            "stated": {
-                "readings": {MACHINE: {"apps.receipt": [{"revision": merged, "last_attempt": merged, "ok": True}]}}
-            }
-        },
-    )
     if ended in _UNDER_WAY:
         _applying(applied)
     if ended == APPLIED:
@@ -299,17 +319,6 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
             "in_progress" if ended in _UNDER_WAY else "failure" if failed else "success",
             told=ended in _UNDER_WAY,
         )
-    merge = record(
-        pull,
-        "merge",
-        "succeeded",
-        step=_MERGE,
-        asked=merging,
-        result={"status": {"merge_sha": merged}, THEN: {"run": str(applied.pk)}},
-    )
-    # Ended as the controller's report ends it.
-    with doors.controller("report"):
-        release_anchor(merge)
 
 
 # How the Create PR of the app Renovate holds stands, by the seed that leaves it so.

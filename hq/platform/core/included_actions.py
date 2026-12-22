@@ -22,8 +22,7 @@ ASK = _part(
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
     drawn again, its line saying the new reading's age. A head with no reading line says it on one
     line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
-    one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
-    head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
+    one stands as it does everywhere (below). Its copy in
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
     head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
     section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -63,10 +62,13 @@ ASK = _part(
     "Failed"), and the button says the state in its own box, busy while the work is live and, once it
     failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
     The sentence is the button's title, and the line the row opens to says the word and the sentence
-    under the button's label, so a reader with no title to hover still reads why. A refused one's note
-    never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
-    press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
-    the survey's `refused presses saying why`, on every page and catalog entry it reads.
+    under the button's label, so a reader with no title to hover still reads why.
+
+    **A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
+    it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
+    button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+    page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
+    `refused presses saying why`, on every page and catalog entry it reads.
 
     Each thing is said once. A sentence that only says the state's word again ("Waiting" and
     "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -101,11 +103,11 @@ PAGE_ACTION = _part(
     passes where the head draws it to the ask (`head`, `menu`).
 
     A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
-    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-    stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
-    and the line its row opens to, or, `said_by`, the
-    step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
-    in a title alone. One that names the view it is
+    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why where it stands: the
+    word after it, which opens the sentence as its panel (and in a row whose controls have a cell of their
+    own, the line the row opens to), or,
+    `said_by`, the notice that draws it, whose own sentence is the reason, so a reason is said once and
+    never in a title alone. One that names the view it is
     drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
     unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
     which sends what it carries.
@@ -118,10 +120,11 @@ WRITE_GAP = _part(
     "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
     purpose=Purpose.CONTROLS,
     rules="""
-    Every page that would offer a change its connection cannot make offers this instead: what the change
+    A form or a row that would offer a change its connection cannot make offers this instead: what the change
     needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
     after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-    to, and a form through its `gap`, in its verb's place.
+    to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
+    verbs say the reason in their panels.
     """,
     example=tags.WRITE_GAP,
     states=tags.WRITE_GAP_STATES,
@@ -131,17 +134,19 @@ APPROVAL_CARD = _part(
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
     purpose=Purpose.CONTROLS,
     rules="""
-    Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+    Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
+    titled by what was asked and where (`approval_review.title`). A warning no row
     of the change carries stands above the change, whose rows stand in the card with no head of their
     own (`{% change_table section=False %}`). A change that compares says its state once, under its
     Status: what approving would do while it waits; once approved, how the work its call queued stands
     (`approval_review.work`), its kind of change once that work is done; else how the request ended
     (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
-    it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+    it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
     waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
     what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
     run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-    take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+    take (`entry.offer`), one its request's state refuses now (a run in its way, its subject moved, its
+    asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
     while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
     ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
     table of many values wraps inside the frame.

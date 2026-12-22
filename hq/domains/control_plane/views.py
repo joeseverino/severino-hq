@@ -23,11 +23,13 @@ from hq.platform.application.entity_links import entity_link, kind_label, page_u
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
+from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context
 from hq.platform.application.payload_words import value_words
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response, refuse
@@ -40,7 +42,6 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.resource_context import (
     awaiting_approval,
     capabilities_of,
-    controller_summary,
     record_list,
     stored,
 )
@@ -54,7 +55,6 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.application.topology_model import RELATIONS
@@ -431,6 +431,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         capabilities = self.capabilities
         drifted = bool(holding(record["conditions"], DRIFTED))
         provider = PROVIDERS[record["kind"]]
+        # A press a step of the record's way takes is that way's, drawn in its card alone.
+        way = record_way(record["kind"])
         actions = [
             verb_action(
                 verb,
@@ -441,6 +443,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                 variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
             )
             for verb in capabilities.page_verbs
+            if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way
         ]
         if drifted:
             # Changed outside HQ. Keeping that loses nothing, so it leads, and
@@ -461,9 +464,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
-        if gap := capabilities.write_gap:
-            # Beside the verbs it holds back: what they need, at the step that gives it.
-            actions.append(PageAction(gap.needs, gap.setup_url, title=gap.reason))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if provider.material_capability:
@@ -479,11 +479,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         record = self.record
         kind = record["kind"]
         context["page_visit"] = page_visit("resource", record["key"])
-        context["controller"] = controller_summary(
-            self.capabilities.actions, lambda verb: capability_words(ACTION_CAPABILITY[verb])
-        )
         context["status"] = record["standing"]
-        context["sequence"] = of_record(kind, record["key"])
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
@@ -500,6 +496,18 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
+        # Its ways (the record's own, a running container's update) said once, as their rows.
+        container = self.container or {}
+        state, sorted_out = container.get("state"), container.get("problems")
+        context["way"] = way_here(
+            self.request.path,
+            web_principal(self.request.user),
+            (of_record(kind, record["key"]), state.flow if state is not None else None),
+            problems=sorted_out["page"] if sorted_out else None,
+            moving=container.get("moving", ()),
+        )
+        # The page's cut of the queue, which its head's Refresh reads again (action_tags.page_refresh).
+        context["problems"] = context["way"].problems
         if self.container is not None:
             context["container"] = self.container
             # Its State names the machine it runs on only where the trail does not.
@@ -547,15 +555,35 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             INSTALL_COLUMNS,
             [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
         )
+        facts = record["status"].get("published_facts") or ()
+        targets = ManagedResource.objects.filter(key__in=[fact["target"] for fact in facts])
+        saved_to = {target.key: target for target in targets}
         context["saved"] = DataTable.of(
-            "Saved to 1Password", SAVED_COLUMNS, record["status"].get("published_facts") or ()
+            "1Password", SAVED_COLUMNS, [(fact, saved_to.get(fact["target"])) for fact in facts]
         )
         return context
 
 
-def _saved(publication: dict) -> Cell:
+def _item(saved: tuple[dict, ManagedResource | None]) -> Cell:
+    """The item a certificate's facts are saved to, as its target declares it
+    (its item and vault, else the name it declares), linked to that target;
+    the save names only the target's key, all there is once its record is gone."""
+
+    publication, target = saved
+    if target is None:
+        return Cell(publication["target"])
+    spec = target.spec or {}
+    name = str(spec.get("item") or record_name(target.kind, spec, target.key))
+    vault = str(spec.get("vault") or "")
+    return replace(
+        Cell.of(entity_link("resource", target.key, label=name)), lines=quiet(f"in {vault}" if vault else "")
+    )
+
+
+def _saved(saved: tuple[dict, ManagedResource | None]) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
+    publication = saved[0]
     if publication.get("detail"):
         return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
@@ -577,7 +605,7 @@ INSTALL_COLUMNS = (
     ),
 )
 SAVED_COLUMNS = (
-    TableColumn("Item", kind="identifier", cell=lambda publication: Cell(publication["target"])),
+    TableColumn("Item", kind="identifier", cell=_item),
     TableColumn("Last saved", kind="status", cell=_saved),
 )
 

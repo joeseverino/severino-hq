@@ -8,7 +8,7 @@ the event arrived in, which the read's ask and its answer join."""
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from django.db import connection
@@ -25,8 +25,8 @@ from .asks import DONE, FAILED, QUEUED, Standing
 from .entity_links import kind_label
 from .inbound_reads import event_title, item_of
 from .moments import moment
-from .read_requests import ReadMoments, read_request_lifetime
-from .sequences import Example, Read, SequenceSpec, Step, StepSpec
+from .read_requests import ReadMoments, forced_reads, read_request_lifetime
+from .sequences import Example, Holds, Read, SequenceSpec, Step, StepSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +91,7 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     )
 
 
-def _subjects() -> dict[str, Arrived]:
+def _subjects(_holds: Holds) -> dict[str, Arrived]:
     """Each event kept with a kind it made due not read since it arrived
     (``ReadMoments.answered``), newest first, by its id; one whose every kind
     was read is done, as the events list says, and on its way no longer."""
@@ -107,9 +107,12 @@ def _subjects() -> dict[str, Arrived]:
     return {str(event.pk): Arrived.of(item_of(event)) for event in InboundEvent.objects.filter(unread)}
 
 
-RECEIVED = StepSpec("Received", _received, HOST)
-ASKED = StepSpec("Read asked", _asked, HOST)
-LANDED = StepSpec("Read landed", _landed, HOST, waiting="Once it is asked")
+# An event, or a person's press, is its own ask: received and asked are each
+# done as HQ stores it, and stand under way no longer than this.
+_STORED_WITHIN = timedelta(hours=1)
+RECEIVED = StepSpec("Received", _received, HOST, stalls_after=_STORED_WITHIN)
+ASKED = StepSpec("Read asked", _asked, HOST, stalls_after=_STORED_WITHIN)
+LANDED = StepSpec("Read landed", _landed, HOST, waiting="Once it is asked", asked=ASKED)
 
 # The example estate's events by id (``example_estate.events.unread``): a
 # push not read yet, and a unit's failure never.
@@ -127,7 +130,28 @@ EVENT = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec[Any], ...]:
-    """The workflows the events HQ is told of declare."""
+def _asked_reads(_holds: Holds) -> dict[str, Arrived]:
+    """Each read a person or HQ asked for that is not answered yet, by what it
+    reads: its way from asked to landed is an event's (``ASKED``, ``LANDED``)."""
 
-    return (EVENT,)
+    return {
+        read.label: Arrived("", f"Read {read.label}", read.requested_at, read.kinds or (), "")
+        for read in forced_reads()
+    }
+
+
+# A read asked of a connection, answered when each kind it forces is read after it.
+READ = SequenceSpec(
+    "read",
+    (ASKED, LANDED),
+    about=lambda arrived: arrived.about,
+    subjects=_asked_reads,
+    # A refresh of a connection asked of the controller and not answered yet.
+    examples={"waiting": Example("refreshes-asked", "portainer", LANDED, QUEUED)},
+)
+
+
+def sequences() -> tuple[SequenceSpec[Any], ...]:
+    """The workflows the events HQ is told of, and the reads it is asked for, declare."""
+
+    return (EVENT, READ)

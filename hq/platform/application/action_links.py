@@ -100,7 +100,18 @@ def revived(values: Mapping[str, Any]) -> ActionLink:
 def with_lead(link: ActionLink, *, leads: bool) -> ActionLink:
     """``link``, the press to make first only where it ``leads``."""
 
-    return _built(**{**{each.name: getattr(link, each.name) for each in fields(ActionLink)}, "recommended": leads})
+    return _built(**{**_fields_of(link), "recommended": leads})
+
+
+def held_back(link: ActionLink, refusal: str) -> ActionLink:
+    """``link``, drawn unusable with ``refusal``: a press its command allows
+    that what it would act on refuses now."""
+
+    return _built(**{**_fields_of(link), "refusal": refusal})
+
+
+def _fields_of(link: ActionLink) -> dict[str, Any]:
+    return {each.name: getattr(link, each.name) for each in fields(ActionLink)}
 
 
 def pressing_each(presses: Sequence[ActionLink], url: str) -> ActionLink:
@@ -110,7 +121,7 @@ def pressing_each(presses: Sequence[ActionLink], url: str) -> ActionLink:
     first = presses[0]
     return _built(
         **{
-            **{each.name: getattr(first, each.name) for each in fields(ActionLink)},
+            **_fields_of(first),
             "label": f"{first.label} {len(presses)}",
             "url": url,
             "method": "POST",
@@ -337,11 +348,17 @@ def action_with_return(action: ActionLink, route_name: str) -> ActionLink:
     """Keep a command inside the workflow that discovered it."""
 
     destination = route_url(route_name)
-    if not destination or not action.url:
+    return carrying(action, {"next": destination}) if destination else action
+
+
+def carrying(action: ActionLink, query: Mapping[str, str]) -> ActionLink:
+    """``action`` with ``query`` on its address, where it has one."""
+
+    if not action.url:
         return action
     return _built(
         **{field.name: getattr(action, field.name) for field in fields(action) if field.name != "url"},
-        url=with_query(action.url, {"next": destination}),
+        url=with_query(action.url, query),
     )
 
 

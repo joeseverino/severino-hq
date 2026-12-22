@@ -32,6 +32,7 @@ from .search_contracts import SearchDefinition
 from .security import Capability, Principal, Requires
 from .ui import ended
 lazy from . import stored_columns
+lazy from .capabilities import command_spec
 lazy from .labels import human_label, lower_first
 lazy from .records import commands as records
 lazy from .refusal_status import RefusalEnvelope
@@ -838,3 +839,43 @@ class ResourceSpec(Requires):
 
         declared = self.listing.derived_fields() if self.listing else ()
         return frozenset({PAGE_FIELD, *declared, *((SEARCH_FIELD,) if self.search else ())})
+
+
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """One press an instance offers: the command it runs and what it runs on,
+    its target or each field of its command the instance knows, spelled as
+    ``capabilities.named_by`` spells a call's. One that leaves out what its
+    command must be told is refused as it is made, so every offer has
+    something a call is held to."""
+
+    command: str
+    on: Named
+
+    def __post_init__(self) -> None:
+        spec = command_spec(self.command)
+        stated = isinstance(self.on, str) and self.on if spec.target_kind else isinstance(self.on, Mapping)
+        if not stated or (not self.on and not _about_one_thing(spec)):
+            raise ValueError(f"An offer of {self.command} names nothing it runs on: {self.on!r}.")
+
+    def takes(self, call: Named) -> bool:
+        """Whether a call of its command that names ``call`` is this press:
+        the same target, or the same value of every field it names, a list in
+        any order. A field it does not name is its asker's to fill."""
+
+        if isinstance(self.on, Mapping):
+            return isinstance(call, Mapping) and all(
+                _values(value) == _values(call.get(name)) for name, value in self.on.items()
+            )
+        return self.on == call
+
+
+def _values(value: object) -> frozenset[str]:
+    return frozenset(map(str, value)) if isinstance(value, tuple | list) else frozenset((str(value),))
+
+
+def _about_one_thing(spec: CapabilitySpec) -> bool:
+    """Whether naming the command says all it runs on: it asks for no field,
+    or writes the one record it keeps (``Kept``)."""
+
+    return not capability_schema(spec).get("required") or kept_by(spec) is not None

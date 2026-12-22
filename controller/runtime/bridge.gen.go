@@ -1232,6 +1232,7 @@ const (
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
 	ResourceKindGitHubWorkflowRun            ResourceKind = "github.workflow_run"
 	ResourceKindHQRequestPath                ResourceKind = "hq.request_path"
+	ResourceKindHostBoot                     ResourceKind = "host.boot"
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
 	ResourceKindHostFilesystem               ResourceKind = "host.filesystem"
 	ResourceKindHostFirewall                 ResourceKind = "host.firewall"
@@ -1361,6 +1362,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubWorkflowRun:
 		return true
 	case ResourceKindHQRequestPath:
+		return true
+	case ResourceKindHostBoot:
 		return true
 	case ResourceKindHostEdgeReboot:
 		return true

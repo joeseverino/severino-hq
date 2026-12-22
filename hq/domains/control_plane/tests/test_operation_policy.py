@@ -194,24 +194,7 @@ class OperationPolicyTests(TestCase):
         "hq.platform.application.resource_operations.controller_action_policy",
         return_value=(True, "active"),
     )
-    def test_renewal_is_blocked_outside_window(self, _policy):
-        self.resource.status = {"not_after": (timezone.now() + timedelta(days=45)).isoformat()}
-        self.resource.save()
-        with self.assertRaisesRegex(PolicyError, "Renews automatically from"):
-            request_certificate_renewal(
-                OperationCommand(),
-                consented=consented(cli_principal()),
-                current_key=self.resource.key,
-            )
-
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_renewal_is_allowed_for_drift_and_idempotent(self, _policy):
-        self.resource.status = {"not_after": (timezone.now() + timedelta(days=45)).isoformat()}
-        self.resource.conditions = [{"type": "Drifted", "status": True, "reason": "NPMStale"}]
-        self.resource.save()
+    def test_a_renewal_asked_twice_is_queued_once(self, _policy):
         first = request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),

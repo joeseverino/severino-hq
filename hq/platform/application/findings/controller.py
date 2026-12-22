@@ -56,8 +56,8 @@ from .steps import ByHand, Do, Does, Fix, Runs, Why, Yours, read_again
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
+lazy from ..instances import spoken_for
 lazy from ..moments import moment
-lazy from ..sequences import spoken_for
 lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
 

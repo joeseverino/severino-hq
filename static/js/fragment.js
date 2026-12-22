@@ -134,8 +134,8 @@ const hqFragment = (() => {
     roots.flatMap((root) => within(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
 
   // Why a press was refused, among the messages of the region it was made in
-  // in place of any said before, scrolled into view while the keyboard stays
-  // on the button. The region is found by its id (`submittedTo`), since its
+  // in place of any said before, where the window always shows them while the
+  // keyboard stays on the button. The region is found by its id (`submittedTo`), since its
   // answer may have replaced it; one taken off the page leaves the content.
   const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
@@ -145,7 +145,6 @@ const hqFragment = (() => {
     });
     const shown = document.getElementById(region.id) || document.querySelector("main");
     lines.forEach((line) => say(shown, line));
-    shown.querySelector(":scope > .messages").scrollIntoView({ block: "nearest" });
   };
 
   // A refusal told to the control pressed, which takes it to say itself.

@@ -6,6 +6,7 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.pages import PageMixin
 from hq.platform.core.writes import Answer, CommandPress
+lazy from hq.platform.application.app_update_approval import updated_app
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
@@ -13,6 +14,7 @@ lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
+lazy from hq.platform.application.instances import moving
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.problems import About, beside, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
@@ -44,6 +46,7 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
             "managed": None,
             "edit": None,
             "problems": None,
+            "moving": (),
         }
     host = machine.name if machine is not None else resource.spec.get("host", "")
     item = next(
@@ -73,7 +76,19 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         # Where the operator names what its image is built from, when the image does not say.
         "edit": offered_changes([resource])[resource.key].edit(resource.key, next=request.get_full_path()),
         "problems": _problems(item, request),
+        # Each workflow instance whose work acts on it, from under way until its outcome was shown.
+        "moving": _moving(item, host),
     }
+
+
+def _moving(item: Any, host: str) -> tuple[str, ...]:
+    """Each listed instance whose work acts on ``item``: on its machine, and
+    filed under an update of the app it runs, where a repository manages it."""
+
+    managed = managed_by(item) if item is not None else None
+    if managed is None:
+        return ()
+    return moving(host, keyed=lambda key: updated_app(key) == managed.app)
 
 
 def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:

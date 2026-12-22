@@ -57,7 +57,7 @@ class Allowed:
 
     @property
     def refused(self) -> Refused | None:
-        """Why its press is drawn unusable, or None while it is offered: an offered renewal's reason is a note."""
+        """Why its press is drawn unusable, or None while it is offered."""
 
         return None if self.enabled else Refused(self.reason, settles=self.settles)
 
@@ -264,7 +264,7 @@ def _allowed(verb, policy, resource, provider, removal_pending, gap: WriteGap | 
         return Allowed(enabled=False, reason="Public DNS changes are off on this server.")
     if verb == "renew":
         renewable, why = resource_operations.certificate_renewal_allowed(resource)
-        return Allowed(enabled=renewable, reason=why, automatic=policy.automatic)
+        return Allowed(enabled=renewable, reason="" if renewable else why, automatic=policy.automatic)
     return Allowed(enabled=True, automatic=policy.automatic)
 
 

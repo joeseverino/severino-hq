@@ -1,16 +1,37 @@
-"""What a call held for a person answers, typed once for every door that publishes it."""
+"""What a call held for a person answers, typed once for every door that
+publishes it, and which held requests a principal reads, decided once for
+every reader of one: the ``approvals`` resource and its tasks, the queue each
+door reads, and each workflow, which is handed a hold by ``held_in`` alone
+(``SequenceSpec.now``), so an instance says no more of a request than the
+request's own read does."""
 
-from typing import Annotated, Any, Literal, TypedDict
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
-from hq.domains.control_plane.models import ApprovalRequest
+from django.core.exceptions import ValidationError
+from django.db.models import Q
+
+from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest
+from hq.domains.control_plane.reading_parts import refused_parts
 from hq.platform.application.routes import reverse
 
 from .answer_fields import CallMessage
 from .command_fields import Describe
+from .derivations import as_of
 from .describe import listed
+from .facts import every_snapshot
+from .freshness import freshness, stale_after
+from .projection import projected, projection_scope
 from .records.saves import row
+from .security import INTERNAL_INTERFACE, OPERATOR_INTERFACES, Principal, internal_principal
 from .site import site_url
+lazy from . import sequences
 lazy from .projection import iso
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
+
+    from .sequences import Holds
 
 # The resource a held request is read by, which a held answer names for a
 # caller whose client cannot wait on it as a task.
@@ -98,5 +119,125 @@ def serialize_approval(held: ApprovalRequest) -> HeldRequest:
         HeldRequest,
         id=str(held.id),
         requested_at=iso(held.created_at),
-        review_url=site_url(reverse("core:approval_entry", kwargs={"approval_id": held.id})),
+        review_url=site_url(reverse("approvals:request", kwargs={"approval_id": held.id})),
     )
+
+
+def reads_every_hold(principal: Principal) -> bool:
+    """Whether ``principal`` reads every held request, rather than only its own.
+
+    A person decides them, and HQ composes the person's queue, so both read
+    them all. Any other caller is a credential, which reads only what it asked
+    for: another caller's requests, and who made them, are not its business.
+    An allowlist, so an interface added later reads only its own.
+    """
+
+    return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
+
+
+def asked_as(principal: Principal) -> Q:
+    """The held requests ``principal`` itself asked for."""
+
+    return Q(
+        requested_actor=principal.actor,
+        requested_interface=principal.interface,
+        requested_person_key=principal.person_key,
+    )
+
+
+def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalRequest | None:
+    """The held request ``principal`` itself asked for, by its id, or None.
+
+    None as much for another caller's request as for an id nothing holds, so
+    a caller learns nothing of a request that is not its own.
+    """
+
+    try:
+        return ApprovalRequest.objects.filter(asked_as(principal), pk=approval_id).first()
+    except ValueError, ValidationError:
+        return None
+
+
+def pending(*, principal: Principal, limit: int | None = 50, capability: str = "") -> tuple[ApprovalRequest, ...]:
+    """Every request still waiting for a person that ``principal`` may read,
+    oldest first: only those of ``capability``, when one is named.
+
+    A read: one past its expiry is left out whether or not the sweep has
+    marked it lapsed (``approvals.lapse_expired``), so it is never offered for
+    a decision ``approve`` would refuse.
+    """
+
+    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
+    if capability:
+        waiting = waiting.filter(capability=capability)
+    if not reads_every_hold(principal):
+        waiting = waiting.filter(asked_as(principal))
+    # The answer changes as the first of them expires.
+    live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
+    # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
+    with projection_scope():
+        found = [held for held in live.prefetch_related("filings") if not ended_under(held)]
+    return tuple(found[:limit])
+
+
+def awaiting_ids() -> tuple[str, ...]:
+    """pending(), as audit object ids."""
+
+    return tuple(str(held.pk) for held in pending(principal=internal_principal("approvals"), limit=None))
+
+
+def ended_under(held: ApprovalRequest) -> bool:
+    """Whether a workflow instance ``held`` was filed in, as the press of a
+    step of it, has ended with its subject, or no longer needs what it asks
+    (``SequenceSpec.needs``), so nothing waits on it: it is stale, left out
+    wherever requests are listed, judged moved by its Approve and its
+    approval, and settled so by ``approvals.lapse_expired``. That is final,
+    so only what was read says it: while a reading that was good as it was
+    asked is late or refused, a subject that is missing may only be unread."""
+
+    return any(
+        spec.presses(held.capability) and not spec.awaits(filed.key, held)
+        for filed in held.filings.all()
+        if (spec := sequences.named(filed.sequence)) is not None
+    ) and not any(_unread_since_asked(snapshot, held) for snapshot in every_snapshot())
+
+
+def _unread_since_asked(snapshot: ProviderInventory, held: ApprovalRequest) -> bool:
+    """Whether ``snapshot``, good when ``held`` was asked, is late or
+    unreachable now, or failed for the moment on a part that names something
+    the request does: one already lost by then hid nothing its asker saw."""
+
+    read = snapshot.observed_at
+    if read is None or read + stale_after(snapshot.kind) <= held.created_at:
+        return False
+    if not (snapshot.connected and snapshot.reachable) or freshness(snapshot.kind, read).stale:
+        return True
+    names = f"{[filed.key for filed in held.filings.all()]} {held.resource_key} {held.payload}"
+    return any(part.scope in names for part in refused_parts(snapshot) if part.passing)
+
+
+@projected
+def held_in(reader: Principal) -> Mapping[str, tuple[ApprovalRequest, ...]]:
+    """The held requests waiting for a person that ``reader`` may read, oldest
+    first, under each workflow instance they were filed in as they were asked,
+    by its name; one filed in none, under its own id in the workflow that
+    takes such asks (``SequenceSpec.asks``)."""
+
+    asking = [spec.name for spec in sequences.declared() if spec.asks]
+    found: dict[str, list[ApprovalRequest]] = {}
+    for held in pending(principal=reader, limit=None):
+        filed = [(each.sequence, each.key) for each in held.filings.all()]
+        for name, key in filed or [(name, str(held.pk)) for name in asking]:
+            found.setdefault(f"{name}:{key}", []).append(held)
+    return {name: tuple(each) for name, each in found.items()}
+
+
+def holds_of(workflow: str, reader: Principal) -> Holds:
+    """The first of the held requests ``reader`` may read in each instance of
+    ``workflow``, by the instance's key."""
+
+    return {
+        name.removeprefix(f"{workflow}:"): held
+        for name, (held, *_later) in held_in(reader).items()
+        if name.startswith(f"{workflow}:")
+    }

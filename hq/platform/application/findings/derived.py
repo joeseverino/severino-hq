@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, cast
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ConfigDict, Field, create_model, with_config
 
@@ -26,6 +27,7 @@ from ..action_links import (
     READ_NOW_CAPABILITY,
     ActionLink,
     action_with_return,
+    carrying,
     command_action,
     read_link,
     read_now_link,
@@ -68,8 +70,9 @@ from .model import (
     written_fact,
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, playbook_reach, references
+lazy from .. import automation_runs, cadence, capabilities, instances, playbook_reach, references, sequences
 lazy from ..domains import composition, resources_of
+lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
 lazy from .gathered import gather_findings
 
@@ -163,27 +166,44 @@ def _permitted(capability: str, principal: Principal) -> tuple[bool, Effect | No
 
 
 def _playbooks(
-    finding: Finding, subject: TopologyNode | None, principal: Principal
+    finding: Finding, subject: TopologyNode | None, principal: Principal, *, plays: bool
 ) -> tuple[list[Does], list[ActionLink]]:
     """Adopted fixes and read-only investigations for this rule and machine:
     its subject, or the one it names to look into where its subject is no
     machine. Each opens its run on the finding, which the run keeps, so its
-    way reads the finding again once it ends (``finding_flow``)."""
+    way reads the finding again once it ends (``finding_flow``); a run for a
+    finding that is another workflow's row (a restart's) opens on that
+    instance instead, offered only while it offers that run."""
 
     fixes: list[Does] = []
     investigations: list[ActionLink] = []
     machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
+    owner, key = next(
+        (
+            (spec, key)
+            for spec in sequences.declared()
+            if spec is not FINDING_RUN and spec.offering is not None and (key := spec.row_key(finding))
+        ),
+        (FINDING_RUN, finding_key(finding)),
+    )
+    # A finding's own way offers its press only while no work or ask of it moves
+    # (``Sequence.at_work``), as a step's press is offered only while it is the person's.
+    if owner is FINDING_RUN and finding_at_work(finding):
+        return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
-        if not (url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding))):
+        if owner is not FINDING_RUN and key not in owner.offers(name, principal, key):
+            continue
+        if not (url := owner.press_url(key, name, hosts=(machine,))):
             continue
         if finding.rule not in manifest.investigates:
-            # A fix is run as it stands, so one whose run needs an input of
-            # its own is the press of whatever supplies that input; one that
-            # destroys is never a finding's press.
-            if automation_runs.asks_nothing(manifest) and manifest.effect != Effect.DESTRUCTIVE:
+            # A fix whose run needs an input of its own is the press of
+            # whatever supplies that input: the person, through its form,
+            # where its rule is a playbook's to settle (``Plays``), else the
+            # workflow that runs it. One that destroys is never a finding's press.
+            if (plays or automation_runs.asks_nothing(manifest)) and manifest.effect != Effect.DESTRUCTIVE:
                 fixes.append(Does(name, url=url))
             continue
         allowed, _ = _permitted(name, principal)
@@ -281,10 +301,10 @@ def _steps(
         return (*steps, remedy.otherwise.step)
     steps = offered((*fixes, *adopted), principal, subject, reads)
     if isinstance(remedy, Plays):
-        # Refused, its press waits for an adoption; on a machine no playbook
-        # could ever reach, nothing would unblock it, so none is offered.
+        # Refused, its press waits for an adoption; on a machine HQ runs no
+        # playbook on, nothing would unblock it, so none is offered.
         machine = _machine(finding, subject)
-        if not adopted and (not machine or playbook_reach.ever_reached(machine)):
+        if not adopted and (not machine or playbook_reach.logged_in(machine)):
             refused = read_link(
                 "remedy", remedy.step.label, reverse("control_plane:playbooks"), refused=Why.NO_PLAYBOOK
             )
@@ -294,6 +314,28 @@ def _steps(
     if steps:
         return steps
     return (remedy.step,) if isinstance(remedy, Outside | Yours | Plays) else ()
+
+
+def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
+    """``steps``, each press that queues work or moves a declaration named as
+    a step of the run started from ``finding`` (``finding_flow``), where no
+    other workflow's step takes it, and left out while that way is at work:
+    the one door every finding's press passes, so no work a finding starts
+    is filed nowhere, and no row waiting on it offers it again."""
+
+    def unfiled(link: ActionLink) -> bool:
+        return (
+            link.effect not in (Effect.READ, Effect.READ_REQUEST)
+            and sequences.INSTANCE not in parse_qs(urlsplit(link.url).query)
+            and instances.taken_by(link.capability) is None
+        )
+
+    filed = [step for step in steps if isinstance(step, Press) and unfiled(step.link)]
+    # Its way offers such a press only while no work or ask of it moves, as ``_playbooks`` offers a run's.
+    if filed and finding_at_work(finding):
+        return tuple(step for step in steps if step not in filed)
+    naming = FINDING_RUN.naming(finding_key(finding))
+    return tuple(Press(carrying(step.link, naming)) if step in filed else step for step in steps)
 
 
 def _remedy(finding: Finding) -> Remedy | None:
@@ -355,8 +397,8 @@ def _resolved(
     the pages about its subject; its link, to its ``part`` where its subject
     runs that as a node of its own (a watched container on its machine)."""
 
-    adopted, diagnostics = _playbooks(finding, subject, principal)
     remedy = _remedy(finding)
+    adopted, diagnostics = _playbooks(finding, subject, principal, plays=isinstance(remedy, Plays))
     about = part or subject
     subject_reads = tuple(
         action
@@ -365,7 +407,7 @@ def _resolved(
     )
     investigations = topology_investigation_links(subject.id) if subject else ()
     wanted = _read_subject(finding, subject)
-    steps = _steps(finding, adopted, remedy, principal, subject, wanted, about)
+    steps = _filed(finding, _steps(finding, adopted, remedy, principal, subject, wanted, about))
     # A remedy done outside HQ leads with where it is done, as does a press's
     # ``otherwise`` while it is what the steps say.
     otherwise = remedy.otherwise if isinstance(remedy, Runs) else None
@@ -479,7 +521,8 @@ def derive_findings(
     wanted = rules.rule_for(rule) if rule else None
     raised: dict[str, tuple[Finding, ...]] = {}
     found = gathered or {}
-    every = rules.finding_rules()
+    # One rule asked for runs alone; the check that could not run is every rule's.
+    every = (wanted,) if wanted not in (None, rules.COULD_NOT_RUN) else rules.finding_rules()
     for declared in every:
         raised[declared.name] = found.get(declared.name, ()) if declared.gathered else rules.ran(declared, estate)
 
@@ -584,6 +627,13 @@ class FindingFacts(TypedDict):
         str | None,
         Describe("When it was first seen open, an ISO 8601 instant; null where no read has recorded it."),
     ]
+    instance: Annotated[
+        str | None,
+        Describe(
+            "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
+            "where it stands and whether its next press is offered. Null for none."
+        ),
+    ]
 
 
 class SerializedFinding(FindingFacts):
@@ -599,7 +649,7 @@ class SerializedFinding(FindingFacts):
 
 
 def _computed(finding: Finding) -> dict[str, Any]:
-    return {"id": finding_id(finding), "title": finding.said}
+    return {"id": finding_id(finding), "title": finding.said, "instance": next(iter(instances.names_of(finding)), None)}
 
 
 def finding_facts(finding: Finding) -> FindingFacts:
@@ -645,7 +695,7 @@ FindingsQuery = create_model(
 
 
 # The shape findings answers in; it moves when that shape does.
-FINDINGS_SCHEMA_VERSION = 5
+FINDINGS_SCHEMA_VERSION = 6
 
 
 class FindingsSummary(TypedDict):

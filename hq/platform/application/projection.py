@@ -22,6 +22,7 @@ lazy from pydantic import ConfigDict
 
 lazy from hq.platform.core import database
 
+from .answer_clock import Shared, reuse, sharing
 from .record_errors import RecordNotFound
 
 # The most rows any single read will return, whatever a caller asks for.
@@ -42,7 +43,16 @@ class _Scope:
     version: tuple[object, int] | None
     seed: dict[str, Any] = field(default_factory=dict)
     values: dict[object, Any] = field(default_factory=dict)
+    # What making a value was told, by its key, where it was told anything.
+    told: dict[object, Shared] = field(default_factory=dict)
     closed: bool = False
+
+    def forget(self) -> None:
+        """Hold its seed alone."""
+
+        self.told.clear()
+        self.values.clear()
+        self.values.update(self.seed)
 
 
 _READ_SCOPE: ContextVar[_Scope | None] = ContextVar("hq_projection_read_scope", default=None)
@@ -64,7 +74,7 @@ def _fresh(*, writing: bool) -> Iterator[_Scope]:
             # these values nor start sharing new ones after the block ends.
             scope.closed = True
             scope.seed.clear()
-            scope.values.clear()
+            scope.forget()
 
 
 class QueryRefusal(ValueError):
@@ -165,16 +175,19 @@ def _read[T](key: object, loader: Callable[[], T]) -> T:
             return loader()
     version = database.read_version() if scope.version is not None else None
     if version != scope.version:
-        scope.values.clear()
-        scope.values.update(scope.seed)
+        scope.forget()
         scope.version = version
     found = scope.values.get(key, _MISSING)
     if found is _MISSING:
-        with _ANSWERED.set(None):
+        with _ANSWERED.set(None), sharing() as told:
             found = loader()
         # A write or rollback inside the loader invalidates its own result too.
         if version is None or database.read_version() == version:
             scope.values[key] = found
+            if told.until or told.refreshed:
+                scope.told[key] = told
+    elif (made := scope.told.get(key)) is not None:
+        reuse(made)
     return found
 
 

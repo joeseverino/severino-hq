@@ -24,7 +24,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND, ZONE_KIND, ZONE_TLS_KIND
 
 from .answer_fields import CallMessage
-from .approval_subjects import WARNINGS, ApprovalSubject, measured_by
+from .approval_subjects import COMPARED, WARNINGS, ApprovalSubject, measured_by
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
@@ -55,8 +55,8 @@ def _version(found: dict) -> tuple[int, ...]:
     return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
-def _raised(zone: ManagedResource) -> tuple[dict, str]:
-    """The TLS settings ``zone`` is raised to, and the mode it holds now."""
+def _raised(zone: ManagedResource) -> tuple[dict, dict]:
+    """The TLS settings ``zone`` is raised to, and those it holds now."""
 
     name = normalized_hostname(zone.spec.get("zone"))
     postures = zone_postures()
@@ -69,13 +69,15 @@ def _raised(zone: ManagedResource) -> tuple[dict, str]:
     minimum = max(mine, target, key=_version).get("min_tls_version")
     if not minimum:
         raise PolicyError("HQ has not read the minimum TLS version of either domain.")
-    return {"zone": name, "ssl": mode, "min_tls_version": minimum}, tls_mode(mine)
+    holds = {"zone": name, "ssl": tls_mode(mine), "min_tls_version": mine.get("min_tls_version", "")}
+    return {"zone": name, "ssl": mode, "min_tls_version": minimum}, holds
 
 
 def _tls_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
-    """What a held raise is measured against: the domain's declaration, with
-    the warning a raise to strict carries, since strict refuses an origin
-    without a valid certificate and so takes its site down."""
+    """What a held raise is measured against: the domain's declaration and the
+    settings it raises, with the warning a raise to strict carries, since
+    strict refuses an origin without a valid certificate and so takes its site
+    down."""
 
     zone = ManagedResource.objects.filter(key=str(target)).first()
     if zone is None:
@@ -83,12 +85,13 @@ def _tls_measured(_command: OperationCommand, target: object = None) -> Approval
     try:
         if zone.kind != ZONE_KIND:
             raise PolicyError("Only a domain's TLS settings are raised.")
-        spec, mode = _raised(zone)
+        spec, holds = _raised(zone)
     except PolicyError:
-        spec, mode = {}, ""
-    raises_to_strict = spec.get("ssl") == "strict" and mode != "strict"
+        return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), WARNINGS: []})
+    raises_to_strict = spec["ssl"] == "strict" and holds["ssl"] != "strict"
     warnings = [STRICT_TAKES_DOWN.format(zone=spec["zone"])] if raises_to_strict else []
-    return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), WARNINGS: warnings})
+    raised = {"before": holds, "after": spec, "kind": ZONE_TLS_KIND}
+    return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), COMPARED: raised, WARNINGS: warnings})
 
 
 @measured_by(_tls_measured)
@@ -103,7 +106,7 @@ def raise_tls(
     """Hold the domain to the stronger of its own TLS settings and the strongest
     other domain's, and apply them."""
 
-    spec, _mode = _raised(_zone(current_key, expected_updated_at))
+    spec, _holds = _raised(_zone(current_key, expected_updated_at))
     return declare_applied(ZONE_TLS_KIND, spec, command, consented=consented)
 
 

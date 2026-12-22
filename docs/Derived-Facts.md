@@ -354,6 +354,27 @@ It says since when, for which packages, and when the restart is scheduled.
 Its step schedules the restart with `shutdown -r 03:00`, or, when one is
 scheduled, cancels it with `shutdown -c`.
 
+While the flag stands, the finding is the row of the machine's restart
+(`restart_flow.RESTART`), one per waiting period, keyed by the machine and
+the flag's `since`: Ready, Schedule, Scheduled, Back and Verified. As the
+sweep first stores the flag, HQ asks each adopted read that investigates
+`reboot-pending` and states no `host.boot`, filed under the restart, and
+Ready reads the locks its result counts (`N blocking`); with no such read
+adopted, the restart has no Ready. Schedule is the person's once nothing blocks:
+the adopted playbook that fixes the rule, its form opened on the machine.
+Scheduled waits for logind's time. A reading that holds the flag with nothing
+scheduled after a schedule ran is a cancel, which stands at Schedule again.
+A reading without the flag is not yet the machine back: `since` is the
+flag's birth time, and a flag removed by hand looks the same. Once the flag
+is gone, each sweep asks the reads that state `host.boot` (else every one
+that investigates the rule) until one does, and Back is done only when that
+record's uptime puts the machine's start after the flag. A start from before
+it, read after the check, is "Not restarted"; no such read reaching the
+machine is "Not checked"; a day with neither stalls. Until Back and Verified
+end, the finding stays as the restart's row. Verified reads the same record
+(`system_state`, `came_back`, `units_failed`, `oom_kills`). One machine has
+one restart: its flag's, else the newest anything was filed under.
+
 `host.rehearsal` is the last release's rehearsal on a copy of production's
 data (`SEVERINO_REHEARSAL_PAGES`): one record naming the release's commit and
 image, whether the rehearsal is under way, passed or failed, each check it ran

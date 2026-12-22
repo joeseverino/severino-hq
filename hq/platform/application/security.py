@@ -605,17 +605,20 @@ def mcp_principal() -> Principal:
     return Principal("mcp-service-account", MCP_INTERFACE, agent_grant(operator_capabilities()))
 
 
-def safe_next(request: HttpRequest, *, fallback: str = "", scope: str = "") -> str:
+def safe_next(request: HttpRequest, *, fallback: str = "", scope: str = "", given: str | None = None) -> str:
     """A caller-supplied destination, but only if it points back at us.
 
     The one check every "go back where I came from" passes, adapters and
     plugins alike, so none redirects wherever a query string says. ``scope``
     narrows it to a path prefix; ``fallback`` is what an absent or rejected
     destination becomes, so a caller redirects on the result unconditionally.
+    ``given`` is a destination the request carried other than as its own
+    ``next``, such as the one on the address of the page a press was made on.
     """
 
-    candidate = (request.POST.get("next", "") if request.method == "POST" else "") or request.GET.get("next", "")
-    candidate = candidate.strip()
+    if given is None:
+        given = (request.POST.get("next", "") if request.method == "POST" else "") or request.GET.get("next", "")
+    candidate = given.strip()
     if (
         candidate
         and (not scope or candidate.startswith(scope))

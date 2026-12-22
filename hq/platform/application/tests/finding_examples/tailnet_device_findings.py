@@ -258,23 +258,23 @@ EXAMPLES = (
     Examples(
         "tailnet-routes-unapproved",
         fires=(
-            # Routes offered and not approved, with the approval on the machine's page.
+            # Routes offered and not approved, with the approval on the machine's page
+            # of a device HQ declares.
             devices(
                 {
                     "name": "example-router",
                     "advertised_routes": ["192.0.2.0/24", "198.51.100.0/24"],
                     "enabled_routes": ["198.51.100.0/24"],
                 },
+                given=lambda: declare("example-router-tailnet", DEVICES, {"name": "example-router"}, enabled=True),
                 raises=(
                     Raised(on("example-router", "Offers 1 unapproved route"), presses=("tailnet.routes.approve",)),
                 ),
             ),
-            # An exit node not approved cannot be used.
+            # An exit node not approved cannot be used; HQ approves none for a device it does not declare.
             devices(
                 {"name": "example-router", "advertised_routes": ["0.0.0.0/0", "::/0"]},
-                raises=(
-                    Raised(on("example-router", "Offers 2 unapproved routes"), presses=("tailnet.routes.approve",)),
-                ),
+                raises=(on("example-router", "Offers 2 unapproved routes"),),
             ),
         ),
         quiet=(SOUND,),

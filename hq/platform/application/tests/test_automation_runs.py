@@ -176,8 +176,9 @@ class AgentAskedRunTests(RunTestCase):
 
 class HeldRunCardTests(RunTestCase):
     """A held run's card, once approved, stands as the run it queued, ending
-    as its outcome linked to it, and a reader sets it aside like any other
-    item; waiting on Approve or Reject, it is never set aside."""
+    as its outcome linked to it, and once it ended a reader sets it aside like
+    any other item; waiting on Approve or Reject, or while its run is under
+    way, it is never set aside."""
 
     def setUp(self):
         super().setUp()
@@ -189,9 +190,9 @@ class HeldRunCardTests(RunTestCase):
         self.held = ApprovalRequest.objects.get()
 
     def card(self):
-        from ..attention import waiting_for_approval
+        from ..attention import rows as queued_rows
 
-        return [item for item in waiting_for_approval() if item.subject == str(self.held.pk)]
+        return [item for item in queued_rows() if item.subject == str(self.held.pk)]
 
     def can_be_set_aside(self, card):
         from ..action_items import sortable
@@ -216,7 +217,7 @@ class HeldRunCardTests(RunTestCase):
 
         (card,) = self.card()
         self.assertTrue(card.under_way.live)
-        self.assertTrue(self.can_be_set_aside(card))
+        self.assertFalse(self.can_be_set_aside(card))
         # Approve and Reject are gone from it, so its own button opens the run.
         self.assertEqual(
             (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
@@ -359,11 +360,11 @@ class RefusedRunTests(RunTestCase):
         self.assertEqual(claimed["input"]["hosts"], [APP])
 
     def test_an_agent_s_ask_the_run_refuses_is_refused_before_a_person_is_asked(self):
-        # A machine no login reaches, and a finding the agent cannot see, a missing record.
+        # A machine no login reaches, and a workflow instance the agent names itself.
         self.supply.reach((APP, "read"))
         for payload, code in (
             (run_payload(DB), "precondition"),
-            (run_payload(APP, finding="example-none"), "not_found"),
+            (run_payload(APP, finding="example-none"), "invalid_input"),
         ):
             with self.subTest(code):
                 self.refused(payload, code, principal=AGENT, key=f"example-{code}")
@@ -433,8 +434,7 @@ class HeldBehindARunTests(RunTestCase):
         from ..approvals import offers
 
         held = ApprovalRequest.objects.get()
-        offer = offers(self.decider, (held,))[held.pk]
-        return [link.name for link in offer.actions], offer
+        return {link.name: link.refusal for link in offers(self.decider, (held,))[held.pk].actions}
 
     def test_an_ask_behind_a_run_is_refused_naming_it_and_holds_nothing(self):
         first = self.ask(run_payload(APP, DB))["operation"]
@@ -444,19 +444,19 @@ class HeldBehindARunTests(RunTestCase):
         self.assertEqual(error["details"]["holding"]["id"], first["id"])
         self.assertFalse(ApprovalRequest.objects.exists())
 
-    def test_a_request_held_before_a_run_began_offers_no_approve_until_that_run_ends(self):
+    def test_a_request_held_before_a_run_began_draws_approve_refused_until_that_run_ends(self):
         from ..approvals import APPROVE, REJECT
 
         self.ask(run_payload(DB), principal=AGENT, name=f"automation.{LOGS}.run")
-        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
+        self.assertEqual(self.decisions(), {APPROVE: "", REJECT: ""})
         first = self.ask(run_payload(APP, DB))["operation"]
 
-        decisions, offer = self.decisions()
-        self.assertEqual(decisions, [REJECT])
-        self.assertIn(first["id"], offer.href)
+        refused = self.decisions()
+        self.assertEqual(refused[REJECT], "")
+        self.assertIn(first["id"], refused[APPROVE].href, "its panel links the run in its way")
 
         OperationRequest.objects.update(state="failed", completed_at="2026-01-01T00:00:00Z")
-        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
+        self.assertEqual(self.decisions(), {APPROVE: "", REJECT: ""})
 
 
 class LapsedHoldTests(RunTestCase):
@@ -644,7 +644,8 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
         # The run is a step of the way of the finding it was started from, which its page draws.
-        self.assertEqual(list(queued.flows.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
+        filed = [f"finding_run:{key}" for key in queued.filings.values_list("key", flat=True)]
+        self.assertEqual(filed, parse_qs(urlsplit(url).query)["flow"])
         page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
         self.assertTrue(page.context["sequences"])
 
@@ -653,13 +654,13 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
-        from ..automation_verdict import finding_run
+        from ..instances import opened
         from ..record_errors import HostRefusal
 
         (url,) = self.offered()
-        (key,) = parse_qs(urlsplit(url).query)["finding"]
+        (instance,) = parse_qs(urlsplit(url).query)["flow"]
         with self.assertRaises(HostRefusal):
-            finding_run(self.COMMAND, key, NOBODY)
+            opened(instance, self.COMMAND, NOBODY)
 
     def test_a_fix_whose_run_needs_an_input_of_its_own_is_never_offered_as_it_stands(self):
         self.supply(manifest(id=self.PLAYBOOK, input_type=self.input, fixes=("unit-restarting",)))

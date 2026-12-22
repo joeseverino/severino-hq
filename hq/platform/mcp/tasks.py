@@ -21,7 +21,7 @@ from pydantic import Field
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
-from hq.platform.application import approval_review, approvals
+from hq.platform.application import approval_review, approvals, held_answer
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_reads import ran, standing
 from hq.platform.application.refusal_status import refusal_of
@@ -81,7 +81,7 @@ def created(answer: dict[str, Any], principal: Principal) -> dict[str, Any] | No
     """
 
     if approvals.is_held(answer):
-        record: Record | None = approvals.own_held_request(str(answer["approval"]["id"]), principal=principal)
+        record: Record | None = held_answer.own_held_request(str(answer["approval"]["id"]), principal=principal)
     else:
         record = _own_operation(_queued(answer) or "", principal)
         if record is not None and not run_standing(record).live:
@@ -156,7 +156,7 @@ def _queued(answer: Mapping[str, Any]) -> str | None:
 
 
 def _own(task_id: str, principal: Principal) -> Record:
-    found = approvals.own_held_request(task_id, principal=principal) or _own_operation(task_id, principal)
+    found = held_answer.own_held_request(task_id, principal=principal) or _own_operation(task_id, principal)
     if found is None:
         raise MCPError(types.INVALID_PARAMS, _UNKNOWN)
     return found

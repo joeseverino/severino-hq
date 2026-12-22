@@ -22,8 +22,8 @@ from ..ui import counted, unended
 from .model import Fact, Finding, FindingRule, matter_key, opens
 from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action
-lazy from ..command_routes import command_url
 lazy from ..display_words import Code
+lazy from ..finding_flow import FINDING_RUN
 lazy from ..routes import reverse
 lazy from ..url_query import with_query
 
@@ -249,6 +249,6 @@ def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
             dict.fromkeys(host for link in presses for host in parse_qs(urlsplit(link.url).query).get("hosts", ()))
         )
         if hosts:
-            url = command_url(capability, hosts=hosts, finding=key)
+            url = FINDING_RUN.press_url(key, capability, hosts=hosts)
             return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
     return _own(noun)

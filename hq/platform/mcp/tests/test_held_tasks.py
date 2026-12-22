@@ -161,7 +161,7 @@ class HeldTaskTests(TestCase):
         created, read = self._held_task()
 
         held = ApprovalRequest.objects.get()
-        link = site_url(reverse("core:approval_entry", kwargs={"approval_id": held.pk}))
+        link = site_url(reverse("approvals:request", kwargs={"approval_id": held.pk}))
         for answer in (created.status_message, read["statusMessage"]):
             # The sentence the decision card and the audit log say it by.
             self.assertIn(str(asked(held)), answer)

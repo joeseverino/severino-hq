@@ -1,0 +1,92 @@
+"""Work asked for that no other workflow takes, filed under its own id
+(``instances.file_in``): a held request's approval, then the work its call
+queued; or work a person or an agent asked that nobody had to approve, its
+run alone."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
+from hq.domains.control_plane.observations.host import PROVIDER as HOST
+
+from .asks import DONE, FAILED, IDLE, RUNNING, Standing, waits_for_person
+from .instances import current_work
+from .sequences import PERSON, Example, Holds, Read, SequenceSpec, StepSpec
+lazy from .approval_review import title, titled
+lazy from .work_runs import operation_name, standing
+
+# The workflow's name, which its instances are filed under.
+NAME = "change"
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """A held request no other workflow takes, and the newest work its call
+    queued once approved; or, with no request, work asked that needed none."""
+
+    held: ApprovalRequest | None
+    work: OperationRequest | None = None
+
+
+def _approval(change: Change) -> Read | None:
+    held = change.held
+    if held is None:
+        return None
+    waits = waits_for_person(held)
+    if held.state == ApprovalRequest.State.PENDING:
+        return Read(waits)
+    return Read(Standing(DONE, since=held.decided_at, word="Approved", url=waits.url))
+
+
+def _run(change: Change) -> Read | None:
+    return Read(standing(change.work)) if change.work is not None else None
+
+
+DECISION = StepSpec("Approval", _approval, PERSON)
+RUN = StepSpec("Run", _run, HOST, asked=PERSON)
+
+
+def _changes(holds: Holds) -> dict[str, Change]:
+    """Each change that waits for a person, its request among ``holds``, by
+    that request's id; and each whose work is under way or ended within
+    ``instances.OUTCOME_SHOWN``, with the newest of it and the request it was
+    approved in, by that request's id or, where none held it, its own. Work
+    another workflow files is never filed here (``instances.file_in``)."""
+
+    work = CHANGE.filed()
+    current = Filing.objects.filter(sequence=NAME, operation__in=current_work()).values_list("key", flat=True)
+    moved = {key: Change(work[key][0].approval, work[key][0]) for key in set(current)}
+    return {key: Change(held) for key, held in holds.items()} | moved
+
+
+def _about(change: Change) -> str:
+    """What the change is and where, in the words its request's page says it."""
+
+    if change.held is not None:
+        return title(change.held)
+    work = change.work
+    return titled(operation_name(work), (work.input or {}).get("hosts") or ()) if work is not None else ""
+
+
+# The example estate's agent's package upgrade, approved (``example_estate.automation.approved_held``).
+_UPGRADE = "bbd3eddd-0c8c-5bd5-8bab-aa05ef2607f6"
+
+CHANGE = SequenceSpec(
+    NAME,
+    (DECISION, RUN),
+    about=_about,
+    subjects=_changes,
+    asks=True,
+    examples={
+        "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),
+        "running": Example("held-run-running", _UPGRADE, RUN, RUNNING, row="waiting"),
+        "failed": Example("held-run-failed", _UPGRADE, RUN, FAILED, row="yours"),
+        "done": Example("held-run-done", _UPGRADE, row="yours"),
+    },
+)
+
+
+def sequences() -> tuple[SequenceSpec[Any], ...]:
+    """The workflow work asked in no other goes through."""
+
+    return (CHANGE,)

@@ -21,14 +21,14 @@ lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import (
     SUMMARY,
-    Asked,
     ChangePreview,
+    applies_to,
     compare,
     following,
     grouped,
     settled,
 )
-lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, Refusal, _decision_link
 lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
@@ -38,13 +38,13 @@ lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
-lazy from hq.platform.application.payload_words import ChangeRow
+lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
-lazy from hq.platform.core.part_examples.records import absences
+lazy from hq.platform.core.part_examples.records import RUN_IN_THE_WAY, absences
 
 # The fields of an example record, as a change sets them and as two records hold them.
 _CHANGED_AFTER = {
@@ -55,7 +55,8 @@ _CHANGED_AFTER = {
 
 
 # What a run asks with, which has no before and no state of its own.
-_RUN_SENDS = {"example_playbook": "Empty a cache", "example_hosts": ["example-host-01"], "example_cache": "apt"}
+_RUN_PLAYBOOK = "Empty a cache"
+_RUN_SENDS = {"example_playbook": _RUN_PLAYBOOK, "example_hosts": ["example-host-01"], "example_cache": "apt"}
 
 
 _RECORDS = {
@@ -140,8 +141,7 @@ def _approval(
     state: ApprovalState,
     decided_by: Attribution = NOBODY,
     *,
-    offered: tuple[str, ...] | None = None,
-    withheld: str = "",
+    refused: str = "",
     ends: str = "",
     work: Standing | None = None,
     runs: bool = False,
@@ -149,8 +149,8 @@ def _approval(
 ) -> dict[str, Any]:
     """An approval card's entry (approvals.review()) for a request an agent
     asked with its reason, in ``state``, with what its decision said: while
-    it waits, the decisions ``offered`` (both, unless named), why any other
-    is ``withheld``, and what waiting elsewhere ``ends`` it; once approved,
+    it waits, both decisions, Approve ``refused`` where its state refuses it
+    now, and what waiting elsewhere ``ends`` it; once approved,
     the ``work`` its call queued. One that ``runs`` asks for a run with its
     parameters, else it changes fields."""
 
@@ -164,12 +164,17 @@ def _approval(
         **decided,
     )
     pending = state == ApprovalRequest.State.PENDING
-    shown = settled(
-        compare({}, _RUN_SENDS, label="Asked with")
-        if runs
-        else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
-        held,
-        work,
+    shown, applies, applies_url = applies_to(
+        settled(
+            compare({}, _RUN_SENDS, label="Asked with")
+            if runs
+            else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+            held,
+            work,
+        ),
+        # What a run applies to is its playbook, which one of its fields names.
+        _RUN_PLAYBOOK if runs else "Playbooks",
+        "/example/",
     )
     return {
         "entry": {
@@ -177,23 +182,26 @@ def _approval(
             "who": Attribution("example-agent", MCP_INTERFACE),
             "decided_by": decided_by,
             "tone": "attention" if pending else "",
-            "asked": Asked(
-                "example-agent", "wants to empty a cache" if runs else "wants to adopt the playbooks", "", ""
-            ),
             "preview": shown,
             "warnings": ("The check playbook can read changed files beyond its playbook and roles.",)
             if pending
             else (),
             "ends": ends,
             **following(shown, work),
-            "resource_url": "/example/",
-            "resource_label": "Playbooks",
+            "resource_url": applies_url,
+            "resource_label": applies,
             # As an operator is offered it: both decisions while it waits.
-            "offer": Offer(tuple(_decision_link(held.id, decision) for decision in offered or DECISIONS), withheld)
+            "offer": Offer(tuple(_decision_link(held.id, each, _refused(each, refused)) for each in DECISIONS), "")
             if pending
             else NO_OFFER,
         }
     }
+
+
+def _refused(decision: str, words: str) -> Refusal | None:
+    """Approve's refusal of the request's state now, where it has ``words``; no other decision's."""
+
+    return Refusal(words, now=True) if decision == APPROVE and words else None
 
 
 def _arranged_rows() -> DataTable:
@@ -493,10 +501,15 @@ APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING)
 
 
 APPROVAL_CARD_STATES = {
-    # What it acts on moved since it was asked: Reject alone, and why Approve is gone.
+    # What it acts on moved since it was asked: Approve refused, its panel saying so.
     "moved": Example(
         '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, offered=(REJECT,), withheld=MOVED),
+        lambda: _approval(ApprovalRequest.State.PENDING, refused=MOVED),
+    ),
+    # A run holds what it would run on: Approve refused, its panel linking that run.
+    "behind-a-run": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approval(ApprovalRequest.State.PENDING, refused=RUN_IN_THE_WAY, runs=True),
     ),
     # Adopting the playbooks that wait would move what it is measured against.
     "ending": Example(
@@ -557,7 +570,14 @@ CHANGE_TABLE = Example(
                     {"example_description": "Another example description, longer, so it wraps across lines too."},
                     label="Changes",
                 ).rows,
-                ChangeRow(label="Example token", before="", after="", change="changed", redacted=True),
+                ChangeRow(
+                    label="Example token",
+                    before="",
+                    after="",
+                    change="changed",
+                    redacted=True,
+                    note="Sensitive values are not shown",
+                ),
             ),
             lines=(),
         )
@@ -576,6 +596,37 @@ def _queued_change() -> ChangePreview:
 
 
 CHANGE_TABLE_STATES = {
+    # Each value a request may send where a record holds another: one cleared,
+    # one turned off, one set to zero, one filled where nothing stood, and two
+    # HQ has not read the record's own value of, the second sent blank.
+    "blanks": Example(
+        "{% change_table preview %}",
+        lambda: {
+            "preview": ChangePreview(
+                label="Would change",
+                rows=changed_words(
+                    {
+                        "example_notes": "Keep the spare",
+                        "example_watched": True,
+                        "example_share": 100,
+                        "example_vendor": "",
+                        "example_serial": UNREAD,
+                        "example_place": UNREAD,
+                    },
+                    {
+                        "example_notes": "",
+                        "example_watched": False,
+                        "example_share": 0,
+                        "example_vendor": "Example vendor",
+                        "example_serial": "EX-1",
+                        "example_place": "",
+                    },
+                ),
+                lines=(),
+                amends=True,
+            )
+        },
+    ),
     # Its rows in the section around them, as an approval card holds them,
     # once approved: each row says how the work making it stands.
     "in-section": Example(
@@ -584,8 +635,7 @@ CHANGE_TABLE_STATES = {
         lambda: {"preview": _queued_change()},
     ),
     "empty": Example(
-        '{% section "Example request 3" %}<p>An example start, which changes no field.</p>'
-        "{% change_table preview %}{% endsection %}",
+        '{% section "Example request 3" %}{% change_table preview section=False %}{% endsection %}',
         lambda: {"preview": compare({}, {}, label="Would change")},
     ),
     # What is written where nothing stood, such as a first adoption: one column.

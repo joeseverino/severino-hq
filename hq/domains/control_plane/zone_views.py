@@ -32,7 +32,7 @@ from hq.platform.application.mail_policy import mail_overview, parse_spf
 from hq.platform.application.moments import Span
 from hq.platform.application.pages import PageAction, RecordPageMixin, page_context
 from hq.platform.application.pins import DOMAIN, PIN, pinned
-from hq.platform.application.problems import About, problems_of
+from hq.platform.application.problems import About, problems_about, problems_of
 from hq.platform.application.references import Kind
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
@@ -331,6 +331,8 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
         domain = self.record
         name = domain["name"]
         here = self.request.get_full_path()
+        # The page's cut of the queue, which its head's Refresh reads again.
+        context["problems"] = problems_about(self.request.path, web_principal(self.request.user))
         relationships, read_with = _page_relationships(
             domain, relationships_for(Kind.ZONE.of(name), principal=web_principal(self.request.user))
         )

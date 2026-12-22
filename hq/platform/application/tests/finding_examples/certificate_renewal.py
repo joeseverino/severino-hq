@@ -29,18 +29,17 @@ def expiring(days: float, *faults: tuple[str, str]) -> Example:
 
 
 def raising(example: Example, claim: str, **said) -> Example:
-    return Example(given=example.given, raises=(Raised(on(NAMED, claim), presses=("certificate.renew",), **said),))
+    return Example(given=example.given, raises=(Raised(on(NAMED, claim), **said),))
 
 
 EXAMPLES = (
     Examples(
         "certificate-renewal",
         fires=(
-            # Inside its window HQ renews it on its own, so it waits; the
-            # person may ask for it sooner.
+            # Inside its window HQ renews it on its own, so it waits, offering nothing.
             raising(expiring(20), "Renewal due", asks=Doing.WAITING),
-            # Inside a week of expiry, it has not run.
-            raising(expiring(5), "Renewal not run", severity=Tone.SERIOUS),
+            # Inside a week of expiry, it has not run: the person renews it.
+            raising(expiring(5), "Renewal not run", severity=Tone.SERIOUS, presses=("certificate.renew",)),
         ),
         # Before its window opens, it waits for it.
         quiet=(expiring(60),),

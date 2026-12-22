@@ -26,7 +26,7 @@ from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_K
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 
-from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
+from .approval_subjects import COMPARED, ApprovalSubject, every_call, measured_by, waits_for_a_person
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound
@@ -52,9 +52,9 @@ def _worker_measured(_command: OperationCommand, target: object = None) -> Appro
     worker = _worker(str(target))
     if worker is None:
         return None
-    return ApprovalSubject(
-        WORKER_KIND, worker.name, {"workers_dev": worker.on_workers_dev, "previews": worker.previews}
-    )
+    switches = {"workers.dev address": worker.on_workers_dev, "Preview URLs": worker.previews}
+    closed = {"before": switches, "after": dict.fromkeys(switches, False)}
+    return ApprovalSubject(WORKER_KIND, worker.name, {COMPARED: closed})
 
 
 @waits_for_a_person(every_call)
@@ -78,25 +78,29 @@ def close_workers_dev(
     return declare_applied(WORKERS_DEV_KIND, spec, command, consented=consented)
 
 
-def _naming(name: str) -> list[dict]:
-    """The Access applications HQ reads that name ``name``, by the names its reading gives them."""
+def _names_of(record: dict) -> list[str]:
+    """The names an Access application stands in front of, as its reading gives them."""
 
-    names = OBSERVATIONS[ACCESS_APP_KIND].hostnames
-    return [
-        record
-        for _read, record in inventory_records(ACCESS_APP_KIND)
-        if name in {normalized_hostname(host) for host in names(record)}
-    ]
+    return sorted({normalized_hostname(host) for host in OBSERVATIONS[ACCESS_APP_KIND].hostnames(record)})
+
+
+def _naming(name: str) -> list[dict]:
+    """The Access applications HQ reads that name ``name``."""
+
+    return [record for _read, record in inventory_records(ACCESS_APP_KIND) if name in _names_of(record)]
 
 
 def _name_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
-    """What a held removal is measured against: the applications naming it, as read."""
+    """What a held removal is measured against: the names of each application
+    naming it, as read, and those it would be left with."""
 
     name = normalized_hostname(str(target))
     naming = _naming(name)
     if not naming:
         return None
-    return ApprovalSubject(ACCESS_APP_KIND, name, {"apps": sorted(str(record.get("id", "")) for record in naming)})
+    fronts = {str(record.get("name") or record.get("id", "")): _names_of(record) for record in naming}
+    left = {app: [host for host in hosts if host != name] for app, hosts in fronts.items()}
+    return ApprovalSubject(ACCESS_APP_KIND, name, {COMPARED: {"before": fronts, "after": left}})
 
 
 @waits_for_a_person(every_call)

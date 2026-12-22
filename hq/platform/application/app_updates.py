@@ -449,15 +449,20 @@ class UpdateAction:
 
     capability: str
     target: Mapping[str, str] = field(default_factory=dict)
+    # The update's identity its press files its work under (``UPDATE``), "" for a press no step files.
+    instance: str = ""
 
     @property
     def remedy(self) -> Does:
+        if self.instance:
+            return UPDATE.pressing(self.instance, self.capability, self.target, posted=True)
         return Does(self.capability, self.target, method="POST")
 
     def control(self, back: str) -> PageAction | None:
         """Its control, drawn unusable with its capability's reason while the press would be refused."""
 
-        return PageAction.command(self.capability, self.target, primary=True, query={"next": back})
+        named = UPDATE.naming(self.instance) if self.instance else {}
+        return PageAction.command(self.capability, self.target, primary=True, query={"next": back, **named})
 
 
 @dataclass(frozen=True, slots=True)
@@ -654,7 +659,9 @@ def _standing(item: Container) -> UpdateState | None:
             _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
             UpdateAction(
-                APPROVE, {"repository": update.repository, "number": str(update.number), "head_sha": update.head}
+                APPROVE,
+                {"repository": update.repository, "number": str(update.number), "head_sha": update.head},
+                identity,
             ),
             approval_of(update, identity),
             update=update,
@@ -691,7 +698,7 @@ def _standing(item: Container) -> UpdateState | None:
             UpdateKind.MERGED,
             move,
             ended(f"Merged in {managed.repository}, not applied"),
-            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}),
+            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}, identity),
             apply_of(managed.repository, head, merged_of(managed.repository, managed.app), identity),
             managed=managed,
             plan=plan,

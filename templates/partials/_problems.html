@@ -1,28 +1,27 @@
 {% comment %}
-The open problems about the thing a page shows. A page draws those found by
-its own address with `{% open_problems %}`, and a set its view gathered by
-part with `{% include "partials/_problems.html" with problems=... %}`. Under
-the thing's own name a problem does not say where it came from, and its title
-is not a link back to the page it is on.
+The page's cut of the queue: the rows Needs you holds about the thing a page
+shows, its open problems and its work under way or just ended, in the order
+Needs you gives them. A page draws those found by its own address with
+`{% open_problems %}`, and a set its view gathered by part with
+`{% include "partials/_problems.html" with problems=... %}`. Under the
+thing's own name a row does not say where it came from, and its title is not
+a link back to the page it is on.
 
-Each is the queue's own row (`_work_queue.html`), a family folded under its
-name; an urgent one is in a box above the page. The page's other problems
-share an "Open problems" section under that box; a page made of parts draws a part's problems in that part's card, as `rest`:
+One card of the queue's own rows (`_work_queue.html`), a family folded under
+its name, drawn as the dashboard's card draws the queue: no heading over it,
+each row saying how it stands by its own mark, and a row the reader may set
+aside (work that ended) offering Dismiss there as it does there. What the rows rest on is read
+again from the page's head (`action_tags.page_refresh`). A page made of parts
+draws a part's problems in that part's card, as `rest`:
 
     {% include "partials/_problems.html#rest" with rest=part_problems %}
 
-Open problems' one Refresh stands over the urgent box's rows too. Nothing
-is drawn when nothing is open.
+Nothing is drawn when nothing is open.
 {% endcomment %}
 {% partialdef rest %}{% if rest %}{% include "partials/_work_queue.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
-{% with urgent=problems|urgent rest=problems|not_urgent %}
-{% if urgent %}
-{% card css="problems-here tone-serious" id="problems-here" heading="problems-here-heading" %}
-  <h2 class="visually-hidden" id="problems-here-heading">{{ urgent|length|counted:"urgent problem,urgent problems" }}</h2>
-  {% include "partials/_work_queue.html" with items=urgent grouped=True here=True fold=True only %}
+{% if problems %}
+{% url 'action_items_set_aside' as set_aside_url %}{% url 'action_items_bring_back' as bring_back_url %}
+{% card css="problems-here" id="problems-here" label="Needs you" data_triage_routes=True data_dismiss=set_aside_url data_restore=bring_back_url %}
+  {% include "partials/_work_queue.html" with items=problems grouped=True here=True fold=True triage=True only %}
 {% endcard %}
 {% endif %}
-{% if rest %}
-{% section "Open problems" id="problems" counts=rest %}{% partial rest %}{% aside %}{% include "partials/_work_queue.html#refresh" with items=problems only %}{% endsection %}
-{% endif %}
-{% endwith %}

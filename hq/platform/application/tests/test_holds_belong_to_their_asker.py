@@ -8,23 +8,32 @@ own held requests, wherever they are listed to it; a person reads every one.
 
 from unittest.mock import patch
 
+from django.db import transaction
 from django.test import TestCase
 
-from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Filing
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.core import seeds
+from hq.platform.core.example_estate import doors
+from hq.platform.core.example_estate.agents import CLAIMS, ruled
+from hq.platform.core.example_estate.automation import MACHINE
+from hq.platform.core.example_estate.testing import throwaway_media
 
 from ..approval_review import asked
-from ..capabilities import execute_capability
-from ..security import Capability, Principal
+from ..approvals import lapse_expired
+from ..automation_runs import capability_name
+from ..capabilities import IDEMPOTENCY_FIELD, run_capability
+from ..security import MCP_INTERFACE, Capability, Principal, web_principal
+from ..tokens import token_principal
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
 GRANT = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})
 FIRST = Principal("example-agent", "mcp", GRANT)
 
 
-def ask_reconcile(principal: Principal) -> dict:
-    return execute_capability(
-        "infrastructure.resource.reconcile", reconcile_payload(), principal=principal, target=POLICY_KEY
-    )
+def ask_reconcile(principal: Principal, instance: str | None = None) -> dict:
+    asked = "infrastructure.resource.reconcile", reconcile_payload()
+    return run_capability(*asked, principal=principal, target=POLICY_KEY, instance=instance).answer
 
 
 class HoldsBelongToTheirAskerTests(TestCase):
@@ -64,7 +73,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         from hq.platform.core.models import AuditLog, LinkedAccount
         from hq.platform.core.testing import operator
 
-        from ..attention import waiting_for_approval
+        from ..attention import rows as queued_rows
         from ..held_reads import list_held
         from ..linked_accounts import SIGN_IN
 
@@ -72,10 +81,60 @@ class HoldsBelongToTheirAskerTests(TestCase):
         agent = Principal("example-agent", "mcp", GRANT, person_key="example-key")
         answered = ask_reconcile(agent)
         self.assertEqual(answered["status"], "awaiting_approval")
+        # Asked again from the row it stands on, it is the same request.
+        again = ask_reconcile(agent, f"change:{answered['approval']['id']}")
+        self.assertEqual(again.get("approval"), answered["approval"], again)
 
         (listed,) = list_held(principal=agent)["items"]
-        (card,) = waiting_for_approval()
+        (card,) = queued_rows()
         record = AuditLog.objects.get(object_id=answered["approval"]["id"])
-        for said in (listed["asks"], card.claim, record.message):
+        for said in (listed["asks"], record.message):
             with self.subTest(said=said):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
+        # The card names the one that asked beside what is asked, which its title says
+        # alone; whose authority it asked under is the request's own words above.
+        self.assertEqual(card.asked_by, "example-agent")
+
+
+class AFindingsAskTests(TestCase):
+    """An ask from a finding waits for as long as the finding does."""
+
+    def test_only_a_reading_that_says_it_cleared_settles_it(self):
+        cleared = (
+            ("finding-asked", "restart", "restart", "host.reboot", {"pending": False}),
+            ("fix-from-finding", "finding_run", "disk_cleanup", "host.filesystem", {"free_bytes": 20 * 2**30}),
+        )
+        for seed, workflow, playbook, kind, change in cleared:
+            with self.subTest(workflow), transaction.atomic(), throwaway_media(), seeds.built(seed) as owner:
+                capability = capability_name(f"homelab.{playbook}")
+                ruled(owner, capability, CapabilityRule.Rule.APPROVE)
+                agent = token_principal(CLAIMS, MCP_INTERFACE)
+                key = Filing.objects.filter(sequence=workflow).latest("pk").key
+                payload = {"hosts": [MACHINE], "correlation": ""}
+
+                def ask(principal, sent, instance=f"{workflow}:{key}", capability=capability, payload=payload, **more):
+                    fields = {**payload, **more, IDEMPOTENCY_FIELD: sent}
+                    return run_capability(capability, fields, principal=principal, instance=instance).answer
+
+                with doors.mcp():
+                    first, again = (ask(agent, sent)["approval"]["id"] for sent in ("example-first", "example-again"))
+                self.assertEqual(first, again)
+                held = ApprovalRequest.objects.get(pk=first)
+                with doors.page("command", name=capability):
+                    previewed = ask(web_principal(owner), "example-preview", check=True)
+                self.assertTrue(previewed["ok"], previewed)
+
+                # The edge's own reading is of the same machine, and says the same.
+                readings = ProviderInventory.objects.filter(kind__in=(kind, "host.edge_reboot"))
+                read = {row.kind: row.records for row in readings}
+                readings.update(records=[], reachable=False)
+                self.assertEqual(lapse_expired(), 0, "a reading that failed settled it")
+                held.refresh_from_db()
+                self.assertEqual(held.state, "pending", "a preview settled it")
+                for each, records in read.items():
+                    now = [{**record, **change} for record in records]
+                    readings.filter(kind=each).update(records=now, reachable=True)
+                lapse_expired()
+                held.refresh_from_db()
+                self.assertEqual(held.state, "stale")
+                transaction.set_rollback(True)

@@ -123,7 +123,9 @@ slotted(
         it is the person's: the command itself shows what to do.
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-        which encloses nothing: one list read down at every width in the workflow's order, each step led
+        which encloses nothing: one column read top to bottom at every width in the workflow's order,
+        never the numbered steps' columns, so nothing in it moves sideways as a step opens or gains a
+        line, and the room a wide frame leaves beside it stays empty, each step led
         by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
         in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
         its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
@@ -133,9 +135,12 @@ slotted(
         A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
         ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
         its place does not say ("Once it is due"). The press that takes the person's step (`press`,
-        `Sequence.yours`) stands alone in that step's line. A refused one keeps its reason as its
-        description, never a line of the page, and beside it stand the step's few words linked to what
-        holds it (the run in its way, named `|short_run`), on one line with the press. The line a page
+        `Sequence.yours`) stands alone in that step's line. A refused one stands as every refused press
+        does, its word after it opening its reason as a panel, never a line of the page, and beside it the
+        step's few words linked to what holds it (the run in its way, named `|short_run`), on one line. A workflow's press is drawn once on a page:
+        where the record's card lists the workflow's row (`listed`, `record_ways.WayHere.listed`), the row
+        carries the press, offered or refused, and the person's step is its mark and title alone, with no
+        press, no words and no sentence. The line a page
         leads a workflow with names its subject, never the step state its steps draw. While a step of it
         is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
         key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
@@ -157,6 +162,10 @@ slotted(
             "of": Option(about="A `sequences.Sequence`, drawn whole, each step numbered with its parts."),
             "press": Option(
                 about="With `of`, the `PageAction` its step the person takes (`Sequence.yours`) draws in its line."
+            ),
+            "listed": Option(
+                about="With `of`, whether the record's card lists the workflow's row (`record_ways.WayHere.listed`),"
+                " which then carries the press: the person's step is its mark and title alone."
             ),
         },
         bare_with="of",

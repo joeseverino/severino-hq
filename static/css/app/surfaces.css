@@ -179,10 +179,11 @@
   :is(.card, .two-col > section, .two-col > div, .section-flow > section) > :last-child { margin-bottom: 0; }
   :is(.card, .two-col > section, .two-col > div, .section-flow > section) > :first-child { margin-top: 0; }
   /* A card holding only a table region (and words for a screen reader
-     alone) has no inset at its sides: its rows keep their own, so they
-     reach the card's sides as a section's table does (a section's body
-     reaches them by its own rules, below). */
-  .card:not(.section-body):has(> .table-scroll):not(:has(> :not(.table-scroll, .visually-hidden))) { padding-inline: 0; }
+     alone) has no inset of its own: its rows keep theirs, so they reach the
+     card's sides as a section's table does (a section's body reaches them
+     by its own rules, below), and its cells keep its top and foot, so one
+     inset stands between its edge and the words. */
+  .card:not(.section-body):has(> .table-scroll):not(:has(> :not(.table-scroll, .visually-hidden))) { padding: 0; }
 
 
   /* ── Disclosure: one marker for everything that opens in place ─────────

@@ -5,7 +5,8 @@ back, kept as live, switched off and on, removed and adopted, between sweeps
 that list AdGuard, carry it or read another kind. A fake AdGuard holds the
 records and a fake controller does what HQ hands it. After each step HQ keeps
 the promises below; a broken one prints the shortest list of steps that breaks
-it.
+it. A machine whose steps choose among records by their ids draws those ids
+with ``example_estate.automation.numbered()``, so a failure it finds replays.
 """
 
 from datetime import timedelta
@@ -18,6 +19,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
+from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.testing import managing_everything
 
 from ..adoption import AdoptCommand, adopt
@@ -81,6 +83,7 @@ if HYPOTHESIS:
             assert not ManagedResource.objects.exists(), "an example began with another's declarations"
             assert not ProviderInventory.objects.exists(), "an example began with another's sweep"
             self.principal = cli_principal()
+            forget_this_process()
             # One savepoint per example, rolled back in teardown, so each starts
             # from the test's own rows. Opened last: Hypothesis tears down only
             # a machine it has, and a savepoint left open would end the test's
