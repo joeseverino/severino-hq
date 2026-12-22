@@ -196,7 +196,9 @@ log's `subject` is the thing's whole story. A change to a row is written by its 
 registration alone: the code saving it calls `say_on_save(row, sentence)`
 (`say_on_delete` before a delete, both from `hq_sdk.audit`) for the sentence its row says, and
 `register_audit(..., required=True)` fails the save when its row cannot be
-written. `record_event` is for an act that changes no row: a sign-in, an
+written. A field the code derives for its own use (a digest, a counter, a lease)
+is declared `editable=False`, and what moves in it is no change the log records.
+`record_event` is for an act that changes no row: a sign-in, an
 export, a refusal.
 
 Every extension's workflows are the same, because they name nothing about

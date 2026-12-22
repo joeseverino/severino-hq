@@ -1,11 +1,13 @@
-"""Every audit update says what changed, and a secret field only that it did."""
+"""Every audit update says what someone changed, a secret field only that it
+did, and none of what HQ keeps for its own use."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.tests import bridge_client
 from hq.domains.expenses.models import Expense
 from hq.platform.application.capabilities import execute_capability
@@ -17,6 +19,8 @@ from hq.platform.core.testing import managing_everything
 
 KEY = "example-rewrite"
 REWRITE = {"domain": "app.example.com", "answer": "192.0.2.10"}
+# What HQ derives of a record or its work: a digest, a clock's stamp of a lease.
+DIGEST = re.compile(r"[0-9a-f]{32,}")
 
 
 def claim_and_report() -> None:
@@ -57,7 +61,7 @@ class UpdateMessageTests(TestCase):
         self.assertTrue(row.message)
         self.assertNotIn("Example", row.message)
 
-    def test_no_update_in_a_record_s_life_through_the_controller_is_blank(self):
+    def test_each_update_in_a_record_s_life_says_what_moved_and_nothing_hq_derived(self):
         managing_everything()
         first = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         created = execute_capability(
@@ -67,6 +71,14 @@ class UpdateMessageTests(TestCase):
         )
         self.assertTrue(created["ok"], created)
         claim_and_report()
+        changed = execute_capability(
+            "infrastructure.resource.update",
+            {"spec": {**REWRITE, "answer": "192.0.2.11"}},
+            principal=cli_principal(),
+            target=KEY,
+        )
+        self.assertTrue(changed["ok"], changed)
+        claim_and_report()
         removed = execute_capability(
             "infrastructure.resource.remove", {"idempotency_key": "remove-once"}, principal=cli_principal(), target=KEY
         )
@@ -75,6 +87,8 @@ class UpdateMessageTests(TestCase):
 
         updates = AuditLog.objects.filter(pk__gt=first, action=AuditLog.Action.UPDATED)
         self.assertTrue(updates.filter(object_type=audited_labels()[OperationRequest]).exists())
+        self.assertTrue(updates.filter(object_type=audited_labels()[ManagedResource]).exists())
         for row in updates:
             with self.subTest(row=f"{row.object_type} {row.object_repr}"):
                 self.assertTrue(row.message, row.metadata.get("changes"))
+                self.assertNotRegex(f"{row.message} {row.metadata.get('changes')}", DIGEST)

@@ -70,7 +70,7 @@ class AdoptedCatalog(TimestampedModel):
     procedures = StoredJSONField(default=list, load="hq.platform.application.automation_adoption.adopted_procedures")
     # Over the procedures: what every process builds its commands from, and
     # so how it knows its own are current.
-    digest = models.CharField(max_length=64)
+    digest = models.CharField(max_length=64, editable=False)
 
     class Meta:
         ordering = ("-id",)

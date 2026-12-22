@@ -7685,15 +7685,15 @@
             "type": "integer"
           },
           "message": {
-            "description": "What it says happened; empty when it says nothing more.",
+            "description": "What it says happened; empty when it says nothing more, or is about a doc this reader may not read.",
             "type": "string"
           },
           "object_id": {
-            "description": "That record's id; empty for none.",
+            "description": "That record's id; empty for none, or for a doc this reader may not read.",
             "type": "string"
           },
           "object_repr": {
-            "description": "What that record was called when it was done.",
+            "description": "What that record was called when it was done; for a doc this reader may not read, only that it is one.",
             "type": "string"
           },
           "object_type": {

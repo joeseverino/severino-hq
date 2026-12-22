@@ -23,7 +23,7 @@ HELD = "example-held-value-0xC0FFEE"
 
 def _audited(job: Job) -> str:
     rows = AuditLog.objects.filter(operation_id=str(job.pk), action=AuditLog.Action.FAILED)
-    return json.dumps([(row.summary, row.metadata) for row in rows], default=str)
+    return json.dumps([(row.message, row.object_repr, row.metadata) for row in rows], default=str)
 
 
 class FaultTests(TestCase):

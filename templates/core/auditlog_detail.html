@@ -7,7 +7,7 @@
   {% if event.object_type %}{% fact "Object" %}{{ event.object_repr|default:event.type_label|or_empty }}{% if event.object_id %} {% muted %}#{{ event.object_id }}{% endmuted %}{% endif %}{% endfact %}{% endif %}
   {% if about %}{% fact "About" %}<a href="{{ about.1 }}">{{ about.0 }}</a>{% endfact %}{% endif %}
   {% if operation or operation_id %}{% fact "Operation" %}{{ operation }}{% if operation and operation_id %} {% endif %}{% if operation_id %}<code>{{ operation_id }}</code>{% endif %}{% endfact %}{% endif %}
-  {% if event.message %}{% fact "Message" value=event.message %}{% endif %}
+  {% if message %}{% fact "Message" value=message %}{% endif %}
   {% if scan %}
     {% fact "Commit read" %}{{ scan.revision }} on {{ scan.proposal.branch }}{% if scan.proposal.author %} by {{ scan.proposal.author }}{% endif %}{% endfact %}
     {% fact "Commit adopted" value=adopted_revision|or_empty %}

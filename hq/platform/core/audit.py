@@ -140,10 +140,27 @@ def _tracked(model) -> tuple[str, ...]:
     """The attribute names a model's audit diff compares, in field order.
 
     `auto_now` fields move on every save by definition, so including them
-    would mean no save is ever a no-op and every diff carries a line saying
-    the clock advanced.
+    would mean no save is ever a no-op.
     """
     return tuple(field.attname for field in model._meta.concrete_fields if not getattr(field, "auto_now", False))
+
+
+@cache
+def _derived(model: type[Model]) -> frozenset[str]:
+    """The fields of ``model`` nobody sets: each HQ keeps for its own use (a
+    digest, a generation, a lease, a name copied beside its reference) says
+    ``editable=False`` where it is declared, and Django says it of a column the
+    database generates. What moved in one is never what someone changed."""
+
+    return frozenset(field.attname for field in model._meta.concrete_fields if not field.editable)
+
+
+def derived_fields(object_type: str) -> frozenset[str]:
+    """The derived fields of the models whose rows are stored as ``object_type``."""
+
+    return frozenset[str]().union(
+        *(_derived(model) for model, label in _AUDITED_MODELS.items() if label == object_type)
+    )
 
 
 def _capture(instance, names: tuple[str, ...]) -> dict:
@@ -349,6 +366,7 @@ def register_audit(
 ) -> None:
     """Register a model so create/update/delete events land in the audit log.
 
+    A field declared ``editable=False`` is HQ's own and no change (``_derived``).
     `redact` names fields whose values never reach the log, `redact_for` more
     for one instance. `connection` gives an instance's connection_ref,
     `observation` the fields that only record HQ looking, `subject` the thing
@@ -375,6 +393,7 @@ def register_audit(
     looked = frozenset(observation)
 
     names = _tracked(model)
+    derived = _derived(model)
 
     @receiver(post_init, sender=model, weak=False, dispatch_uid=AUDIT_DISPATCH_UID)
     def _on_init(instance, **kwargs):
@@ -395,13 +414,17 @@ def register_audit(
             # A save that changed nothing is not an event. Django writes
             # every field on every `save()`, so an unchanged re-submit would
             # otherwise leave a row saying "Updated" and meaning nothing.
+            if not changes:
+                return
             # Nor is a save that only recorded having looked. Dropped after the
             # diff rather than before it, so the timestamp still appears beside
             # a real change and only disappears when it is the whole story.
-            if looked and changes and set(changes) <= looked:
+            # Nor one that moved only HQ's own fields, unless the one saving it
+            # said what it means: a renewed certificate moves nothing else.
+            moved = changes.keys() - looked
+            changes = {name: change for name, change in changes.items() if name not in derived}
+            if not moved or (moved <= derived and not instance.__dict__.get("audit_said")):
                 instance._audit_snapshot = _capture(instance, names)
-                return
-            if not changes:
                 return
         record_event(
             action=AuditLog.Action.CREATED if created else AuditLog.Action.UPDATED,
@@ -409,7 +432,7 @@ def register_audit(
             type_label=type_label,
             # What this save meant, when the one saving it knows, once; else
             # what it moved.
-            message=str(instance.__dict__.pop("audit_said", "") or "") or changes_said(changes),
+            message=str(instance.__dict__.pop("audit_said", "") or "") or changes_said(type_label, changes),
             metadata={"changes": changes} if changes else None,
             connection=_connection_of(connection, instance),
             required=required,
