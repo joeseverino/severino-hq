@@ -4,11 +4,13 @@ Everything else HQ knows about a provider is gathered from what the admitted
 module declares, so these tests hold the gathering rather than a list.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
+from unittest import mock
 
 from django.test import SimpleTestCase
 
-from hq.domains.control_plane import provider_adapters as admission
+from hq.domains.control_plane import provider_adapters as admission, providers
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
 from hq.domains.control_plane.inbound_spec import InboundSpec
@@ -66,6 +68,20 @@ class ConnectionAdmissionTests(SimpleTestCase):
 
     def test_the_connection_table_is_what_the_modules_declare(self):
         self.assertEqual(dict(CONNECTION_KINDS), CONNECTIONS)
+
+
+class RecordAdmissionTests(SimpleTestCase):
+    def test_a_kind_names_a_record_exactly_when_a_sweep_reads_it(self):
+        swept = next(spec for spec in PROVIDERS.values() if spec.record is not None)
+        unswept = next(spec for spec in PROVIDERS.values() if not spec.sweeps)
+
+        for spec in (replace(swept, record=None), replace(unswept, record=swept.record)):
+            with (
+                self.subTest(kind=spec.kind),
+                mock.patch.object(providers, "DECLARATIONS", (spec,)),
+                self.assertRaisesRegex(ValueError, spec.kind),
+            ):
+                providers._registry()
 
 
 class InboundAdmissionTests(SimpleTestCase):

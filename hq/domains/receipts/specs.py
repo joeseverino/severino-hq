@@ -102,7 +102,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Receipt metadata without file contents, storage paths, or URLs.",
             Capability.READ,
             listing=ListRead(receipts.list_receipts, ReceiptQuery, ReceiptRow, sorts=SORTS, toggles=(UNLINKED,)),
-            detail=DetailRead(receipts.get_receipt, ReceiptRecord),
+            detail=DetailRead(receipts.get_receipt, ReceiptRecord, example=1),
             identifier="id",
             identifier_type=RecordId,
             search=SearchDefinition.of(

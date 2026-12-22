@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import ConfigDict, with_config
 
 from hq.platform.application.action_links import INVESTIGATIONS, READ_NOW_CAPABILITY
-from hq.platform.application.answer_fields import Pinned, SchemaVersion
+from hq.platform.application.answer_fields import SchemaVersion
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.call_envelope import InstanceName
 from hq.platform.application.capabilities import command_spec
@@ -164,7 +164,7 @@ class AgentFinding(FindingFacts):
 class AgentFindings(TypedDict):
     """What ``get_findings`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(AGENT_FINDINGS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     rule: Annotated[str | None, Describe("The rule the read was narrowed to; null for all rules.")]
     summary: FindingsSummary
     findings: Annotated[list[AgentFinding], Describe("The problems, most severe first.")]

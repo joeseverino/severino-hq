@@ -192,8 +192,8 @@ func TestNPMInventory(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("%#v %v", found, err)
 	}
-	rec := found[0].(NPMProxyHostRecord)
-	if rec.Certificate.NPMCertificateSummary == nil || rec.Certificate.Name != "example wildcard" {
+	rec := found[0]
+	if rec.Certificate == nil || rec.Certificate.Name != "example wildcard" {
 		t.Fatalf("unexpected certificate: %#v", rec.Certificate)
 	}
 	if rec.AccessPolicy == nil || rec.AccessPolicy.Name != "staff" || !rec.AccessPolicy.SatisfyAny {

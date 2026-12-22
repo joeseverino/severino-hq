@@ -332,32 +332,17 @@ process starts in, which `lazily()` replaces. The module budgets in
 
 ### A page
 
-`manage.py bench_pages` builds Django's test database, never the real one. It
-fills it with `hq.platform.core.bench.seed`, a few years of one operator's
-records: 4,000 expenses, 3,000 receipts, 300 assets, 6,000 audit rows, and a
-swept estate of about 270 managed resources. Then it requests every route that
-answers a GET as a signed-in operator, through the whole middleware stack.
+`mise run perf <page> --seed scale --base <ref>` times a page on two trees in
+turn over the same data: `hq.platform.core.bench.seed`, a few years of one
+operator's records. `manage.py page_costs` prints a page's queries, how many
+repeat a statement already sent in the request whatever its values, its rows
+and its size, with no browser. An empty database hides every cost that grows
+with rows. Timings move with the machine and query counts do not, so read the
+counts first.
 
-It reports median and p95 time, the query count, how many queries repeat a
-statement already sent in the request whatever its values (as `page_costs`
-counts them), and the response size.
-
-```bash
-DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_pages
-mise run manage -- bench_pages --only dashboard --sql
-mise run manage -- bench_pages --scale 0.25 --rounds 10
-```
-
-`--only` with `--sql` prints one page's queries; `--scale` and `--rounds` make
-a quicker pass.
-
-Pages come from the URL configuration. A route with arguments is requested
-with the seeded record `SAMPLES` names for it; one with no sample is listed
-under "Not benched". An empty database hides every cost that grows with rows,
-which is why the bench seeds first.
-
-Timings move with the machine; query counts do not. Compare two trees back to
-back and read the counts first.
+`pages` in `hq/platform/core/bench_requests.py` reads the pages to hold from
+the URL configuration. A route with arguments is asked for with the seeded
+record `SAMPLES` names for it, and one with no sample is left out.
 
 ### A page while HQ writes
 
@@ -377,7 +362,7 @@ DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_contention
 mise run manage -- bench_contention --no-ahead --seconds 10
 ```
 
-Four rules keep a page from waiting on a writer:
+Five rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
@@ -400,6 +385,10 @@ Four rules keep a page from waiting on a writer:
   So each writer first takes a place in a queue beside the database
   (`hq/platform/core/sqlite/write_queue.py`), and a save during an import
   waits for the transaction in progress and one retry.
+- Work nobody waits on writes `database.ROWS` rows in one transaction, and
+  deletes through `database.delete_by_rows`, so a person's write waits for one
+  short transaction. What is slow to derive is derived first and handed to
+  `serialized`, since work that runs again holds the lock throughout.
 - A request never waits on the derive-ahead pass: it derives what it does not
   find stored, and the pass then finds it stored. While writes keep landing
   during passes, the pass waits longer for them to settle
@@ -440,9 +429,7 @@ by name (`X-Fragment`), so a view that has that `{% partialdef %}` renders it
 alone instead of the page, and a part whose inputs are known by revision
 answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
-[Design](Design.md), "A read is a fragment"). `bench_pages` measures each part
-and validator a page names beside the page, so a new part is measured without
-being listed.
+[Design](Design.md), "A read is a fragment").
 
 `hq/platform/application/tests/test_fragments.py` holds the dashboard to
 composing only the part asked for, and the poll to answering 304 until
@@ -757,14 +744,10 @@ The setting `SEVERINO_OUTBOUND_IN_REQUEST = "report"` logs
 extensions still reach out from a request. An extension moves that work to
 [outbound work](Plugins.md#outbound-work).
 
-`bench_pages` measures actions too. Every route that answers a POST is one, and
-`ACTIONS` names what each is posted. One with no entry is listed under "Actions
-not exercised", with `UNSAFE`'s reason where it cannot be posted against a
-scratch database.
-
-An action is posted inside a rolled-back transaction, with the doorbell unrung
-and a job's work held, so the time is the request's own.
-`hq/platform/core/tests/test_action_budgets.py` pins each converted action's
+`ACTIONS` in `hq/platform/core/bench_requests.py` names each converted action
+and what it is posted, inside a rolled-back transaction, with the doorbell
+unrung and a job's work held.
+`hq/platform/core/tests/test_action_budgets.py` pins each one's
 queries at two estate sizes, and asserts it answers before the work it asked
 for.
 
@@ -1102,7 +1085,8 @@ A provider definition also declares how it takes part in the surfaces above it:
 - which facet of a service it supplies;
 - how to read hostnames out of a resolved spec;
 - how to describe itself in one line;
-- how to rebuild a spec from a record the provider holds.
+- the record a sweep reads for it (`record`, an `ObservationRecord`);
+- how to rebuild a spec from that record.
 
 The service view, the generated create and edit forms and adoption are written
 once and name no provider, so a provider added to the registry appears on all
@@ -1398,7 +1382,7 @@ fuse by hand. Bridge messages decode into types generated from
 |---|---|---|
 | The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
 | The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every swept kind (from the Pydantic model HQ validates it with, the only declaration of it: a controller's reader returns the generated type), and the values both sides check |
 
 A module that owns such a value (a Caddyfile token pattern, the
 `github.delivery` defaults, a certificate name) declares it once in `SHARED`.
@@ -1465,7 +1449,11 @@ has to be worded around a credential:
 
 **The run.** `hq-host controller` (the units are in
 [Deployment](Deployment.md#units)) starts a disposable container from the image
-HQ runs. It drops every capability and sets `no-new-privileges`. Its
+HQ runs. It drops every capability and sets `no-new-privileges`, with a
+read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
+and `--pull never`. Every container `hq-host` makes is one declaration
+(`controller/host/container.go`) whose zero value is that confinement, and a
+rehearsal's plan runs under the pass's own. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which
@@ -1601,9 +1589,8 @@ the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
 (`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
-are declared once, in `secret_words.py` beside it, which the automation
-worker's strike and the repository posture read too; the worker's image
-carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
+are declared once, in `hq_bridge/secret_words.py`, which the automation
+worker's strike and the repository posture read too. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the
@@ -2256,7 +2243,9 @@ one's `revision`) is never offered from the finding as a plain run
 `hq_runner/` is the worker that claims a run (`automation.operation:run`) and
 runs it. It imports nothing of HQ, ships in an image of its own (the web image
 holds neither it nor ansible-runner, its `runner` dependency group), and talks
-to HQ only over the bridge socket, trusted as the controller trusts it. `python
+to HQ only over the bridge socket, trusted as the controller trusts it. Its
+image ships the bridge contract, which it reads each bound of a report and each
+shape it checks a connection by from (`hq_runner/contract.py`). `python
 -m hq_runner` claims runs one pass at a time until none is left, then exits.
 Its environment names everything it reads, each as an `HQ_AUTOMATION_*`
 variable (`hq_runner/__main__.py`), since on the host "runner" is the Actions

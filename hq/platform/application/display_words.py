@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import MISSING, dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
-from types import MappingProxyType, UnionType
+from types import UnionType
 from typing import Any, Literal, Union, dataclass_transform, get_args, get_origin
 
 from django.conf import settings
@@ -34,7 +34,7 @@ MACHINE_TEXT = {
 }
 # A field's metadata when it quotes a record's own text (a search match): a
 # person or a provider wrote it, and a page shows it as they did.
-QUOTED: Mapping[str, bool | str] = MappingProxyType({"quoted": True})
+QUOTED: Mapping[str, bool | str] = frozendict({"quoted": True})
 
 
 class Code(str):
@@ -47,7 +47,7 @@ class Code(str):
 def quoted_when(flag: str) -> Mapping[str, bool | str]:
     """``QUOTED`` whenever its view's ``flag`` is set: a readout's words."""
 
-    return MappingProxyType({"quoted": flag})
+    return frozendict({"quoted": flag})
 
 
 class QuotedCharField(models.CharField):

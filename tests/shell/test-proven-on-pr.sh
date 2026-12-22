@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Prove a push is promoted only on full proof, and checked in full otherwise,
-# and stands on its pull request's gates only when that run left none out.
+# Prove a push is promoted only on full proof, and checked in full otherwise.
 # Proof covers the host image and the automation worker's image alike, and a
 # release's composition only when its pull request's run recorded one of the
 # same tree and identity, signed by its Composition job.
@@ -25,7 +24,6 @@ case "$2" in
   */pulls) [ -n "$TEST_PR" ] && echo "$TEST_PR $TEST_HEAD" || echo "null null" ;;
   */git/commits/"$TEST_HEAD") echo "${TEST_HEAD_TREE-$TEST_COMMIT_TREE}" ;;
   */git/commits/*) echo "$TEST_COMMIT_TREE" ;;
-  */runs/*/jobs*) [ -z "$TEST_SKIPPED" ] || echo "$TEST_SKIPPED" ;;
   # The host's checks of extension commits: the conclusion of the newest
   # main run whose title names the head the --jq filter names.
   */example/hq/actions/workflows/extensions.yml/runs*)
@@ -75,7 +73,6 @@ proof() {
     TEST_DIGEST="${DIGEST-$digest}" TEST_TREE="${TREE-$tree}" TEST_SIGNED_PR="${SIGNED-176}" \
     TEST_RUNNER_DIGEST="${RUNNER_DIGEST-$runner_digest}" TEST_RUNNER_TREE="${RUNNER_TREE-$tree}" \
     TEST_RUNNER_SIGNED_PR="${RUNNER_SIGNED-176}" \
-    TEST_SKIPPED="${SKIPPED-}" \
     tools/pipeline/proven-on-pr.sh 2>/dev/null)
 }
 expect_unproven() {
@@ -84,11 +81,7 @@ expect_unproven() {
 
 [ "$(proof)" = "pr=176
 digest=ghcr.io/example/hq@$digest
-runner=ghcr.io/example/hq/runner@$runner_digest
-gates=passed" ] || { echo "full proof was not promoted" >&2; exit 1; }
-[ "$(SKIPPED=Browser proof)" = "pr=176
-digest=ghcr.io/example/hq@$digest
-runner=ghcr.io/example/hq/runner@$runner_digest" ] || { echo "a pull request that left out a gate stood for the push" >&2; exit 1; }
+runner=ghcr.io/example/hq/runner@$runner_digest" ] || { echo "full proof was not promoted" >&2; exit 1; }
 PR="" expect_unproven "no merged pull request"
 CONCLUSION=failure expect_unproven "the pull request's CI failed"
 CONCLUSION="" expect_unproven "the pull request's CI has not finished"

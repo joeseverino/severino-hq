@@ -35,7 +35,8 @@ class ChallengeTests(test_mcp.BoundaryRequests):
                 self.assertEqual(status, 401)
                 scheme, challenge = _challenge(headers)
                 self.assertEqual(scheme, "Bearer")
-                self.assertEqual(challenge["error"], "invalid_token")
+                # RFC 6750 section 3.1: a request that sent no token is told no error.
+                self.assertEqual(challenge.get("error"), "invalid_token" if token else None)
                 self.assertEqual(challenge["resource_metadata"], METADATA)
                 self.assertEqual(body["error"], "invalid_token")
 
@@ -121,33 +122,20 @@ class GateTests(test_mcp.BoundaryRequests):
                 self.assertEqual((status, body["error"]), (400, "invalid_host"))
 
     def test_an_origin_is_refused_unless_allowlisted_and_none_is_admitted(self):
-        allowed = ("https://agent.example.com",)
+        listed = ("https://agent.example.com",)
+        admitted, refused = (204, None), (403, "invalid_origin")
         cases = (
-            (None, 204),
-            ("https://agent.example.com", 204),
-            ("https://agent.example.com:8443", 403),
-            ("https://evil.example", 403),
-            ("null", 403),
+            (None, listed, admitted),
+            ("https://agent.example.com", listed, admitted),
+            ("https://agent.example.com:8443", listed, refused),
+            ("https://evil.example", listed, refused),
+            ("null", listed, refused),
+            ("https://agent.example.com", (), refused),
         )
-        for origin, expected in cases:
-            with self.subTest(origin=origin):
-                self.assertEqual(self._request(origin=origin, allowed_origins=allowed)[0], expected)
-
-    def test_the_sdks_host_match_admits_a_port_hq_refuses(self):
-        """Why the gate is HQ's: the SDK's ``host:*`` takes any text after the colon.
-
-        Should this ever fail, the SDK has closed the gap and its own settings
-        can replace the gate.
-        """
-
-        from mcp.server.transport_security import TransportSecurityMiddleware, TransportSecuritySettings
-
-        sdk = TransportSecurityMiddleware(
-            TransportSecuritySettings(allowed_hosts=["a-docker-host", "a-docker-host:*"], allowed_origins=[])
-        )
-
-        self.assertTrue(sdk._validate_host("a-docker-host:abc"))
-        self.assertEqual(self._request(host="a-docker-host:abc")[0], 400)
+        for origin, allowed, expected in cases:
+            with self.subTest(origin=origin, allowed=allowed):
+                status, body = self._request(origin=origin, allowed_origins=allowed)
+                self.assertEqual((status, body.get("error")), expected)
 
 
 class ProxiedPeerTests(test_mcp.BoundaryRequests):

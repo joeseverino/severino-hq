@@ -23,6 +23,8 @@ from .answers.service import (
     SummaryPart,
 )
 from .contracts import Effect
+from .derivations import derivation
+from .derived_inputs import ESTATE_READS, estate_variant
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
 from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
@@ -51,7 +53,14 @@ lazy from .service_context import service_summary
 
 @projected
 def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
-    """Every service a page lists: the declared ones, HQ's own, and observed names.
+    """Every service a page lists, the operator's favorites first."""
+
+    return ordered_services(_listed(), favorites)
+
+
+@derivation("estate.listed_services", reads=ESTATE_READS, vary=estate_variant)
+def _listed() -> tuple[Service, ...]:
+    """The declared services, HQ's own, and observed names, by name.
 
     HQ's own name is marked on its row, declared or not. A name a reading
     serves (``names_services``) in a domain HQ knows, that nothing declares,
@@ -69,10 +78,10 @@ def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     wanted = {name: mark for name, mark in wanted.items() if name not in declared and name not in folded}
     marked = tuple(replace(service, mark=HQ_MARK) if service.hostname in own_names else service for service in catalog)
     unlisted = tuple(replace(service, mark=wanted[service.hostname]) for service in prospects(tuple(wanted)))
-    return ordered_services(tuple(sorted(marked + unlisted, key=lambda service: service.hostname)), favorites)
+    return tuple(sorted(marked + unlisted, key=lambda service: service.hostname))
 
 
-@projected
+@derivation("estate.served_from", reads=ESTATE_READS, vary=estate_variant)
 def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
     """``{(machine, container): names}``: every listed name by where it runs
     (``Service.answers``), the machine as the catalog names it and the
@@ -236,7 +245,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every service name and the state of its DNS, proxy and certificate.",
             Capability.READ,
             listing=ListRead(list_services, EmptyQuery, ServiceItem, fields=typed_keys(ServiceRow)),
-            detail=DetailRead(get_service, ServiceRecord),
+            detail=DetailRead(get_service, ServiceRecord, example="docs.example.com"),
             identifier="hostname",
             web_route="control_plane:services",
         ),
@@ -245,7 +254,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Service paths",
             "The path a request for a service's hostname takes, hop by hop, with each hop's reading and certificate.",
             Capability.READ,
-            detail=DetailRead(get_path, PathRecord),
+            detail=DetailRead(get_path, PathRecord, example="docs.example.com"),
             identifier="hostname",
             web_route="control_plane:services",
         ),

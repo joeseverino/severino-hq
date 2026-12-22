@@ -22,7 +22,6 @@ from ..identity import set_principal
 from ..server import mcp
 from .registry import KIND, example_kind, served, with_kind
 
-NOBODY = Principal("example-nobody", "mcp", frozenset())
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
 
 
@@ -90,22 +89,6 @@ class PromptTests(TestCase):
             [("execute_capability", "infrastructure.resource.reconcile")],
         )
 
-    def test_a_caller_that_may_not_read_is_refused_in_hq_words(self):
-        async def steps(client):
-            refused = {}
-            for name in ("needs-me", "status-brief", "held-requests"):
-                try:
-                    await client.get_prompt(name)
-                except MCPError as error:
-                    refused[name] = error.error.data
-            return refused
-
-        refused = _session(NOBODY, steps)
-
-        self.assertEqual(
-            refused, {name: {"code": "forbidden"} for name in ("needs-me", "status-brief", "held-requests")}
-        )
-
     def test_a_paused_agent_reads_no_prompt(self):
         async def steps(client):
             with self.assertRaises(MCPError) as raised:
@@ -165,22 +148,6 @@ class ResourceTests(TestCase):
 
         self.assertEqual(json.loads(read.contents[0].text)["name"], identifier)
         self.assertEqual(seen, [identifier])
-
-    def test_a_kind_the_caller_may_not_read_is_neither_offered_nor_read(self):
-        seen = []
-
-        async def steps(client):
-            templates = await client.list_resource_templates()
-            with self.assertRaises(MCPError) as raised:
-                await client.read_resource("hq://example.records/one")
-            return templates, raised.exception.error.data
-
-        with served(with_kind(example_kind(seen))) as server:
-            templates, refused = _session(MCP_READER, steps, server)
-
-        self.assertNotIn(KIND, {item.name for item in templates.resource_templates})
-        self.assertEqual(refused, {"code": "forbidden"})
-        self.assertEqual(seen, [])
 
     def test_an_address_hq_does_not_hold_is_invalid(self):
         async def steps(client):

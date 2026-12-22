@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,16 @@ func decodeAs[T any](raw []byte, message string) (T, error) {
 		return out, &ProviderError{Message: message, Err: err}
 	}
 	return out, nil
+}
+
+// recast is an answer as the contract's type that names the same JSON.
+func recast[T any](from any) (T, error) {
+	var found T
+	data, err := json.Marshal(from)
+	if err == nil {
+		err = json.Unmarshal(data, &found)
+	}
+	return found, err
 }
 
 // recordsOf is each entry of a list as its record, or the first entry's
@@ -86,7 +97,7 @@ func actRefusing[S, O any](r *Registry, kind runtime.ResourceKind, name string, 
 	})
 }
 
-// Reader returns one kind's records, each a kind-specific struct.
+// Reader returns one kind's records, each the contract's type for the kind (read).
 type Reader func(context.Context) ([]any, error)
 type Probe func(context.Context, string) (ProbeResult, error)
 
@@ -204,11 +215,28 @@ func (r *Registry) action(kind runtime.ResourceKind, action string, handler Acti
 	}
 	r.actions[key] = handler
 }
-func (r *Registry) reader(kind runtime.ResourceKind, handler Reader) {
+
+// read declares the kind's reader by the type its records are, which is the
+// one the contract names for the kind: HQ drops what any other holds beside it.
+func read[T any](r *Registry, kind runtime.ResourceKind, records func(context.Context) ([]T, error)) {
+	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "record"
+	if record := reflect.TypeFor[T](); strings.ToLower(record.Name()) != name || record.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
+		panic(string(kind) + " is not read as " + record.String())
+	}
 	if _, exists := r.readers[string(kind)]; exists {
 		panic("duplicate native controller reader: " + string(kind))
 	}
-	r.readers[string(kind)] = handler
+	r.readers[string(kind)] = func(ctx context.Context) ([]any, error) {
+		found, err := records(ctx)
+		if err != nil {
+			return nil, err
+		}
+		sent := make([]any, len(found))
+		for i, record := range found {
+			sent[i] = record
+		}
+		return sent, nil
+	}
 }
 
 // readTurn is where in its provider's turn a kind is read: one whose cost is
@@ -222,20 +250,14 @@ const (
 	readTally
 )
 
-// leftover declares a reader that spends what its provider's round leaves of
-// a limit and carries what the limit stops to the next round, which reads it
-// first: it is read after every reader whose cost is its own.
-func (r *Registry) leftover(kind runtime.ResourceKind, handler Reader) {
-	r.reader(kind, handler)
-	r.turns[string(kind)] = readLeftover
-}
+// leftover declares that the kind's reader spends what its provider's round
+// leaves of a limit and carries what the limit stops to the next round, which
+// reads it first: it is read after every reader whose cost is its own.
+func (r *Registry) leftover(kind runtime.ResourceKind) { r.turns[string(kind)] = readLeftover }
 
-// tally declares a reader of what this sweep's other readers of its provider
-// did: it is read after them, and whenever any of them is.
-func (r *Registry) tally(kind runtime.ResourceKind, handler Reader) {
-	r.reader(kind, handler)
-	r.turns[string(kind)] = readTally
-}
+// tally declares that the kind's reader tells what this sweep's other readers
+// of its provider did: it is read after them, and whenever any of them is.
+func (r *Registry) tally(kind runtime.ResourceKind) { r.turns[string(kind)] = readTally }
 
 // heldSource is a kind read from something this controller was given, not
 // only through a connection: a file mounted for it, a plan HQ sent.
@@ -360,6 +382,16 @@ func refuseAt(ctx context.Context, part runtime.ReadingPartName, ref, scope, add
 		Part: part, ConnectionRef: ref, Scope: scope, Refusal: failure, Address: address,
 		Reason: runtime.Clip(reason, runtime.ReasonLimit), Detail: runtime.Clip(detail, runtime.ReasonLimit),
 	})
+}
+
+// said is a value whose zero is a service's way of saying nothing, as a record
+// carries it: nil, which is unread, for that zero.
+func said[T comparable](value T) *T {
+	var nothing T
+	if value == nothing {
+		return nil
+	}
+	return &value
 }
 
 // decodePayload decodes a resource's opaque spec or observed payload into its kind's type.

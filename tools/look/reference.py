@@ -1,7 +1,6 @@
 """dev:look's walk of the API reference, a vendored viewer HQ serves: it
-opens the reference on request, each tag or one operation, every entry drawn."""
+opens the reference on request, a tag at a time, every entry drawn."""
 
-import difflib
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,7 +94,7 @@ class OpenedTag:
     label: str
     tags: tuple[str, ...]
     parts: tuple[str, ...]
-    shared: tuple[str, ...] = ()
+    shared: tuple[str, ...]
 
 
 def opened_walk(document):
@@ -125,7 +124,7 @@ def opened_walk(document):
                     parts.append(f"/{method}{path}{where}")
                     schema = _resolved(document, part).get("content", {}).get(_JSON, {}).get("schema", {})
                     shared += _shared_inside(document, f"/{method}{path}{where}", schema, seen)
-        walk.append(_opened(document, tag["name"], tag["name"], "", parts, shared))
+        walk.append(_opened(document, tag["name"], parts, shared))
     return walk
 
 
@@ -196,39 +195,20 @@ def _drawn(operation):
     return drawn + [(f".responses.{status}", response) for status, response in operation["responses"].items()]
 
 
-def _opened(document, tag_name, name, label, parts, shared=()):
+def _opened(document, tag_name, parts, shared):
     """``parts`` of the tag ``tag_name`` opened, but for the rows ``shared``
-    names, under ``name``, labeled as the sidebar names the tag (its group
-    first), after ``label`` if given."""
+    names, labeled as the sidebar names the tag (its group first)."""
 
     summary = {tag["name"]: tag for tag in document["tags"]}
     tag = summary[tag_name]
     group = summary.get(tag.get("parent", ""))
-    sidebar = f"{group['summary']} / {tag['summary']}" if group else tag["summary"]
     return OpenedTag(
-        name=name,
-        label=f"{label} in {sidebar}" if label else sidebar,
+        name=tag_name,
+        label=f"{group['summary']} / {tag['summary']}" if group else tag["summary"],
         tags=tuple(scalar_slug(each) for each in ([group["name"]] if group else []) + [tag_name]),
         parts=tuple(parts),
         shared=tuple(shared),
     )
-
-
-def opened_operation(document, asked):
-    """The operation ``asked`` (``GET /api/v2/...``) opened alone: its tag,
-    and its body and every response with each property in them, whatever
-    another operation draws. One the document does not hold is refused with
-    the operations it does nearest the name."""
-
-    method, _, path = asked.strip().partition(" ")
-    operation = document["paths"].get(path.strip(), {}).get(method.lower())
-    if operation is None:
-        held = [f"{verb.upper()} {at}" for at, item in document["paths"].items() for verb in item]
-        nearest = difflib.get_close_matches(asked, held, n=8, cutoff=0.5)
-        raise LookupError(f"no operation {asked!r} in the API document; it holds " + (", ".join(nearest) or "none"))
-    path, method = path.strip(), method.upper()
-    parts = [f"/{method}{path}{where}" for where, _ in _drawn(operation)]
-    return _opened(document, operation["tags"][0], f"{method} {path}", f"{method} {path}", parts)
 
 
 # One round of opening a tag: the "Show More" of each of its slugs, then each

@@ -1,39 +1,11 @@
 // Command hq-host is the host's side of HQ: what systemd and the deploy run
-// to keep HQ running on this machine.
-//
-//	hq-host run-web          the web container (severino-hq-web.service)
-//	hq-host controller       one controller pass, planning; --apply to apply,
-//	                         --glance to read only the dashboard panels HQ waits on,
-//	                         --events to hold the inbound-events socket until stopped
-//	hq-host events           tell HQ of each change to a container and each failed job here, until stopped
-//	hq-host renovate         run the dependency handoff a pass spooled
-//	hq-host automation       run the automation worker until no run is queued
-//	hq-host install          set the host up for the release in the root-owned tree;
-//	                         --config FILE to make FILE host.json first, once this release reads it;
-//	                         --check to print what that would change, changing nothing
-//	hq-host setup RUNNER     install the programs the units run, then apply the tree's setup
-//	                         in RUNNER, a digest this host holds, verified by nothing here:
-//	                         install's second half;
-//	                         --vars to print the variables it applies the playbook with
-//	hq-host deploy IMAGE     verify and pull IMAGE, then hand over to its hq-host
-//	hq-host release IMAGE    switch HQ to IMAGE, install it, or roll back
-//	hq-host sync IMAGE       replace the root-owned tree with IMAGE's
-//	hq-host verify           report where the host differs from its release
-//	hq-host backup           back up HQ's volumes: database, uploads and exports
-//	hq-host unit --serve     stop, start or restart the unit a container names (package unit)
-//	hq-host sign             HQ's client keys for Pocket ID in this host's TPM: --provision, --renew, --serve (package sign)
-//	hq-host check            the deploy host's half of a preflight, as any account
-//	hq-host edge-receiver    the tree's edge receiver, for an edge, as any account
-//	hq-host dry-run          read what a unit's run reads of the host, and nothing else
-//	hq-host verified DIR     the units in DIR install verifies, one per line, as any account
-//	hq-host drill ... web|release IMAGE [COMMAND...]
-//	                         the docker arguments of IMAGE's web or release phase on a copy, one per line, as any account
+// to keep HQ running on this machine. Its commands are the table below, which
+// it prints when it is run with none of them; docs/Deployment.md says more of
+// each.
 package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/born"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
@@ -54,15 +26,152 @@ import (
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/hostevents"
 	"github.com/joeseverino/severino-hq/controller/host/sign"
+	"github.com/joeseverino/severino-hq/controller/host/systemd"
 	"github.com/joeseverino/severino-hq/controller/host/unit"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/internal/usage"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--config FILE | --check] | setup RUNNER | setup --vars | setup --tls | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+// call is what one run of hq-host was given beside its arguments.
+type call struct {
+	getenv         func(string) string
+	euid           int
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	log            *slog.Logger
+}
 
-// passes are the controller passes `hq-host controller` launches, by flag.
-var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
+// command is one way to run hq-host.
+type command struct {
+	usage.Form
+	// anyone is whether any account may run it; else root alone may.
+	anyone bool
+	// run is the command, given its form's values in order, and answers its
+	// exit status.
+	run func(ctx context.Context, c call, values []string) int
+}
+
+// drillOn is what a drill is run on: its web's name, whose release phase adds
+// host.ReleaseSuffix, and what it is mounted.
+const drillOn = "drill --name NAME --data VOLUME --run-dir DIR --app-env FILE "
+
+// commands is every command: what it takes and says it does, who may run it
+// and what it runs.
+var commands = []command{
+	{usage.Form{Words: "run-web", Does: "run the web container, until it stops (severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(runWeb(ctx, c))
+	}},
+	{usage.Form{Words: "controller", Does: "run one controller pass that plans and changes nothing"}, false, pass(host.Plan)},
+	{usage.Form{Words: "controller --apply", Does: "run one controller pass that applies what is queued and sweeps"}, false, pass(host.Apply)},
+	{usage.Form{Words: "controller --glance", Does: "read only the dashboard panels HQ waits on"}, false, pass(host.Glance)},
+	{usage.Form{Words: "controller --events", Does: "hold the inbound-events socket until stopped"}, false, pass(host.Listen)},
+	{usage.Form{Words: "renovate", Does: "run the dependency handoff a pass spooled"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(renovator(c.stdout).Run(ctx))
+	}},
+	{usage.Form{Words: "automation", Does: "run the automation worker until no run is queued"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(automation(c.stdout, c.stderr).Run(ctx))
+	}},
+	{usage.Form{Words: "deploy IMAGE", Does: "verify and pull IMAGE, then hand over to its hq-host"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Deploy(ctx, values[0], piped(c.stdin)))
+	}},
+	{usage.Form{Words: "release IMAGE", Does: "switch HQ to IMAGE, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Release(ctx, values[0]))
+	}},
+	{usage.Form{Words: "release --stage DIR IMAGE", Does: "the same, from DIR, where deploy copied this program, which is removed when done"}, false, func(ctx context.Context, c call, values []string) int {
+		defer os.RemoveAll(values[0])
+		return c.ended(deployer(c.stdout).Release(ctx, values[1]))
+	}},
+	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(deployer(c.stdout).Install(ctx))
+	}},
+	{usage.Form{Words: "install --config FILE", Does: "the same, with FILE made host.json first, once this release reads it"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Configure(ctx, values[0]))
+	}},
+	{usage.Form{Words: "install --check", Does: "print what an install would change, changing nothing"}, false, func(ctx context.Context, c call, _ []string) int {
+		drift, err := machine(c.stdout).SetupDrift(ctx, host.Lib)
+		return c.drifted(drift, err, "An install would change nothing.")
+	}},
+	{usage.Form{Words: "setup RUNNER", Does: "install's second half: install the programs the units run, then apply the tree's setup in RUNNER, a digest this host holds, verified by nothing here"}, false, func(ctx context.Context, c call, values []string) int {
+		runner, err := host.Pinned(values[0])
+		if err != nil {
+			return c.ended(err)
+		}
+		return c.ended(machine(c.stdout).Setup(ctx, runner, host.Lib))
+	}},
+	{usage.Form{Words: "setup --vars", Does: "print the variables the setup applies its playbook with"}, false, func(_ context.Context, c call, _ []string) int {
+		vars, err := machine(c.stdout).SetupVariables(host.Lib)
+		if err == nil {
+			_, err = fmt.Fprintln(c.stdout, string(vars))
+		}
+		return c.ended(err)
+	}},
+	{usage.Form{Words: "setup --tls", Does: "renew the certificate the events Worker answers its senders with (severino-hq-workerd-tls.service)"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(machine(c.stdout).RenewTLS(ctx, host.Lib))
+	}},
+	{usage.Form{Words: "sync IMAGE", Does: "replace the root-owned tree with IMAGE's"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(machine(c.stdout).Sync(ctx, values[0]))
+	}},
+	{usage.Form{Words: "verify", Does: "report where the host differs from its release"}, false, func(ctx context.Context, c call, _ []string) int {
+		drift, err := machine(c.stdout).Verify(ctx)
+		return c.drifted(drift, err, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
+	}},
+	{usage.Form{Words: "backup", Does: "back up HQ's volumes: database, uploads and exports"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(machine(c.stdout).Backup(ctx, c.getenv))
+	}},
+	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
+		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())
+	}},
+	{usage.Form{Words: "edge-receiver", Does: "write the tree's edge receiver to a pipe, for an edge"}, true, func(ctx context.Context, c call, _ []string) int {
+		if terminal(c.stdout) {
+			fmt.Fprintln(c.stderr, "hq-host edge-receiver writes a tar; pipe it to the edge (docs/Deployment.md, Remote targets).")
+			return 2
+		}
+		// The tar is all of stdout; the verdicts behind it go to stderr.
+		return c.ended(hostChecker(c.stderr).EdgeReceiver(ctx, c.stdout))
+	}},
+	{usage.Form{Words: "check", Does: "the deploy host's half of a preflight"}, true, func(ctx context.Context, c call, _ []string) int {
+		return hostChecker(c.stdout).Check(ctx)
+	}},
+	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
+		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd()).Run(ctx)
+		return 0
+	}},
+	{usage.Form{Words: "sign --provision CLIENT", Does: "make CLIENT's key for Pocket ID, web's or controller's, in this host's TPM (package sign)"}, true, signer("--provision")},
+	{usage.Form{Words: "sign --renew CLIENT", Does: "replace CLIENT's key"}, true, signer("--renew")},
+	{usage.Form{Words: "sign --serve CLIENT", Does: "answer one request on stdin with CLIENT's key"}, true, signer("--serve")},
+	{usage.Form{Words: "sign --probe CLIENT", Does: "prove the TPM still signs with CLIENT's key"}, true, signer("--probe")},
+	{usage.Form{Words: "mint-keys DIR LIST", Does: "mint once in DIR each secret LIST names, before the events Worker that reads them starts"}, false, func(_ context.Context, c call, values []string) int {
+		return c.ended(host.MintKeys(values[0], values[1]))
+	}},
+	{usage.Form{Words: "rehearse-units IMAGE", Does: "start each program a unit of IMAGE runs once in that unit's sandbox, as a release's rehearsal does"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).RehearseUnits(ctx, values[0]))
+	}},
+	// Run as the unit's own account, which may be none of root's (a signer's).
+	{usage.Form{Words: hostcore.DryRun, Does: "read what a unit's run reads of the host, and nothing else"}, true, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(dryRun(ctx, c.euid))
+	}},
+	// CI's lint:units verifies the set install verifies, from this list.
+	{usage.Form{Words: "verified DIR", Does: "print the units in DIR install verifies, one per line"}, true, func(_ context.Context, c call, values []string) int {
+		shipped, err := host.Shipped(values[0])
+		if err != nil {
+			return c.ended(err)
+		}
+		verified, err := host.Verified(values[0], shipped)
+		c.print(verified)
+		return c.ended(err)
+	}},
+	// CI runs an image as a host does from this, in the image itself, so the
+	// host's flag list is the only one.
+	{usage.Form{Words: drillOn + "web IMAGE", Does: "print the docker arguments of IMAGE's web on a copy, one per line"}, true, func(_ context.Context, c call, values []string) int {
+		c.print(drilled(values).Args())
+		return 0
+	}},
+	{usage.Form{Words: drillOn + "release IMAGE [COMMAND...]", Does: "print those of its release phase, or of COMMAND in its place"}, true, func(_ context.Context, c call, values []string) int {
+		c.print(drilled(values).ReleaseArgs(values[5:]...))
+		return 0
+	}},
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -71,222 +180,121 @@ func main() {
 	os.Exit(code)
 }
 
+func forms() []usage.Form {
+	forms := make([]usage.Form, len(commands))
+	for i, command := range commands {
+		forms[i] = command.Form
+	}
+	return forms
+}
+
 func run(ctx context.Context, args []string, getenv func(string) string, euid int, stdin io.Reader, stdout, stderr io.Writer) int {
 	// An error is printed as well as logged, so the stream is struck of
 	// every learned secret, not the log alone.
 	stderr = mask.Writer(stderr)
-	log := mask.Logger(stderr)
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, usage)
+	at, values, err := usage.Match("hq-host", forms(), args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	// A unit answers in JSON whatever happens, a refusal to run as anyone but
-	// root included.
-	if args[0] == "unit" {
-		return unit.Main(ctx, args[1:], euid, stdin, stdout)
-	}
-	if args[0] == "sign" {
-		return signer(args[1:], getenv, stdin, stdout, stderr)
-	}
-	// A preflight runs its check as the operator's own account.
-	if args[0] == "check" {
-		return check(ctx, args[1:], stdout, stderr)
-	}
-	if args[0] == "edge-receiver" {
-		return edgeReceiver(ctx, args[1:], stdout, stderr)
-	}
-	// CI's lint:units verifies the set install verifies, from this list.
-	if args[0] == "verified" {
-		return verified(args[1:], stdout, stderr)
-	}
-	// CI runs an image as a host does from this, in the image itself.
-	if args[0] == "drill" {
-		return drill(args[1:], stdout, stderr)
-	}
-	// A unit's dry run reads the host as the unit's own account, which may be
-	// none of root's (a signer's).
-	if euid != 0 && args[0] != hostcore.DryRun {
+	if euid != 0 && !commands[at].anyone {
 		fmt.Fprintln(stderr, "hq-host must run as root.")
 		return 1
 	}
-	var err error
-	switch args[0] {
-	case hostcore.DryRun:
-		if len(args) != 1 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = dryRun()
-	case "run-web":
-		err = runWeb(ctx, args[1:], getenv, stdout, stderr, log)
-	case "controller":
-		pass, known := passes[strings.Join(args[1:], " ")]
-		if !known {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = controller(stdout, stderr, log).Run(ctx, pass)
-	case "events":
-		if len(args) != 1 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		hostevents.New(hostevents.TellHQ, log, hostevents.Docker(hostevents.DockerSocket, log), hostevents.Systemd()).Run(ctx)
-	case "renovate":
-		if len(args) != 1 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = renovator(stdout).Run(ctx)
-	case "automation":
-		if len(args) != 1 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = automation(stdout, stderr).Run(ctx)
-	case "install":
-		switch strings.Join(args[1:], " ") {
-		case "":
-			err = deployer(stdout).Install(ctx)
-		case "--config " + args[len(args)-1]:
-			err = deployer(stdout).Configure(ctx, args[len(args)-1])
-		case "--check":
-			var drift []string
-			if drift, err = machine(stdout).SetupDrift(ctx, host.Lib); err == nil {
-				return drifted(drift, stdout, stderr, "An install would change nothing.")
-			}
-		default:
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-	case "setup":
-		if len(args) != 2 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		if args[1] == "--vars" {
-			var vars []byte
-			if vars, err = machine(stdout).SetupVariables(host.Lib); err == nil {
-				_, err = fmt.Fprintln(stdout, string(vars))
-			}
-			break
-		}
-		if args[1] == "--tls" {
-			// severino-hq-workerd-tls.service, each day: the events Worker's certificate for its senders.
-			err = machine(stdout).RenewTLS(ctx, host.Lib)
-			break
-		}
-		var runner string
-		if runner, err = host.Pinned(args[1]); err == nil {
-			err = machine(stdout).Setup(ctx, runner, host.Lib)
-		}
-	case "deploy":
-		if len(args) != 2 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = deployer(stdout).Deploy(ctx, args[1], piped(stdin))
-	case "release":
-		err = release(ctx, args[1:], stdout)
-	case "rehearse-units":
-		if len(args) != 2 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = deployer(stdout).RehearseUnits(ctx, args[1])
-	case "sync":
-		if len(args) != 2 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = machine(stdout).Sync(ctx, args[1])
-	case "verify":
-		var drift []string
-		if drift, err = machine(stdout).Verify(ctx); err == nil {
-			return drifted(drift, stdout, stderr, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
-		}
-	case "mint-keys":
-		// The events Worker's unit, before it starts: each secret it reads.
-		if len(args) != 3 {
-			fmt.Fprintln(stderr, usage)
-			return 2
-		}
-		err = host.MintKeys(args[1], args[2])
-	case "backup":
-		err = machine(stdout).Backup(ctx, getenv)
-	default:
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		// systemd keeps what a unit last said of itself until it next starts,
-		// so the unit's reading carries why this run failed (host.unit's status).
-		failure, _, _ := strings.Cut(mask.Text(err.Error()), "\n")
-		_ = host.Notify(getenv("NOTIFY_SOCKET"), "STATUS="+failure)
-		return exitStatus(err)
-	}
-	return 0
+	return commands[at].run(ctx, call{getenv: getenv, euid: euid, stdin: stdin, stdout: stdout, stderr: stderr, log: mask.Logger(stderr)}, values)
 }
 
-// signer runs `hq-host sign` on the host's configuration, which must read:
-// a signer that took an unreadable file for none would refuse every request
-// with the wrong reason. Its units run it as a signer's account, which may
-// not open the file, and hand it a copy as a credential; run by hand, it is
-// root, and reads the file before it gives root up.
-func signer(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
-	path := host.ConfigFile
-	if dir := getenv("CREDENTIALS_DIRECTORY"); dir != "" {
-		path = filepath.Join(dir, host.ConfigCredential)
+// ended is a run's exit status, 0 when it did what it was asked, its error
+// said where it did not. The status of a deploy's error is the one
+// deploy/outcomes.json declares for the outcome it reports, which the Deploy
+// workflow reads to say what production runs; a failure that carries no
+// outcome exits as not-deployed does, 1.
+func (c call) ended(err error) int {
+	if err == nil {
+		return 0
 	}
-	config, err := host.LoadConfig(path)
-	if err != nil {
-		fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
-		return 1
-	}
-	carrier, _ := stdin.(*os.File)
-	return sign.Main(args, carrier, stdout, stderr, &sign.Signer{
-		Config: config.Signer,
-		Keys:   host.SignKeyDir,
-		Device: host.TPMDevice,
-		Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
-		Notify: func(state string) error { return host.Notify(getenv("NOTIFY_SOCKET"), state) },
-		Now:    time.Now,
-		Log:    mask.Logger(stderr),
-		Caller: hostcore.WebUID,
-		Become: sign.Become,
-		Former: func(client sign.Client) ([]string, error) {
-			return machine(stderr).FormerKeys(context.Background(), string(client), host.ACMEDir)
-		},
-	})
+	fmt.Fprintln(c.stderr, err)
+	// systemd keeps what a unit last said of itself until it next starts,
+	// so the unit's reading carries why this run failed (host.unit's status).
+	failure, _, _ := strings.Cut(mask.Text(err.Error()), "\n")
+	_ = host.Notify(c.getenv("NOTIFY_SOCKET"), "STATUS="+failure)
+	return host.OutcomeOf(err).Exit
 }
 
 // drifted reports a check of the host: each line of drift, failing, or clean
 // when there is none.
-func drifted(drift []string, stdout, stderr io.Writer, clean string) int {
+func (c call) drifted(drift []string, err error, clean string) int {
+	if err != nil {
+		return c.ended(err)
+	}
 	for _, line := range drift {
-		fmt.Fprintln(stderr, "drift:", line)
+		fmt.Fprintln(c.stderr, "drift:", line)
 	}
 	if len(drift) > 0 {
 		return 1
 	}
-	fmt.Fprintln(stdout, clean)
+	fmt.Fprintln(c.stdout, clean)
 	return 0
 }
 
-// exitStatus is the status deploy/outcomes.json declares for the outcome a
-// deploy's error reports, which the Deploy workflow reads to say what
-// production runs. A failure that carries no outcome exits as not-deployed
-// does, 1.
-func exitStatus(err error) int {
-	return host.OutcomeOf(err).Exit
+func (c call) print(lines []string) {
+	for _, line := range lines {
+		fmt.Fprintln(c.stdout, line)
+	}
 }
 
-func runWeb(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) error {
-	if len(args) != 0 {
-		return errors.New(usage)
+// pass is the run of one controller pass.
+func pass(asked host.Pass) func(context.Context, call, []string) int {
+	return func(ctx context.Context, c call, _ []string) int {
+		return c.ended(controller(c.stdout, c.stderr, c.log).Run(ctx, asked))
 	}
-	period, err := host.StartPeriod(getenv(host.StartPeriodEnv))
+}
+
+// signer is the run of `hq-host sign` that does verb, on the host's
+// configuration, which must read: a signer that took an unreadable file for
+// none would refuse every request with the wrong reason. Its units run it as
+// a signer's account, which may not open the file, and hand it a copy as a
+// credential; run by hand, it is root, and reads the file before it gives
+// root up.
+func signer(verb string) func(context.Context, call, []string) int {
+	return func(_ context.Context, c call, values []string) int {
+		path := host.ConfigFile
+		if dir := c.getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+			path = filepath.Join(dir, host.ConfigCredential)
+		}
+		config, err := host.LoadConfig(path)
+		if err != nil {
+			fmt.Fprintf(c.stderr, "hq-host sign: %v\n", err)
+			return 1
+		}
+		carrier, _ := c.stdin.(*os.File)
+		return sign.Main(verb, sign.Client(values[0]), carrier, c.stdout, c.stderr, &sign.Signer{
+			Config: config.Signer,
+			Keys:   host.SignKeyDir,
+			Device: host.TPMDevice,
+			Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
+			Notify: func(state string) error { return host.Notify(c.getenv("NOTIFY_SOCKET"), state) },
+			Now:    time.Now,
+			Log:    c.log,
+			Caller: hostcore.WebUID,
+			Become: sign.Become,
+			Former: func(client sign.Client) ([]string, error) {
+				return machine(c.stderr).FormerKeys(context.Background(), string(client), host.ACMEDir)
+			},
+		})
+	}
+}
+
+// drilled is the web a drill's values describe, in drillOn's order and then
+// the image.
+func drilled(values []string) host.Web {
+	return host.Web{Image: values[4], Copy: &host.Copy{
+		Name: values[0], Volumes: map[string]string{"/data": values[1]}, RunDir: values[2], AppEnv: values[3],
+	}}
+}
+
+func runWeb(ctx context.Context, c call) error {
+	period, err := host.StartPeriod(c.getenv(host.StartPeriodEnv))
 	if err != nil {
 		return err
 	}
@@ -295,7 +303,7 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 		SecretDir: host.WebSecretDir,
 		RootUID:   0, WebUID: hostcore.WebUID,
 		Docker: hostcore.Docker,
-		Notify: func(state string) error { return host.Notify(getenv("NOTIFY_SOCKET"), state) },
+		Notify: func(state string) error { return host.Notify(c.getenv("NOTIFY_SOCKET"), state) },
 		Poll:   host.WebPoll,
 		// The renderer's own bound on a run, so a slow boot render is waited
 		// out and a failed one retried when the unit restarts.
@@ -306,7 +314,7 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 		SealPublic:     host.SealPublicKey,
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		TailscaleRun:   host.TailscaleRunDir,
-		Stdout:         stdout, Stderr: stderr, Log: log,
+		Stdout:         c.stdout, Stderr: c.stderr, Log: c.log,
 	}
 	// HQ starts only on a configuration that reads, so what holds its
 	// sign-in key is the host's choice and never a default.
@@ -318,111 +326,15 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 	return runner.Run(ctx)
 }
 
-// check is the deploy host's half of a preflight.
-func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	return hostChecker(stdout).Check(ctx)
-}
-
 func hostChecker(out io.Writer) *host.Checker {
 	return &host.Checker{
 		Lib: host.Lib, RootUID: 0,
 		FreeBytes: host.DeployFreeBytes, Free: host.Free,
-		Command: hostcore.Command, Out: out,
+		Command: hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
 		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram,
 	}
-}
-
-// verified prints each unit path host.Verified gives for the directory named.
-func verified(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	shipped, err := host.Shipped(args[0])
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	verified, err := host.Verified(args[0], shipped)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	for _, path := range verified {
-		fmt.Fprintln(stdout, path)
-	}
-	return 0
-}
-
-// drill prints the docker arguments of the web or its release phase for an
-// image on a copy (host.Copy), one per line: the image check and the upgrade
-// drill run an image through them, so the host's flag list is the only one.
-// A release phase's command, when given, runs in place of the release.
-func drill(args []string, stdout, stderr io.Writer) int {
-	options := flag.NewFlagSet("drill", flag.ContinueOnError)
-	options.SetOutput(stderr)
-	name := options.String("name", "", "the web container's name; the release phase's adds "+host.ReleaseSuffix)
-	data := options.String("data", "", "the volume at /data")
-	runDir := options.String("run-dir", "", "the directory bound as the doorbell's")
-	appEnv := options.String("app-env", "", "the application environment, bound read-only")
-	if err := options.Parse(args); err != nil || options.NArg() < 2 || *name == "" || *data == "" || *runDir == "" || *appEnv == "" {
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	web := host.Web{Image: options.Arg(1), Copy: &host.Copy{
-		Name: *name, Volumes: map[string]string{"/data": *data}, RunDir: *runDir, AppEnv: *appEnv,
-	}}
-	var run []string
-	switch {
-	case options.Arg(0) == "web" && options.NArg() == 2:
-		run = web.Args()
-	case options.Arg(0) == "release":
-		run = web.ReleaseArgs(options.Args()[2:]...)
-	default:
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	for _, arg := range run {
-		fmt.Fprintln(stdout, arg)
-	}
-	return 0
-}
-
-// edgeReceiver writes the tree's edge receiver to stdout, which is never a
-// terminal: it is a tar for the edge to unpack. The verdicts behind it go
-// to stderr.
-func edgeReceiver(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	if terminal(stdout) {
-		fmt.Fprintln(stderr, "hq-host edge-receiver writes a tar; pipe it to the edge (docs/Deployment.md, Remote targets).")
-		return 2
-	}
-	if err := hostChecker(stderr).EdgeReceiver(ctx, stdout); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
-}
-
-func release(ctx context.Context, args []string, stdout io.Writer) error {
-	options := flag.NewFlagSet("release", flag.ContinueOnError)
-	stage := options.String("stage", "", "the directory deploy copied this program into, removed when done")
-	if err := options.Parse(args); err != nil || options.NArg() != 1 {
-		return errors.New(usage)
-	}
-	if *stage != "" {
-		defer os.RemoveAll(*stage)
-	}
-	return deployer(stdout).Release(ctx, options.Arg(0))
 }
 
 // runtimeDir is where this run stages what it must not leave behind: the
@@ -449,6 +361,7 @@ func machine(stdout io.Writer) *host.Machine {
 		Runs:       host.RunsDir,
 		Sudoers:    "/etc/sudoers.d",
 		HostConfig: host.ConfigFile,
+		Units:      systemd.Units(),
 		Command:    hostcore.Command,
 		Own:        func(path string) error { return os.Lchown(path, 0, 0) },
 		Owner:      func(root *os.Root, name string) error { return root.Lchown(name, hostcore.WebUID, hostcore.WebGID) },
@@ -549,10 +462,16 @@ func renovator(stdout io.Writer) *host.Renovator {
 	}
 }
 
-// dryRun reads what a pass reads of the host itself: the mount table, and
-// the renderer's directory's mount. The rehearsal runs it in each unit's
-// sandbox, so a path one hides fails the release before it is installed.
-func dryRun() error {
+// dryRun reads what a pass reads of the host itself: the mount table, the
+// renderer's directory's mount and, as root, a unit from systemd. The
+// rehearsal runs it in each unit's sandbox, so a path or a bus one hides
+// fails the release before it is installed.
+func dryRun(ctx context.Context, euid int) error {
+	if euid == 0 {
+		if _, err := systemd.Units().Unit(ctx, hostcore.WebUnit); err != nil {
+			return fmt.Errorf("systemd could not be asked for %s: %w", hostcore.WebUnit, err)
+		}
+	}
 	if _, err := os.ReadFile(hostcore.MountTable); err != nil {
 		return err
 	}

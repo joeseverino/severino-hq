@@ -17,7 +17,7 @@ lazy from django.conf import settings
 
 from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, DeployKey, RepositoryAccess, RepositoryRecord
-from hq.domains.control_plane.secret_words import NAMED
+from hq_bridge.secret_words import NAMED
 
 from .answer_clock import reached
 from .findings.steps import Do

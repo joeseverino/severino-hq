@@ -21,6 +21,7 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
+from .derivations import derivation
 from .labels import capfirst, human_label
 from .projection import projected
 from .references import Kind
@@ -201,14 +202,11 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
     return read_spec(kind, spec, named) or key
 
 
-@projected
+@derivation("estate.record_names", reads=("control_plane.ManagedResource", "control_plane.ProviderConnection"), ahead=0)
 def record_names() -> Mapping[str, str]:
-    """Every tracked record's name by its key, from the read a page already shares.
-
-    Built from ``infrastructure.enabled_resources``, which every page that
-    names a record has read, so naming one costs no query of its own. A record
-    switched off in HQ is not in that read and keeps its key here; the pages
-    that list those pass the name themselves.
+    """Every tracked record's name by its key, so naming one reads no record.
+    One switched off in HQ is left out and keeps its key; the pages that list
+    those pass the name themselves.
     """
 
     return {

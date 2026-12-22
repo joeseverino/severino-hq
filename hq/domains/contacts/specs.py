@@ -128,7 +128,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(
                 contact_submissions.list_contact_submissions, ContactSubmissionQuery, ContactSubmissionRow
             ),
-            detail=DetailRead(contact_submissions.get_contact_submission, ContactSubmissionRow),
+            detail=DetailRead(contact_submissions.get_contact_submission, ContactSubmissionRow, example=1),
             identifier="id",
             identifier_type=RecordId,
             web_route="contacts:list",

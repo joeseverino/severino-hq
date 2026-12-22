@@ -15,61 +15,16 @@ import (
 // What the GitHub App reads of a repository's deployments: the newest to each
 // environment, and production's releases, each with how it ended.
 
-type GitHubDeployment struct {
-	Environment string `json:"environment"`
-	SHA         string `json:"sha"`
-	CreatedAt   string `json:"created_at"`
-	State       string `json:"state"`
-	// StateAt is when its newest status was posted, as a release's deploy
-	// began once approved, long after Resolve recorded it.
-	StateAt string `json:"state_at,omitempty"`
-	// Description is its newest status's, which with State says where a
-	// release stands before its deploy ends (deploy/outcomes.json's standings).
-	Description string `json:"description,omitempty"`
-	URL         string `json:"url"`
-	// RunID is the workflow run its newest status's log names, 0 for none.
-	RunID int `json:"run_id,omitempty"`
-	// CheckFailed is whether its status is an outcome deploy/outcomes.json
-	// declares with a check failed, as a release live with one failed is.
-	CheckFailed bool `json:"check_failed"`
-	// Image is the digest-pinned image its payload names, as Deploy records
-	// it: what production was asked to run, which HQ compares with the
-	// digest it runs.
-	Image string `json:"image,omitempty"`
-	// Outcome is the outcome deploy/outcomes.json names that its deploy
-	// reported ("live", "not-deployed"), and EndedAt when it reported it;
-	// both "" while it reported none.
-	Outcome string `json:"outcome,omitempty"`
-	EndedAt string `json:"ended_at,omitempty"`
-	// ApprovedBy is the login that approved a release's run, as GitHub's
-	// reviews of the run record it; "" where no one did.
-	ApprovedBy string `json:"approved_by,omitempty"`
-	// Subject is a release's commit's subject line, and PullRequest the
-	// merged pull request that brought the commit, nil where none did.
-	Subject     string             `json:"subject,omitempty"`
-	PullRequest *GitHubReleasePull `json:"pull_request,omitempty"`
-	// Run is the HQ run its payload names, as an app update's apply makes
-	// one (githubDeploy); "" for a deployment another tool made.
-	Run string `json:"run,omitempty"`
-}
-
-// GitHubReleasePull is the merged pull request a release's commit came from.
-type GitHubReleasePull struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-	URL    string `json:"url"`
-}
-
 // deployments is the newest deployment to each environment, and production's
 // last githubReleasesKept, newest first: GitHub lists them so. Each carries
 // its latest status, and the outcome its deploy reported.
-func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment, error) {
+func (g *githubRepository) deployments(ctx context.Context) ([]runtime.Deployment, error) {
 	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{PerPage: new(githubDeploymentsPage)}))
 	if err != nil {
 		return nil, err
 	}
 	kept := map[string]int{}
-	found := []GitHubDeployment{}
+	found := []runtime.Deployment{}
 	for _, deployment := range listed {
 		releases := deployment.Environment == githubProduction
 		if kept[deployment.Environment] > 0 && (!releases || kept[deployment.Environment] >= githubReleasesKept) {
@@ -91,9 +46,9 @@ func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment,
 // and the pull request that merged it, taken from HQ's record where it holds
 // them for the same commit, and the approver for the same run. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
-func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (GitHubDeployment, error) {
+func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (runtime.Deployment, error) {
 	payload := payloadOf(deployment.Payload)
-	record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run}
+	record := runtime.Deployment{Environment: deployment.Environment, Sha: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run}
 	statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(deployment.ID), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(githubStatusesPage)}))
 	if err != nil {
 		return record, err
@@ -112,7 +67,7 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if !release {
 		return record, nil
 	}
-	held, holds := g.released[record.SHA]
+	held, holds := g.released[record.Sha]
 	// HQ holds an approver, empty included, only once the release left waiting,
 	// where no approval can change it; a release still waiting is asked again.
 	if holds && held.URL == record.URL && held.ApprovedBy != nil {
@@ -122,28 +77,28 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	}
 	if holds {
 		record.Subject = held.Subject
-		record.PullRequest, err = recast[*GitHubReleasePull](held.PullRequest)
-		return record, err
+		record.PullRequest = held.PullRequest
+		return record, nil
 	}
-	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.SHA))
+	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.Sha))
 	if err != nil {
 		return record, err
 	}
 	record.Subject = githubHead(commit).Message
-	record.PullRequest, err = g.mergedPull(ctx, record.SHA)
+	record.PullRequest, err = g.mergedPull(ctx, record.Sha)
 	return record, err
 }
 
 // mergedPull is the merged pull request GitHub associates with commit, the
 // first it lists; nil for a commit pushed without one.
-func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*GitHubReleasePull, error) {
+func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*runtime.ReleasePull, error) {
 	pulls, err := json200(g.api.ReposListPullRequestsAssociatedWithCommitWithResponse(ctx, g.owner, g.repo, commit))
 	if err != nil {
 		return nil, err
 	}
 	for _, pull := range pulls {
 		if pull.MergedAt != "" {
-			return &GitHubReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL}, nil
+			return &runtime.ReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL}, nil
 		}
 	}
 	return nil, nil

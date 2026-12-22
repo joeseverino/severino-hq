@@ -4,6 +4,7 @@ Its devices, addresses and state, joined to the declared machine they belong
 to.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,27 +46,28 @@ class Presence:
     # route works. A route is advertised by the machine and must then be
     # approved in the coordination server; until it is, the machine goes on
     # reporting that it offers the route and nothing can use it.
-    advertised_routes: tuple[str, ...] = ()
-    enabled_routes: tuple[str, ...] = ()
+    # None, here and below, where Tailscale did not say.
+    advertised_routes: tuple[str, ...] | None = None
+    enabled_routes: tuple[str, ...] | None = None
     # Facts with no symptom until they matter. A device the tailnet has not
     # authorized reaches nothing; one carrying a lock error cannot be reached
     # by anything under tailnet lock; and a client left behind is how a fleet
     # acquires versions nobody chose.
-    authorized: bool = True
-    lock_error: str = ""
+    authorized: bool | None = None
+    lock_error: str | None = None
     # Its tailnet lock public key, which signs for lock where the lock trusts it.
-    lock_key: str = ""
-    update_available: bool = False
+    lock_key: str | None = None
+    update_available: bool | None = None
     client_version: str = ""
-    # Whether its client is set to update itself; None where Tailscale did not say.
+    # Whether its client is set to update itself.
     auto_update: bool | None = None
     # Tailscale SSH turns a device into something the policy can hand shells
     # out on. Shields-up means it accepts no inbound connection at all, which
     # from outside looks exactly like being broken. An external device belongs
     # to another tailnet and was shared into this one.
-    ssh_enabled: bool = False
-    blocks_incoming: bool = False
-    external: bool = False
+    ssh_enabled: bool | None = None
+    blocks_incoming: bool | None = None
+    external: bool | None = None
     # The peering itself, as the machine HQ runs on reports it. This reading is
     # taken from HQ's own daemon, so every device in it is a peer of HQ by
     # construction. A key that has completed a
@@ -82,7 +84,7 @@ class Presence:
     active: bool = False
     rx_bytes: int = 0
     tx_bytes: int = 0
-    tags: tuple[str, ...] = ()
+    tags: tuple[str, ...] | None = None
     # When this device last reached HQ, and how: ``arrivals.Arrival``.
     reached_hq: Any = None
     observed_at: Any = None
@@ -97,10 +99,11 @@ class Presence:
 
         Tailscale's own line between a server and a person's device: a tagged
         node belongs to the tailnet and is infrastructure; an untagged one
-        belongs to a user, and a laptop asleep or a phone away is normal.
+        belongs to a user, and a laptop asleep or a phone away is normal. One
+        whose tags went unread is not known to be a person's.
         """
 
-        return not self.tags
+        return self.tags == ()
 
     @property
     def peered(self) -> bool:
@@ -144,18 +147,18 @@ class Presence:
         return "relayed" if self.relay else "negotiating"
 
     @property
-    def offers_exit_node(self) -> bool:
+    def offers_exit_node(self) -> bool | None:
         """Whether it advertises both default routes, Tailscale's own test
         for an exit node."""
 
-        return set(self.advertised_routes) >= EXIT_ROUTES
+        return None if self.advertised_routes is None else set(self.advertised_routes) >= EXIT_ROUTES
 
     @property
     def exit_node_approved(self) -> bool:
         """Whether the tailnet hands both default routes out: an exit node
         other devices can use, which is the machine's exit node role."""
 
-        return set(self.enabled_routes) >= EXIT_ROUTES
+        return set(self.enabled_routes or ()) >= EXIT_ROUTES
 
     @property
     def unapproved_routes(self) -> tuple[str, ...]:
@@ -168,7 +171,7 @@ class Presence:
         estate disagreeing.
         """
 
-        return tuple(route for route in self.advertised_routes if route not in set(self.enabled_routes))
+        return tuple(route for route in self.advertised_routes or () if route not in (self.enabled_routes or ()))
 
     @property
     def tailnet_address(self) -> str:
@@ -193,6 +196,10 @@ def _instant(stamp: object) -> str:
     return text if moment(text) is not None else ""
 
 
+def _texts(values: Iterable[object] | None) -> tuple[str, ...] | None:
+    return None if values is None else tuple(str(value) for value in values)
+
+
 def tailnet_presence() -> dict[str, Presence]:
     """Presence by machine name, as the tailnet last reported it."""
 
@@ -214,17 +221,17 @@ def tailnet_presence() -> dict[str, Presence]:
                 tailnet_name=name,
                 dns_name=str(record.get("dns_name", "")),
                 os=str(record.get("os", "")),
-                advertised_routes=tuple(str(r) for r in record.get("advertised_routes") or ()),
-                enabled_routes=tuple(str(r) for r in record.get("enabled_routes") or ()),
-                authorized=bool(record.get("authorized", True)),
-                lock_error=str(record.get("lock_error", "")),
-                lock_key=str(record.get("lock_key", "")),
-                update_available=bool(record.get("update_available")),
+                advertised_routes=_texts(record.get("advertised_routes")),
+                enabled_routes=_texts(record.get("enabled_routes")),
+                authorized=record.get("authorized"),
+                lock_error=record.get("lock_error"),
+                lock_key=record.get("lock_key"),
+                update_available=record.get("update_available"),
                 client_version=str(record.get("client_version", "")),
-                auto_update=auto_update if isinstance(auto_update := record.get("auto_update"), bool) else None,
-                ssh_enabled=bool(record.get("ssh_enabled")),
-                blocks_incoming=bool(record.get("blocks_incoming")),
-                external=bool(record.get("external")),
+                auto_update=record.get("auto_update"),
+                ssh_enabled=record.get("ssh_enabled"),
+                blocks_incoming=record.get("blocks_incoming"),
+                external=record.get("external"),
                 public_key=str(record.get("public_key", "")),
                 direct_endpoint=str(record.get("direct_endpoint", "")),
                 relay=str(record.get("relay", "")),
@@ -233,7 +240,7 @@ def tailnet_presence() -> dict[str, Presence]:
                 active=bool(record.get("active")),
                 rx_bytes=int(record.get("rx_bytes") or 0),
                 tx_bytes=int(record.get("tx_bytes") or 0),
-                tags=tuple(str(tag) for tag in record.get("tags") or ()),
+                tags=_texts(record.get("tags")),
                 reached_hq=arrived.get(name),
                 observed_at=snapshot.observed_at,
                 controller_id=str(snapshot.controller_id or ""),

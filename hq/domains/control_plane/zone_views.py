@@ -11,7 +11,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cached_property
-from types import MappingProxyType
 from typing import override
 
 from django.http import Http404
@@ -292,7 +291,7 @@ class ZonePinView(CommandPress):
     """Star a domain so it sorts first, for this operator only."""
 
     submits = PIN
-    fixed = MappingProxyType({"kind": DOMAIN})
+    fixed = frozendict({"kind": DOMAIN})
     success_url_name = "zones:index"
 
 

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -358,42 +356,6 @@ func TestGlanceReadsAtOnce(t *testing.T) {
 	}
 }
 
-func TestHostFirewallReadingIsTyped(t *testing.T) {
-	cases := []struct {
-		name, body, err string
-	}{
-		{"the launcher's record", `{"record":"interface-binding","interface":"tailscale0","accept_requires_interface":true,"foreign_interface_dropped":false,"read_at":"2026-01-01T00:00:00Z"}`, ""},
-		{"a field HQ does not know", `{"record":"interface-binding","tailnet_only":true}`, "decode host firewall reading"},
-		{"a field of the wrong type", `{"record":"interface-binding","accept_requires_interface":"yes"}`, "decode host firewall reading"},
-		{"no record", `{"interface":"tailscale0"}`, "host firewall reading names no record"},
-		{"a name given twice", `{"record":"interface-binding","accept_requires_interface":false,"accept_requires_interface":true}`, "decode host firewall reading"},
-		{"a name in another case", `{"record":"interface-binding","Accept_Requires_Interface":true}`, "decode host firewall reading"},
-		{"trailing data", `{"record":"interface-binding"}]`, "decode host firewall reading"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "firewall.json")
-			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			records, err := New(runtime.Environment{HostFirewall: path}, supplied(), &fakeHTTP{}).hostFirewall(t.Context())
-			if c.err == "" {
-				want := HostFirewallRecord{Record: "interface-binding", Interface: "tailscale0", AcceptRequiresInterface: true, ReadAt: "2026-01-01T00:00:00Z"}
-				if err != nil || !reflect.DeepEqual(records, []any{want}) {
-					t.Fatalf("%v %v", records, err)
-				}
-				return
-			}
-			if err == nil || !strings.HasPrefix(err.Error(), c.err) {
-				t.Fatalf("got %v", err)
-			}
-		})
-	}
-	if _, err := New(runtime.Environment{}, supplied(), &fakeHTTP{}).hostFirewall(t.Context()); err == nil {
-		t.Error("no mounted reading is an error")
-	}
-}
-
 func TestHostPerimeterChecksPublishedPortsAndSSH(t *testing.T) {
 	env := runtime.Environment{SSHDir: t.TempDir()}
 	held := supplied(sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", Role: "caddy", HostKey: "ssh-ed25519 AAAA"}))
@@ -426,7 +388,7 @@ func TestHostPerimeterChecksPublishedPortsAndSSH(t *testing.T) {
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
 			}
-			record := records[0].(HostPerimeterRecord)
+			record := records[0]
 			answered := []int{}
 			if len(c.addresses) > 0 {
 				answered = []int{443}

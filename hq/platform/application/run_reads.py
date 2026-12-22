@@ -442,7 +442,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 counted=False,
             ),
-            detail=DetailRead(get_work, WorkItem),
+            detail=DetailRead(get_work, WorkItem, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
             identifier="id",
             web_route="jobs:list",
         ),
@@ -452,7 +452,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every operation HQ queued, a playbook's run, a scan or work the controller takes: its machines, who "
             "asked and approved it, its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, RunItem),
+            detail=DetailRead(get_run, RunItem, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
             identifier="id",
             web_route="jobs:list",
         ),

@@ -20,8 +20,8 @@ from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
 from hq.domains.control_plane.credential_reads import credential_permissions
+from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told

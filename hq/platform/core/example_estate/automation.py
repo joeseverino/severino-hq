@@ -1009,8 +1009,15 @@ def _events(
     host: str, events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...]
 ) -> list[RunEvent]:
     return [
-        RunEvent(host=host, task=task, outcome=TaskOutcome(outcome), message=said, warnings=list(warned), data="")
-        for task, outcome, said, warned in ((*each, ())[:4] for each in events)
+        RunEvent(
+            host=host,
+            task=task,
+            outcome=TaskOutcome(outcome),
+            message=said,
+            warnings=[line for lines in warned for line in lines],
+            data="",
+        )
+        for task, outcome, said, *warned in events
     ]
 
 

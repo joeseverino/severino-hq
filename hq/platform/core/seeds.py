@@ -320,9 +320,11 @@ def _posture_short(owner: AbstractBaseUser) -> None:
 def _readings_aged(owner: AbstractBaseUser) -> None:
     """The example estate with a reading out of date, one failing and one
     read with a part refused, so each standing the Controller page lists a
-    reading in is drawn, and the images' readings out of date."""
+    reading in is drawn, the images' readings out of date, and the tailnet's
+    devices as its daemon alone gives them."""
 
     example_estate.work.readings_aged()
+    example_estate.network.tailnet_api_refused()
 
 
 def _reading_awaits_adoption(owner: AbstractBaseUser) -> None:

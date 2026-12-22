@@ -33,7 +33,7 @@ from ..action_links import (
     read_now_link,
     topology_investigation_links,
 )
-from ..answer_fields import Pinned, SchemaVersion
+from ..answer_fields import SchemaVersion
 from ..contracts import Effect
 from ..derivations import derivation
 from ..derived_inputs import FINDINGS_READS, estate_variant
@@ -713,7 +713,7 @@ class FindingsSummary(TypedDict):
 class Findings(TypedDict):
     """What ``findings`` answers."""
 
-    schema_version: Annotated[SchemaVersion, Pinned(FINDINGS_SCHEMA_VERSION)]
+    schema_version: SchemaVersion
     rule: Annotated[str | None, Describe("The rule the read was narrowed to; null for every rule's.")]
     summary: FindingsSummary
     findings: Annotated[

@@ -18,8 +18,8 @@ const alertsPerPage = 1000
 // cloudflareAlerts is each notification Cloudflare sent for the account in
 // the window, by its type, policy and time; never its body or the address
 // it went to.
-func (r *Registry) cloudflareAlerts(ctx context.Context) ([]any, error) {
-	found := []any{}
+func (r *Registry) cloudflareAlerts(ctx context.Context) ([]runtime.CloudflareAlertRecord, error) {
+	found := []runtime.CloudflareAlertRecord{}
 	since := r.Now().UTC().Add(-alertsWindow).Format(time.RFC3339)
 	for _, ref := range r.cloudflareAPIRefs() {
 		account, err := r.cloudflareAccount(ctx, ref)

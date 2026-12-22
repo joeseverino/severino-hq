@@ -35,7 +35,6 @@ from ..plugin_testing import installed
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
-from ..topology import derive_topology
 from ..topology_model import Topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
 
@@ -75,7 +74,7 @@ def _store(readings, *, failed: bool = False) -> None:
         records, fields = (reading.records, dict(reading.fields)) if isinstance(reading, Stored) else (reading, {})
         records = [_written(record) for record in records]
         if kind in OBSERVATIONS:
-            kept, refused = OBSERVATIONS[kind].clean(records)
+            kept, refused = OBSERVATIONS[kind].record.clean(records)
             assert not refused, f"the schema of {kind} refuses an example's record"
             records = kept
         if failed:
@@ -90,8 +89,9 @@ def a_controller() -> None:
 
 
 class Walked:
-    """What one example's estate raises, read as every door reads it;
-    ``unserved``, with every name in it serving no site."""
+    """What one example's estate raises of its rule, read as every door reads
+    it, and ``beside``, what every other rule raises there and the queue holds;
+    ``unserved``, with every name in the map it is given serving no site."""
 
     def __init__(
         self,
@@ -100,7 +100,8 @@ class Walked:
         *,
         failed: bool = False,
         raising: Exception | None = None,
-        unserved: bool = False,
+        unserved: Topology | None = None,
+        beside: bool = False,
     ):
         a_controller()
         _store(example.readings, failed=failed)
@@ -108,32 +109,34 @@ class Walked:
             _entered(example.given() if example.given else None),
             override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
             rules_testing.raising(rule, raising) if raising else nullcontext(),
-            mock.patch.object(hq_self, "host_addresses", return_value=frozenset({*LOOPBACK, *example.hq_at})),
-            mock.patch.object(derived, "derive_topology", _serving_nothing) if unserved else nullcontext(),
+            mock.patch.object(derived, "derive_topology", return_value=_serving_nothing(unserved))
+            if unserved
+            else nullcontext(),
             uncached(),
             projection_scope(),
         ):
             # The operator the queue reads as, so the queue is answered from
             # the findings read here rather than deriving them again.
             operator = cli_principal()
+            hq_self.host_addresses.return_value = frozenset({*LOOPBACK, *example.hq_at})
             # Derived first, as a page derives them, so what the rule reads is
             # read inside the derivation that keeps it, where words copied
             # into fixed text are refused, rather than served it ready-made.
-            self.every: tuple[Finding, ...] = estate_findings(principal=operator)
+            self.every: tuple[Finding, ...] = estate_findings(principal=operator) if beside else ()
             self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
-            topology = derived.derive_topology(principal=operator)
-            self.detected = rule.detect(_estate(topology, operator))
+            self.topology = derived.derive_topology(principal=operator)
+            self.detected = rule.detect(_estate(self.topology, operator))
             # An item's own key, and each of what it says beneath it.
-            self.queued = {each["key"] for item in work_queue() for each in (item, *item["consequences"])}
-        self.subjects = {node.id: node for node in topology.nodes}
+            queue = work_queue() if beside else ()
+            self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
+        self.subjects = {node.id: node for node in self.topology.nodes}
 
 
-def _serving_nothing(**kwargs: Any) -> Topology:
-    """The topology, each name in it one nothing HQ knows answers at and no visitor reached."""
+def _serving_nothing(topology: Topology) -> Topology:
+    """``topology``, each name in it one nothing HQ knows answers at and no visitor reached."""
 
     from ..findings.model import NAME_KINDS
 
-    topology = derive_topology(**kwargs)
     return replace(
         topology,
         nodes=tuple(
@@ -207,6 +210,9 @@ class EveryRuleTests(TestCase):
         # An example states its whole estate, so no extension the suite
         # composes adds to what a rule reads.
         self.enterContext(installed(alone=True))
+        # Where HQ answers, set by each walk: one patch for them all, since
+        # ending one reads every module for a copy of it.
+        self.enterContext(mock.patch.object(hq_self, "host_addresses"))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in rule_modules():
@@ -226,15 +232,16 @@ class EveryRuleTests(TestCase):
                 of_failure = {raised.said for example in examples.fires if _fails(example) for raised in example.raises}
                 beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
+                    fires = index < len(examples.fires)
                     with self.subTest(rule=rule.name, example=index), transaction.atomic():
-                        walked = self._walk(rule, example)
+                        walked = self._walk(rule, example, beside=fires)
                         others = _others(rule, walked.every)
                         transaction.set_rollback(True)
-                    if index < len(examples.fires):
+                    if fires:
                         with self.subTest(rule=rule.name, example=index, names="unserved"), transaction.atomic():
                             quieted |= self._walk_unserved(rule, example, walked)
                             transaction.set_rollback(True)
-                    if index < len(examples.fires) and (beside is None or len(others) > len(beside[2])):
+                    if fires and (beside is None or len(others) > len(beside[2])):
                         beside = (index, example, others)
                 if beside is not None:
                     with self.subTest(rule=rule.name, example=beside[0], detector="raises"), transaction.atomic():
@@ -268,7 +275,7 @@ class EveryRuleTests(TestCase):
             if (node := served.subjects.get(finding.subject)) is not None and node.kind in NAME_KINDS
         }
         quiet = set() if rule.unserved_names else about_names
-        walked = Walked(rule, example, unserved=True)
+        walked = Walked(rule, example, unserved=served.topology)
         self.assertEqual(
             {finding.said for finding in walked.found},
             {finding.said for finding in served.found} - quiet,
@@ -289,7 +296,7 @@ class EveryRuleTests(TestCase):
 
         error = RuntimeError("An example check raised.")
         with self.assertLogs("severino.print", "ERROR") as logged:
-            walked = Walked(rule, example, raising=error)
+            walked = Walked(rule, example, raising=error, beside=True)
         self.assertIs(logged.records[0].exc_info[1], error, "the error is logged with its traceback")
         if (failed := rule_for("check-could-not-run")) is None:
             self.fail("HQ declares the rule a check that could not run is told under")
@@ -300,8 +307,8 @@ class EveryRuleTests(TestCase):
         self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
         self._keeps_promises(failed, walked, walked.found)
 
-    def _walk(self, rule: FindingRule, example: Example) -> Walked:
-        walked = Walked(rule, example)
+    def _walk(self, rule: FindingRule, example: Example, *, beside: bool) -> Walked:
+        walked = Walked(rule, example, beside=beside)
         titles = [finding.said for finding in walked.detected]
         self.assertEqual(titles, sorted(titles), "its detector raises in the order of its lines")
         found = sorted(walked.found, key=lambda finding: finding.said)
