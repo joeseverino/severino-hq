@@ -136,7 +136,7 @@ func TestTheRunningSetIsReadBeforeThePruneAndPulledWhenGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.before(t, "docker create --pull never "+running, "docker image prune")
+	f.before(t, opensCall(running), "docker image prune")
 	if f.called("docker pull " + running) {
 		t.Error("pulled a running image the host still has")
 	}
@@ -146,7 +146,7 @@ func TestTheRunningSetIsReadBeforeThePruneAndPulledWhenGone(t *testing.T) {
 	if err := f.machine.Record(running); err != nil {
 		t.Fatal(err)
 	}
-	f.fail = []string{"docker create --pull never " + running}
+	f.fail = []string{opensCall(running)}
 	f.files = map[string]map[string]string{next: {ExtensionLock: lockOf()}}
 	d, _ := newDeployer(f)
 	if err := d.Deploy(context.Background(), next, nil); err == nil {

@@ -132,7 +132,7 @@ def routes() -> list[dict[str, object]]:
             "facts": {
                 event: {
                     # A free text's pointer as ``{"at": pointer}``, which the Worker cuts as it reads.
-                    "values": {name: _plain(at) for name, at in fact.values.items()},
+                    "values": {name: _plain(at) for name, at in fact.forwarded.items()},
                     "about": fact.about,
                     "said_at": list(fact.said_at),
                 }

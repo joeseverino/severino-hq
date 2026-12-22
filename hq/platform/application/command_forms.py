@@ -35,7 +35,7 @@ from .web_writes import RETRY_KEY_FIELD
 NOTHING_TO_CHOOSE = "Nothing to choose from yet"
 
 
-def _one_type(schema: dict[str, Any]) -> dict[str, Any]:
+def one_type(schema: dict[str, Any]) -> dict[str, Any]:
     """Flatten the common nullable JSON-Schema shape for native controls, and
     a decimal, sent as a number or its text, to the number."""
 
@@ -66,7 +66,7 @@ def _is_closed(schema: dict[str, Any]) -> bool:
     as a field of its own rather than as JSON. A file is an object too, picked
     whole."""
 
-    effective = _one_type(schema)
+    effective = one_type(schema)
     return (
         effective.get("type") == "object"
         and isinstance(effective.get("properties"), dict)
@@ -89,7 +89,7 @@ def _inside(
     """The fields a closed object is drawn as, each named under ``name``, and
     each object among them in turn; ``nested`` gains what each object holds."""
 
-    effective = _one_type(schema)
+    effective = one_type(schema)
     held = frozenset(effective.get("required", ())) if required else frozenset()
     children = whole_fields({"properties": effective["properties"], "$defs": definitions})
     nested[name] = tuple((child, child in held) for child in children)
@@ -142,7 +142,7 @@ def _field_for_schema(
     offered: tuple[CommandTargetOption, ...] | None = None,
     meaning: str | None = None,
 ) -> forms.Field:
-    effective = _one_type(schema)
+    effective = one_type(schema)
     kind = effective.get("type")
     options: dict[str, Any] = {
         "required": required,
@@ -183,7 +183,7 @@ def _field_for_schema(
             )
         )
     if kind == "array":
-        item_schema = _one_type(effective.get("items", {}))
+        item_schema = one_type(effective.get("items", {}))
         item_type = item_schema.get("type")
         if offers := labeled_choices(item_schema):
             return forms.TypedMultipleChoiceField(
@@ -295,7 +295,7 @@ def is_switch(schema: dict[str, Any]) -> bool:
     """Whether a command sets one thing to yes or no: its one own field is a boolean."""
 
     names = own_fields(schema)
-    return len(names) == 1 and _one_type(whole_fields(schema)[next(iter(names))]).get("type") == "boolean"
+    return len(names) == 1 and one_type(whole_fields(schema)[next(iter(names))]).get("type") == "boolean"
 
 
 def switch_field(spec: CapabilitySpec) -> str:
@@ -608,15 +608,15 @@ def _command_page_controls(
     """What the command's own page draws beside its fields: the record it acts
     on, when it acts on one, and where to go once it ran."""
 
-    if spec.target_kind:
+    if spec.target:
         # A list of the records it may act on says what to choose; only a typed
         # target needs its words to say what to type.
         options = {
-            "label": spec.target_label or "Which one",
-            "help_text": spec.target_help if target_options is None else "",
+            "label": spec.target.label,
+            "help_text": spec.target.help if target_options is None else "",
         }
         if target_options is None:
-            target_field = forms.IntegerField if spec.target_kind == "integer" else forms.CharField
+            target_field = forms.IntegerField if spec.target.sent_as == "integer" else forms.CharField
             target: forms.Field = target_field(**options)
         else:
             empty_label = "Choose one…" if target_options else NOTHING_TO_CHOOSE

@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,10 +30,10 @@ type checkHost struct {
 	verifyErr bool
 	password  bool
 	// drift and probe are the drift unit's and the sign probe's last runs,
-	// as systemctl shows them; empty when it has none. A probe defaults to a
+	// as systemd states them; zero when it has none. A probe defaults to a
 	// run since the install with nothing to say, a host with neither a TPM
 	// nor a signer.
-	drift, probe string
+	drift, probe Unit
 	// groups are each signer account's groups; account fails its lookup.
 	groups  []string
 	account error
@@ -69,7 +68,7 @@ func newCheckHost(t *testing.T) *checkHost {
 	h.checker = &Checker{
 		Lib: lib, RootUID: uint32(os.Getuid()),
 		FreeBytes: DeployFreeBytes, Free: func(string) (uint64, error) { return h.free, nil },
-		Command: h.command, Out: &h.out,
+		Command: h.command, Units: h, Out: &h.out,
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
@@ -124,6 +123,12 @@ func (h *checkHost) dir(path string, mode os.FileMode) {
 	}
 }
 
+func (h *checkHost) Unit(_ context.Context, name string) (Unit, error) {
+	return map[string]Unit{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
+}
+
+func (h *checkHost) Loaded(context.Context, string) ([]string, error) { return nil, nil }
+
 func (h *checkHost) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	call := strings.Join(append([]string{name}, args...), " ")
 	answer := func(out string, code int) *exec.Cmd {
@@ -132,10 +137,6 @@ func (h *checkHost) command(ctx context.Context, name string, args ...string) *e
 	switch {
 	case name == "sudo" && args[0] != "-n":
 		h.t.Errorf("a sudo that could prompt: %s", call)
-	case strings.HasPrefix(call, "systemctl show --timestamp=unix"):
-		unit := args[len(args)-1]
-		shown := map[string]string{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[unit]
-		return answer("Id="+unit+"\n"+shown, 0)
 	case name == h.checker.Workerd:
 		return answer(h.workerd+"\n", 0)
 	case strings.HasPrefix(call, "docker inspect --format "):
@@ -180,13 +181,12 @@ func (h *checkHost) says(out, want string) {
 }
 
 // ranAt is a unit's run that started at started and passed or not.
-func ranAt(started time.Time, passed bool) string {
+func ranAt(started time.Time, passed bool) Unit {
 	result := "success"
 	if !passed {
 		result = "exit-code"
 	}
-	return fmt.Sprintf("ActiveState=inactive\nResult=%s\nExecMainStartTimestamp=@%d\nExecMainExitTimestamp=@%d\n",
-		result, started.Unix(), started.Add(time.Minute).Unix())
+	return Unit{ActiveState: "inactive", Result: result, ConditionResult: true, ExecMainStart: started, ExecMainExit: started.Add(time.Minute)}
 }
 
 func TestACurrentHostIsReady(t *testing.T) {
@@ -299,7 +299,8 @@ func TestWithoutSudoTheDriftUnitIsTheEvidence(t *testing.T) {
 	h.drift = ranAt(installed.Add(time.Minute), false)
 	h.says(h.check(CheckFailed), DriftUnit+" failed since this release was installed")
 
-	h.drift = ranAt(installed.Add(time.Minute), true) + "ActiveState=activating\n"
+	h.drift = ranAt(installed.Add(time.Minute), true)
+	h.drift.ActiveState = "activating"
 	h.check(CheckUnverified)
 
 	h.drift = ranAt(installed.Add(time.Minute), true)
@@ -329,17 +330,19 @@ func TestEachSignerAndWhatItsProbeSaidAreTheCheck(t *testing.T) {
 		t.Errorf("a probe with nothing to say is printed:\n%s", out)
 	}
 
-	h.probe = ranAt(installed.Add(time.Minute), true) + "StatusText=the TPM signs and loads HQ's web key\n"
+	h.probe = ranAt(installed.Add(time.Minute), true)
+	h.probe.StatusText = "the TPM signs and loads HQ's web key"
 	h.says(h.check(CheckReady), "ok      "+SignProbeOf(SignWeb)+": the TPM signs and loads HQ's web key")
 
-	h.probe = ranAt(installed.Add(time.Minute), false) + "StatusText=load the key: not provisioned: run `x`\n"
+	h.probe = ranAt(installed.Add(time.Minute), false)
+	h.probe.StatusText = "load the key: not provisioned: run `x`"
 	h.says(h.check(CheckFailed), "FAIL    "+SignProbeOf(SignController)+": load the key: not provisioned: run `x`")
 	h.probe = ranAt(installed.Add(time.Minute), false)
 	h.says(h.check(CheckFailed), "FAIL    "+SignProbeOf(SignWeb)+" failed before it could say why; 'journalctl -u "+SignProbeOf(SignWeb)+"' there")
 
-	for name, run := range map[string]string{
+	for name, run := range map[string]Unit{
 		"before this release": ranAt(installed.Add(-time.Minute), true),
-		"never since boot":    "ActiveState=inactive\nResult=success\n",
+		"never since boot":    {ActiveState: "inactive", Result: "success"},
 	} {
 		h.probe = run
 		if out := h.check(CheckFailed); !strings.Contains(out, SignProbeOf(SignWeb)+" has not run since this release was installed; run 'sudo systemctl start "+SignProbeOf(SignWeb)+"'") {
@@ -370,7 +373,7 @@ func TestEachSignerAndWhatItsProbeSaidAreTheCheck(t *testing.T) {
 	h.says(h.check(CheckFailed), "FAIL    "+filepath.Join(h.checker.SignSockets, SignController)+" cannot be read")
 	h.dir(filepath.Join(h.checker.SignSockets, SignController), 0o750)
 
-	h.probe = "LoadState=not-found\n"
+	h.probe = Unit{LoadState: "not-found"}
 	out = h.check(CheckReady)
 	h.says(out, "skip    "+SignProbeOf(SignWeb)+" is not installed yet")
 	if strings.Contains(out, SignerOf(SignWeb)) {

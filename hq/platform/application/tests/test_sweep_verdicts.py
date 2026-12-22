@@ -41,10 +41,15 @@ def _release_ended_since_the_worker_was_read() -> None:
 
     ended = (timezone.now() - timedelta(minutes=2)).isoformat()
     run = {"connection_ref": "github", "repository": "example/hq", "url": f"{SOURCE}/actions/runs/9"}
-    release = {"environment": "production", "sha": "a" * 40, "state": "success", "outcome": "live", "run_id": 9}
+    release = {"environment": "production", "sha": "a" * 40, "state": "success", "outcome": "live"}
     store(
         "github.repository",
-        {**run, "url": SOURCE, "default_branch": "main", "deployments": [{**release, "ended_at": ended}]},
+        {
+            **run,
+            "url": SOURCE,
+            "default_branch": "main",
+            "deployments": [{**release, "url": run["url"], "ended_at": ended}],
+        },
     )
     store(
         "github.workflow_run",

@@ -8,17 +8,15 @@ from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
 from django.db import transaction
+from django.db.models import Model
 
 from hq.domains.calendars.models import Entry
 from hq.platform.core.audit import name_of
 
 from .answer_fields import CallMessage
 from .command_fields import Confirm, Describe, confirm
-from .records.saves import Held, held
+from .records.saves import held
 from .security import Principal
-
-# A delete runs for every record domain, so its refusals name none.
-_RECORD = Held("That record was not found.", "That record changed after it was read.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,9 +41,8 @@ class RecordDeleted(TypedDict):
 
 
 def delete_record(
-    model,
+    record: Model,
     *,
-    lookup: dict,
     target: str,
     command: DeleteCommand,
     type_name: str,
@@ -55,7 +52,7 @@ def delete_record(
 ) -> RecordDeleted:
     confirm(command.confirm, target)
     with transaction.atomic():
-        obj = held(model, _RECORD, lookup, expected_updated_at)
+        obj = held(record, expected_updated_at)
         label = name_of(obj)
         cleanup = after_commit(obj) if after_commit else None
         obj.delete()
@@ -69,13 +66,11 @@ def delete_record(
 
 
 def delete_calendar_entry(
-    command: DeleteCommand, *, principal: Principal, current_key: str, expected_updated_at: str | None = None
+    command: DeleteCommand, *, principal: Principal, current: Entry, expected_updated_at: str | None = None
 ) -> RecordDeleted:
-    target = str(current_key)
     return delete_record(
-        Entry,
-        lookup={"uid": target},
-        target=target,
+        current,
+        target=str(current.uid),
         command=command,
         type_name="calendar entry",
         called="Event",

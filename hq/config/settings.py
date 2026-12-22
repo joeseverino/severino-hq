@@ -245,7 +245,7 @@ SEVERINO_OUTBOUND_IN_REQUEST = "refuse"
 # https://web.dev/articles/strict-csp
 # Objects and framing are disabled outright.
 # A style element comes only from HQ's own sheets. Attributes stay allowed
-# while WebKit reports one for every <select> (playwright#43617); test_rendered
+# while Safari reports one for every <select> (webkit.org/b/327212); test_rendered
 # and the template contract keep HQ's out.
 #
 # `require-trusted-types-for` is the one directive here that is not about where

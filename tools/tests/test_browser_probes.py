@@ -13,9 +13,7 @@ from hq.platform.core.stylesheets import SHEETS
 from hq.platform.core.tests.browser import catalog
 from hq.platform.core.tests.browser.serving import static_file
 from tools.browser import survey
-from tools.browser.probes import Role, axe, settle
-from tools.browser.probes.audit import AUDIT
-from tools.browser.probes.palette import LINE_CONTRAST, losses, lost_fills
+from tools.browser.probes import axe, settle
 from tools.browser.survey import palette_probes, survey_checks
 from tools.browser.widths import WIDE
 from tools.tests.browser_modules import browser_modules
@@ -59,15 +57,14 @@ def walks_with_a_callback(source: str) -> list[str]:
 
 
 def probes() -> dict[str, str]:
-    """Every probe source the gate holds, and the audit's."""
+    """Every probe source the gate holds."""
 
-    held = {
+    return {
         f"{module.__name__}.{name}": value
         for module in MODULES
         for name, value in vars(module).items()
-        if name.startswith("_") and isinstance(value, str)
+        if not name.startswith("__") and isinstance(value, str)
     }
-    return held | {AUDIT.name: AUDIT.read_text(encoding="utf-8")}
 
 
 class ProbeTests(SimpleTestCase):
@@ -121,9 +118,8 @@ class SurveyCheckTests(SimpleTestCase):
         again on the entry alone, and a Part read from a class the finding
         names, never measured by its check, is said to be unconfirmed."""
 
-        gates = {name: check for name, check in survey.CHECKS.items() if check.role is Role.GATE}
-        measured = next(name for name, check in gates.items() if check.part)
-        guessed = next(name for name, check in gates.items() if not check.part)
+        measured = next(name for name, check in survey.CHECKS.items() if check.part)
+        guessed = next(name for name, check in survey.CHECKS.items() if not check.part)
         entry = catalog.PAGES[0]
         for check, unconfirmed in ((measured, False), (guessed, True)):
             with self.subTest(check=check):
@@ -132,7 +128,7 @@ class SurveyCheckTests(SimpleTestCase):
                     for page in ("/infrastructure/containers/", entry)
                 ]
                 (verdict,) = verdicts.verdicts(found)
-                self.assertIn(gates[check].reader_sees, str(verdict))
+                self.assertIn(survey.CHECKS[check].reader_sees, str(verdict))
                 self.assertEqual("unconfirmed" in str(verdict), unconfirmed)
                 self.assertIn(f"look {entry}", str(verdict))
                 self.assertNotIn("look /infrastructure", str(verdict))
@@ -151,44 +147,6 @@ class CheckRegistryTests(SimpleTestCase):
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
         self.assertEqual(sorted(named & set(survey.CHECKS)), [])
-
-
-class LostFillTests(SimpleTestCase):
-    """The palettes are one set of distinctions: a box one sets apart, the
-    other does too."""
-
-    def test_a_fill_one_palette_loses_is_named_with_the_palette_that_loses_it(self):
-        steps = {
-            "light": {"4": [1.15, "code (light)"], "9": [1.02, "tag (light)"]},
-            "dark": {"4": [1.04, "code (dark)"], "9": [1.2, "tag (dark)"]},
-        }
-        found = lost_fills(steps, LINE_CONTRAST)
-        self.assertEqual(len(found), 2)
-        self.assertIn("dark loses code (dark)", found[0])
-        self.assertIn("light loses tag (light)", found[1])
-
-    def test_a_fill_both_show_or_both_keep_faint_passes(self):
-        steps = {
-            "light": {"1": [1.3, "chip"], "2": [1.04, "raised row"]},
-            "dark": {"1": [1.2, "chip"], "2": [1.05, "raised row"]},
-        }
-        self.assertEqual(lost_fills(steps, LINE_CONTRAST), [])
-
-    def test_a_fill_painted_in_one_palette_only_is_lost_in_the_other(self):
-        steps = {"light": {"3": [1.2, "active item"]}, "dark": {}}
-        self.assertEqual(len(lost_fills(steps, LINE_CONTRAST)), 1)
-        self.assertIn("dark loses active item", lost_fills(steps, LINE_CONTRAST)[0])
-
-    def test_a_lost_fill_says_what_paints_it_in_the_palette_that_loses_it(self):
-        steps = {
-            "light": {"4": [1.15, "code (light)"], "9": [1.02, "tag (light)"]},
-            "dark": {"4": [1.04, "code (dark)"], "9": [1.2, "tag (dark)"]},
-        }
-        self.assertEqual(losses(steps, LINE_CONTRAST), [("4", "dark"), ("9", "light")])
-        found = lost_fills(steps, LINE_CONTRAST, {"4": "--code-bg in dark", "9": "no token paints this"})
-        self.assertTrue(found[0].startswith("dark loses code (dark)"), found[0])
-        self.assertTrue(found[0].endswith("--code-bg in dark"), found[0])
-        self.assertTrue(found[1].endswith("no token paints this"), found[1])
 
 
 class StaticFileTests(SimpleTestCase):

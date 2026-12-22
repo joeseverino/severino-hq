@@ -3,17 +3,12 @@
 import json
 
 from hq.platform.core.tests.browser.selectors import SELECTORS, written
-from tools.browser.probes import Check, Role
+from tools.browser.probes import Check
 from tools.browser.probes.describe import DESCRIBE
 
 # The most a page may shift by itself: Core Web Vitals' line for a good
 # Cumulative Layout Shift.
 CLS_LIMIT = 0.1
-
-# Where a check that moves the page to read it (opening a row and closing it
-# again) keeps each span of time it moved it in, as `[from, to]` on the page's
-# clock: that move is the check's, never the page's.
-PROBE_MOVES = "hqProbeMoves"
 
 # The page's Cumulative Layout Shift as Core Web Vitals scores it, from the
 # browser's own layout-shift entries: shifts no input of the reader's explains,
@@ -32,8 +27,7 @@ PROBE_MOVES = "hqProbeMoves"
 # nothing to say; Chromium's legs of the gates read it. A shift until the
 # frame after the page's face arrived is the face's: the gates wait for it
 # (`serving.in_the_face`) where a reader's browser draws it from the first paint
-# or never, so that move is the gate's own and left out, as is a move a check
-# made to read the page (`PROBE_MOVES`). The record is read at
+# or never, so that move is the gate's own and left out. The record is read at
 # once: with script off Chromium runs no timer and calls back no observer, so a
 # probe that waits on either never returns.
 #
@@ -44,9 +38,7 @@ LAYOUT_SHIFTS = (
     "(given) => {"
     + DESCRIBE
     + f"""
-  const [vendored, limit] = given ?? [{json.dumps(written(SELECTORS["vendored"]))}, null];
-  const probed = (shift) => (window[{json.dumps(PROBE_MOVES)}] || [])
-    .some(([from, to]) => shift.startTime >= from && shift.startTime <= to);"""
+  const [vendored, limit] = given ?? [{json.dumps(written(SELECTORS["vendored"]))}, null];"""
     + """
   if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) return [];
   // What the browser kept of one entry type. A buffered observe() puts it in
@@ -85,7 +77,7 @@ LAYOUT_SHIFTS = (
     .filter((entry) => entry.name.endsWith('.woff2')).map((entry) => entry.responseEnd)) + 50;
   const worst = (entries) => {
     let found = [], session = [];
-    const counted = (s) => !s.hadRecentInput && !s.sources.every(theScripts) && s.startTime > faceArrived && !probed(s);
+    const counted = (s) => !s.hadRecentInput && !s.sources.every(theScripts) && s.startTime > faceArrived;
     for (const shift of entries.filter(counted)) {
       const [first, last] = [session[0], session.at(-1)];
       const joins = first && shift.startTime - last.startTime < 1000 && shift.startTime - first.startTime < 5000;
@@ -110,7 +102,6 @@ CHECKS = {
     # browser's own record of it as Cumulative Layout Shift.
     "layout shifts": Check(
         (LAYOUT_SHIFTS, [SELECTORS["vendored"], CLS_LIMIT]),
-        role=Role.GATE,
         reader_sees="the page jumping once it is drawn",
     ),
 }

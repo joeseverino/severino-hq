@@ -16,17 +16,13 @@ from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import slugify
 lazy from django.template.loader import render_to_string
 
-from hq.platform.core.held_values import format_html
+from hq.platform.application.printable import format_html
 
 from .derived_inputs import region
 from .display_words import display
-from .line_breaks import boxed_words
+from .labels import ARROW
 from .tone import Tone
 lazy from .ui import button_classes, counted, counted_forms
-
-# The arrow that ends a link onward, written inside its last word's box, so a
-# wrapped label never leaves it alone on a line.
-ARROW = "\N{NO-BREAK SPACE}\N{RIGHTWARDS ARROW}"
 
 
 def html_attributes(named: Mapping[str, object]) -> SafeString:
@@ -91,6 +87,9 @@ class SectionPart:
     )
     line: bool = field(
         default=False, doc="A fold drawn as one line, its heading and aside the summary, its body under it, unframed."
+    )
+    arrow: bool = field(
+        default=False, doc="With `line`, its arrow alone, at the end of the line that already says its heading."
     )
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
@@ -170,9 +169,8 @@ class SectionPart:
 
         if not self.more_url:
             return mark_safe(said)  # noqa: S308 - escaped above or the template's own output
-        # The label is words, also when a template's literal arrives marked
-        # safe: as a plain str, the arrow is written inside its last word's box.
-        label = boxed_words(str.__str__(strip_tags(self.more_label)), ARROW)
+        # The label is words, also when a template's literal arrives marked safe.
+        label = format_html("{}{}", str.__str__(strip_tags(self.more_label)), mark_safe(ARROW))  # noqa: S308 - the words escaped, the arrow HQ's own markup
         link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
         if not said:
             return link
@@ -196,6 +194,7 @@ class SectionPart:
                     None,
                     (
                         "section-line" if self.line else "section",
+                        "section-arrow" if self.arrow else "",
                         "section-fold" if self.fold and not self.line else "",
                         *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",

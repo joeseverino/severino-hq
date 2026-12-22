@@ -1058,6 +1058,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.SERIOUS: "the last read found the others but not it"},
+        unattended=True,
     ),
     FindingRule(
         "kind-never-swept",
@@ -1142,6 +1143,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "a record in HQ was never found on its service"},
+        unattended=True,
     ),
     FindingRule(
         "resource-unchecked",

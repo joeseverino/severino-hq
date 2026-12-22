@@ -17,9 +17,7 @@ from tests.mise_tasks import ROOT, body, mise_tasks, named
 # mise's task sandbox holds each read: the audit template denies writes but to
 # its temporary and cache paths. These run outside it, each for its reason.
 UNSANDBOXED = {
-    "audit:image": "docker saves the image under var/audit/image, and it takes the heavy turn's template",
     "audit:mcp": "--base checks a ref out in a git worktree, a write to .git",
-    "audit:css-usage": "it draws every page in a browser on dev:look's test database, kept in var/dev-look",
     "audit:refusals": "it runs the suite, which takes a share of the heavy turn and makes its test databases",
 }
 # What a sandboxed task may write beyond the template's paths, each a path it keeps its run in.
@@ -175,7 +173,7 @@ class AuditTaskTests(SimpleTestCase):
             script.write_text(f'#!/bin/sh\nprintf written >"{target}"\nexec "{git}" "$@"\n')
             script.chmod(0o755)
             run = subprocess.run(
-                ["mise", "run", "audit:churn", "2026-01-01"],
+                ["mise", "run", "audit:loc"],
                 cwd=ROOT,
                 env=os.environ | {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"},
                 capture_output=True,
@@ -183,13 +181,4 @@ class AuditTaskTests(SimpleTestCase):
                 check=False,
             )
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertFalse(target.exists(), "the sandbox let audit:churn write into the checkout")
-
-
-@tag("source")
-class AdvisoriesTests(SimpleTestCase):
-    def test_the_advisories_an_auditor_reads_are_the_gate_s(self) -> None:
-        tasks = mise_tasks()
-        audit = "tools/pipeline/audit.sh"
-        self.assertIn(audit, body(tasks["lint:audit"]))
-        self.assertIn(f"exec {audit}", body(tasks["audit:advisories"]))
+            self.assertFalse(target.exists(), "the sandbox let audit:loc write into the checkout")

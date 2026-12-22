@@ -6,7 +6,7 @@ from importlib import import_module
 from importlib.util import find_spec
 from unittest import skipUnless
 
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.platform.application.containers.running import containers
 from hq.platform.application.markup_testing import copied, elements
@@ -22,6 +22,7 @@ import_module("hq.platform.core.tests.crowding")
 SETS = ("showcase", "crowded")
 
 
+@tag("walk")
 class ComposeChangeTests(TestCase):
     @skipUnless(find_spec("yaml"), "the image installs no PyYAML")
     def test_every_drawn_compose_change_parses_as_its_changes(self):

@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -28,9 +24,6 @@ import (
 // in one file of its out directory, named for the grant. Root decides where
 // the file goes. A token is written only to that file: never a record, a log
 // line or an error.
-
-// grantsMaxBytes bounds the grants root names for a pass, a few lines each.
-const grantsMaxBytes = 64 << 10
 
 // TokenHandoff is the file the controller writes for root: one run per
 // owner, each with the token minted for it and when GitHub expires it.
@@ -186,7 +179,7 @@ func grantStep(name string) string { return "github.grant:" + name }
 // finish, on the App's connection, so HQ shows why until a pass hands it
 // off; the rest of the pass runs.
 func (r *Registry) HandOffGrants(ctx context.Context) {
-	if r.Env.Grants == "" {
+	if !host.Holds(r.Env.Held, host.HeldGrants) {
 		return
 	}
 	log := r.Commands.logger()
@@ -197,7 +190,7 @@ func (r *Registry) HandOffGrants(ctx context.Context) {
 		return
 	}
 	fail := func(step string, err error) { r.Commands.record(step, c.ref, runtime.ReportText(err.Error())) }
-	requests, err := readGrantRequests(r.Env.Grants)
+	requests, err := host.ReadHeld[host.GrantRequest](r.Env.Held, host.HeldGrants)
 	if err != nil {
 		fail(grantStep("requests"), err)
 		return
@@ -236,32 +229,4 @@ func checkGrantRequest(request host.GrantRequest, scope []runtime.DependencyUpda
 		return &ProviderError{Message: "a grant names one account's repositories"}
 	}
 	return checkRunRepositories(scope[0].Owner, scope[0].Repositories)
-}
-
-// errGrantRequests is a grants file that is not root's account of what is due.
-var errGrantRequests = &ProviderError{Message: "the grants root named are not a grant list"}
-
-// readGrantRequests is what root says is due at path, or nothing when root
-// named no file. Anything but the exact shape is refused.
-func readGrantRequests(path string) ([]host.GrantRequest, error) {
-	if path == "" {
-		return nil, nil
-	}
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, &ProviderError{Message: "the grants root named cannot be read", Err: err}
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, grantsMaxBytes+1))
-	if err != nil || len(data) > grantsMaxBytes {
-		return nil, errGrantRequests
-	}
-	var requests host.GrantRequests
-	if err := jsonv2.Unmarshal(data, &requests, jsonv2.RejectUnknownMembers(true)); err != nil || requests.Version != 1 {
-		return nil, errGrantRequests
-	}
-	return requests.Grants, nil
 }

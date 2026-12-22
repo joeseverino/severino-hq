@@ -204,7 +204,7 @@ class FindingActionsTests(TestCase):
             with self.subTest(command=call["arguments"]):
                 spec = command_spec(call["arguments"]["name"])
                 # A target exactly where the command takes one, or execute_capability refuses it.
-                self.assertEqual(call["arguments"].get("target") is not None, bool(spec.target_kind))
+                self.assertEqual(call["arguments"].get("target") is not None, bool(spec.target))
 
     def test_the_listed_shape_closes_every_action_over_its_tool_and_arguments(self):
         listed, _ = session()

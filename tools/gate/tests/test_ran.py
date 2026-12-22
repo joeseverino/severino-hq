@@ -63,6 +63,8 @@ class CiRecordTests(SimpleTestCase):
             git("commit", "-q", "-m", f"change {n}")
             self.trees.insert(0, git("rev-parse", "HEAD^{tree}"))
         self.head = git("rev-parse", "HEAD")
+        git("update-ref", "refs/remotes/origin/main", self.head)
+        self.git = git
 
     def kept_by_ci(self, tree: str, run: int, head_repository: int = REPOSITORY) -> None:
         name = f"test-record-{tree}"
@@ -80,6 +82,18 @@ class CiRecordTests(SimpleTestCase):
         with mock.patch.dict(os.environ, {"FAKE_GH_DOWN": "1"}):
             again = ran.recorded(self.head, self.root)
         self.assertEqual(again.record.tests, {"example.tests.test_page"})
+
+    def test_commits_landed_here_alone_cost_none_of_the_reach(self):
+        self.kept_by_ci(self.trees[0], 42)
+        # A worktree's branch, made from a branch tracked on GitHub that others landed on here since.
+        self.git("remote", "add", "origin", "https://github.example.com/example/app")
+        self.git("branch", "-q", "--set-upstream-to=origin/main")
+        for n in range(ran.REACH + 1):
+            (self.root / "page.py").write_text(f"LANDED = {n}\n")
+            self.git("commit", "-q", "-a", "-m", f"landed {n}")
+        self.git("switch", "-q", "-c", "work")
+
+        self.assertIsNotNone(ran.recorded(self.git("rev-parse", "HEAD"), self.root).record)
 
     def test_another_worktree_downloading_leaves_the_last_record_available(self):
         self.kept_by_ci(self.trees[1], 41)
@@ -100,7 +114,7 @@ class CiRecordTests(SimpleTestCase):
     def test_a_remote_run_reads_only_the_record_sent_even_with_another_landing_branch(self):
         self.kept_by_ci(self.trees[0], 42)
         ran.recorded(self.head, self.root)
-        with mock.patch.object(ran, "fork", side_effect=AssertionError("used remote branches")):
+        with mock.patch.object(ran.chain, "answered", side_effect=AssertionError("used remote branches")):
             found = ran.recorded(self.head, self.root, sent=self.trees[0])
             self.assertEqual(found.record.tests, {"example.tests.test_page"})
             for missing in ("", self.trees[1], "../other"):

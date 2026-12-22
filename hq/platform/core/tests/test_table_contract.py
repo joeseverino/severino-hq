@@ -12,7 +12,7 @@ from hq.platform.core.stylesheets import stylesheet as whole_stylesheet
 TEMPLATES = Path(__file__).resolve().parents[4] / "templates"
 
 
-@tag("source", "tree")
+@tag("source")
 class TableContractTests(SimpleTestCase):
     def test_the_gutter_reads_nothing_a_script_marks(self):
         """The gutter moves every name in its column, so whether it is kept

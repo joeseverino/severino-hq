@@ -10,16 +10,16 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from tools.gate import remote
+from tools.gate import chain, remote
 from tools.gate.tests.base import fixture_git
 from tools.gate.tree import working_tree
 
 
 class RunThereTests(SimpleTestCase):
     def test_a_negated_flag_arrives_distinct_from_an_omitted_one(self):
-        spec = {"flags": [{"name": "perf", "long": ["perf"], "negate": "--no-perf"}], "args": []}
-        self.assertEqual(remote.words(spec, {"perf": "false"}), ["--no-perf"])
-        self.assertEqual(remote.words(spec, {"perf": "true"}), ["--perf"])
+        spec = {"flags": [{"name": "example", "long": ["example"], "negate": "--no-example"}], "args": []}
+        self.assertEqual(remote.words(spec, {"example": "false"}), ["--no-example"])
+        self.assertEqual(remote.words(spec, {"example": "true"}), ["--example"])
         self.assertEqual(remote.words(spec, {}), [])
 
     def asked_there(self, task: str, sent: remote.Sent) -> list[str]:
@@ -41,8 +41,12 @@ class RunThereTests(SimpleTestCase):
         # ssh joins the words after the host with spaces, and the shell there splits that line again.
         return shlex.split(" ".join(command[host + 1 :]))
 
+    def test_every_run_there_is_handed_the_released_commit(self):
+        sent = remote.Sent("tree", "commit", "head", [], "example-run", None, "", [], released="b" * 40)
+        self.assertIn(f"HQ_GATE_RELEASED={'b' * 40}", self.asked_there("test", sent))
+
     def test_an_argument_holding_a_space_arrives_whole(self):
-        typed = ["--operation", "POST /api/v2/capabilities/example.write/", "api/docs"]
+        typed = ["--device", "iPhone 17 Pro", "api/docs"]
         sent = remote.Sent("tree", "commit", "head", typed, "example-run", None, "", [])
         self.assertEqual(self.asked_there("dev:look", sent)[-len(typed) :], typed)
 
@@ -54,6 +58,26 @@ class RunThereTests(SimpleTestCase):
                 sent = remote.Sent("tree", "commit", "head", [], "example-run", None, "", [], record)
                 handed = [word for word in self.asked_there("fast", sent) if word.startswith("HQ_GATE_RECORD=")]
                 self.assertEqual(handed, [f"HQ_GATE_RECORD={record}"])
+
+
+class ReleasedThereTests(SimpleTestCase):
+    def test_a_sent_run_reads_the_released_commit_it_was_handed_and_never_the_branch_there(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        git = fixture_git(root)
+        git("init", "-q", "-b", "main")
+        for each in ("old", "released", "own"):
+            git("commit", "-q", "--allow-empty", "-m", each)
+        released = git("rev-parse", "HEAD^")
+        git("switch", "-q", "--detach")
+        git("branch", "-f", "main", "HEAD~2")
+        handed = {chain.SENT: "a" * 40, "HQ_GATE_RELEASED": released}
+        with mock.patch.object(chain, "ROOT", root):
+            with mock.patch.dict(os.environ, handed):
+                self.assertEqual(chain.released_fork(root), (released, released))
+                self.assertEqual(chain.merge_base(None), released)
+            with mock.patch.dict(os.environ, handed | {"HQ_GATE_RELEASED": ""}):
+                for read in (lambda: chain.released_fork(root), lambda: chain.merge_base(None)):
+                    self.assertRaisesRegex(SystemExit, "HQ_GATE_RELEASED", read)
 
 
 class HostHalfTests(SimpleTestCase):

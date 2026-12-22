@@ -11,13 +11,14 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.app_updates import update_said, update_state
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import declared_link, entity_link, web_url
+from hq.platform.application.entity_links import declared_link, entity_link
 from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed, capfirst
-from hq.platform.application.moments import when
+from hq.platform.application.moments import moment, when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
+from hq.platform.application.web_addresses import web_url
 
 from .cells import change
 
@@ -96,9 +97,14 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
         )
         stack = container.stack if container.stack and container.stack != container.name else ""
         image = (
-            Cell(standing.label, readout=True, tip=Code(container.image))
+            Cell(
+                Code(standing.image.short),
+                readout=True,
+                tip=Code(container.image),
+                parts=Listed(*quiet(standing.tag), join="spaced"),
+            )
             if standing
-            else Cell(container.image_label, readout=True)
+            else Cell(Code(container.image_label), readout=True)
         )
         return (
             replace(name, lines=quiet(stack)),
@@ -162,9 +168,9 @@ def _image(standing: Any) -> Cell:
         pinned = Cell("built on its host")
     else:
         pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.")
-    built = Cell(f"built {when(standing.built)}") if standing.built else None
+    built = Cell(f"built {when_day(standing.built)}") if standing.built else None
     return Cell(
-        standing.image.short,
+        Code(standing.image.short),
         readout=True,
         lines=(Cell(standing.tag or "no version tag", muted=True, parts=Listed(pinned, built)),),
     )
@@ -256,8 +262,8 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         said = (
             "" if update else ended(capfirst(f"{standing.summary}, and {standing.held_back or 'no newer release yet'}"))
         )
-    if plan and plan.release and plan.release.get("published"):
-        said += f" Released {when(plan.release['published'])}."
+    if plan and plan.release and (published := moment(plan.release.get("published"))):
+        said += f" Released {when_day(published)}."
     moved = (
         (Cell.toned(f"Its tag {standing.tag} now points to a newer image than the one running.", "attention"),)
         if standing.moved_to

@@ -3,18 +3,14 @@ One step of a {% steps %} list (partials/_steps.html), drawn by {% step %}:
 {% step icon="card" %}<strong>Public client</strong> {% muted %}Register one.{% endmuted %}{% endstep %}.
 Its icon, then what it says; a step of a numbered list draws its number
 instead. Given `step`, a sequences.Step of a declared workflow: its mark, then
-its title with what the mark cannot say (`Step.words`, a done step's one
-fact), or its title alone where `later` or where the row the page lists
-carries its press (`listed`); `press` alone where it is offered,
-and where it is refused beside the step's words (what clears it) linked to
-what holds it, its reason in its own panel. Its sentence (`Step.detail`) stands
-under it, press or none, unless the refused press's reason says it. A step made of parts is one
-line folding them, each its mark in its tone beside its name, its state and
-who told HQ of it where an event did since the last read, then its own title
-linked to its page where it has one (the summary is the fold's toggle, so it
-holds no link and no press: the step's press stands under the fold), drawn
-open where one failed. Its options are its Part's (frame_tags).
+its title linked to the page that holds it, with what the mark cannot say
+(`Step.words`, else `Step.detail`), or its title alone where `later` or
+where the page's head offers its press (`listed`). A sentence beyond its words
+(`Step.detail`) stands under it. A step made of parts has an arrow after its line, which folds
+them and does nothing else: each its mark in its tone beside its name and its
+state, drawn open while the step is under way or where one failed. Its options
+are its Part's (frame_tags).
 {% endcomment %}<li{% if done or later %} class="{% if done %}is-done{% else %}is-later{% endif %}"{% elif tone %} class="tone-{{ tone }}"{% endif %}>
   {% if icon %}<span class="band-icon">{% include "partials/_icon.html" with name=icon only %}</span>{% elif step %}{% status step.standing.label tone=step.standing.tone icon=step.mark shown=False %}{% endif %}
-  <div>{% if step.parts %}{% section step.title fold=True line=True open=step.opens %}{% list %}{% for part in step.parts %}<li>{% status part.standing.label tone=part.standing.tone icon=part.mark shown=False %}<span>{% if part.link %}{% entity part.link %}{% else %}{{ part.title }}{% endif %} {% muted %}{{ part.line|default:part.standing.label }}{% endmuted %}</span></li>{% endfor %}{% if step.link %}<li>{% status step.standing.label tone=step.standing.tone icon=step.mark shown=False %}<span>{% entity step.link %} {% muted %}{{ step.standing.label }}{% endmuted %}</span></li>{% endif %}{% endlist %}{% aside %}{{ step.line }}{% endsection %}{% if press %}{% if press.refusal and step.words %}{% muted %}{{ step.words }}{% endmuted %} {% endif %}{% include "partials/_page_action.html" with action=press extra="compact" only %}{% endif %}{% elif step %}<span class="step-head"><strong>{% if step.link and not step.words %}{% entity step.link %}{% else %}{{ step.title }}{% endif %}</strong>{% if step.done %}{% if step.detail %} {{ step.detail }}{% endif %}{% elif not later and not listed %}{% if step.words and not press or step.words and press.refusal %} {% if step.words_link %}{% entity step.words_link %}{% else %}{{ step.words }}{% endif %}{% endif %} {% if press %}{% include "partials/_page_action.html" with action=press extra="compact" only %}{% endif %}{% endif %}</span>{% if not step.done and not later and not listed and step.detail %}{% if not press.refusal or step.detail not in press.refusal %}{% muted %}{{ step.detail }}{% endmuted %}{% endif %}{% endif %}{% else %}{{ content|safe }}{% endif %}</div>
+  <div>{% if step %}<span class="step-head"><strong>{% if step.link %}{% entity step.link %}{% else %}{{ step.title }}{% endif %}</strong>{% if not later and not listed %}{% if step.words %} {% if step.words_link %}{% entity step.words_link %}{% else %}{{ step.words }}{% endif %}{% if step.ended %} <span>{{ step.ended|when }}</span>{% endif %}{% elif step.detail or step.ended %} <span>{{ step.detail }}{% if step.detail and step.ended %}{% dot %}{% endif %}{% if step.ended %}{{ step.ended|when }}{% endif %}</span>{% endif %}{% endif %}</span>{% if step.words and step.detail and not later and not listed %}{% muted %}{{ step.detail }}{% endmuted %}{% endif %}{% if step.parts %}{% section step.title fold=True line=True arrow=True open=step.opens %}{% list %}{% for part in step.parts %}<li>{% status part.standing.label tone=part.standing.tone icon=part.mark shown=False %}<span>{% if part.link %}{% entity part.link %}{% else %}{{ part.title }}{% endif %} {% muted %}{{ part.line|default:part.standing.label }}{% if part.ended %}{% dot %}{{ part.ended|when }}{% endif %}{% endmuted %}</span></li>{% endfor %}{% endlist %}{% endsection %}{% endif %}{% else %}{{ content|safe }}{% endif %}</div>
 </li>

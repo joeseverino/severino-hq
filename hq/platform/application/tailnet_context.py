@@ -14,7 +14,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
 
-from .connections.credential_sight import READABLE, Sight, credential_sight
+from .connections.credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
 from .findings.derived import estate_findings, serialize_finding
 from .findings.model import Finding
@@ -36,6 +36,7 @@ from .tailnet import (
     policy,
 )
 from .tailnet_ports import grant_ports
+from .tailnet_presence import tailnet_presence
 from .tailnet_signers import Signer, signers
 from .topology import derive_topology
 lazy from .connections.answers import PolicyRulePart, Tailnet, UnreadPart
@@ -95,6 +96,20 @@ class TailnetContext:
     @property
     def known(self) -> bool:
         return self.policy.known
+
+    @property
+    def unreadable(self) -> tuple[str, ...]:
+        """What a read was tried of and refused, or failed: each part of a
+        reading where the rest was read, else the reading."""
+
+        return tuple(
+            dict.fromkeys(
+                label
+                for sight in self.unread
+                if sight.state in (PARTIAL, REFUSED, UNREADABLE)
+                for label in [part.part.label for part in sight.parts] or [sight.label]
+            )
+        )
 
     def as_dict(self) -> Tailnet:
         """The derived facts, for the API, MCP, CLI and SDK."""
@@ -251,11 +266,14 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
         worn = {tag for device in known.values() for tag in device.tags}
         unread, refusal = _sight()
         findings = _findings(principal)
+        # A key nobody is seen to hold is an unknown signer only once every device's key was read.
+        keys_read = all(presence.lock_key is not None for presence in tailnet_presence().values())
+        held = tuple(signer for signer in signers() if signer.machine or keys_read)
         problems = _setting_problems(findings)
         return TailnetContext(
             policy=found,
             declaration=declaration(),
-            settings=tuple(_settings(found.facts, names, signers(), problems)),
+            settings=tuple(_settings(found.facts, names, held, problems)),
             signers=signers(),
             grants=tuple(
                 NamedRule(rule, names.of(rule.get("src") or ()), names.of(rule.get("dst") or ()))

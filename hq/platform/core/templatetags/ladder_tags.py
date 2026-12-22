@@ -67,7 +67,7 @@ slotted(
         and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
         to the last one's, with any stop opened. A check names what it was read from right after its
         statement, or under it where the line is full, and that evidence is shown at every width.
-        *Gates:* the survey's `evidence apart` and `summaries hiding`.
+        *Gate:* the survey's `summaries hiding`.
         """,
         example='{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}{% endcheck_ladder %}',
         classes=("check-ladder", "is-route"),

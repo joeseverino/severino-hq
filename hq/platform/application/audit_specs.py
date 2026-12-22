@@ -269,7 +269,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 counted=False,
                 span=ListSpan("created_at", "Written"),
             ),
-            detail=DetailRead(get_event, AuditItem),
+            detail=DetailRead(get_event, AuditItem, example=1),
             identifier="id",
             identifier_type=RecordId,
             pass_principal=True,

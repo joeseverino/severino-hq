@@ -13,13 +13,14 @@ from .. import references
 from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
-from ..entity_links import EntityLink, link_url
+from ..entity_links import EntityLink
 from ..labels import say, short_digests
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
 from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode
+from ..web_addresses import link_url
 from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
 
 if TYPE_CHECKING:
@@ -223,8 +224,10 @@ class Finding:
     # example-agent"); "" for a row of no one's ask.
     asked_by: str = field(default="", kw_only=True)
     # Its claim and gist are that work's own words (a way's step,
-    # ``sequences.Lines``), so its row says nothing of the work but its page.
+    # ``sequence_steps.Lines``), so its row says nothing of the work but its page.
     says_its_work: bool = field(default=False, kw_only=True)
+    # Its claim names what it is about, so no line leads with that name.
+    names_itself: bool = field(default=False, kw_only=True)
     # When it settles on its own with nothing done (a restart already
     # scheduled): until then it waits, as work under way does.
     until: datetime | None = field(default=None, kw_only=True)
@@ -306,7 +309,7 @@ class Finding:
     def said(self) -> str:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
-        about = self.named
+        about = "" if self.names_itself else self.named
         return say(t"{Code(about)}: {cast(Phrase, self.claim)}") if about else self.claim
 
     @property
@@ -314,7 +317,7 @@ class Finding:
         """Its line on its subject link's page, which names that thing already."""
 
         linked = self.subject_link.label if self.subject_link else ""
-        return self.said if self.part_label and self.part_label != linked else self.claim
+        return self.said if self.part_label not in ("", linked) else self.claim
 
     @property
     def one_press(self) -> bool:
@@ -414,6 +417,9 @@ class FindingRule:
     # finding about such a name is never raised, since nothing it asks
     # changes anything while the name serves nothing.
     unserved_names: bool = False
+    # Whether HQ may queue its press by itself, for an action the controller
+    # already runs unattended (``derived.auto_remediable``).
+    unattended: bool = False
 
     def __post_init__(self) -> None:
         as_members(self)

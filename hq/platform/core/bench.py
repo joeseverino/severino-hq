@@ -3,8 +3,8 @@
 An empty database hides every cost that grows with data, so ``seed`` fills one
 with a deterministic, synthetic estate (``example.*`` names, documentation
 addresses): the ledger, the registries, a swept infrastructure and its history.
-``manage.py bench_pages`` times pages over it and the query-budget tests pin
-counts against it at a smaller ``scale``.
+``mise run perf --seed scale`` times pages over it and the query-budget tests
+pin counts against it at a smaller ``scale``.
 """
 
 import random
@@ -103,7 +103,7 @@ def unchanged_sweep() -> None:
     """
 
     by_name = {action.name: action for action in ACTIONS}
-    inventory = {row.kind: {"ok": True, "connected": True, "records": row.records} for row in every_snapshot()}
+    inventory = {row.kind: {"ok": True, "records": row.records} for row in every_snapshot()}
     connections = [
         {
             "connection_ref": row.connection_ref,
@@ -796,7 +796,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
             with own_operation(each, operation=REQUEST, principal=asker):
                 each.save(force_insert=True)
     for work in (*operations, *held):
-        file_in(work, ())
+        file_in(work, None)
 
 
 def _runs(scale: float, user) -> None:

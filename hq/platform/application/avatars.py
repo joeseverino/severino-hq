@@ -21,7 +21,7 @@ lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .freshness import AVATAR, freshness
 from .http_read import UNREACHABLE, fetch
-lazy from .entity_links import web_url
+lazy from .web_addresses import web_url
 
 logger = logging.getLogger("severino.auth")
 

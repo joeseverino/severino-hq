@@ -52,7 +52,7 @@ def an_operator():
 def _kind_for(spec) -> str:
     """A resource kind the command acts on: its own, or any declared kind."""
 
-    query = dict(spec.target_query)
+    query = dict(spec.target.query if spec.target else ())
     wanted = query.get("kind") or str(query.get("kinds", "")).split(",")[0]
     return str(wanted) if wanted else "adguard.rewrite"
 
@@ -74,9 +74,7 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             )
             for index in range(MAX_PAGE_SIZE + 1)
         )
-        commands = [
-            spec for spec in capability_registry() if spec.subject_resource == "infrastructure" and spec.target_kind
-        ]
+        commands = [spec for spec in capability_registry() if spec.subject_resource == "infrastructure" and spec.target]
         self.assertTrue(commands)
         for spec in commands:
             kind = _kind_for(spec)

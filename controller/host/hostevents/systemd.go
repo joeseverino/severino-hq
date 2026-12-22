@@ -9,16 +9,12 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/joeseverino/severino-hq/controller/host"
+	"github.com/joeseverino/severino-hq/controller/host/systemd"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// systemd's manager on the system bus (org.freedesktop.systemd1(5)).
-const (
-	systemdName    = "org.freedesktop.systemd1"
-	systemdPath    = dbus.ObjectPath("/org/freedesktop/systemd1")
-	systemdManager = systemdName + ".Manager"
-	jobRemoved     = "JobRemoved"
-)
+// jobRemoved is the manager's signal of a job's end.
+const jobRemoved = "JobRemoved"
 
 // Systemd is the source of each job systemd ends as the contract's
 // HostJobResult names, for any unit on the machine. systemd sends
@@ -33,15 +29,15 @@ func Systemd() Source {
 		// The bus delivers only what the manager itself sent, so no other
 		// client of the bus can speak for it.
 		if err := conn.AddMatchSignalContext(ctx,
-			dbus.WithMatchSender(systemdName), dbus.WithMatchObjectPath(systemdPath),
-			dbus.WithMatchInterface(systemdManager), dbus.WithMatchMember(jobRemoved),
+			dbus.WithMatchSender(systemd.Name), dbus.WithMatchObjectPath(systemd.Path),
+			dbus.WithMatchInterface(systemd.Manager), dbus.WithMatchMember(jobRemoved),
 		); err != nil {
 			conn.Close()
 			return nil, err
 		}
 		signals := make(chan *dbus.Signal, 16)
 		conn.Signal(signals)
-		if err := conn.Object(systemdName, systemdPath).CallWithContext(ctx, systemdManager+".Subscribe", 0).Err; err != nil {
+		if err := conn.Object(systemd.Name, systemd.Path).CallWithContext(ctx, systemd.Manager+".Subscribe", 0).Err; err != nil {
 			conn.Close()
 			return nil, err
 		}
@@ -85,7 +81,7 @@ func (j jobs) Read(ctx context.Context, heard chan<- runtime.InboundArrival) err
 // signal carries no time, so its delivery id is systemd's job id, which no
 // other job of this boot shares, and when it was heard.
 func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, bool) {
-	if signal.Path != systemdPath || signal.Name != systemdManager+"."+jobRemoved || len(signal.Body) != 4 {
+	if signal.Path != systemd.Path || signal.Name != systemd.Manager+"."+jobRemoved || len(signal.Body) != 4 {
 		return runtime.InboundArrival{}, false
 	}
 	id, idOK := signal.Body[0].(uint32)

@@ -33,8 +33,7 @@ in a title.
       {% for snapshot in inventory %}
         {% if snapshot.kind == only_kind %}
           {% if snapshot.read %}
-            {% if count or count == 0 %}{{ count|counted:"record" }}{% else %}{{ snapshot.count|counted:"record" }}{% endif %}
-            {% if snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}
+            {% if count or count == 0 %}{{ count|counted:"record" }}{% else %}{{ snapshot.count|counted:"record" }}{% endif %}{% if snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}
           {% else %}
             {{ snapshot.state_label|lower }}{% if snapshot.error %} <span{% if snapshot.detail %} title="{{ snapshot.detail }}"{% endif %}>({{ snapshot.error }})</span>{% endif %}
           {% endif %}

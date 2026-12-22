@@ -21,8 +21,7 @@ _NO_OP_KEY = "Shift"
 # says (a failure that names what it could not read), against the band
 # between the bar and the page: where it stands, how far its end is from the
 # end of the person's control, and where each part of the page is with it
-# silent, saying that, and gone; and whether each sentence its slot keeps room
-# for (its struts) is drawn whole. The note is left saying what it said.
+# silent, saying that, and gone. The note is left saying what it said.
 _PAGE_NOTE = """([noteSelector, lineSelector, contentSelector]) => [...document.querySelectorAll(noteSelector)].map((note) => {
   const content = document.querySelector(contentSelector);
   const line = note.closest(lineSelector);
@@ -31,10 +30,6 @@ _PAGE_NOTE = """([noteSelector, lineSelector, contentSelector]) => [...document.
     .filter((part) => part !== note && part !== line && part.getClientRects().length)
     .map((part) => { const r = part.getBoundingClientRect(); return [r.top, r.left, r.width, r.height].map(Math.round).join(' '); });
   const said = note.textContent;
-  const cut = [...note.parentElement.children].filter((strut) => strut.dataset.strut).map((strut) => {
-    note.textContent = strut.dataset.strut;
-    return note.scrollWidth > note.clientWidth + 0.5 ? strut.dataset.strut : null;
-  }).filter(Boolean);
   note.textContent = '';
   const silent = parts();
   note.textContent = 'Cannot refresh: ' + Array.from({length: 24}, (_, at) => `example reading ${at}`).join(', ') + '.';
@@ -48,7 +43,7 @@ _PAGE_NOTE = """([noteSelector, lineSelector, contentSelector]) => [...document.
   const gone = parts();
   slot.insertBefore(note, sibling);
   note.textContent = said;
-  return {silent, saying, gone, placed, cut};
+  return {silent, saying, gone, placed};
 })"""
 
 
@@ -178,8 +173,7 @@ class LayoutBrowserTests(BrowserGate):
     def a_heads_note_costs_its_head_no_room(self, name):
         """A page's note on its readings ends the head's first line, inside
         it and on one line however long what it says: the page is laid out as
-        it is with no note at all, saying something moves nothing, and each
-        sentence HQ writes for it word for word is drawn whole."""
+        it is with no note at all, and saying something moves nothing."""
 
         notes = self.page.evaluate(
             _PAGE_NOTE, self.css([SELECTORS["page_note"], SELECTORS["page_trail_row"], SELECTORS["content"]])
@@ -195,7 +189,6 @@ class LayoutBrowserTests(BrowserGate):
             self.assertGreaterEqual(placed["start"], -0.5)
             self.assertGreaterEqual(placed["end"], -0.5)
             self.assertFalse(placed["lines"])
-            self.assertEqual(note["cut"], [])
 
     def nothing_runs_out_of_its_table_cell(self, _name):
         self.assertEqual(self.read([(CELLS, None)])[0], [])

@@ -63,7 +63,7 @@ def missing(root: Path, text: str) -> list[str]:
     ]
 
 
-@tag("source", "tree")
+@tag("source")
 class DocumentPathTests(SimpleTestCase):
     def test_a_path_that_is_not_there_is_named(self):
         text = "Read `docs/Design.md`, `hq/nowhere.py:thing` and `tests/browser/widths.py`, in `var/gate/`."

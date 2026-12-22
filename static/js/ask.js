@@ -202,8 +202,7 @@
     const offer = () => {
       const note = noteOf(control);
       if (!note) return;
-      // HQ writes the words (asks.NEWER_READING), so a page's note keeps
-      // their room (_visit_refresh.html).
+      // HQ writes the words (asks.SHOW_NEWER).
       const offered = frame("template[data-ask-newer]");
       offered.querySelector("a").href = window.location.href;
       note.replaceChildren(offered);

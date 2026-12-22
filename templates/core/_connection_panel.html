@@ -18,15 +18,15 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
   {% layout %}
   {% section "Identity" %}
     {% facts %}
-      {% fact "Signed in" %}<strong>{{ connection.identity.full_name|default:connection.identity.username }}</strong>{% if connection.identity.email %} <code>{{ connection.identity.email }}</code>{% endif %}{% endfact %}
+      {% fact "Signed in" %}<strong>{{ connection.identity.full_name|default:connection.identity.username }}</strong>{% if connection.identity.email %} {{ connection.identity.email|readout }}{% endif %}{% endfact %}
       {% comment %}A row is drawn only when it has a value: the strip above already says why there is no device.{% endcomment %}
-      {% if connection.identity.tailnet_user %}{% fact "Tailnet account" %}<code>{{ connection.identity.tailnet_user }}</code>{% endfact %}{% endif %}
+      {% if connection.identity.tailnet_user %}{% fact "Tailnet account" %}{{ connection.identity.tailnet_user|readout }}{% endfact %}{% endif %}
       {% if connection.caller_device %}
         {% fact "Device" %}<strong>{{ connection.device_name }}</strong>{% if connection.caller_device.os %} {% muted %}{{ connection.caller_device.os }}{% endmuted %}{% endif %}{% if connection.untrusted_forwarding and connection.reported_device %} {% muted %}From the proxy's header{% endmuted %}{% endif %}{% endfact %}
       {% endif %}
-      {% if connection.caller_device.dns_name %}{% fact "MagicDNS" %}<code>{{ connection.caller_device.dns_name }}</code>{% endfact %}{% endif %}
+      {% if connection.caller_device.dns_name %}{% fact "MagicDNS" %}{{ connection.caller_device.dns_name|readout }}{% endfact %}{% endif %}
       {% if connection.caller_device.tags %}
-        {% fact "Tags" %}{% for tag in connection.caller_device.tags %}<code>{{ tag }}</code> {% endfor %}{% endfact %}
+        {% fact "Tags" %}{% for tag in connection.caller_device.tags %}{{ tag|readout }} {% endfor %}{% endfact %}
       {% endif %}
       {% if connection.identity.route %}
         {% fact "Signed in via" %}{{ connection.identity.route }}{% if connection.identity.provider %} <code>{{ connection.identity.provider }}</code>{% endif %}{% endfact %}
@@ -63,7 +63,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
       {% if connection.peering %}
         {% fact "Connection" %}{% include "partials/_connection_peering.html#carriage" with peering=connection.peering only %}{% endfact %}
       {% endif %}
-      {% if connection.presence.direct_endpoint %}{% fact "WireGuard endpoint" %}<code>{{ connection.presence.direct_endpoint }}</code>{% endfact %}{% endif %}
+      {% if connection.presence.direct_endpoint %}{% fact "WireGuard endpoint" %}{{ connection.presence.direct_endpoint|readout }}{% endfact %}{% endif %}
       {% if connection.presence %}{% fact "Last handshake" value=connection.handshake|capfirst %}{% endif %}
       {% if connection.carried %}{% fact "Node traffic" value=connection.carried %}{% endif %}
       {% fact "Browser round trip" %}<span data-rtt>{% empty_value %}</span><span hidden data-rtt-measure="{% url 'health_live' %}">{% include "partials/_connection_loading.html#frame" %}</span>{% endfact %}
@@ -96,7 +96,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
     {% check_ladder route=True %}
       {% for hop, line in route.ladder %}
         {% check_rung state=hop.standing icon=hop.icon kind=hop.label open=hop.check.contradicted data_connection_hop=hop.step %}
-          {% if hop.link and hop.link.url %}{{ hop.link.label|breakable }}{% elif hop.name %}{{ hop.name|breakable }}{% else %}{{ hop.detail|or_empty }}{% endif %}
+          {% if hop.link and hop.link.url %}{{ hop.link.label }}{% elif hop.name %}{{ hop.name }}{% else %}{{ hop.detail|or_empty }}{% endif %}
         {% detail %}
           {{ line }}
         {% more %}
@@ -115,7 +115,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
             {% check_ladder %}{% for result in hop.checks %}{% check_rung result=result data_connection_layer=result.check.id %}{% endfor %}{% endcheck_ladder %}
           {% endif %}
           {% comment %}The stop's page here, never in its summary, where a link would be a control inside the control that opens it.{% endcomment %}
-          {% if not tabled and hop.source or not tabled and hop.opens %}{% list kind="dots" muted=True %}{% if hop.source %}<li>{% with mark=hop.source.observed_at|then:"," %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}{% endif %}</li>{% endif %}{% if hop.opens %}<li>{% entity hop.opens %}</li>{% endif %}{% endlist %}{% endif %}
+          {% if not tabled and hop.source or not tabled and hop.opens %}{% list kind="dots" muted=True %}{% if hop.source %}<li>{{ hop.source.phrase }}{% if hop.source.observed_at %}, {{ hop.source.observed_at|when }}{% endif %}</li>{% endif %}{% if hop.opens %}<li>{% entity hop.opens %}</li>{% endif %}{% endlist %}{% endif %}
         {% endcheck_rung %}
       {% endfor %}
     {% endcheck_ladder %}

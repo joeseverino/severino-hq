@@ -1,5 +1,0 @@
-extends: metric
-message: "%s"
-level: suggestion
-formula: flesch_kincaid
-condition: "> -1000"

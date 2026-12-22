@@ -1,12 +1,9 @@
 package hostcore
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
-	"time"
-	"unicode/utf8"
 )
 
 // A mount table as a host's /proc/self/mounts prints one inside a sandboxed
@@ -43,7 +40,7 @@ func TestAMountBeneathACoveredOneIsCoveredToo(t *testing.T) {
 	}
 }
 
-func TestTheReadingSaysEachFilesystemsSpaceAndNothingElse(t *testing.T) {
+func TestTheReadingSaysEachFilesystemsSpace(t *testing.T) {
 	space := map[string][2]uint64{"/": {59 << 20, 29 << 30}, "/boot": {800 << 20, 1 << 30}}
 	statfs := func(path string) (free, total uint64, err error) {
 		said, ok := space[path]
@@ -52,34 +49,20 @@ func TestTheReadingSaysEachFilesystemsSpaceAndNothingElse(t *testing.T) {
 		}
 		return said[0], said[1], nil
 	}
-	now := time.Date(2030, 1, 1, 6, 0, 0, 0, time.FixedZone("example", 3600))
 
-	data, err := ReadFilesystems([]byte(table), statfs, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	found, err := ReadFilesystems([]byte(table), statfs)
 
-	var said map[string]any
-	if err := json.Unmarshal(data, &said); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"read_at": "2030-01-01T05:00:00Z",
-		"filesystems": []any{
-			map[string]any{"mount": "/", "free_bytes": float64(59 << 20), "total_bytes": float64(29 << 30)},
-			map[string]any{"mount": "/boot", "free_bytes": float64(800 << 20), "total_bytes": float64(1 << 30)},
-		},
-	}
-	if got, _ := json.Marshal(said); string(got) != string(must(json.Marshal(want))) {
-		t.Errorf("reading = %s, want %s", got, must(json.Marshal(want)))
+	want := []Filesystem{{Mount: "/", FreeBytes: 59 << 20, TotalBytes: 29 << 30}, {Mount: "/boot", FreeBytes: 800 << 20, TotalBytes: 1 << 30}}
+	if err != nil || !slices.Equal(found, want) {
+		t.Errorf("read %+v (%v), want %+v", found, err, want)
 	}
 }
 
 func TestNoFilesystemReadIsNoReading(t *testing.T) {
 	refused := func(string) (free, total uint64, err error) { return 0, 0, errors.New("refused") }
 
-	if data, err := ReadFilesystems([]byte(table), refused, time.Now()); err == nil {
-		t.Errorf("a table statfs answered nothing for reads as %s", data)
+	if data, err := ReadFilesystems([]byte(table), refused); err == nil {
+		t.Errorf("a table statfs answered nothing for reads as %+v", data)
 	}
 }
 
@@ -91,7 +74,6 @@ func FuzzReadFilesystems(f *testing.F) {
 	f.Add([]byte("/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /home/example ext4 rw 0 0\ntmpfs /home tmpfs ro 0 0\n"))
 	f.Add([]byte("/dev/sda2 /a\\134b ext4 rw 0 0\n/dev/sda3 /a\\04 xfs rw 0 0\n/dev/sda4 /a\\ zfs rw 0 0\n"))
 	f.Add([]byte("/dev/sda2 /srv ext4 rw 0 0\n/dev/sda3 /srv/ ext4 rw 0 0\r\n/dev/sda4 / btrfs rw"))
-	now := time.Date(2030, 1, 1, 6, 0, 0, 0, time.FixedZone("example", 3600))
 	f.Fuzz(func(t *testing.T, mounts []byte) {
 		points := Mounts(mounts)
 		asked := map[string]int{}
@@ -101,7 +83,7 @@ func FuzzReadFilesystems(f *testing.F) {
 			asked[path]++
 			return uint64(len(path)), uint64(len(path) % 3), nil
 		}
-		data, err := ReadFilesystems(mounts, statfs, now)
+		found, err := ReadFilesystems(mounts, statfs)
 		answered := []string{}
 		for _, point := range points {
 			if asked[point] != 1 {
@@ -121,16 +103,12 @@ func FuzzReadFilesystems(f *testing.F) {
 			}
 			return
 		}
-		var reading FilesystemReading
-		if err := json.Unmarshal(data, &reading); err != nil || reading.ReadAt != "2030-01-01T05:00:00Z" {
-			t.Fatalf("read %s (%v)", data, err)
+		if len(found) != len(answered) {
+			t.Fatalf("read %d filesystems of the %d statfs answered for", len(found), len(answered))
 		}
-		if len(reading.Filesystems) != len(answered) {
-			t.Fatalf("read %d filesystems of the %d statfs answered for", len(reading.Filesystems), len(answered))
-		}
-		for i, filesystem := range reading.Filesystems {
+		for i, filesystem := range found {
 			point := answered[i]
-			if utf8.ValidString(point) && filesystem.Mount != point || filesystem.TotalBytes != uint64(len(point)%3) || filesystem.FreeBytes != uint64(len(point)) {
+			if filesystem.Mount != point || filesystem.TotalBytes != uint64(len(point)%3) || filesystem.FreeBytes != uint64(len(point)) {
 				t.Fatalf("read %+v for %q", filesystem, point)
 			}
 		}
@@ -140,11 +118,4 @@ func FuzzReadFilesystems(f *testing.F) {
 			}
 		}
 	})
-}
-
-func must(data []byte, err error) []byte {
-	if err != nil {
-		panic(err)
-	}
-	return data
 }

@@ -201,7 +201,7 @@ def capability_action_link(
     spec = _permitted_spec(name, principal)
     if spec is None:
         return None
-    target = subject if spec.target_kind and spec.subject_resource == subject_resource else ""
+    target = subject if spec.target and spec.subject_resource == subject_resource else ""
     link = command_action("command", name, target=target, variant=variant, reason="Its permissions were checked.")
     return link if link.url else None
 

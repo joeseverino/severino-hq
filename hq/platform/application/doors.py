@@ -20,8 +20,8 @@ from .security import (
     MCP_INTERFACE,
     WEB_INTERFACE,
 )
-lazy from .entity_links import https_url
 lazy from .tables import Cell
+lazy from .web_addresses import https_url
 
 # Each interface named on its own, as in a list of them: "MCP, API".
 LABELS = {

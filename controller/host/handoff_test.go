@@ -245,37 +245,6 @@ func TestAPassThatLeavesNoHandoffSpoolsNothing(t *testing.T) {
 	}
 }
 
-// Root's record of what it last ran, kept for itself alone, reaches the next
-// pass as a copy: the dependency run's outcome and the rehearsal's walk.
-func TestWhatRootLastRanIsGivenToTheNextPass(t *testing.T) {
-	l := newLaunch(t)
-	kept := map[string]struct{ path, target, env string }{
-		`{"version":1,"runs":[]}`:    {l.controller.DependencyRun, dependencyRunTarget, "SEVERINO_DEPENDENCY_RUN"},
-		`{"revision":"","pages":{}}`: {l.controller.RehearsalPagesPath(), rehearsalPagesTarget, "SEVERINO_REHEARSAL_PAGES"},
-	}
-	for body, file := range kept {
-		if err := os.MkdirAll(filepath.Dir(file.path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file.path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	l.run(t, Apply)
-
-	for body, file := range kept {
-		if string(l.mounted[file.target]) != body || !slices.Contains(l.envs(), file.env+"="+file.target) {
-			t.Errorf("%s was not given: %v", file.path, l.envs())
-		}
-		for _, arg := range l.args {
-			if strings.Contains(arg, "source="+file.path) {
-				t.Errorf("%s itself was mounted, not a copy", file.path)
-			}
-		}
-	}
-}
-
 // A handoff is untrusted input from the controller's out directory. What
 // parses holds every rule of the contract, and survives the re-encoding
 // root spools it in, unchanged; what is refused is one line of root's log,

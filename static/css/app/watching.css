@@ -10,7 +10,4 @@
   .identity-words { flex: 1 1 260px; min-width: 0; }
   .identity-words p { margin: 0; }
   .identity-name { font-size: var(--text-xl); font-weight: 650; }
-
-  /* An age or a count that reads wrong split across two lines. */
-  .nowrap { white-space: nowrap; }
 }

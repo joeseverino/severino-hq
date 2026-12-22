@@ -31,12 +31,11 @@ from hq.platform.application.cadence import RINGS
 from hq.platform.application.derivations import counting
 from hq.platform.core.ahead import keeping
 from hq.platform.core.bench import Seeded, seed, unchanged_sweep
+from hq.platform.core.bench_requests import held_outside, machine_client, pages
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.sqlite import base as sqlite
 lazy from hq.domains.expenses.models import Expense
 lazy from hq.domains.jobs import runner
-
-from .bench_pages import _held_outside, _machine_client, _pages
 
 # The first table a statement names, as Django quotes it.
 NAMED = re.compile(r'"(\w+)"')
@@ -215,9 +214,9 @@ class Command(BaseCommand):
         databases = setup_databases(verbosity=0, interactive=False)
         try:
             seeded = seed(options["scale"])
-            urls = [url for page, url in _pages(seeded)[0] if options["only"] in page]
+            urls = [url for page, url in pages(seeded).items() if options["only"] in page]
             self.stdout.write(f"{len(urls)} pages, {options['readers']} readers, {options['seconds']:.0f}s a phase")
-            with _held_outside():
+            with held_outside():
                 # The first sweep of a seeded estate adopts what it finds.
                 unchanged_sweep()
             for writers in (False, True):
@@ -228,7 +227,7 @@ class Command(BaseCommand):
     def _phase(self, seeded: Seeded, urls: list[str], options: dict[str, Any], *, writers: bool) -> None:
         reading, sweeping, importing = RoleTimings(), RoleTimings(), RoleTimings()
         go, stop = threading.Event(), threading.Event()
-        with _machine_client() as headers:
+        with machine_client() as headers:
             steps = [_reader(seeded, urls, reading, headers, index) for index in range(options["readers"])]
             if writers:
                 steps += [
@@ -243,7 +242,7 @@ class Command(BaseCommand):
             # the same reason, and before any thread has a connection to watch;
             # without its scheduled work, which would start jobs nothing holds.
             ahead = nullcontext() if options["no_ahead"] else keeping((RINGS,))
-            with ahead, _held_outside(), counting() as (ran, served):
+            with ahead, held_outside(), counting() as (ran, served):
                 go.set()
                 time.sleep(options["seconds"])
                 stop.set()

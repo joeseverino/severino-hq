@@ -142,7 +142,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ServerErrorItem,
                 sorts=ListSort.both("-occurred_at", "Newest error", "Oldest error"),
             ),
-            detail=DetailRead(get_error, ServerErrorRecord),
+            detail=DetailRead(get_error, ServerErrorRecord, example="c53d1f241bb09d9fa8cd94b824d6b58c"),
             identifier="error_id",
             # A request id pasted into HQ's search finds its error; the traceback is never indexed.
             search=SearchDefinition.of(

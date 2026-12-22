@@ -31,12 +31,11 @@ from .connections.reachable import ConnectionAbility, ConnectionInstance, Connec
 from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
-from .integration_specs import Kept, keeps
 from .labels import dotted, human_bytes
 from .machines import machine_catalog
 from .moments import Span, clock
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError
 from .records.saves import as_sent, written
 from .security import Capability
 from .tone import Phrase, Severity, Tone
@@ -252,10 +251,8 @@ class DashboardMachineSet(TypedDict):
 
 
 @transaction.atomic
-def select_dashboard_machine(command: DashboardMachineCommand, *, current_key: str) -> DashboardMachineSet:
-    resource = ManagedResource.objects.filter(key=current_key, kind="machine").first()
-    if resource is None:
-        raise RecordNotFound("HQ has no machine by that key.")
+def select_dashboard_machine(command: DashboardMachineCommand, *, current: ManagedResource) -> DashboardMachineSet:
+    resource = current
     if not resource.enabled:
         raise PolicyError("Dashboard telemetry requires an enabled machine record.")
     shown = DashboardMachine.objects.filter(machine=resource).exists()
@@ -334,9 +331,9 @@ class DashboardSettingsSaved(TypedDict):
     message: CallMessage
 
 
-def _stored_settings() -> dict[str, Any]:
+def stored_settings() -> dict[str, Any]:
     stored = DashboardConfiguration.objects.filter(pk=1).first()
-    return {} if stored is None else as_sent(stored, DashboardSettingsCommand, {})
+    return {} if stored is None else as_sent(stored, DashboardSettingsCommand)
 
 
 # How each setting is stored from what was sent: a point as ``_as_point``
@@ -348,7 +345,6 @@ _STORED_AS = {
 }
 
 
-@keeps(Kept(_stored_settings))
 @transaction.atomic
 def save_dashboard_settings(
     command: DashboardSettingsCommand, *, sent: frozenset[str] | None = None

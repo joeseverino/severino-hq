@@ -13,8 +13,8 @@ run = "uv run --group browser python -m unittest tools.demo_check -v"
 # read in Safari: the whole package, whose modules are not named test*.py so
 # the plain suite leaves them out. The pattern skips `__init__.py`, which
 # discovery already loads as its package: matched again, a package's tests
-# would run twice. The catalog walk (tagged `catalog`) is browser:catalog's,
-# in WebKit in macOS's fonts, where Safari draws it.
+# would run twice. The catalog's two walks (tagged `catalog`) are
+# browser:catalog's and browser:chromium's.
 ["browser:webkit"]
 description = "Every real-browser test but the catalog walk, over the stress estate and the example estate, in WebKit"
 hide = true
@@ -22,7 +22,8 @@ extends = "django-browser"
 vars.labels = "tools.browser --pattern '[!_]*.py' --exclude-tag catalog"
 
 # A second engine, so a break WebKit happens not to show still fails, over
-# the narrow set that says it: every shared part, the example estate at a phone
+# the narrow set that says it: every shared part as the server drew it, before
+# a script runs (browser:catalog walks each once its scripts have), the example estate at a phone
 # and a laptop (`estate.SECOND_OPINION_AT`), every check's own examples
 # (`plants.py`), and the layout shifts only Chromium records (`probes/shifts.py`).
 # `mise run browser` leaves this leg to CI.
@@ -34,26 +35,27 @@ env = { HQ_BROWSER_ENGINE = "chromium" }
 depends = [{ task = "setup:browser", args = ["chromium"] }, "setup:lint-tools"]
 vars.labels = """\
   tools.browser.catalog_layout.CatalogLayoutTests \
-  tools.browser.catalog_layout.ScriptedCatalogLayoutTests \
   tools.browser.estate.ExampleEstateBrowserTests \
   tools.browser.plants.CheckExampleTests \
   tools.browser.components.ComponentLayoutTests.test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock"""
 
-# The catalog walk, every shared part, in the system faces of the machine it
-# runs on, in WebKit unless HQ_BROWSER_ENGINE names another (the test runner
-# installs it): CI's macOS legs, since macOS's monospace face is wider than
-# Linux's and a part that fits on Linux can wrap in Safari. The catalog is
-# where a face moves a layout, as every page draws its parts. Its one other
-# walk is browser:chromium's, on Linux.
+# The catalog walked once HQ's scripts have run, every shared part, in the system
+# faces of the machine it runs on, in WebKit unless HQ_BROWSER_ENGINE names
+# another (the test runner installs it): CI's macOS legs, since macOS's
+# monospace face is wider than Linux's and a part that fits on Linux can wrap in
+# Safari. The catalog is where a face moves a layout, as every page draws its
+# parts. Each state of a part is walked in one engine: the part as the server
+# drew it is browser:chromium's, on Linux.
 ["browser:catalog"]
-description = "Every catalog entry's layout rules in this machine's fonts, in WebKit: CI's macOS legs"
+description = "Every catalog entry's layout rules once its scripts have run, in this machine's fonts, in WebKit: CI's macOS legs"
 hide = true
 extends = "django-browser"
 depends = ["setup:lint-tools"]
-vars.labels = "tools.browser --pattern '[!_]*.py' --tag catalog"
+vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 
 # What a pull request draws differently from the branch it merges into
-# (CHECK_BASE, the merge commit's first parent in CI): every catalog entry and
+# (CHECK_BASE, the merge commit's first parent in CI, else where this branch
+# left main): every catalog entry and
 # estate page shot there and here at a phone's, a laptop's and a wide
 # window's width, each shot that differs listed with both sides
 # (tools/look/changed.py). A report, read before layout work is called done:
@@ -62,4 +64,4 @@ vars.labels = "tools.browser --pattern '[!_]*.py' --tag catalog"
 ["browser:changes"]
 description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
-run = 'mise run dev:look --base "${CHECK_BASE:-origin/main}" --only-shots --widths 390,1000,1435 part chart form graph status table value estate/all || echo "browser:changes: the look ended on the failure above; the shots it compared are listed"'
+run = 'base=${CHECK_BASE:-$(uv run python -m tools.gate.chain)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

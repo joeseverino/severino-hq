@@ -14,12 +14,13 @@ from functools import reduce
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
-from pydantic import BaseModel, Field, WithJsonSchema, with_config
+from pydantic import Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
+from hq.domains.control_plane.observations.contract import ObservationRecord
 from hq.domains.control_plane.observations.github import WorkflowRunRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
 lazy from hq.domains.control_plane import inbound_worker
@@ -28,6 +29,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import workers
+from .cadence import WorkerStanding, WorkerState, heard
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
 from .labels import capfirst
@@ -35,7 +37,6 @@ from .projection import projected
 from .record_errors import worded
 from .tone import Phrase, Tone
 lazy from . import releases
-lazy from .cadence import WorkerStanding, WorkerState, heard
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
@@ -421,10 +422,13 @@ def _routes(answers: list[dict[str, Any]]) -> tuple[RouteAnswers, ...]:
 
 @dataclass(frozen=True, slots=True)
 class Told:
-    """What one event's body said of what it is about, and when it says so."""
+    """What one event's body said of what it is about, and when it says so:
+    the partial of its record, and each value as the Worker forwarded it."""
 
+    about: str
     said_at: datetime
-    fact: BaseModel
+    fact: ObservationRecord
+    said: Mapping[str, str]
 
 
 def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dict[str, tuple[Told, ...]]]:
@@ -433,7 +437,8 @@ def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dic
     order they were said, in one query however many subjects: what a page
     shows as told until that subject is read again. A body replayed later is
     ordered where it was said, so it never stands over a newer fact, and one
-    said before the read is gone."""
+    said before the read is gone. One that only names what to read again has
+    nothing to lay."""
 
     if not read_at:
         return {}
@@ -445,8 +450,9 @@ def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dic
     facts = InboundFact.objects.filter(since, provider=provider)
     found: dict[str, dict[str, list[Told]]] = {}
     for each in facts.order_by("said_at", "pk"):
-        if (fact := told_fact(each)) is not None:
-            found.setdefault(each.subject, {}).setdefault(each.about, []).append(Told(each.said_at, fact))
+        if (fact := told_fact(each)) is not None and fact.model_fields_set:
+            told = Told(each.about, each.said_at, fact, each.fact)
+            found.setdefault(each.subject, {}).setdefault(each.about, []).append(told)
     return {subject: {about: tuple(facts) for about, facts in said.items()} for subject, said in found.items()}
 
 

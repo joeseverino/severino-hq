@@ -28,9 +28,9 @@ from hq.platform.application.entity_links import (
     entity_link,
     kind_label as label,
     record_link,
-    web_url as _web_url,
 )
 from hq.platform.application.labels import (
+    ARROW,
     DOT_MARKUP,
     Listed,
     capfirst as _capfirst,
@@ -39,7 +39,6 @@ from hq.platform.application.labels import (
     short_commit as _short_commit,
     short_run as _short_run,
 )
-from hq.platform.application.line_breaks import boxed_words, breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
@@ -49,7 +48,7 @@ from hq.platform.application.moments import (
     when_exact as _when_exact,
 )
 from hq.platform.application.money import money as _money
-from hq.platform.application.printable import admitted
+from hq.platform.application.printable import SEAM, admitted, format_html, name_html, printed
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
@@ -61,7 +60,7 @@ from hq.platform.application.ui import (
     no_value,
     urgencies,
 )
-from hq.platform.core.held_values import format_html
+from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
@@ -79,10 +78,6 @@ lazy from hq.platform.application.where_it_runs import named_links as _named_lin
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
 register = template.Library()
-register.filter("breakable", breakable, is_safe=True)
-register.filter("boxed_words", boxed_words, is_safe=True)
-register.filter("button_words", button_words, is_safe=True)
-register.filter("code_spans", code_spans, is_safe=True)
 register.filter("urgencies", urgencies)
 
 # The one form a link to a page outside HQ takes, whichever tag writes it.
@@ -96,9 +91,8 @@ def counted(count: Any, phrases: Annotated[tuple[str, str], Reads(counted_phrase
 
     One word may stand alone (``{{ n|counted:"change" }}``); a phrase gives both
     forms, comma separated, so its verb agrees too. See ``application.ui.counted``.
-    The figure and its first word share a line (``line_breaks.held``).
     """
-    return held(_counted(int(count or 0), *phrases))
+    return _counted(int(count or 0), *phrases)
 
 
 @register.filter(is_safe=True)
@@ -130,7 +124,7 @@ def measured(value: Any, unit: Annotated[tuple[str, int | None], Reads(measured_
 
     if no_value(value):
         return empty_value()
-    return held(_measured(value, *unit))
+    return _measured(value, *unit)
 
 
 def measured_unit(argument: object) -> tuple[str, int | None]:
@@ -158,7 +152,7 @@ def absence(value: Absent) -> SafeString:
     """An absent value as every page draws one: its words muted, its kind
     named for a probe (``absence.Absent``). The one drawing of absence, which
     ``empty_value``, ``or_empty`` and a table's cell all reach."""
-    said = dotted_html(breakable(value.head), breakable(value.detail) if value.detail else "")
+    said = dotted_html(value.head, value.detail)
     return format_html('<span class="empty-value" data-absent="{}">{}</span>', value.kind, said)
 
 
@@ -170,18 +164,16 @@ def empty_value() -> SafeString:
 
 def dot() -> SafeString:
     """The middle dot between two parts of one line of text, after the first
-    part. A no-break space holds it to that part, the drawn template moves it
-    into the box that part ends on (``held_values.dots_held``), and the line
-    may break only after it, so no line starts with a dot or holds one alone; a reader hears
-    the two parts. A run of whole parts that is a list of its own is
-    ``{% list kind="dots" %}``; Python joins text as ``labels.dotted`` does."""
+    part; a reader hears the two parts. A run of whole parts that is a list
+    of its own is ``{% list kind="dots" %}``; Python joins text as
+    ``labels.dotted`` does."""
     return mark_safe(DOT_MARKUP)  # noqa: S308 - HQ's own literal markup
 
 
 def arrow() -> SafeString:
-    """The arrow that ends a link onward, after its last word, held to it by
-    a no-break space and never read: the link's words say where it goes."""
-    return mark_safe('<span aria-hidden="true">&nbsp;&rarr;</span>')
+    """The arrow that ends a link onward, after its last word, never read:
+    the link's words say where it goes."""
+    return mark_safe(ARROW)  # noqa: S308 - HQ's own literal markup
 
 
 @register.filter(name="bytes")
@@ -190,7 +182,7 @@ def bytes_(value: int | float) -> str:
     controller's readings already use. Never ``filesizeformat``, which says the
     same count differently."""
 
-    return held(human_bytes(value))
+    return human_bytes(value)
 
 
 @register.filter(is_safe=True)
@@ -243,7 +235,7 @@ def or_empty(value: object) -> SafeString | Number:
 
     Built in, so every HQ and extension template has it without a load. What
     is missing is ``ui.no_value``'s: zero is a value and is shown. A number
-    passes as it is; anything else is what ``breakable`` makes of it. Markup
+    passes as it is; anything else is escaped text. Markup
     around the value is ``{% present %}``'s.
     """
     if isinstance(value, Absent):
@@ -252,7 +244,7 @@ def or_empty(value: object) -> SafeString | Number:
         return empty_value()
     if not isinstance(value, bool) and isinstance(value, Number):
         return value
-    return breakable(value)
+    return printed(value)
 
 
 def present(content: Callable[[], str], value: Annotated[Any, Describe("The value whose markup it holds.")]) -> str:
@@ -308,13 +300,11 @@ def _dated_mark(value: date) -> SafeString:
 
     if isinstance(value, datetime):
         value = timezone.localtime(value) if timezone.is_aware(value) else value
-    year = (
-        "" if value.year == this_year() else format_html('<span class="timeline-year">{}</span>', breakable(value.year))
-    )
+    year = "" if value.year == this_year() else format_html('<span class="timeline-year">{}</span>', value.year)
     return format_html(
         '<span class="eyebrow">{}</span><span class="timeline-day">{}</span>{}',
-        breakable(dateformat.format(value, "M")),
-        breakable(value.day),
+        dateformat.format(value, "M"),
+        value.day,
         year,
     )
 
@@ -333,14 +323,14 @@ def when(value: object, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] 
     table sorts on) and whose ``title`` is the exact moment, around the words
     ``application.ui`` writes in the form asked (``_WHEN_FORMS``, docs/Design.md).
     Takes a datetime, a date or an ISO stamp. Nothing shows the mark for a
-    missing value; text that names no instant is shown as it came, its names held.
+    missing value; text that names no instant is shown as it came.
     """
 
     if no_value(value):
         return empty_value()
     found = _instant(value)
     if found is None:
-        return breakable(value)
+        return printed(value)
     return format_html(
         '<time datetime="{}" title="{}">{}</time>',
         found.isoformat(),
@@ -398,7 +388,7 @@ def signed_in(request: HttpRequest) -> str:
     age = timezone.now() - when
     if age < timedelta(hours=1):
         return "Signed in within the hour"
-    return held(f"Signed in {Span(age)} ago")
+    return f"Signed in {Span(age)} ago"
 
 
 @register.filter
@@ -418,27 +408,16 @@ def span(count: Any, unit: Literal["seconds", "minutes", "hours", "days", "weeks
 def expiry(value: object) -> str:
     """``{{ not_after|expiry }}``: "Expires in 87 days · Dec 22", the one phrasing HQ uses for an end date."""
 
-    return held(expiry_phrase(str(value or "")))
+    return expiry_phrase(str(value or ""))
 
 
 @register.filter
 def readable(value: object) -> str:
-    """A value that may be an ISO 8601 timestamp: ``when`` if it is, its names held if not."""
+    """A value that may be an ISO 8601 timestamp: ``when`` if it is, as it came if not."""
 
     if not isinstance(value, str) or "T" not in value:
-        return breakable(value)
+        return printed(value)
     return when(value)
-
-
-@register.filter
-def then(value: object, marks: object) -> str:
-    """``marks`` split at ``|``: the first when ``value`` holds, the second
-    (or none) when it does not. The mark a value takes depends on what the
-    sentence says after it (``{% with mark=relay|then:"," %}``), and
-    ``yesno`` cannot say a comma."""
-
-    yes, _, no = str(marks).partition("|")
-    return yes if value else no
 
 
 def _request(context: Context) -> HttpRequest | None:
@@ -480,8 +459,8 @@ def entity(
     ],
     code: Annotated[bool, Describe("Its name drawn as code.")] = False,
     label: Annotated[Any, Describe("The words it is named by, in place of its own.")] = "",
-    mark: Annotated[Any, Describe("The punctuation after the name, held to it.")] = "",
-    lead: Annotated[Any, Describe('Words said quietly before the name ("at", "by"), held to it.')] = "",
+    mark: Annotated[Any, Describe("The punctuation after the name.")] = "",
+    lead: Annotated[Any, Describe('Words said quietly before the name ("at", "by").')] = "",
 ) -> SafeString:
     """One entity name, as the link builder answered for it.
 
@@ -489,30 +468,35 @@ def entity(
     entity on a page renders here, marked ``data-entity``. An external link
     opens in a new tab without a way back to this page. A link to the page it
     is on renders as plain text. ``mark`` is the punctuation after the name,
-    held to it as ``breakable`` holds it. ``lead``
-    is the muted words before it, which a line never leaves at its end alone.
+    outside its link (``punctuation``). ``lead`` is the muted words before it.
     """
-    named = _named(context, link, code=code, label=label, mark=mark)
-    if not lead:
-        return named
-    return format_html('<span class="led"><span class="muted">{}</span> {}</span>', lead, named)
+    before = format_html('<span class="muted">{}</span> ', lead) if lead else ""
+    return format_html("{}{}{}", before, _named(context, link, code=code, label=label), punctuation(mark))
 
 
-def _named(
-    context: Context, given: EntityLink | Mapping[str, Any] | None, *, code: bool, label: object, mark: str
-) -> SafeString:
-    """The name ``entity`` draws, before any words it leads with."""
+def punctuation(mark: str) -> SafeString:
+    """The punctuation a sentence puts after a name, outside the name's link
+    so nothing underlines it, and never read. A closing bracket ends words
+    the name opened, so a reader hears it."""
+
+    if not mark or mark[0] in ")]":
+        return conditional_escape(mark)
+    return format_html('<span aria-hidden="true">{}</span>', mark)
+
+
+def _named(context: Context, given: EntityLink | Mapping[str, Any] | None, *, code: bool, label: object) -> SafeString:
+    """The name ``entity`` draws, between the words before it and the mark after."""
 
     link = EntityLink(**given) if isinstance(given, Mapping) else given
     if link is None:
-        return empty_value() + conditional_escape(mark)
+        return empty_value()
     # A count of nothing is still a name to show.
     # Words that carry a tone (a ``Phrase``) are drawn in it, as ``{% status %}`` draws them.
     tone = label.tone if isinstance(label, Phrase) else ""
     toned = format_html(' class="toned tone-{}"', tone) if tone else ""
     if label is not None and label != "":
         link = replace(link, label=str(label))
-    name = format_html("<code>{}</code>", breakable(link.label, mark)) if code else breakable(link.label, mark)
+    name = format_html("<code>{}</code>", name_html(link.label)) if code else name_html(link.label)
     if link.url and not link.external and _is_this_page(context, link.url):
         return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, name)
     if link.url and link.external:
@@ -543,28 +527,24 @@ def _named(
 
 def cell_line(text: object, url: str = "", *, lines: Literal[1, 2] = 2) -> SafeString:
     """One fact in a table cell written as a line (``.cell-line``), a link when
-    ``url`` is given: its names held as ``breakable`` holds them, its words cut
-    by the line's own box, and a cut one reads whole as any cut value does
+    ``url`` is given: its words cut by the line's own box, and a cut one reads whole as any cut value does
     (tables.js, ``markCut``). It takes two lines at most, or one (``lines=1``)
     for a fact that keeps its row as tall as its neighbors.
     ``{% cell_line text=... %}`` draws it."""
 
-    inside = breakable(text)
     one = format_html(' data-lines="{}"', lines) if lines == 1 else ""
     if url:
-        return format_html('<a class="cell-line"{} href="{}">{}</a>', one, url, inside)
-    return format_html('<span class="cell-line"{}>{}</span>', one, inside)
+        return format_html('<a class="cell-line"{} href="{}">{}</a>', one, url, text)
+    return format_html('<span class="cell-line"{}>{}</span>', one, text)
 
 
 def _cell_line_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """The partial's variables: the first line drawn from ``text`` when the
-    tag stands alone (the markup it encloses otherwise), and the second line's
-    words held as ``breakable`` holds them unless they are markup already."""
+    tag stands alone (the markup it encloses otherwise)."""
 
-    text, detail = given["text"], given["detail"]
+    text = given["text"]
     line = cell_line(text, given["url"], lines=given["lines"]) if text not in ("", None) else ""
-    below = detail if isinstance(detail, SafeData) else breakable(detail) if detail not in ("", None) else ""
-    return {"line": line, "lines": given["lines"], "detail": below}
+    return {"line": line, "lines": given["lines"], "detail": given["detail"]}
 
 
 CELL_LINE = Part(
@@ -733,6 +713,24 @@ def reads_as_code(text: str) -> bool:
     return " " not in text.strip() and bool(_IDENTIFIER.search(text))
 
 
+# The words a Markdown code span encloses.
+_CODE_SPAN = re.compile(r"`([^`]+)`")
+
+
+@register.filter(is_safe=True)
+def code_spans(value: object) -> SafeString:
+    """Prose written as Markdown, each code span in it drawn as code; the
+    rest of Markdown is shown as written, since one card is no reason for a
+    Markdown parser."""
+
+    said = printed(value)
+    if hasattr(value, "__html__"):
+        return said
+    return mark_safe(  # noqa: S308 - escaped before a span is marked
+        _CODE_SPAN.sub(lambda span: f"<code>{SEAM.sub(r'\1<wbr>', span[1])}</code>", said)
+    )
+
+
 @register.filter
 def readout(value: object) -> SafeString:
     """A value as a readout shows it: an identifier in code, anything a person
@@ -745,10 +743,8 @@ def readout(value: object) -> SafeString:
     shown = admitted(value)
     text = shown if isinstance(shown, str) else str(shown)
     if reads_as_code(text):
-        return format_html("<code>{}</code>", breakable(text))
-    # A phrase can still name something ("restart example-web"): its names
-    # are held as tokens, its words stay text.
-    return breakable(text)
+        return format_html("<code>{}</code>", name_html(text))
+    return conditional_escape(text)
 
 
 @register.filter
@@ -850,12 +846,9 @@ slotted(
         name="dot",
         rules="""
         A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
-        written after its part. A no-break space joins the mark to that part, the loader takes out any
-        space written before the tag and the drawn template moves a dot into the box its part ends on
-        (`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+        written after its part, and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; any other mark is
         the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
-        (`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
-        tag does; markup built in Python joins with `dotted_html(...)`.
+        (`hq_sdk.ui`), and markup built in Python joins with `dotted_html(...)`.
         """,
         about="The middle dot between two parts of one line, written after the first.",
         function=dot,

@@ -19,8 +19,8 @@ from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Part
 from hq.platform.core.verdicts import Finding
 from tools.browser import probes
-from tools.browser.probes import Check, Example, Role
-from tools.browser.reading import _probe
+from tools.browser.probes import Check, Example
+from tools.browser.reading import _probe, probe
 lazy from hq.platform.core.tests.browser import catalog
 
 
@@ -105,12 +105,17 @@ def examples() -> dict[str, tuple[str, Example, Any]]:
     }
 
 
+def example_page(example: Example) -> str:
+    """The page ``example`` is drawn alone on."""
+
+    return probe(example.markup, **example.values)
+
+
 def survey_checks(path, width, scripted=True):
     """The checks the survey runs on ``path`` at ``width``, with script or
-    without, by name: the probes' and the fills, which the gate reads in both
-    palettes at once."""
+    without, by name."""
 
-    return [*geometry_probes(scripted), *palette_probes(), "fills"]
+    return [*geometry_probes(scripted), *palette_probes()]
 
 
 def declared(check: str) -> Check | None:
@@ -120,25 +125,14 @@ def declared(check: str) -> Check | None:
     return CHECKS.get(check.partition(", with ")[0])
 
 
-def reports(check: str) -> bool:
-    """Whether a finding of ``check`` is listed as a report, failing nothing
-    (`Check.role`); anything no check declares (a rule of its own, the
-    fills, a catalog entry's premise) is a gate's."""
-
-    return (found := declared(check)) is not None and found.role is Role.REPORT
-
-
 def finding(check: str, said: str, place: str, test: str = "", again: str = "", page: str = "") -> Finding:
     """What one check found once on ``page``, as the browser verdict and
     dev:look record it: the Part that draws it (``drawn_by``), what a reader
-    sees broken, whether it is a report and whether the page is a catalog
-    entry's."""
+    sees broken and whether the page is a catalog entry's."""
 
     part, fix, guessed = drawn_by(check, said)
     sees = found.reader_sees if (found := declared(check)) is not None else ""
-    return Finding(
-        check, said, place, part, fix, test, again, reports(check), sees, guessed, entry=page in catalog.PAGES
-    )
+    return Finding(check, said, place, part, fix, test, again, sees, guessed, entry=page in catalog.PAGES)
 
 
 def findings_of(check, returned, value, drawn=None, on=""):

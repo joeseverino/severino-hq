@@ -204,7 +204,7 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Style elements come only from HQ's own sheets: `style-src-elem` is
   `'self'`, so a `<style>` injected into a page, whose selectors could read
   it, draws nothing. `style-src-attr` admits inline attributes only while
-  WebKit reports a violation for every `<select>`; HQ writes none
+  Safari reports a violation for every `<select>`; HQ writes none
   ([Design](Design.md), "No page writes a style").
 - The policy also requires Trusted Types. Assigning a string to `innerHTML`,
   `outerHTML`, `srcdoc` or a script URL throws instead of parsing, so a
@@ -588,15 +588,16 @@ is refused the audit log (`read_audit_log`) and the calendar
   The door admits only a caller in Tailscale's IPv4/IPv6 ranges, checks an
   explicit Host allowlist, and rejects browser Origins unless allowlisted
   (`TailnetGate` in `hq/platform/mcp/security.py`). The gate is HQ's because
-  the MCP SDK's transport security takes any text after a host's colon and
-  runs only after authentication.
+  the MCP SDK's transport security never judges the caller's address and runs
+  only after authentication.
 - Agents authenticate to `/api/mcp/` with identity-provider access tokens, verified
   as the machine API verifies them, so each agent is its own attributable,
   revocable principal. There is no second credential and no shared static
   bearer, and a request with no verified caller reaches no tool.
 - `/api/mcp/` answers as the MCP authorization spec asks. With no token, or one HQ
   did not verify, it is a 401 whose `WWW-Authenticate: Bearer` carries
-  `error="invalid_token"` and `resource_metadata`: the RFC 9728 document at
+  `error="invalid_token"` where a token was sent (RFC 6750 section 3.1) and
+  `resource_metadata`: the RFC 9728 document at
   `/.well-known/oauth-protected-resource/api`, behind the same gate, naming the
   OIDC issuer as the authorization server and `SEVERINO_API_RESOURCE` as the
   resource a token must name, with HQ's permission keys as `scopes_supported`
@@ -608,8 +609,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   is refused, and the Agents page counts none of them. The
   MCP SDK's own pieces answer the 401 and serve the metadata
   (`BearerAuthBackend`, `RequireAuthMiddleware`,
-  `ProtectedResourceMetadataHandler`); the 403 is HQ's, since the SDK's names
-  no scope.
+  `ProtectedResourceMetadataHandler`); the 403 is HQ's, since the SDK's asks
+  for every scope it is given where HQ asks for any grant.
 - The 401 names no `scope`. A client asks first for the scope a challenge
   names, so with none it asks for all of `scopes_supported`, which Pocket ID
   needs: it refuses a whole sign-in that asks for one permission the client
@@ -1391,9 +1392,11 @@ nothing leaked.
       "HTTPS only" layer reads the live setting
       and says so when it is off; left at zero, it keeps telling browsers that
       plain HTTP is worth trying, indefinitely.
-- [ ] The container runs read-only, with every capability dropped,
-      `no-new-privileges`, a pids limit and a memory limit
-      (`controller/host/web.go`). Outside its volumes it writes only its
+- [ ] Every container `hq-host` makes runs read-only, with
+      `no-new-privileges`, every capability dropped, a pids limit and a memory
+      limit (`controller/host/container.go`), except that a setup's apply is
+      root on the host and the rehearsal's copy step keeps two capabilities
+      to give its volume away. Outside its volumes the web writes only its
       `/tmp` and `/run/hq-web` tmpfs and its own spool volume.
 - [ ] The host image and the composed image are cosign-signed by this
       repository's own workflows, the composition verifies the host image
@@ -1466,7 +1469,7 @@ nothing leaked.
       bridge strikes in place every string of a controller report that has a
       secret's shape or sits under a name a secret travels under
       (`hq/domains/control_plane/secret_shapes.py`, its words in
-      `secret_words.py`), and keeps the rest of the report.
+      `hq_bridge/secret_words.py`), and keeps the rest of the report.
 - [ ] The Connect reader token can read only the vault `host.json` names. It
       is a host-bound encrypted systemd credential, never a file in that vault.
       Without a TPM, the credential key sits on the same disk as the

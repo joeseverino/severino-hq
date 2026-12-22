@@ -222,9 +222,10 @@ func (m *Machine) apply(ctx context.Context, image, tree, log string, tags ...st
 	playbook := filepath.Join(tree, filepath.Dir(SetupPlaybook))
 	// The log ends with each task's seconds, slowest first (ansible.posix's
 	// profile_tasks), which a check's report, written to stdout, cannot carry.
-	confine := []string{"--privileged", "--pid", "host", "--mount", readOnly(playbook, playbook), "--env", "ANSIBLE_REMOTE_TMP=" + setupTmp,
-		"--env", "ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}
-	return m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
+	box := container{privileged: true, mounts: []mount{readOnly(playbook, playbook)}, env: []string{
+		"ANSIBLE_REMOTE_TMP=" + setupTmp,
+		"ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}}
+	return m.setupRun(ctx, image, tree, box, play, func(ctx context.Context, args []string) error {
 		return m.private(ctx, label, log, "docker", args...)
 	})
 }
@@ -247,15 +248,15 @@ func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error)
 	// mode, and a read-only mount is never writable. unsafe_writes is what
 	// lets it past that refusal (ansible.builtin.copy's main); a check writes
 	// nothing, so it only ever reads.
-	confine := []string{"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-		"--env", "ANSIBLE_REMOTE_TMP=/tmp/ansible/remote", "--env", "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json", "--env", "ANSIBLE_JSON_INDENT=0",
-		"--env", "ANSIBLE_UNSAFE_WRITES=1"}
+	box := container{env: []string{
+		"ANSIBLE_REMOTE_TMP=/tmp/ansible/remote", "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json", "ANSIBLE_JSON_INDENT=0",
+		"ANSIBLE_UNSAFE_WRITES=1"}}
 	for _, dir := range []string{tree, m.Systemd, m.Tmpfiles, m.Sudoers} {
-		confine = append(confine, "--mount", readOnly(dir, dir))
+		box.lend(readOnly(dir, dir))
 	}
 	play := []string{"--connection", "local", "--check", "--diff", "--tags", "files"}
 	var report bytes.Buffer
-	err = m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
+	err = m.setupRun(ctx, image, tree, box, play, func(ctx context.Context, args []string) error {
 		var said bytes.Buffer
 		command := m.Command(ctx, "docker", args...)
 		command.Stdout, command.Stderr = &report, &said
@@ -271,10 +272,14 @@ func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error)
 	return setupChanges(report.Bytes())
 }
 
-// setupRun runs the playbook in tree with image as one run of HQ's, confined
-// as confine says, its variables file lent read-only at its own path. The
-// container is removed at setupBound or when its caller stops waiting.
-func (m *Machine) setupRun(ctx context.Context, image, tree string, confine, play []string, run func(context.Context, []string) error) error {
+// setupLimits bound Ansible and each module it runs on the host, but not what
+// a unit it starts uses, which is the unit's own.
+var setupLimits = limits{memory: "1g", processes: 512}
+
+// setupRun runs the playbook in tree with image in box as one run of HQ's,
+// its variables file lent read-only at its own path. The container is removed
+// at setupBound or when its caller stops waiting.
+func (m *Machine) setupRun(ctx context.Context, image, tree string, box container, play []string, run func(context.Context, []string) error) error {
 	vars, err := m.setupVars(tree)
 	if err != nil {
 		return err
@@ -282,17 +287,18 @@ func (m *Machine) setupRun(ctx context.Context, image, tree string, confine, pla
 	defer os.RemoveAll(filepath.Dir(vars))
 	own := m.beginRun()
 	defer own.end()
-	name := "severino-hq-setup-" + strings.ToLower(own.nonce)
 	ctx, cancel := context.WithTimeout(ctx, setupBound)
 	defer cancel()
-	defer func() { _ = m.run(context.WithoutCancel(ctx), "docker", "rm", "--force", name) }()
-	args := slices.Concat([]string{"run", "--rm", "--pull", "never", "--name", name, own.label()}, backgroundContainer, []string{
-		"--user", "0", "--network", "none", "--read-only", "--tmpfs", "/tmp",
-		"--mount", readOnly(filepath.Dir(vars), filepath.Dir(vars)),
-		"--env", "ANSIBLE_CONFIG=" + filepath.Join(tree, filepath.Dir(SetupPlaybook), "ansible.cfg"),
-		"--env", "ANSIBLE_HOME=/tmp/ansible", "--env", "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local"}, confine)
-	args = append(append(args, "--entrypoint", "ansible-playbook", image, "--inventory", "host,", "--extra-vars", "setup_vars="+vars), play...)
-	return run(ctx, append(args, filepath.Join(tree, SetupPlaybook)))
+	box.name, box.image, box.label, box.background = "severino-hq-setup-"+strings.ToLower(own.nonce), image, own.label(), true
+	box.user, box.limits = "0", setupLimits
+	box.lend(readOnly(filepath.Dir(vars), filepath.Dir(vars)))
+	box.tell("ANSIBLE_CONFIG", filepath.Join(tree, filepath.Dir(SetupPlaybook), "ansible.cfg"))
+	box.tell("ANSIBLE_HOME", "/tmp/ansible")
+	box.tell("ANSIBLE_LOCAL_TEMP", "/tmp/ansible/local")
+	box.program = "ansible-playbook"
+	box.args = append(append([]string{"--inventory", "host,", "--extra-vars", "setup_vars=" + vars}, play...), filepath.Join(tree, SetupPlaybook))
+	defer m.remove(ctx, box.name)
+	return run(ctx, box.arguments())
 }
 
 // setupResult is one task's result on the host, as ansible.posix.json writes

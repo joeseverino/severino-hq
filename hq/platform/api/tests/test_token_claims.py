@@ -22,17 +22,6 @@ class AccessTokenClaimTests(SimpleTestCase):
 
         self.assertEqual(claims["client_id"], "example-automation")
 
-    def test_a_token_naming_only_its_client_is_that_client_as_itself(self):
-        """A test's token is a person's delegated grant only where it names the person."""
-        with _serving():
-            own = verified(_token("example-agent"))
-            delegated = verified(_token("example-agent", sub="example-person"))
-
-        self.assertEqual((own["client_id"], own["sub"]), ("example-agent", "client-example-agent"))
-        self.assertEqual((delegated["client_id"], delegated["sub"]), ("example-agent", "example-person"))
-        with self.assertRaises(TypeError):
-            _token(client_id="example-agent")
-
     def test_a_token_without_its_issuer_or_audience_is_refused(self):
         for claim in ("iss", "aud"):
             unsigned = jwt.decode(_token(), options={"verify_signature": False})

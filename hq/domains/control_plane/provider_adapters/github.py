@@ -118,13 +118,7 @@ DEFINITION = ProviderSpec(
     identity=lambda spec: (spec["repository"],),
     key_hint=lambda _record: "delivery",
     adopts=lambda record: record.get("production") == CURRENT,
-    sample_record={
-        "repository": "example/host",
-        "workflow": COMPOSE_WORKFLOW,
-        "branch": MAIN_BRANCH,
-        "production": CURRENT,
-        "extensions": [],
-    },
+    record=readings.DeliveryRecord,
     readout=_readout,
     advanced_fields=("workflow", "branch", "production"),
     declaration_only=True,
@@ -548,6 +542,8 @@ _WORKFLOW_RUN = {
     "created_at": "2026-01-15T12:01:30Z",
     "updated_at": "2026-01-15T12:02:00Z",
 }
+# Each reading an event is told of, by its kind.
+_READ = {each.kind: each for each in readings.OBSERVATIONS}
 INBOUND = {
     PROVIDER: InboundSpec(
         {
@@ -587,8 +583,10 @@ INBOUND = {
             # afresh; a person's dismissal or reopening sends an empty ref, and
             # the alert stands on every ref, so a read takes them all.
             readings.CODE_SCANNING_ALERT_EVENT: EventFact(
-                readings.CodeScanningAlert,
-                {"state": "/alert/state", "url": "/alert/html_url"},
+                _READ[readings.PULL_REQUEST_KIND],
+                "",
+                {},
+                beside={"ref": "/ref"},
                 about="/ref",
                 said_at=("/alert/dismissed_at", "/alert/fixed_at", "/alert/created_at"),
                 always_asks=True,
@@ -616,7 +614,8 @@ INBOUND = {
             # apply reads how its own deployment stands. One that ended asks
             # for the read that holds how its deploy ended.
             "deployment_status": EventFact(
-                readings.DeploymentStatus,
+                _READ[readings.REPOSITORY_KIND],
+                "deployments",
                 {
                     "environment": "/deployment/environment",
                     "run": "/deployment/payload/run",
@@ -624,8 +623,11 @@ INBOUND = {
                     "state": "/deployment_status/state",
                     "description": "/deployment_status/description",
                     "url": "/deployment_status/log_url",
+                    # When the read says it was made, so its place among the rest holds.
+                    "created_at": "/deployment/created_at",
                 },
                 about="/deployment/sha",
+                about_is="sha",
                 said_at=("/deployment_status/updated_at", "/deployment_status/created_at"),
                 asks_when={"state": ENDED_STATES},
                 asking={
@@ -681,7 +683,8 @@ INBOUND = {
             # (docs.github.com, REST workflow jobs): the one event that says a
             # check started.
             "workflow_job": EventFact(
-                readings.CheckRun,
+                _READ[readings.PULL_REQUEST_KIND],
+                "check_runs",
                 {
                     "name": "/workflow_job/name",
                     "status": "/workflow_job/status",
@@ -737,8 +740,11 @@ INBOUND = {
             # since what it made (its jobs and why they failed, its artifacts,
             # its images) is only read.
             "workflow_run": EventFact(
-                readings.WorkflowRun,
+                _READ[readings.WORKFLOW_RUN_KIND],
+                "",
                 {
+                    # What a deployment's log names its run by, so the run under way is found.
+                    "id": "/workflow_run/id",
                     "name": "/workflow_run/name",
                     "branch": "/workflow_run/head_branch",
                     "event": "/workflow_run/event",
@@ -749,6 +755,7 @@ INBOUND = {
                     "updated_at": "/workflow_run/updated_at",
                 },
                 about="/workflow_run/head_sha",
+                about_is="sha",
                 said_at=("/workflow_run/updated_at", "/workflow_run/created_at"),
                 asks_when={"status": frozenset({"completed"})},
                 asking={
@@ -773,8 +780,9 @@ INBOUND = {
             # It asks whatever it came to, since how the commit's checks stand
             # across every app, and why one failed, are only read.
             "check_suite.completed": EventFact(
-                readings.CheckSuite,
-                {"status": "/check_suite/status", "conclusion": "/check_suite/conclusion"},
+                _READ[readings.PULL_REQUEST_KIND],
+                "checks",
+                {"state": "/check_suite/conclusion"},
                 about="/check_suite/head_sha",
                 said_at=("/check_suite/updated_at", "/check_suite/created_at"),
                 always_asks=True,
@@ -800,22 +808,22 @@ INBOUND = {
             # closes the open pull request at once. One whose action changes
             # what only a read holds asks for it.
             "pull_request": EventFact(
-                readings.PullRequest,
+                _READ[readings.PULL_REQUEST_KIND],
+                "",
                 {
-                    "action": "/action",
                     "number": "/pull_request/number",
                     "title": Text("/pull_request/title"),
                     "url": "/pull_request/html_url",
                     "author": "/pull_request/user/login",
                     "draft": "/pull_request/draft",
-                    "state": "/pull_request/state",
                     "branch": "/pull_request/head/ref",
                     "base_branch": "/pull_request/base/ref",
-                    "label": "/label/name",
                     "created_at": "/pull_request/created_at",
                     "updated_at": "/pull_request/updated_at",
                 },
+                beside={"action": "/action", "state": "/pull_request/state", "label": "/label/name"},
                 about="/pull_request/head/sha",
+                about_is="head",
                 said_at=("/pull_request/updated_at", "/pull_request/created_at"),
                 asks_when={"action": _PULL_READ_ON},
                 asking={
@@ -839,17 +847,18 @@ INBOUND = {
             # head at once. It asks whatever it moved, since what the commit
             # holds (its checks, its Compose files, its pins) is only read.
             "push": EventFact(
-                readings.Push,
+                _READ[readings.REPOSITORY_KIND],
+                "",
                 {
-                    "ref": "/ref",
                     "pushed_at": "/repository/pushed_at",
-                    "url": "/head_commit/url",
-                    "message": Text("/head_commit/message"),
-                    "author": "/head_commit/author/username",
-                    "author_name": Text("/head_commit/author/name"),
-                    "date": "/head_commit/timestamp",
+                    "head.url": "/head_commit/url",
+                    "head.message": Text("/head_commit/message"),
+                    "head.author": "/head_commit/author/username",
+                    "head.date": "/head_commit/timestamp",
                 },
+                beside={"ref": "/ref", "author_name": Text("/head_commit/author/name")},
                 about="/after",
+                about_is="head.sha",
                 said_at=("/repository/pushed_at",),
                 always_asks=True,
                 example={

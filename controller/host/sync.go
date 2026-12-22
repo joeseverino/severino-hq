@@ -54,18 +54,25 @@ func (m *Machine) Sync(ctx context.Context, image string) error {
 	return swap(stage, m.Lib)
 }
 
+// opened is a container of image to copy files out of, which runs nothing.
+func opened(image string) container {
+	return container{image: image, args: []string{"true"}, limits: stepLimits, inert: true, kept: true}
+}
+
 // open makes a container of image that never starts, without pulling it
 // again, for read to copy files out of, and removes it after.
 func (m *Machine) open(ctx context.Context, image string, read func(container string) error) error {
 	own := m.beginRun()
 	defer own.end()
-	out, err := m.Command(ctx, "docker", "create", "--pull", "never", own.label(), image, "true").Output()
+	box := opened(image)
+	box.label = own.label()
+	out, err := m.Command(ctx, "docker", box.arguments()...).Output()
 	if err != nil {
 		return fmt.Errorf("could not open the image %s", image)
 	}
-	container := strings.TrimSpace(string(out))
-	defer func() { _ = m.run(context.WithoutCancel(ctx), "docker", "rm", "--force", container) }()
-	return read(container)
+	made := strings.TrimSpace(string(out))
+	defer m.remove(ctx, made)
+	return read(made)
 }
 
 // extract copies TreeItems out of image into dir without pulling it again.

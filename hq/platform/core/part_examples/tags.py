@@ -398,9 +398,7 @@ PAGE_ACTION = Example(
 
 PAGE_ACTION_STATES = {
     # A row's buttons whose labels end in a name, one of them hyphenated, as a
-    # queue row draws a plan for each container behind (`_action_links.html`):
-    # the hyphenated part is a box of its own (`breakable`), set on the line of
-    # the words before it.
+    # queue row draws a plan for each container behind (`_action_links.html`).
     "in-rows": Example(
         "{% data_table table %}",
         lambda: {
@@ -814,7 +812,7 @@ CHECK_LADDER_STATES = {
         "{% more %}Details{% body %}<p>An example proxy no check reads.</p>{% endcheck_rung %}"
         '{% check_rung icon="container" kind="Container" %}example-app{% detail %}Up 3 days{% more %}Details'
         "{% body %}<p>An example container no check reads.</p>{% endcheck_rung %}"
-        '{% check_rung kind="Served" %}{{ served|breakable }}{% more %}Details'
+        '{% check_rung kind="Served" %}{{ served }}{% more %}Details'
         "{% body %}<p>The example controller has not read it.</p>{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
         {"proxy": "example-docker-proxy-01", "address": "192.0.2.214", "served": "example.example.com"},
@@ -1202,12 +1200,10 @@ DATA_TABLE_STATES = {
     "kinds": Example("{% data_table table %}", context=lambda: {"table": _every_kind()}),
     "queue": Example("{% data_table table %}", context=lambda: {"table": _queue_kind()}),
     # Hosts in a column as narrow as the words beside it leave it, a dotted
-    # grant and a directive in a sentence: no name breaks at a hyphen or a
-    # dot while its share holds it whole.
+    # grant and a directive in a sentence.
     "identifiers": Example("{% data_table table %}", context=lambda: {"table": _identifiers()}),
     # A name longer than a line of words, which a narrow box gives the row's
-    # width, each other column on a line of its own beneath it: it breaks only
-    # at its seams.
+    # width, each other column on a line of its own beneath it.
     "long-identifiers": Example("{% data_table table %}", context=lambda: {"table": _long_identifiers()}),
     # A statement true of every row, beneath them once.
     "note": Example(
@@ -1256,18 +1252,18 @@ DATA_TABLE_STATES = {
 
 
 DOT = Example("{{ count }}{% dot %}{{ age }}", context={"count": "3 example hosts", "age": "2 days ago"})
-# Marks after a linked name, a bare one and a space, in a line as narrow as its
+# Marks after a linked name and a bare one, in a line as narrow as its
 # longest word, so every place it may break, breaks: each stays on its part's line.
 DOT_STATES = {
-    "after-a-name-or-a-space": Example(
-        '<p style="inline-size: min-content">From {% entity "machine"|entity_of:name %}{% dot %}{{ name }}\n  {% dot %}'
+    "after-a-name": Example(
+        '<p style="inline-size: min-content">From {% entity "machine"|entity_of:name %}{% dot %}{{ name }}{% dot %}'
         "{{ age }}</p>",
         context={"name": "example-host-01", "age": "2 days ago"},
     ),
 }
 ARROW_STATES = {
-    "after-a-space": Example(
-        '<p style="inline-size: min-content">Each example host: <a href="/example/">all of them {% arrow %}</a></p>'
+    "in-a-narrow-line": Example(
+        '<p style="inline-size: min-content">Each example host: <a href="/example/">all of them{% arrow %}</a></p>'
     ),
 }
 

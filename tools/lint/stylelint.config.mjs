@@ -93,11 +93,10 @@ const readerClip = { "clip-path": ["/inset\\(\\s*50%\\s*\\)/"] };
 // One list holds every disallowed value, so its message tells an auto grid, a
 // cut and a measure from the rest. Every sheet's list holds the fetch's and
 // the reader's clip.
-// A value wraps at its seams (line_breaks) and between its words, so a column
-// is as wide as its longest piece; the body's `overflow-wrap: break-word`
-// breaks a word only where it would push past its box. A break between any
-// two letters counts toward a box's least width (CSS Text 3, 5.4), so the
-// box shrinks to a letter and every name in it comes apart mid-word.
+// The body's `overflow-wrap: break-word` breaks a word only where it would
+// push past its box. A break between any two letters counts toward a box's
+// least width (CSS Text 3, 5.4), so the box shrinks to a letter and every name
+// in it comes apart mid-word: a rule that wants that says why.
 const inWordBreak = { "/^overflow-wrap$/": ["anywhere"], "/^word-break$/": ["break-all", "break-word"] };
 const disallowedValues = (keys) => [
   { ...keys, ...flowGrid, ...fetched, ...readerClip, ...oneAxisScroll, ...inWordBreak },
@@ -108,7 +107,7 @@ const disallowedValues = (keys) => [
         : matches(oneAxisScroll, property) && /\b(auto|scroll)\b/.test(value)
         ? `"${property}: ${value}" scrolls one axis and leaves the other to compute to auto: say both in overflow (\`overflow: auto clip\`)`
         : matches(inWordBreak, property)
-        ? `"${property}: ${value}" breaks a value between any two letters and shrinks its box to one: a value wraps at its seams (\`|breakable\`) and between its words, and the body's break-word breaks a word only where it would overflow`
+        ? `"${property}: ${value}" breaks a value between any two letters and shrinks its box to one: the body's break-word already breaks a word where it would overflow; a rule that needs this says why in a disable comment`
         : autoGrid.test(value)
         ? `"${property}: ${value}" lays out its own auto-fit grid: a run of sibling sections or cards is the layout part (\`{% layout %}\`, docs/Shared-UI.md); a part that lays out something else inside itself says so in a disable comment`
         : matches(cutText, property)
@@ -200,9 +199,9 @@ const primitives = [
     names: String.raw`(?:\.(?:data-table|row-detail|row-columns)(?![-\w])|(?<![-\w.#])(?:table|caption|thead|tbody|tfoot|tr|td|th)(?![-\w]))`,
     sheets: ["base", "cuts", "figures", "tables", "surfaces"],
     parts: [
-      "btn", "button-words", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-part", "cell-short", "cell-state", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-list", "line-rest", "line-run", "muted",
-      "heading-words", "narrow-more", "narrow-only", "part", "pill", "readout", "row-actions", "row-below", "row-gutter",
-      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "strut", "table-clamp", "table-scroll", "table-sort-link", "tag", "token", "visually-hidden", "whole", "words",
+      "btn", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-list", "line-rest", "line-run", "muted",
+      "narrow-more", "narrow-only", "pill", "readout", "row-actions", "row-below", "row-gutter",
+      "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "table-clamp", "table-scroll", "table-sort-link", "tag", "visually-hidden",
     ],
   },
   { name: "button", classes: "btn", sheets: ["page", "surfaces"] },
@@ -234,7 +233,7 @@ const cellRoles = [
 
 // A child of one parent that `:is()` asks to be a child of another: both
 // parents are the one element's, so the selector names a parent twice and
-// matches nothing a page draws (`.btn > :is(.words > .token)`).
+// matches nothing a page draws (`.btn > :is(.tag > .icon)`).
 const childInIs = String.raw`/>\s*:is\([^()]*>/`;
 const childInIsMessage = "a child combinator before `:is()` and another inside it ask one element's parent to be both: write each path whole inside `:is()` (`:is(.a > .b, .a > .c > .b)`)";
 const selectorMessage = (selector, message) => {
@@ -274,7 +273,7 @@ export default {
         "css.properties.baseline-source": "the last line's baseline, and a row-columns pair set by its top (tables.css)",
         "css.at-rules.view-transition": "a navigation with no cross-fade",
         "css.properties.break-after.avoid": "a printed heading that may end a page",
-        "css.types.calc-size": "an identifier in a cell its column may narrow until it breaks at its seams",
+        "css.types.calc-size": "a table's column that starts at its longest word, so a short value may wrap beside room",
       },
     },
     // Any other sheet draws none.

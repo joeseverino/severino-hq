@@ -4,7 +4,6 @@ from hq.platform.application.markup_testing import with_class
 
 
 def commands_on(response) -> str:
-    """Every command block's text, one per line: markup that only places a
-    line break (a seam, a kept-whole span) is not part of the command."""
+    """Every command block's text, one per line."""
 
     return "\n".join(block.text for block in with_class(response, "operator-command"))

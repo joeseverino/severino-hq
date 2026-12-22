@@ -3,11 +3,13 @@ and the reading of the whole that refuses a document saying a thing twice, or
 a part of it not at all."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
 from hq.platform.application.display_words import refused
+from hq.platform.application.json_schemas import spell_spaces
 
 
 class OpenAPIError(RuntimeError):
@@ -36,6 +38,8 @@ _NAME_MAPS = frozenset(
 # The one object written bare by design: every list's own route narrows the
 # base's items to its row type through ``allOf``.
 _NARROWED = "components/schemas/ResourceCollection/properties/items/items"
+# The shorthands of a pattern the two readers of it take differently.
+_BY_READER = re.compile(r"(?<!\\)(?:\\\\)*(\\[wWdDbB])")
 
 
 def _parts(value: Any, path: str = "", *, names: bool = False) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -111,6 +115,11 @@ def _refused(document: dict[str, Any]) -> Iterator[str]:
                     "declared, or the docstring of the type it refers to."
                 )
     for path, part in _parts(document):
+        if isinstance(pattern := part.get("pattern"), str) and (shorthand := _BY_READER.search(pattern)):
+            yield (
+                f"{path} has a pattern with {shorthand[1]}, which HQ reads as every script's and JSON Schema as "
+                "ASCII's: write the characters out, [0-9] or [A-Za-z0-9_]."
+            )
         if part == {"type": "object"} and path != _NARROWED:
             yield (
                 f"{path} is an object naming none of its fields: declare a TypedDict, each field with "
@@ -144,6 +153,8 @@ def said_wrong(said: str) -> None:
 def said_once(document: dict[str, Any]) -> dict[str, Any]:
     """``document``, said wrong (``said_wrong``) when it says a thing twice or a part of it not at all."""
 
+    for _, part in _parts(document):
+        spell_spaces(part)
     if problems := list(_refused(document)):
         said_wrong(f"{len(problems)} parts of the API document are said wrong, first: {problems[0]}")
     return document

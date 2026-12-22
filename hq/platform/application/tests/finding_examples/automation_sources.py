@@ -21,7 +21,7 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
 
     def given() -> ExitStack:
         from ...automation_runs import resource_key
-        from ...automation_sources import head_flows
+        from ...automation_sources import head_flow
         from ...instances import file_in
 
         adopted = manifest(id=PLAYBOOK, input_type=Revision, hosts=(APP,), previews_head=True)
@@ -47,7 +47,7 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
                 }
             },
         )
-        file_in(preview, head_flows(adopted, preview.input))
+        file_in(preview, head_flow(adopted, preview.input))
         stack = ExitStack()
         for name, value in (
             ("automation_sources.operation_registry", {PLAYBOOK: adopted}),

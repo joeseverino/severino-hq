@@ -6,7 +6,7 @@ names, not fields to fill, so they are drawn as facts.
 {% endcomment %}
 {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
 {% comment %}A switch on no record says where it stands first.{% endcomment %}
-{% if switch.state and not command.target_kind %}
+{% if switch.state and not command.target %}
   {% facts %}{% fact switch.label value=switch.state %}{% endfacts %}
 {% endif %}
 {% for field in form.primary_fields %}

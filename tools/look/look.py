@@ -36,7 +36,6 @@ from hq.platform.application.ui import counted
 from hq.platform.core import append_only, seeds
 from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
-from hq.platform.core.speculation import NOT_A_NAVIGATION
 from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -45,15 +44,8 @@ from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, add_css, fin
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
-from tools.browser.survey import (
-    survey_checks,
-)
-from tools.browser.widths import (
-    WIDTHS,
-)
+from tools.browser.survey import example_page, examples, survey_checks
 from tools.look import changed, shares
-
-# dev:look runs perf in its share, and perf declares what it draws.
 from tools.look.asked import (
     _ASKED,
     _CLOCK,
@@ -63,12 +55,12 @@ from tools.look.asked import (
     _checked,
     _css,
     _listed,
-    _processes,
     _script,
     _shooting,
     _shown,
     catalog_pages,
     declared_flags,
+    entries_named,
     refuse,
     this_run,
 )
@@ -96,10 +88,8 @@ from tools.look.report import (
     defects,
     drawn_only_here,
     failed_pages,
-    failing,
     found_lines,
     looked,
-    reported,
 )
 from tools.look.states import VIEWER, States, _address, _shot
 from tools.look.tables import TABLES
@@ -154,15 +144,14 @@ DRAWN_WITH = (
     "open_folds",
     "expand",
     "no_script",
-    "deep",
     "composed",
     "css",
 )
 
 
 # What a look of one page at one width, the one a finding names, is drawn
-# without: no base to compare with, no other width, no page followed from it.
-_ONE_PAGE = frozenset({"base", "widths", "deep"})
+# without: no base to compare with, no other width.
+_ONE_PAGE = frozenset({"base", "widths"})
 
 
 # What the console errors, uncaught errors and policy refusals a page had are
@@ -177,13 +166,6 @@ _TRANSPORT = frozenset({"host", "cookie", "content-length", "connection", "accep
 
 # The header a region asks for its page's part by, as a browser route names it.
 _REGION = fragments.HEADER.lower()
-
-
-# The links a page offers a reader to go to: same origin, a page rather than a
-# file, a dialog or a region answered in place, as speculation judges them.
-_LINKS = """(notANavigation) => [...document.querySelectorAll('main a[href]')]
-  .filter((a) => a.origin === location.origin && !a.matches(notANavigation))
-  .map((a) => a.pathname + a.search)"""
 
 
 def _flush() -> None:
@@ -249,7 +231,7 @@ class Look(States):
     pages_asked: str
     left_alike: int
     tree_store: Path
-    # Each estate page asked for by its address, the pages followed added.
+    # Each estate page asked for by its address.
     addresses: dict[str, str]
     # Where the saved demo is served, when a demo page is asked.
     demo_origin: str
@@ -300,7 +282,7 @@ class Look(States):
         cls.dealt = asked.pages
         # What the shares are asked, which a base's narrowing replaces (`unchanged_left_out`).
         cls.pages_asked, cls.left_alike = _asked().text(_ASKED), 0
-        cls.share_at = shares.this_share() or (1, _processes(len(asked.pages), shares.granted()))
+        cls.share_at = shares.this_share() or (1, shares.processes(len(asked.pages), shares.granted()))
         cls.asked = shares.mine(asked.pages, cls.share_at)
         # The base next, while nothing of this run's holds memory but Django.
         cls.base, cls.base_measured, cls.base_errors, cls.base_kept, cls.base_unfit = None, {}, {}, [], ""
@@ -357,11 +339,7 @@ class Look(States):
         cls.dealt = [name for name in cls.dealt if name not in alike]
         cls.asked = shares.mine(cls.dealt, cls.share_at)
         # Beside the entries kept, each word asked that names none (estate/all), as asked.
-        named = [
-            word
-            for word in _asked().repeated(_ASKED)
-            if not any(entry == word or entry.startswith((f"{word}/", f"{word}-")) for entry in catalog.CATALOG)
-        ]
+        named = [word for word in _asked().repeated(_ASKED) if not entries_named(word)]
         cls.pages_asked = shlex.join([*(name for name in cls.dealt if name in catalog.CATALOG), *named])
         return cls.pages_asked
 
@@ -398,7 +376,9 @@ class Look(States):
         entries = catalog_pages(pages)
         cls.entries = frozenset(entries)
         cls.lists = tuple(name for name in derived_pages() if name in pages)
+        cls.examples = {name: example for name, (_, example, _) in examples().items() if name in pages}
         rendered = stress_pages(pages) | entries
+        rendered |= {name: example_page(example) for name, example in cls.examples.items()}
         if set(pages) & set(REFERENCE_PAGES):
             rendered |= render_reference()
         # Last: the stress estates are rolled back, the example estate is
@@ -532,6 +512,8 @@ class Look(States):
         else:
             self.on_estate = False
             super().open(name, width)
+            if example := self.examples.get(name):
+                self.set_up_example(example)
         # The viewer mounts on its root wherever a page carries one: the
         # reference HQ serves and the gate's copy in the operator's dark theme.
         reference = self.page.locator(self.css(SELECTORS["reference"])).count() > 0
@@ -570,8 +552,6 @@ class Look(States):
         self.unanswered_pages = {}
         # Each page and width the rule ran to its end on, whatever it found.
         self.judged_at = {}
-        if _asked().switch("deep"):
-            self.follow((self.widths_asked or WIDTHS)[0])
         self.measured = {}
         found = self.look_at_every_page(rule)
         looked = shares.Looked(
@@ -622,7 +602,7 @@ class Look(States):
             head += f"\n{self.base_unfit}" if self.base_unfit else ""
             kept = this_run() / REPORT
             kept.write_text(f"{head}\n{judged}\n{report}\n", encoding="utf-8")
-            printed = [f"Page by page: {_shown(kept)}", *self.reports(rule, found), *said, *printed]
+            printed = [f"Page by page: {_shown(kept)}", *said, *printed]
             if self.base is not None and (alone := drawn_only_here(self.base, found)):
                 printed.append(f"{', '.join(alone)}: {DRAWN_ONLY_HERE.format(ref)}")
             # A line for each new finding, or each defect with every page and
@@ -656,13 +636,13 @@ class Look(States):
         changed = [tree_changed(self.tree, moved)] if moved else []
         print(*printed, *unanswered, *self.unlooked, *unfit, processes, shots, *changed, sep="\n", flush=True)
         if rule:
-            again = [*failed_pages(failing(rule, found)), *(name for (name, _), heard in self.errors.items() if heard)]
+            again = [*failed_pages(found), *(name for (name, _), heard in self.errors.items() if heard)]
             self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
         return [*failed, *unanswered, *self.unlooked]
 
     def drew_differently(self, found, ref) -> list[str]:
         """A line for each shot drawn differently at ``ref``, then where the
-        pairs are kept side by side (`changed.write`); a report, failing nothing."""
+        pairs are kept side by side (`changed.write`), failing nothing."""
 
         looked = [(name, width, _shot(name, width)) for name, width in found]
         moved = changed.changed(looked, this_run() / BASE_OUT)
@@ -671,17 +651,6 @@ class Look(States):
         folder = changed.write(moved, len(looked), this_run(), f"{said}; {alike}")
         drew = f"{len(moved)} of {len(looked)} shots drew differently ({alike}): {_shown(folder)}/"
         return [*map(changed.line, moved), drew]
-
-    def reports(self, rule, found) -> list[str]:
-        """Each report the look found, which fails nothing (`Check.role`),
-        with the shot of the page it was found on."""
-
-        lines = []
-        for name, width, line in reported(rule, found):
-            lines.append(f"report: {name} at {width}: {line}")
-            if self.shooting:
-                lines.append(f"  shot {_shown(_shot(name, width))}")
-        return lines
 
     def tell_the_gate(self, rule, verdict, blamed):
         """What the rule judged, under its verdict, and the look that runs it
@@ -784,24 +753,6 @@ class Look(States):
             report.unlink(missing_ok=True)
         return said, looked(self.shots, said, rule, _shown(report), errors)
 
-    def follow(self, width):
-        """Every page the estate pages asked for link to, one per address."""
-
-        seen = {urlsplit(self.addresses[name]).path for name in self.asked if is_estate(name)}
-        for name in [name for name in self.asked if is_estate(name)]:
-            stall_watch.mark(f"dev:look following the links of {name}")
-            self.visit(self.addresses[name], width)
-            for address in self.page.evaluate(_LINKS, NOT_A_NAVIGATION):
-                path = urlsplit(address).path
-                if path in seen or path.startswith(settings.STATIC_URL):
-                    continue
-                seen.add(path)
-                followed = estate_name(address)
-                self.addresses[followed] = address
-                self.asked.append(followed)
-        # Each page followed from is looked at again at this width, and says them then.
-        self.refusals_so_far()
-
     def asked_for(self):
         """The rule the task was given, with the widths, the CSS it adds and
         what else it reads as it looks."""
@@ -828,14 +779,8 @@ class Look(States):
         if refused := self.refused(name, width):
             return self.shoot_failure(name, width, refused)
         self.draw_as_asked(name, width)
-        opened = self.open_operation(name, width) if self.on_reference and _asked().text("operation") else None
-        shows = f"with {opened.label} opened" if opened else ""
-        # After --open, --expand and --operation, so it reads the page the shot shows.
-        bands = self.take_shot(name, width, lambda: self.screenshot(name, width, shows=shows), shows=shows)
-        if opened:
-            self.say_where(opened, bands)
-        if _asked().switch("columns"):
-            self.measure_columns(name, width)
+        # After --open and --expand, so it reads the page the shot shows.
+        self.take_shot(name, width, lambda: self.screenshot(name, width))
         self.width = width
         said = self.judged(name, width, rule) if rule else []
         if rule and _asked().switch("open"):

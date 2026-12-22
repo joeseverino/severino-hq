@@ -1,4 +1,4 @@
-"""Policy amendments, each a derivation of the declared policy document that ``amendment`` proposes.
+"""Policy amendments, each a derivation of the declared policy document that ``amend`` proposes.
 
 A derivation reads only HQ's declared policy and its readings (the record a
 capability targets, where that record justifies the change), never the
@@ -14,7 +14,6 @@ from typing import Annotated, Any, Final
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.models import ManagedResource
 
 from .describe import Describe
@@ -23,11 +22,11 @@ from .records.saves import held
 from .resource_operations import ResourceSaved
 from .ui import counted
 lazy from . import tailnet
-lazy from .approval_subjects import COMPARED, ApprovalSubject, measured_by
+lazy from .approval_subjects import COMPARED, ApprovalSubject
 lazy from .approvals import baseline_of
 lazy from .capabilities import Consented
-lazy from .infrastructure import MANAGED_RECORD, ManagedResourceCommand, save_managed_resource
-lazy from .resource_operations import refuse_while_drifted
+lazy from .infrastructure import ManagedResourceCommand, save_managed_resource
+lazy from .resource_operations import OperationCommand, refuse_while_drifted
 lazy from .tailnet import POLICY_KIND
 lazy from .tailnet_loopback import loopback_grants, moved_tests
 
@@ -176,10 +175,10 @@ class PolicyAmended(ResourceSaved):
     change: Annotated[str, Describe("What the amendment changes, in a clause.")]
 
 
-def _amended(targets: str, reads: Reads, target: ManagedResource) -> tuple[ManagedResource, dict[str, Any], str]:
+def _amended(reads: Reads, target: ManagedResource) -> tuple[ManagedResource, dict[str, Any], str]:
     """The declared policy, its spec with the derived document, and what moved."""
 
-    if targets == POLICY_KIND:
+    if target.kind == POLICY_KIND:
         policy = target
     elif (policy := ManagedResource.objects.filter(kind=POLICY_KIND).first()) is None:
         raise PolicyError("The tailnet policy is not managed in HQ.")
@@ -189,49 +188,34 @@ def _amended(targets: str, reads: Reads, target: ManagedResource) -> tuple[Manag
     return policy, {**policy.spec, "document": document}, summary
 
 
-def amendment(derive: Derivation) -> Callable[..., PolicyAmended]:
-    """The capability handler proposing what ``derive`` makes of the policy it targets."""
+def amend(
+    command: OperationCommand,
+    *,
+    consented: Consented,
+    current: ManagedResource,
+    expected_updated_at: str | None = None,
+    reads: Reads,
+) -> PolicyAmended:
+    """Propose the amendment ``reads`` derives from the record targeted, as its
+    caller last read it, refused while the live policy differs from HQ's copy."""
 
-    return justified_amendment(POLICY_KIND, lambda _policy: derive, derive.__doc__)
+    del command
+    policy, spec, summary = _amended(reads, held(current, expected_updated_at))
+    result = save_managed_resource(
+        ManagedResourceCommand(key=policy.key, kind=policy.kind, spec=spec, enabled=policy.enabled),
+        consented=consented,
+        current=policy,
+    )
+    return {**result, "change": summary}
 
 
-def justified_amendment(targets: str, reads: Reads, doc: str | None = None) -> Callable[..., PolicyAmended]:
-    """The capability handler proposing the amendment ``reads`` derives from
-    the record it targets, a ``targets`` record, refused while the live policy
-    differs from HQ's copy. A held call is measured as the policy before and
-    after, which its approval shows."""
+def amended(_command: OperationCommand, current: ManagedResource, *, reads: Reads) -> ApprovalSubject:
+    """What a held amendment is measured against: the policy before and after."""
 
-    def subject(_command, target) -> ApprovalSubject | None:
-        found = ManagedResource.objects.filter(key=str(target)).first()
-        if found is None or found.kind != targets:
-            # Held as any record is, and refused as the handler refuses it once approved.
-            return None if found is None else ApprovalSubject(found.kind, found.key, baseline_of(found))
-        policy, spec, _summary = _amended(targets, reads, found)
-        return ApprovalSubject(
-            policy.kind, policy.key, {**baseline_of(policy), COMPARED: {"before": policy.spec, "after": spec}}
-        )
-
-    @measured_by(subject)
-    def handler(
-        command,
-        *,
-        consented: Consented,
-        current_key: str,
-        expected_updated_at: str | None = None,
-    ) -> PolicyAmended:
-        del command
-        # The record targeted, as the caller last read it.
-        found = held(ManagedResource, MANAGED_RECORD, {"key": current_key, "kind": targets}, expected_updated_at)
-        policy, spec, summary = _amended(targets, reads, found)
-        result = save_managed_resource(
-            ManagedResourceCommand(key=policy.key, kind=policy.kind, spec=spec, enabled=policy.enabled),
-            consented=consented,
-            current_key=policy.key,
-        )
-        return {**result, "change": summary}
-
-    handler.__doc__ = doc or reads.__doc__
-    return handler
+    policy, spec, _summary = _amended(reads, current)
+    return ApprovalSubject(
+        policy.kind, policy.key, {**baseline_of(policy), COMPARED: {"before": policy.spec, "after": spec}}
+    )
 
 
 def paths_shut_for(resource: ManagedResource) -> Derivation:
@@ -281,6 +265,9 @@ def paths_shut_for(resource: ManagedResource) -> Derivation:
     return allowing
 
 
-remove_empty_groups = amendment(policy_without_empty_groups)
-remove_loopback_ports = amendment(policy_without_loopback_ports)
-allow_reach = justified_amendment(CERTIFICATE_KIND, paths_shut_for)
+def empty_groups(_policy: ManagedResource) -> Derivation:
+    return policy_without_empty_groups
+
+
+def loopback_ports(_policy: ManagedResource) -> Derivation:
+    return policy_without_loopback_ports

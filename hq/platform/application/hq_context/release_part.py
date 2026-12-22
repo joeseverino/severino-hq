@@ -15,10 +15,10 @@ from ..labels import short_commit
 from ..moments import moment
 from ..projection import iso
 from ..tone import Phrase, Tone
-lazy from ..entity_links import web_url
 lazy from ..github_estate import repository_for
 lazy from ..plugins import installed_plugins
 lazy from ..routes import reverse
+lazy from ..web_addresses import web_url
 
 
 @dataclass(frozen=True, slots=True)

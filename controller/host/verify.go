@@ -64,29 +64,26 @@ var unrestricted = regexp.MustCompile(`(?m)(^|[\s:])ALL\s*$`)
 // through one sudo rule and may run nothing else through sudo that HQ does
 // not render. Only root can list another account's rules without a password.
 func (m *Machine) runnerRules(ctx context.Context) []string {
-	output := func(name string, args ...string) (string, error) {
-		out, err := m.Command(ctx, name, args...).Output()
-		return strings.TrimSpace(string(out)), err
-	}
-	listed, _ := output("systemctl", "list-units", "--all", "--plain", "--no-legend", "actions.runner.*.service")
-	var units []string
-	for line := range strings.SplitSeq(listed, "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			units = append(units, fields[0])
-		}
+	units, err := m.Units.Loaded(ctx, "actions.runner.*.service")
+	if err != nil {
+		return []string{"could not ask systemd for the Actions runner's unit: " + err.Error()}
 	}
 	if len(units) != 1 {
 		return []string{"expected one Actions runner unit, found: " + cmp.Or(strings.Join(units, " "), "none")}
 	}
-	user, _ := output("systemctl", "show", "-p", "User", "--value", units[0])
+	unit, err := m.Units.Unit(ctx, units[0])
+	if err != nil {
+		return []string{"could not ask systemd whom the Actions runner runs as: " + err.Error()}
+	}
+	user := unit.User
 	if user == "" || user == "root" {
 		return []string{fmt.Sprintf("the Actions runner runs as '%s'; it must run as the deploy account", cmp.Or(user, "root"))}
 	}
-	rules, err := output("sudo", "-n", "-l", "-U", user)
+	listed, err := m.Command(ctx, "sudo", "-n", "-l", "-U", user).Output()
 	if err != nil {
 		return []string{fmt.Sprintf("could not list %s's sudo rules: %s", user, refusal(err))}
 	}
-	program := filepath.Join(m.Lib, hostRelative)
+	rules, program := strings.TrimSpace(string(listed)), filepath.Join(m.Lib, hostRelative)
 	deploy := program + " deploy *"
 	var drift []string
 	switch {

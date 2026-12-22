@@ -11,6 +11,7 @@ from hq.platform.application.describe import Describe
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
+from ..observations.caddy import CaddyRouteRecord
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 from .contracts import ServedCertificate
 
@@ -179,12 +180,7 @@ DEFINITION = ProviderSpec(
             ("upstream", "to_requested_host"),
         ),
     ),
-    sample_record={
-        "connection_ref": "an-edge",
-        "domain": "app.example.com",
-        "upstream": "app:8080",
-        "to_requested_host": False,
-    },
+    record=CaddyRouteRecord,
     # HQ's file holds only the routes it declares, so a route no declaration
     # accounts for is in the operator's Caddyfile. Declaring it would write a
     # second site block for a name the operator's file already serves.

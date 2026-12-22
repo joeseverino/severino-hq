@@ -372,7 +372,7 @@ def _kinds(*, by_word: bool, named: bool, records: bool) -> str:
     kinds = "estate/<path>, a path" + (", the last word of one estate page's path" if by_word else "")
     kinds += ", a route name" + (", a page by name" if named else "")
     kinds += ", a route that takes a record, template:<name>" if records else ""
-    return f"A page is {kinds}, estate/all or all."
+    return f"A page is {kinds}, {'catalog/all, ' if named else ''}estate/all or all."
 
 
 def pages(

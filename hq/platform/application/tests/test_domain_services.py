@@ -4,14 +4,15 @@ from datetime import date
 
 from django.test import TestCase
 
-from hq.domains.docs_index.services import sync_documentation
+from hq.domains.docs_index.services import SYNC, DocumentationSyncCommand, sync_documentation
 from hq.domains.expenses.models import Expense
 from hq.domains.expenses.services import ExpenseCommand, save_expense
 from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import Project
 
+from ..capabilities import execute_capability
 from ..record_errors import RecordNotFound
-from ..security import OPERATOR_CAPABILITIES, Principal, cli_principal
+from ..security import Capability, Principal, cli_principal
 
 
 class ProjectApplicationServiceTests(TestCase):
@@ -34,15 +35,21 @@ class DocumentationSyncTests(TestCase):
     ]
 
     def test_sync_is_idempotent_and_prune_fails_closed(self):
-        agent = Principal("test-agent", "mcp", OPERATOR_CAPABILITIES)
-        first = sync_documentation(self.manifest, principal=agent)
-        second = sync_documentation(self.manifest, principal=agent)
+        first = sync_documentation(DocumentationSyncCommand(self.manifest))
+        second = sync_documentation(DocumentationSyncCommand(self.manifest))
 
         self.assertTrue(first["ok"])
         self.assertEqual(first["stats"]["created"], 1)
         self.assertEqual(second["stats"]["skipped"], 1)
         with self.assertRaises(ValueError):
-            sync_documentation([], principal=agent, prune_orphans=True)
+            sync_documentation(DocumentationSyncCommand([], prune_orphans=True))
+
+    def test_a_sync_that_prunes_takes_the_authority_to_prune(self):
+        syncs = Principal("example-agent", "cli", frozenset({Capability.SYNC_DOCUMENTATION}))
+        pruning = {"manifest": [], "prune_orphans": True, "confirm_prune": True}
+
+        self.assertTrue(execute_capability(SYNC, {"manifest": []}, principal=syncs)["ok"])
+        self.assertEqual(execute_capability(SYNC, pruning, principal=syncs)["error"]["code"], "forbidden")
 
 
 class ExpenseApplicationServiceTests(TestCase):

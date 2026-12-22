@@ -1,7 +1,6 @@
 """What dev:look says once it has looked: its findings page by page, the
 verdict, and how they are matched against a base's, so a finding is new for
-what a change drew and never for which run drew it. A finding of a report
-(`Check.role`) is listed and fails nothing."""
+what a change drew and never for which run drew it."""
 
 import json
 import math
@@ -11,11 +10,11 @@ from collections.abc import Callable
 from itertools import groupby, zip_longest
 
 from hq.platform.core.verdicts import verdicts
-lazy from tools.browser.survey import declared, finding, reports
+lazy from tools.browser.survey import declared, finding
 
 # What a look found, by page and width, each finding a line.
 type Found = dict[tuple[str, int], list[str]]
-# What a look measured, by page and width: `columns` and `eval`, as printed.
+# What a look measured, by page and width: `eval` and `probe`, as printed.
 type Measured = dict[tuple[str, int], dict[str, str]]
 
 
@@ -43,52 +42,17 @@ def failed_pages(found: Found) -> list[str]:
     return list(dict.fromkeys(name for (name, _), said in found.items() if said))
 
 
-def gating(rule: str, said: list[str]) -> list[str]:
-    """What of one page's findings fails: every line but a report's; a rule
-    that says its findings in JSON, by check, fails whole where one of its
-    checks is a gate's."""
-
-    whole = _json(said)
-    if isinstance(whole, dict):
-        return said if not all(map(reports, whole)) else []
-    return [line for line in said if not reports(_check_of(rule, line))]
-
-
-def failing(rule: str, found: Found) -> Found:
-    """What fails of what a look found, page by page (``gating``)."""
-
-    return {key: gating(rule, said) for key, said in found.items()}
-
-
-def reported(rule: str, found: Found) -> list[tuple[str, int, str]]:
-    """Each report a look found, failing nothing, by its page and width."""
-
-    listed = []
-    for (name, width), said in found.items():
-        # A finding said in JSON is said under its check here, as a survey's line is.
-        whole = isinstance(_json(said), dict | list)
-        pairs = _by_check(rule, said)
-        listed += [(name, width, f"{check}: {line}" if whole else line) for check, line in pairs if reports(check)]
-    return listed
-
-
-def _counted_reports(rule: str, found: Found) -> str:
-    listed = len(reported(rule, found))
-    return f"; {listed} report{'s' * (listed != 1)} listed" if listed else ""
-
-
 def verdict_line(rule: str, found: Found) -> str:
     """What a run of ``rule`` came to, with how many pages and widths it
-    judged and how many reports it listed."""
+    judged."""
 
     pages = list(dict.fromkeys(name for name, _ in found))
     widths = list(dict.fromkeys(width for _, width in found))
     at = f"{len(widths)} width{'s' * (len(widths) != 1)} ({', '.join(map(str, widths))})"
-    failed = failed_pages(failing(rule, found))
-    listed = _counted_reports(rule, found)
+    failed = failed_pages(found)
     if not failed:
-        return f"{rule} holds on all {len(pages)} page{'s' * (len(pages) != 1)} at {at}{listed}"
-    return f"{rule} fails on {len(failed)} of {len(pages)} pages at {at}: {', '.join(failed)}{listed}"
+        return f"{rule} holds on all {len(pages)} page{'s' * (len(pages) != 1)} at {at}"
+    return f"{rule} fails on {len(failed)} of {len(pages)} pages at {at}: {', '.join(failed)}"
 
 
 def found_lines(found: Found, report: Callable[[str, int], str] | None = None) -> list[str]:
@@ -104,18 +68,18 @@ def found_lines(found: Found, report: Callable[[str, int], str] | None = None) -
 
 
 def defects(found: Found, rule: str, looked: Callable[[str, int], tuple[str, str]]) -> list[str]:
-    """What fails of what a look found as one verdict per defect
+    """What a look found as one verdict per defect
     (`verdicts`), each with every place it was found at and the look that
     finds it again on one page at one width, as ``looked`` words them; a
     survey's finding opens with its check's name."""
 
     every = [
         finding(check, line, place, again=again, page=name)
-        for (name, width), said in failing(rule, found).items()
+        for (name, width), said in found.items()
         for place, again in [looked(name, width)]
         for check, line in _by_check(rule, said)
     ]
-    return [str(verdict) for verdict in verdicts(every) if not verdict.report]
+    return [str(verdict) for verdict in verdicts(every)]
 
 
 def _json(said: list[str]) -> object:
@@ -242,15 +206,13 @@ def against(ref: str, rule: str, base: Found, branch: Found) -> tuple[str, list[
     if fixed:
         parts.append(f"Fixed against {ref}:\n{grouped(fixed, rule)}")
     parts.append(f"All found here:\n{grouped(branch, rule)}")
-    fails = failing(rule, new)
-    count = sum(map(len, fails.values()))
+    count = sum(map(len, new.values()))
     fixes = f"; {sum(map(len, fixed.values()))} fixed" if fixed else ""
-    listed = _counted_reports(rule, new).replace("listed", "new")
     if count:
-        verdict = f"{rule} against {ref}: {count} new on {', '.join(failed_pages(fails))}{fixes}{listed}"
+        verdict = f"{rule} against {ref}: {count} new on {', '.join(failed_pages(new))}{fixes}"
     else:
         pages = len(dict.fromkeys(n for n, _ in branch))
-        verdict = f"{rule} against {ref}: nothing new fails on {pages} pages{fixes}{listed}"
+        verdict = f"{rule} against {ref}: nothing new on {pages} pages{fixes}"
     printed = [f"new: {name} at {width}: {line}" for (name, width), said in new.items() for line in said]
     return "\n".join([*parts, verdict]), [*printed, verdict], bool(count)
 
@@ -264,7 +226,7 @@ def closing(rule: str, found: Found, base: Found | None, ref: str) -> tuple[str,
     if base is not None:
         return against(ref, rule, base, found)
     verdict = verdict_line(rule, found)
-    return f"{grouped(found, rule)}\n{verdict}", [verdict], bool(failed_pages(failing(rule, found)))
+    return f"{grouped(found, rule)}\n{verdict}", [verdict], bool(failed_pages(found))
 
 
 def beside(ref: str, ours: str, theirs: str | None) -> str:

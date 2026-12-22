@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypedDict
 from django.utils import timezone
 from pydantic import Field
 
-from hq.platform.application.json_schemas import MESSAGE, POINTER, Day
+from hq.platform.application.json_schemas import MESSAGE, Day
 
 # Cloudflare's widest accepted query is 13w2d. HQ backfills a quarter on first
 # sight, then keeps the last few completed days warm so late provider updates
@@ -49,7 +49,7 @@ class AnalyticsPlan(TypedDict):
 # A count of days or samples, which is never negative.
 Count = Annotated[int, Field(ge=0)]
 # A 75th percentile in milliseconds, null when there were no samples.
-Percentile = Annotated[int | None, POINTER, Field(ge=0)]
+Percentile = Annotated[int | None, Field(ge=0)]
 
 
 @MESSAGE
@@ -58,7 +58,7 @@ class AnalyticsRow(TypedDict):
 
     dimension: Literal["path", "referrer", "country", "device", "browser", "os"]
     value: Annotated[str, Field(max_length=512)]
-    date: Annotated[str | None, POINTER]
+    date: str | None
     pageviews: Count
     visits: Count
     sample_interval: Annotated[int, Field(ge=1)]
@@ -68,9 +68,9 @@ class AnalyticsRow(TypedDict):
 class AnalyticsVitals(TypedDict):
     """One day's site-wide Core Web Vitals."""
 
-    date: Annotated[str | None, POINTER]
+    date: str | None
     sample_interval: Annotated[int, Field(ge=1)]
-    cumulative_layout_shift: Annotated[float | None, POINTER, Field(json_schema_extra={"x-go-type": "float64"})]
+    cumulative_layout_shift: float | None
     largest_contentful_paint_ms: Percentile
     """p75 in milliseconds; null when there were no samples."""
     interaction_to_next_paint_ms: Percentile

@@ -114,7 +114,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        said = Cell.toned(worst["label"].removeprefix(link.label).strip(), worst["status"])
+        said = Cell.toned(" ".join(worst["label"].replace(link.label, "").split()), worst["status"])
         return replace(Cell.of(link), parts=Listed(said, join="spaced"), role="prose")
 
     def traffic(hostname: str) -> Cell:

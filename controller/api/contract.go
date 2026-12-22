@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -124,4 +125,12 @@ func MustPrefixes(schema string, path ...string) []netip.Prefix {
 // MustPattern compiles the pattern keyword at the path.
 func MustPattern(schema string, path ...string) *regexp.Regexp {
 	return regexp.MustCompile(MustKeyword(schema, append(path, "pattern")...))
+}
+
+// MustAdmit is whether the contract takes a string at a path of keys under a
+// component schema: its pattern and its greatest length.
+func MustAdmit(schema string, path ...string) func(string) bool {
+	pattern := MustPattern(schema, path...)
+	limit := MustLimit(schema, append(slices.Clip(path), "maxLength")...)
+	return func(value string) bool { return len(value) <= limit && pattern.MatchString(value) }
 }
