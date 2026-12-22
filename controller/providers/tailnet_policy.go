@@ -362,20 +362,21 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.Tailsc
 	return []runtime.TailscalePolicyRecord{record}, nil
 }
 
-// reachByDevice asks Tailscale who may reach each device's IPv4 address on
-// the ports worth asking about under the live policy.
-func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.TailscaleDeviceRecord) map[string][]runtime.TailnetReach {
+// readReach asks Tailscale who may reach each device's IPv4 address on the
+// ports worth asking about under the live policy, and says it on the device.
+// Without the policy, reach stays unread.
+func (r *Registry) readReach(ctx context.Context, devices []runtime.TailscaleDeviceRecord) {
 	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
-		return nil
+		return
 	}
 	document, err := client.tailnetPolicy(ctx)
 	if err != nil {
-		return nil
+		return
 	}
 	view, err := document.view()
 	if err != nil {
-		return nil
+		return
 	}
 	members := view.Groups
 	flatten := func(names []string) []string {
@@ -393,10 +394,11 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.Tailscal
 	}
 
 	asking := r.portsWorthAsking(ctx)
-	found := map[string][]runtime.TailnetReach{}
-	for _, device := range devices {
+	for i := range devices {
+		reach := []runtime.TailnetReach{}
+		devices[i].Reach = &reach
 		address := ""
-		for _, candidate := range device.Addresses {
+		for _, candidate := range devices[i].Addresses {
 			if !strings.Contains(candidate, ":") {
 				address = candidate
 				break
@@ -420,11 +422,10 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.Tailscal
 				rules = append(rules, runtime.TailnetReachRule{Who: sortedCopy(match.Users), To: sortedCopy(match.Ports), Line: &match.LineNumber})
 			}
 			if len(who) > 0 {
-				found[device.Name] = append(found[device.Name], runtime.TailnetReach{Port: port, Who: flatten(sortedKeys(who)), Rules: rules})
+				reach = append(reach, runtime.TailnetReach{Port: port, Who: flatten(sortedKeys(who)), Rules: rules})
 			}
 		}
 	}
-	return found
 }
 
 // tailnetBasePorts are asked about on every device: the well-known SSH, DNS,

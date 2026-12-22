@@ -1,9 +1,10 @@
 # The toolchain and every gate, declared once.
 #
 #   mise install        the pinned tools (versions here, checksums in mise.lock);
-#                       a lazy one installs on its first use; a github:
-#                       one needs lazy_bins for its shim, and `mise which`
-#                       finds it only once installed
+#                       a lazy one installs on its first use, and a gate
+#                       that runs one names it (`mise x <tool> -- <command>`),
+#                       since gates run at once and one's first install
+#                       rebuilds the shims another would start from
 #   mise run fast       the inner loop: only what the change touches
 #   mise run check      every gate CI runs; --release before a release
 #   mise run <job>      one of CI's jobs: lint, test, browser, build, scan
@@ -151,7 +152,7 @@ lazy_bins = ["otel-tui"]
 
 # The code graph the structural bar indexes with. Linux takes the portable
 # (static) build so the runner needs no matching libc. Lazy: only
-# lint:structural runs it, and its first run of the command installs it.
+# lint:structural runs it.
 [tools."github:DeusData/codebase-memory-mcp"]
 version = "0.13.0"
 lazy = true

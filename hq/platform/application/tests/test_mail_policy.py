@@ -167,10 +167,10 @@ class ReceivingTests(SimpleTestCase):
         # No mail service set a record that says there is none.
         self.assertEqual(section.source, "")
 
-    def test_mail_servers_are_named_and_counted(self):
+    def test_the_operator_is_named_and_its_servers_counted(self):
         section = _receiving((self.mx("mx1.example.net", 10), self.mx("mx2.example.net", 20)))
 
-        self.assertEqual(section.answer, "mx1.example.net, mx2.example.net")
+        self.assertEqual(section.answer, "example.net")
         self.assertIn("2 mail servers", section.detail)
         self.assertFalse(section.null_mx)
 

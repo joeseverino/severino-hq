@@ -10,6 +10,7 @@ from hashlib import sha256
 from typing import Annotated
 
 from hq.domains.control_plane.models import Applied
+from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import observed, unswept
 
 from .action_links import ActionLink as TopologyAction
@@ -428,6 +429,13 @@ class RelationGroup:
             item.source is None and item.observed_at is None and not item.stale and not item.entity.detail
             for item in self.items
         )
+
+    @property
+    def read_as(self) -> str:
+        """The kind of list its ends are: sentences read down, one to a line, and names along a line."""
+
+        said = (OBSERVATIONS.get(item.entity.kind) for item in self.items)
+        return "down" if any(spec and spec.counts for spec in said) else "dots"
 
     @property
     def shared(self) -> Relationship | None:

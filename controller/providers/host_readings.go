@@ -40,7 +40,7 @@ func (r *Registry) admitHostReadings() {
 			continue
 		}
 		r.readers[string(reading.Kind)] = func(context.Context) ([]any, error) { return reading.Read(r.Env.Held) }
-		r.readsHeld(reading.Kind, func() bool { return host.Holds(r.Env.Held, string(reading.Kind)) })
+		r.readsHeld(reading.Kind)
 	}
 	read(r, runtime.ResourceKindHostPerimeter, r.hostPerimeter)
 	read(r, runtime.ResourceKindHostEdgeReboot, r.hostEdgeReboot)

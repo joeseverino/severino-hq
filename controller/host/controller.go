@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"io/fs"
@@ -252,9 +251,6 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		box.tell(controllerOutEnv, controllerOut)
 		box.tell("SEVERINO_HQ_SOURCE_REPOSITORY", source)
 		if err := c.lendHeld(ctx, run, &box); err != nil {
-			return err
-		}
-		if err := c.lendTailnet(ctx, run, &box); err != nil {
 			return err
 		}
 		c.lendArchive(&box)
@@ -604,25 +600,6 @@ func (c *Controller) roots(run string, to *container) error {
 	}
 	to.tell("HQ_CONTROLLER_CA_FILE", controllerCA)
 	return c.give(to, run, "ca.pem", bundle, controllerCA)
-}
-
-// lendTailnet lends the pass the tailnet daemon's status as it answered it.
-func (c *Controller) lendTailnet(ctx context.Context, run string, to *container) error {
-	status, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/status")
-	if err == nil {
-		if err := c.give(to, run, "tailnet.json", status, "/run/severino-hq/tailnet.json"); err != nil {
-			return err
-		}
-	}
-	// A host with no daemon has no tailnet to read. A status over its bound is
-	// named without its file, so HQ reports the reading as missing.
-	if err == nil || errors.Is(err, errTailnetLimit) {
-		to.tell("SEVERINO_TAILNET_STATUS", "/run/severino-hq/tailnet.json")
-	}
-	if errors.Is(err, errTailnetLimit) {
-		fmt.Fprintf(c.Stderr, "The tailnet reading was not taken: %v\n", err)
-	}
-	return nil
 }
 
 // backupTarget is where a pass finds the archive it is lent.

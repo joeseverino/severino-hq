@@ -11,10 +11,13 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.names import normalized_hostname
 
 from .card_items import Insight
 from .entity_links import entity_link
+from .known_hosts import operator
 from .lists import split_list
 from .tone import Tone
 from .ui import agreed, counted, ended, measured
@@ -514,7 +517,8 @@ def _receiving(mx: tuple[Any, ...]) -> MailSection:
         answer = "None, on purpose"
         detail = "A null MX tells senders at once that this domain takes no mail."
     elif mx:
-        answer = ", ".join(sorted({r.content for r in mx}))
+        # Who has the mailbox, each operator once: the servers are the section's records.
+        answer = get_text_list(list(dict.fromkeys(operator(r.content) for r in mx)), "and")
         detail = f"{counted(len(mx), 'mail server', 'mail servers')}, tried in priority order."
     else:
         answer = "Nobody"

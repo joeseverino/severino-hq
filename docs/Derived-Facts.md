@@ -238,8 +238,9 @@ Each pass gets one directory (`HQ_CONTROLLER_HELD`) with a document per row,
 holding the records or root's reason for none, which is a failed read that
 keeps the last one. A row the host has nothing for has no document, and its
 kind reads `Not connected` (`hasSource` in
-`controller/providers/controller.go`). The tailnet daemon's status alone is a
-file of its own (`SEVERINO_TAILNET_STATUS`). Each is a kind of its own, never a field
+`controller/providers/controller.go`). A row that is `joined` is part of its
+kind: the kind's reader merges it with what else says the kind, as the tailnet
+daemon's devices are with the Tailscale API's. Each is a kind of its own, never a field
 of another kind's record, so a run not handed it cannot store an empty value
 over the last reading (`TestEveryReadingOfRootsIsItsKindsReport`).
 

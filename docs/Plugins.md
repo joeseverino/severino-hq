@@ -1621,7 +1621,9 @@ class Note(models.Model):
   `get_absolute_url` is a kind of its own, named by its model label. `requires`
   is the capability a viewer needs before a row is named to them: without it
   the picker does not offer the kind and a page shows nothing for the
-  reference. `role` lets a host field take the model without naming it.
+  reference. `role` lets a host field take the model without naming it. `note`
+  names an attribute that tells two rows of one name apart, said beside the
+  name in a form's choices only where another row shares it.
 - **Showing one.** `{% reference note "about" as thing %}` then
   `{% entity thing %}`. A reference that names nothing is its stored name as
   plain text, never an error.

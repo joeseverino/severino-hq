@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -89,7 +90,7 @@ func act[S, O any](r *Registry, action runtime.ResourceAction, handler func(cont
 func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O, bool) (Result, error), invalid string, planReadsNoSpec bool) {
 	name, verb, _ := strings.Cut(string(action), ":")
 	kind := runtime.ResourceKind(name)
-	contracted(kind, "spec", reflect.TypeFor[S]())
+	mustSpec(kind, reflect.TypeFor[S]())
 	r.action(kind, verb, func(ctx context.Context, rawSpec, rawObserved Object, apply bool) (Result, error) {
 		spec, err := decodePayload[S](rawSpec)
 		if err != nil && (apply || !planReadsNoSpec) {
@@ -221,22 +222,22 @@ func (r *Registry) action(kind runtime.ResourceKind, action string, handler Acti
 	r.actions[key] = handler
 }
 
-// contracted refuses at start a type that is not the contract's for this part
-// of the kind, or one that embeds it first.
-func contracted(kind runtime.ResourceKind, part string, held reflect.Type) {
+// mustSpec panics unless held is the spec the contract names for the kind, or
+// embeds it first.
+func mustSpec(kind runtime.ResourceKind, held reflect.Type) {
 	if held.Name() != "" && held.NumField() > 0 && held.Field(0).Anonymous {
 		held = held.Field(0).Type
 	}
-	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + part
+	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "spec"
 	if strings.ToLower(held.Name()) != name || held.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
-		panic(held.String() + " is not the contract's " + part + " of " + string(kind))
+		panic(held.String() + " is not the contract's spec of " + string(kind))
 	}
 }
 
 // read declares the kind's reader by the type its records are, which is the
 // one the contract names for the kind: HQ drops what any other holds beside it.
 func read[T any](r *Registry, kind runtime.ResourceKind, records func(context.Context) ([]T, error)) {
-	contracted(kind, "record", reflect.TypeFor[T]())
+	runtime.MustRecord[T](kind)
 	if _, exists := r.readers[string(kind)]; exists {
 		panic("duplicate native controller reader: " + string(kind))
 	}
@@ -282,9 +283,9 @@ type heldSource struct {
 }
 
 // readsHeld declares, beside the kind's reader, that it can also be read
-// from what this controller holds when no connection reads it.
-func (r *Registry) readsHeld(kind runtime.ResourceKind, has func() bool) {
-	r.declareHeld(kind, heldSource{has: has})
+// from what root read on the machine when no connection reads it.
+func (r *Registry) readsHeld(kind runtime.ResourceKind) {
+	r.declareHeld(kind, heldSource{has: func() bool { return host.Holds(r.Env.Held, string(kind)) }})
 }
 
 // readsOnlyHeld declares that the kind is read from what this controller

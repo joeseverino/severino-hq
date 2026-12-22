@@ -21,10 +21,10 @@ src="${work}/src"
 # is hundreds of megabytes; codeql.sarif holds the findings.
 trap 'rm -rf "${src}" "${work}/codeql-db"' EXIT
 
-echo "[codeql] CodeQL $(codeql version --format=terse) database"
+echo "[codeql] CodeQL $(mise x github:github/codeql-action -- codeql version --format=terse) database"
 # `--build-mode none` is what the Action uses for Python: nothing is compiled,
 # so the extractor reads the tree directly.
-codeql database create "${work}/codeql-db" \
+mise x github:github/codeql-action -- codeql database create "${work}/codeql-db" \
     --language=python \
     --build-mode=none \
     --source-root="${src}" \
@@ -35,7 +35,7 @@ codeql database create "${work}/codeql-db" \
 echo "[codeql] analysis"
 # No query spec: the analysis runs the queries, less the query-filters, of the
 # config the database was created with.
-codeql database analyze "${work}/codeql-db" \
+mise x github:github/codeql-action -- codeql database analyze "${work}/codeql-db" \
     --format=sarif-latest \
     --output="${work}/codeql.sarif" \
     --sarif-category=/language:python \

@@ -14,7 +14,7 @@ workflow's, whose page says this of it (jobs/workflow_detail.html).
     {% endfact %}
     {% if item.standing.known_vulnerabilities %}{% fact "Fixes" icon="shield" value=plan.fixes_said %}{% endif %}
     {% fact "Data" icon="layers" value=plan.data_said %}
-    {% fact "Checked after it by" icon="check-circle" value=plan.verified_said %}
+    {% fact "Checks after" icon="check-circle" value=plan.verified_said %}
   {% endfacts %}
 {% aside %}{% muted %}{{ plan.change_label }}{% dot %}{{ plan.risk }} risk{% endmuted %}
 {% endsection %}

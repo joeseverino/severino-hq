@@ -14,7 +14,6 @@ from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.observations.adguard import QUERY_KIND
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
 lazy from hq.domains.control_plane.observations.contract import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -599,17 +598,13 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
         edges[relation.id] = relation
 
 
-# Readings whose title counts something about a name without saying the name.
-_TITLED_BY_A_COUNT = frozenset({QUERY_KIND})
-
-
 def _named(joined: Joined, about: str) -> str:
     """A reading's title led by the name it is about, where that is not the
     thing whose page it is read on: a domain's page lists the lookups of many
     names, and a title that is only a count says nothing there. "" for a
     reading whose title is already a name."""
 
-    if joined.kind not in _TITLED_BY_A_COUNT:
+    if not joined.spec.counts:
         return ""
     title = joined.title
     name = next((name for name in joined.hostnames if name != about), "")

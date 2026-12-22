@@ -96,7 +96,9 @@ class Expense(TimestampedModel):
     )
     about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
 
-    referable = Referable(kind="expense", shows=("vendor", "item"), pickable=False)
+    referable = Referable(
+        kind="expense", shows=("vendor", "item", "date", "total_cost"), note="paid_note", pickable=False
+    )
 
     class Meta:
         ordering = ("-date", "-id")

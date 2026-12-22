@@ -52,6 +52,8 @@
 .field:has(> input[type=checkbox]) > :not(label, input) { grid-column: 1 / -1; }
 /* A group of boxes reads across, not one per line. */
 .field > div:not(.choice-cards):has(> div input[type=checkbox], > div input[type=radio]) { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
+/* A choice's words wrap beside its box, never under it. */
+.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--space-2); }
 .field { margin-bottom: var(--space-7); }
 /* A control inside a table cell or a row, where the gap that separates stacked
    form fields is just a taller row. `.field` has to stay the wrapper: the
@@ -559,13 +561,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* A note that says the work went wrong is in its tone; one that went well
    stays quiet. Its button says so too, in its own box, so a reader sees it
    with no title to hover and no row opened, and nothing moves: edged in the
-   tone, with a dot at its corner, as a badge marks what needs looking at. */
+   tone, with a dot on its corner, as a badge marks what needs looking at, clear
+   of its words at every size. */
 .ask-note:is(.tone-attention, .tone-serious) { color: var(--tone-mark); }
 .ask:is(.tone-attention, .tone-serious) > [data-ask-button] {
   position: relative; border-color: var(--tone-mark);
 }
 .ask:is(.tone-attention, .tone-serious) > [data-ask-button]::after {
-  content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+  content: "" / ""; position: absolute; inset-block-start: calc(-1 * var(--space-2)); inset-inline-end: calc(-1 * var(--space-2));
   inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
 }
 /* Busy keeps the button focusable, so it is marked rather than disabled. */

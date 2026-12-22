@@ -35,7 +35,7 @@ const (
 var launchVariables = []string{
 	"HQ_CONTROLLER_RUNS", "SEVERINO_BRIDGE_SOCKET", "HQ_CONTROLLER_CONNECTIONS",
 	"HQ_CONTROLLER_SSH_DIR", "HQ_ACME_DIR", "HQ_SEAL_DIR", "HQ_CONTROLLER_IMAGE", "SEVERINO_HQ_SOURCE_REPOSITORY",
-	"HQ_CONTROLLER_CA_FILE", "SEVERINO_TAILNET_STATUS",
+	"HQ_CONTROLLER_CA_FILE",
 	heldEnv, "HQ_CONTROLLER_OUT", "SEVERINO_UNIT_SOCKET",
 	"SEVERINO_CONTROLLER_DOORBELL", ClientKeyEnv,
 }
@@ -420,13 +420,13 @@ func TestAnUnsafeDocumentStopsTheLaunch(t *testing.T) {
 	}
 }
 
-func TestAHostWithNoDaemonIsLentNoTailnetStatus(t *testing.T) {
+func TestAHostThatAddsNoTrustRootsIsLentNone(t *testing.T) {
 	l := newLaunch(t)
 
 	l.run(t, Plan)
 
 	for _, env := range l.envs() {
-		if strings.HasPrefix(env, "SEVERINO_TAILNET_STATUS") || strings.HasPrefix(env, "HQ_CONTROLLER_CA_FILE") {
+		if strings.HasPrefix(env, "HQ_CONTROLLER_CA_FILE") {
 			t.Errorf("%s named with nothing read", env)
 		}
 	}
@@ -452,24 +452,6 @@ func tailnetDaemon(t *testing.T, answer []byte) string {
 	go func() { _ = daemon.Serve(listener) }()
 	t.Cleanup(func() { daemon.Close() })
 	return socket
-}
-
-// A tailnet reading over its bound is never handed over cut: the pass is told
-// one was due and finds none, and the unit's journal says why.
-func TestATailnetReadingOverItsBoundIsRefusedAloud(t *testing.T) {
-	l := newLaunch(t)
-	l.controller.Tailscaled = tailnetDaemon(t, make([]byte, tailnetLimit+1))
-	var journal strings.Builder
-	l.controller.Stderr = &journal
-
-	l.run(t, Plan)
-
-	if _, given := l.mounted["/run/severino-hq/tailnet.json"]; given || !slices.Contains(l.envs(), "SEVERINO_TAILNET_STATUS=/run/severino-hq/tailnet.json") {
-		t.Errorf("the pass was handed a cut reading, or not told one was due: %v", l.envs())
-	}
-	if !strings.Contains(journal.String(), "larger than one can be") {
-		t.Errorf("the journal does not say why: %q", journal.String())
-	}
 }
 
 // Root asks each real filesystem its space and hands the container the

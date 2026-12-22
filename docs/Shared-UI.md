@@ -1408,7 +1408,7 @@ as every table does. It reads, in order:
   one whose step stands somewhere) whose title links to the work's page has its phrase cut to
   the room left there, whole on that page; where not even a few words fit, the presses take the
   next line. Away from the queue it folds nothing;
-- after the phrase, once out of date, how old the reading it is drawn from is
+- after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. Since when (`Insight(since=...)`) is said in
   the origin panel, never on the row;

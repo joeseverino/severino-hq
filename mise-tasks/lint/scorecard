@@ -19,7 +19,7 @@ trap 'rm -rf "${src}"' EXIT
 checks="$(uv run python -m tools.pipeline.scorecard_report --checks)"
 # No token: local mode reads files, and a token would let it reach GitHub on
 # this machine's credentials.
-env -u GITHUB_AUTH_TOKEN -u GITHUB_TOKEN -u GH_TOKEN -u GH_AUTH_TOKEN \
+mise x scorecard -- env -u GITHUB_AUTH_TOKEN -u GITHUB_TOKEN -u GH_TOKEN -u GH_AUTH_TOKEN \
     scorecard --local "${src}" --checks "${checks}" \
     --show-details --format json --output "${work}/scorecard.json" \
     2>"${work}/scorecard.log" ||

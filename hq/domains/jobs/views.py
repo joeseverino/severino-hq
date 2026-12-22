@@ -26,7 +26,7 @@ lazy from hq.platform.application.automation_runs import (
     apply_action,
     operation_registry,
 )
-lazy from hq.platform.application.labels import lower_first, short_run
+lazy from hq.platform.application.labels import Listed, lower_first, short_run
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context, workflow_for
@@ -49,12 +49,12 @@ NOTICE_TONES = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 def _title(row: dict) -> Cell:
     """What the work is, linked to its page; one with no page names the record
-    it acts on beneath, and a run its short name, as its page and a step held
-    by it name it."""
+    it acts on beneath. In a narrow box, which has no room for its column, when
+    it started follows, telling runs of one name apart."""
 
+    began = Cell(moment=moment(row["created_at"]), muted=True, shows="narrow")
     record = (Cell.of(entity_link(Kind.RESOURCE, row["resource"])),) if row["resource"] and not row["url"] else ()
-    named = (Cell(short_run(row["id"]), muted=True),) if row["source"] == RUN else ()
-    return Cell(row["title"], row["url"], role="data", lines=(*record, *named))
+    return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"), lines=record)
 
 
 class JobListView(ListPageMixin, TemplateView):

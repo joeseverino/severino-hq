@@ -20,6 +20,7 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.tone import Tone
+from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
@@ -210,7 +211,11 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     if detail := item.get("detail"):
         cut = work and bool(title.url)
         hooks = {"attention-detail": "", **({"phrase": ""} if cut else {})}
-        said = Cell(detail, shows="gist", data=hooks, title=detail if cut else "", cut=cut, parts=Listed(late))
+        # Its age follows as the next words, so what was read ends its sentence.
+        words = ended(detail) if late else detail
+        said = Cell(
+            words, shows="gist", data=hooks, title=words if cut else "", cut=cut, parts=Listed(late, join="spaced")
+        )
         line.insert(-1, said)
     elif late:
         line.insert(-1, replace(late, shows="gist"))

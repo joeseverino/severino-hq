@@ -71,7 +71,7 @@ class Asset(TimestampedModel):
     )
     infrastructure_name = models.CharField(max_length=200, blank=True, default="", editable=False)
 
-    referable = Referable(kind="asset", key="slug", shows=("item_name",))
+    referable = Referable(kind="asset", key="slug", shows=("item_name", "purchase_date"), note="bought_note")
 
     class Meta:
         ordering = ("-purchase_date", "item_name")

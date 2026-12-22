@@ -81,6 +81,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    them, wrapping under the column only when it cannot fit. */
 .page-head-copy.is-column { display: grid; align-content: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
 .page-head-copy.is-column > * { margin: 0; }
+/* The aside is a band of facts, whose cells stand this far apart (figures.css), and so do the words before it. */
+.page-head:has(> .page-head-copy.is-column) { column-gap: var(--space-12); }
 /* Each step's line is a target tall, and hangs past the room its words take, less the pixel a link's padded box can reach under its line. */
 .page-trail { --step-rise: calc((var(--target-min) - 1.5em) / 2); margin: 0; margin-block: calc(-1 * var(--step-rise)) calc(1px - var(--step-rise)); color: var(--muted); font-size: var(--text-xs); line-height: var(--target-min); }
 .page-trail a { padding-block: calc((var(--target-min) - 1.2em) / 2); color: var(--muted); }
@@ -308,6 +310,8 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
    title, at the menu's one inset. Written after every look, so it is the one
    that holds. Destructive keeps only its color. */
 .btn.menu { display: flex; width: 100%; justify-content: flex-start; min-height: 0; padding: var(--space-3) var(--space-5); border-radius: var(--radius-sm); background: none; color: var(--muted); }
+/* Read down a list on the page, its inset hangs past its words, so they share an edge with the lines under them. */
+.stack-list > li > .btn.menu { width: auto; margin-inline: calc(-1 * var(--space-5)); }
 @media (hover: hover) { .btn.menu:hover { color: var(--ink); background: var(--bg-tint); } }
 .btn.menu.danger { color: var(--danger); }
 /* A control that would be refused stands as a span, focusable for its reason

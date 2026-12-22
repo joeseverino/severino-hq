@@ -40,7 +40,7 @@
   {% facts %}
     {% for group in relationships.groups %}
     {% with shared=group.shared %}
-    {% fact group.phrase %}{% list kind="dots" %}
+    {% fact group.phrase %}{% list kind=group.read_as %}
       {% for item in group.items %}
       <li>{% entity item.entity %}{% if item.entity.detail %} {% muted %}{{ item.entity.detail }}{% endmuted %}{% endif %}{% if not shared %}{% if item.source or item.observed_at %} {% muted %}({% if item.source %}through {% entity item.source %}{% endif %}{% if item.source and item.observed_at %}{% dot %}{% endif %}{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}){% endmuted %}{% endif %}{% endif %}{% if item.stale %} {% status "Out of date" tone="attention" %}{% endif %}</li>
       {% endfor %}
